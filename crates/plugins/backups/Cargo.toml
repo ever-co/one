@@ -1,0 +1,39 @@
+[package]
+name = "ever-one-plugin-backups"
+description = "Backups and restore (spec 036 / H15): destinations, keys, policies, runs, verification and the backups-first gate."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ever-one-core = { workspace = true }
+ever-one-plugin-api = { workspace = true }
+ever-one-audit = { workspace = true }
+ever-one-backup-api = { workspace = true }
+ever-one-crypto = { workspace = true }
+ever-one-deploy-api = { workspace = true }
+ever-one-op-secrets = { workspace = true }
+ever-one-programs = { workspace = true }
+ever-one-workspace-export = { workspace = true }
+async-trait = { workspace = true }
+bytes = { workspace = true }
+futures-util = { workspace = true }
+hex = { workspace = true }
+sha2 = { workspace = true }
+tokio = { workspace = true, features = ["rt"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sqlx = { workspace = true }
+time = { workspace = true }
+tracing = { workspace = true }
+ulid = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt"] }

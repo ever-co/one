@@ -1,0 +1,38 @@
+{
+  "name": "@ever-one/plugin-sso-oidc",
+  "version": "0.1.0",
+  "description": "Single sign-on per team: the team's own OIDC identity provider, verified email domains, just-in-time members and enforcement.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./src/index.tsx",
+      "default": "./src/index.tsx"
+    }
+  },
+  "files": [
+    "src",
+    "dist/NOTICE",
+    "dist/CREDITS.md"
+  ],
+  "publishConfig": {
+    "access": "restricted"
+  },
+  "scripts": {
+    "prepack": "node ../../../tools/pack-notices.mjs",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@ever-one/plugin-sdk": "workspace:*",
+    "@ever-one/ui": "workspace:*",
+    "lucide-solid": "^1.96.0"
+  },
+  "peerDependencies": {
+    "solid-js": "^1.9.0"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3",
+    "solid-js": "^1.9.21"
+  }
+}

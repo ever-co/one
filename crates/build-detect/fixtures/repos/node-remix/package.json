@@ -1,0 +1,13 @@
+{
+  "name": "remix-app",
+  "version": "1.0.0",
+  "scripts": {
+    "build": "remix vite:build",
+    "start": "remix-serve ./build/server/index.js"
+  },
+  "dependencies": {
+    "@remix-run/node": "^2.10.0",
+    "@remix-run/react": "^2.10.0",
+    "@remix-run/serve": "^2.10.0"
+  }
+}

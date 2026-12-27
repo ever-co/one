@@ -1,0 +1,24 @@
+{
+  "id": "chatcmpl-fake02",
+  "object": "chat.completion",
+  "created": 1793000000,
+  "model": "__MODEL__",
+  "choices": [
+    {
+      "index": 0,
+      "message": {
+        "role": "assistant",
+        "content": "Looking at the repository now."
+      },
+      "finish_reason": "stop"
+    }
+  ],
+  "usage": {
+    "prompt_tokens": 1500,
+    "completion_tokens": 40,
+    "total_tokens": 1540,
+    "prompt_tokens_details": {
+      "cached_tokens": 1024
+    }
+  }
+}

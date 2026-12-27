@@ -1,0 +1,35 @@
+{
+  "id": "django",
+  "name": "Django",
+  "kind": "app",
+  "detectors": {
+    "every": [
+      {
+        "path": "manage.py"
+      }
+    ],
+    "some": [
+      {
+        "path": "requirements.txt",
+        "match_package": "django"
+      },
+      {
+        "path": "pyproject.toml",
+        "match_package": "django"
+      },
+      {
+        "path": "Pipfile",
+        "match_package": "django"
+      }
+    ]
+  },
+  "confidence": "strong",
+  "end_state": "server",
+  "server": {
+    "command": "gunicorn wsgi --bind 0.0.0.0:8000",
+    "port": 8000
+  },
+  "static": {
+    "dir": "staticfiles"
+  }
+}

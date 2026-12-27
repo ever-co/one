@@ -1,0 +1,35 @@
+{
+  "id": "nuxt",
+  "name": "Nuxt",
+  "kind": "app",
+  "detectors": {
+    "every": [
+      {
+        "path": "package.json",
+        "match_package": "nuxt"
+      }
+    ]
+  },
+  "supersedes": ["vite"],
+  "confidence": "strong",
+  "commands": {
+    "build": "nuxt build",
+    "dev": "nuxt dev"
+  },
+  "output_dir": ".output",
+  "end_state": "build-output",
+  "server": {
+    "command": "node .output/server/index.mjs",
+    "port": 3000
+  },
+  "lift_assets": [
+    {
+      "dir": ".output/public/_nuxt",
+      "url_prefix": "/_nuxt",
+      "immutable": true
+    }
+  ],
+  "env_prefix": "NUXT_PUBLIC_",
+  "cache_dirs": [".nuxt"],
+  "min_version": "3.0.0"
+}

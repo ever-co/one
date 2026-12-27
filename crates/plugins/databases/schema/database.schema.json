@@ -1,0 +1,91 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://one-docs.ever.co/schemas/kinds/database.schema.json",
+  "title": "Ever One resource kind database (spec 035 / H14)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["engine"],
+  "properties": {
+    "engine": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{0,30}$",
+      "description": "The engine (`postgres`, `valkey`); `GET /v1/databases/engines` lists them."
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^[0-9A-Za-z.-]{1,32}$",
+      "description": "The major version; the engine's default when absent."
+    },
+    "flavour": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{0,30}$",
+      "description": "The flavour (`standard`, `vector`, `postgis`)."
+    },
+    "cpu_millis": { "type": "integer", "minimum": 100, "maximum": 256000 },
+    "memory_mib": { "type": "integer", "minimum": 64, "maximum": 4194304 },
+    "storage_gib": { "type": "integer", "minimum": 1, "maximum": 65536 },
+    "size_mib": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 16777216,
+      "description": "Storage in MiB, as the kind's first schema had it."
+    },
+    "mode": { "enum": ["dedicated", "attach"] },
+    "attach_cluster": { "type": "string", "minLength": 1, "maxLength": 200 },
+    "database": {
+      "type": "string",
+      "pattern": "^[a-z_][a-z0-9_]{0,62}$",
+      "description": "The one logical database's name, as the kind's first schema had it."
+    },
+    "databases": {
+      "type": "array",
+      "maxItems": 64,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name"],
+        "properties": {
+          "name": { "type": "string", "pattern": "^[a-z_][a-z0-9_]{0,62}$" },
+          "extensions": {
+            "type": "array",
+            "maxItems": 64,
+            "items": { "type": "string", "pattern": "^[a-z0-9_-]{1,63}$" }
+          }
+        }
+      }
+    },
+    "roles": {
+      "type": "array",
+      "maxItems": 64,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "kind"],
+        "properties": {
+          "name": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,30}$" },
+          "kind": { "enum": ["owner", "app", "worker", "ro", "custom"] },
+          "database": { "type": "string", "pattern": "^[a-z_][a-z0-9_]{0,62}$" },
+          "conn_limit": { "type": "integer", "minimum": 1, "maximum": 10000 },
+          "statement_timeout_ms": { "type": "integer", "minimum": 0, "maximum": 86400000 },
+          "grants": {
+            "type": "array",
+            "maxItems": 64,
+            "items": { "type": "string", "minLength": 1, "maxLength": 200 }
+          },
+          "rotation_days": { "type": "integer", "minimum": 1, "maximum": 3650 }
+        }
+      }
+    },
+    "url_vars": {
+      "type": "object",
+      "maxProperties": 64,
+      "propertyNames": { "pattern": "^[a-z][a-z0-9_]{0,30}$" },
+      "additionalProperties": { "type": "string", "pattern": "^[A-Z][A-Z0-9_]{0,127}$" }
+    },
+    "params": { "type": "object", "maxProperties": 256 },
+    "pooler": { "type": "boolean" },
+    "image_override": { "type": "string", "minLength": 1, "maxLength": 512 },
+    "init_sql": { "type": "string", "maxLength": 262144 },
+    "disk_guard": { "type": "boolean" }
+  }
+}

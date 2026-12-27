@@ -1,0 +1,33 @@
+[package]
+name = "ever-one-auth"
+description = "Accounts, sign-in links, external identities, sessions and API keys — hashed bearer tokens, no passwords."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ever-one-core = { workspace = true }
+ever-one-plugin-api = { workspace = true }
+ever-one-http-api = { workspace = true }
+ever-one-db = { workspace = true }
+async-trait = { workspace = true }
+axum = { workspace = true }
+base64 = { workspace = true }
+hex = { workspace = true }
+rand = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+sqlx = { workspace = true }
+time = { workspace = true }
+ulid = { workspace = true }
+
+[dev-dependencies]
+ever-one-secrets-api = { workspace = true }

@@ -1,0 +1,184 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://one-docs.ever.co/schemas/source.schema.json",
+  "title": "Ever One resource source",
+  "description": "Where a resource's code or image comes from (spec 029 / H08 decision 2): exactly one of a Git repository, an image, an uploaded archive, an inline Dockerfile or Compose document, or none (the kind owns the image). Kinds that build (app, static, stack) take it as their `source` field.",
+  "$ref": "#/$defs/source",
+  "$defs": {
+    "source": {
+      "oneOf": [
+        { "$ref": "#/$defs/sourceGit" },
+        { "$ref": "#/$defs/sourceImage" },
+        { "$ref": "#/$defs/sourceUpload" },
+        { "$ref": "#/$defs/sourceInline" },
+        { "$ref": "#/$defs/sourceNone" }
+      ]
+    },
+    "sourcePath": {
+      "description": "A path relative to the repository root (no leading slash; `..` is refused).",
+      "type": "string",
+      "maxLength": 512,
+      "pattern": "^[A-Za-z0-9_.@+-][A-Za-z0-9_.@+/-]*$"
+    },
+    "sourceGit": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "connection", "repo", "ref"],
+      "properties": {
+        "kind": { "const": "git" },
+        "connection": {
+          "description": "A connection of the resource's workspace (con_…).",
+          "type": "string",
+          "pattern": "^con_[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "repo": {
+          "description": "owner/name (GitLab groups nest: group/sub/name).",
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 512,
+          "pattern": "^[A-Za-z0-9_.][A-Za-z0-9_.-]*(/[A-Za-z0-9_.][A-Za-z0-9_.-]*)+$"
+        },
+        "ref": { "$ref": "#/$defs/sourceRef" },
+        "root_dir": { "$ref": "#/$defs/sourcePath" },
+        "watch_paths": {
+          "description": "Gitignore-style globs (a leading ! negates); default root_dir/**, everything when both are empty.",
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256,
+            "pattern": "^!?[^!\\s][^\\n]*$"
+          }
+        },
+        "skip_markers": {
+          "description": "Honour [skip deploy], [skip ci], … (default true).",
+          "type": "boolean"
+        },
+        "auto": {
+          "description": "What deploys automatically: pushes to the branch (default for a branch), tags (default for a tag) or nothing.",
+          "enum": ["push", "tag", "off"]
+        },
+        "clone": { "$ref": "#/$defs/sourceClone" },
+        "overlays": {
+          "type": "array",
+          "maxItems": 64,
+          "items": { "$ref": "#/$defs/sourceOverlay" }
+        },
+        "poll_interval_minutes": { "type": "integer", "minimum": 1, "maximum": 60 }
+      }
+    },
+    "sourceRef": {
+      "description": "Exactly one of a branch, a tag glob (v*) or a pinned commit.",
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "maxProperties": 1,
+      "properties": {
+        "branch": { "type": "string", "minLength": 1, "maxLength": 255 },
+        "tag": { "type": "string", "minLength": 1, "maxLength": 255 },
+        "commit": { "type": "string", "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$" }
+      }
+    },
+    "sourceClone": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "depth": {
+          "description": "History depth (default 1; 0 = full history).",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000
+        },
+        "submodules": { "enum": ["none", "recursive"] },
+        "lfs": { "type": "boolean" },
+        "keep_git_dir": { "type": "boolean" }
+      }
+    },
+    "sourceOverlay": {
+      "description": "A file created, replaced or deleted after checkout (decision 18): from an H09 file variable (file) or inline content.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "op"],
+      "properties": {
+        "path": { "$ref": "#/$defs/sourcePath" },
+        "op": { "enum": ["create", "replace", "delete"] },
+        "file": { "type": "string", "pattern": "^var_[0-9A-HJKMNP-TV-Z]{26}$" },
+        "content": { "type": "string", "maxLength": 65536 }
+      }
+    },
+    "sourceImage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "repository"],
+      "oneOf": [{ "required": ["tag"] }, { "required": ["digest"] }, { "required": ["track"] }],
+      "properties": {
+        "kind": { "const": "image" },
+        "registry": {
+          "description": "A registry connection (reg_…, spec H11); none for public images.",
+          "type": "string",
+          "pattern": "^reg_[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "repository": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300,
+          "pattern": "^[a-z0-9][a-z0-9.:-]*(/[a-z0-9._-]+)*$"
+        },
+        "tag": { "type": "string", "pattern": "^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$" },
+        "digest": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
+        "track": { "$ref": "#/$defs/sourceTrack" },
+        "interval_minutes": { "type": "integer", "minimum": 1, "maximum": 60 }
+      }
+    },
+    "sourceTrack": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mode", "value"],
+      "properties": {
+        "mode": { "enum": ["tag", "semver", "regex"] },
+        "value": { "type": "string", "minLength": 1, "maxLength": 256 }
+      }
+    },
+    "sourceUpload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "upload_id"],
+      "properties": {
+        "kind": { "const": "upload" },
+        "upload_id": { "type": "string", "pattern": "^upl_[0-9A-HJKMNP-TV-Z]{26}$" }
+      }
+    },
+    "sourceInline": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind"],
+      "oneOf": [{ "required": ["dockerfile"] }, { "required": ["compose"] }],
+      "properties": {
+        "kind": { "const": "inline" },
+        "dockerfile": { "type": "string", "minLength": 1, "maxLength": 65536 },
+        "compose": { "type": "string", "minLength": 1, "maxLength": 65536 },
+        "files": {
+          "description": "The build context of an inline Dockerfile (each at most 64 KiB).",
+          "type": "array",
+          "maxItems": 32,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["path", "content"],
+            "properties": {
+              "path": { "$ref": "#/$defs/sourcePath" },
+              "content": { "type": "string", "maxLength": 65536 }
+            }
+          }
+        }
+      }
+    },
+    "sourceNone": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind"],
+      "properties": { "kind": { "const": "none" } }
+    }
+  }
+}

@@ -1,0 +1,26 @@
+[package]
+name = "ever-one-plugin-agent-runtime"
+description = "The agent runtime's platform side (spec 014; instance-agent spec): its release channel. The machine binary (ever-instance-agent) ships separately."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ever-one-plugin-api = { workspace = true }
+ever-one-http-api = { workspace = true }
+ever-one-platform-api = { workspace = true, features = ["axum"] }
+axum = { workspace = true }
+async-trait = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt", "macros"] }

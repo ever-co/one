@@ -1,0 +1,40 @@
+[package]
+name = "ever-one-provisioner-mocks"
+description = "In-memory doubles of the Hetzner Cloud API and the Proxmox VE API for the provisioner backends' tests (spec 015): the second provider of the backend seam. A test double, never a service."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "ever-one-provisioner-mocks"
+path = "src/main.rs"
+
+[dependencies]
+ever-one-crypto = { workspace = true }
+axum = { workspace = true }
+clap = { workspace = true }
+hyper = { workspace = true }
+hyper-util = { workspace = true }
+rcgen = { workspace = true }
+rustls = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+hex = { workspace = true }
+time = { workspace = true }
+tokio = { workspace = true }
+tokio-rustls = { workspace = true }
+tower = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+
+[dev-dependencies]
+reqwest = { workspace = true }
+tokio = { workspace = true, features = ["rt", "macros"] }

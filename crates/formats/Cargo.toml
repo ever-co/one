@@ -1,0 +1,23 @@
+[package]
+name = "ever-one-formats"
+description = "Files from elsewhere read into typed documents, every key accounted for: the Compose reader (spec 026 / H05 decision 17); spec H37 adds more formats."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+# Reads a Compose file under the limits every YAML file is read under, its aliases bounded, and
+# builds its value from that pass's events (spec 083 plan §4).
+ever-one-yaml = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+# `Value` and its merge keys; `to_string` writes Compose. It parses no file this crate reads.
+serde_norway = { workspace = true }
+thiserror = { workspace = true }

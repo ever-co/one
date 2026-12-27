@@ -1,0 +1,4 @@
+# Break-glass for group:sec-admins over Tailscale SSH (provisioning spec §4.4, §6.2): full sudo; every
+# session is recorded (enforceRecorder) and auditd logs it.
+Defaults:ever-ops !lecture
+ever-ops ALL=(ALL:ALL) NOPASSWD: ALL

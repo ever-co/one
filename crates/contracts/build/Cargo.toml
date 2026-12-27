@@ -1,0 +1,28 @@
+[package]
+name = "ever-one-build-api"
+description = "Builds (spec 032 / H11): the build job a builder runs, the events it reports, the BuildExecutor seam builders implement and its registry, fingerprints, image verification, and the conformance scenarios every executor passes."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ever-one-core = { workspace = true }
+ever-one-image-registry-api = { workspace = true }
+async-trait = { workspace = true }
+hex = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+thiserror = { workspace = true }
+time = { workspace = true }
+tokio = { workspace = true, features = ["time"] }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt", "macros"] }

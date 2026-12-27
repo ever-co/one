@@ -1,0 +1,34 @@
+{
+  "builder": null,
+  "evidence": [],
+  "findings": [
+    {
+      "check": "detect",
+      "code": "detect.unknown_layout",
+      "fix": "Nothing here says how to build or start it: give the build and start commands, or add a Dockerfile.",
+      "level": "blocker",
+      "next": "set_build",
+      "subject": "repository"
+    }
+  ],
+  "framework": null,
+  "kind": null,
+  "monorepo": false,
+  "next_actions": [
+    "set_build"
+  ],
+  "plan": {},
+  "port": null,
+  "preset": {},
+  "read": {
+    "bytes": 0,
+    "files": 0,
+    "ms": 0,
+    "truncated": false
+  },
+  "root": "",
+  "roots": [],
+  "roots_truncated": false,
+  "variables": [],
+  "wants": []
+}

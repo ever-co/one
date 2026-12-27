@@ -1,0 +1,5 @@
+members:
+  - handle: alice
+    role: owner
+  - handle: contributor-1
+    role: member

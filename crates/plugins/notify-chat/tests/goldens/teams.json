@@ -1,0 +1,375 @@
+{
+  "digest": {
+    "body": {
+      "attachments": [
+        {
+          "content": {
+            "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
+            "actions": [],
+            "body": [
+              {
+                "color": "Attention",
+                "size": "Medium",
+                "text": "5 notifications from Ever One",
+                "type": "TextBlock",
+                "weight": "Bolder",
+                "wrap": true
+              },
+              {
+                "spacing": "Small",
+                "text": "**info** [Deployment of web started](https://app.example.test/projects/shop/deployments/dpl_1)",
+                "type": "TextBlock",
+                "wrap": true
+              },
+              {
+                "spacing": "Small",
+                "text": "**success** [web is live](https://app.example.test/projects/shop/deployments/dpl_1)",
+                "type": "TextBlock",
+                "wrap": true
+              },
+              {
+                "spacing": "Small",
+                "text": "**warning** [CPU above 90 % on web](https://app.example.test/projects/shop/deployments/dpl_1)",
+                "type": "TextBlock",
+                "wrap": true
+              },
+              {
+                "spacing": "Small",
+                "text": "**critical** [Deployment of web failed](https://app.example.test/projects/shop/deployments/dpl_1)",
+                "type": "TextBlock",
+                "wrap": true
+              },
+              {
+                "spacing": "Small",
+                "text": "**success** [CPU back to normal on web](https://app.example.test/projects/shop/deployments/dpl_1)",
+                "type": "TextBlock",
+                "wrap": true
+              }
+            ],
+            "msteams": {
+              "width": "Full"
+            },
+            "type": "AdaptiveCard",
+            "version": "1.5"
+          },
+          "contentType": "application/vnd.microsoft.card.adaptive",
+          "contentUrl": null
+        }
+      ],
+      "type": "message"
+    },
+    "text": "5 notifications from Ever One\n[info] Deployment of web started\n[success] web is live\n[warning] CPU above 90 % on web\n[critical] Deployment of web failed\n[success] CPU back to normal on web"
+  },
+  "notices": [
+    {
+      "body": {
+        "attachments": [
+          {
+            "content": {
+              "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
+              "actions": [
+                {
+                  "title": "View in Ever One",
+                  "type": "Action.OpenUrl",
+                  "url": "https://app.example.test/projects/shop/deployments/dpl_1"
+                }
+              ],
+              "body": [
+                {
+                  "color": "Accent",
+                  "size": "Medium",
+                  "text": "Deployment of web started",
+                  "type": "TextBlock",
+                  "weight": "Bolder",
+                  "wrap": true
+                },
+                {
+                  "text": "The health check of web failed three times in a row.",
+                  "type": "TextBlock",
+                  "wrap": true
+                },
+                {
+                  "facts": [
+                    {
+                      "title": "Project",
+                      "value": "shop"
+                    },
+                    {
+                      "title": "Environment",
+                      "value": "production"
+                    }
+                  ],
+                  "type": "FactSet"
+                },
+                {
+                  "isSubtle": true,
+                  "size": "Small",
+                  "text": "Ever One · deployments · 2026-11-23 10:00 UTC",
+                  "type": "TextBlock",
+                  "wrap": true
+                }
+              ],
+              "msteams": {
+                "width": "Full"
+              },
+              "type": "AdaptiveCard",
+              "version": "1.5"
+            },
+            "contentType": "application/vnd.microsoft.card.adaptive",
+            "contentUrl": null
+          }
+        ],
+        "type": "message"
+      },
+      "text": "Deployment of web started\nThe health check of web failed three times in a row.\nProject: shop\nEnvironment: production\nView in Ever One: https://app.example.test/projects/shop/deployments/dpl_1"
+    },
+    {
+      "body": {
+        "attachments": [
+          {
+            "content": {
+              "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
+              "actions": [
+                {
+                  "title": "View in Ever One",
+                  "type": "Action.OpenUrl",
+                  "url": "https://app.example.test/projects/shop/deployments/dpl_1"
+                }
+              ],
+              "body": [
+                {
+                  "color": "Good",
+                  "size": "Medium",
+                  "text": "web is live",
+                  "type": "TextBlock",
+                  "weight": "Bolder",
+                  "wrap": true
+                },
+                {
+                  "text": "The health check of web failed three times in a row.",
+                  "type": "TextBlock",
+                  "wrap": true
+                },
+                {
+                  "facts": [
+                    {
+                      "title": "Project",
+                      "value": "shop"
+                    },
+                    {
+                      "title": "Environment",
+                      "value": "production"
+                    }
+                  ],
+                  "type": "FactSet"
+                },
+                {
+                  "isSubtle": true,
+                  "size": "Small",
+                  "text": "Ever One · deployments · 2026-11-23 10:00 UTC",
+                  "type": "TextBlock",
+                  "wrap": true
+                }
+              ],
+              "msteams": {
+                "width": "Full"
+              },
+              "type": "AdaptiveCard",
+              "version": "1.5"
+            },
+            "contentType": "application/vnd.microsoft.card.adaptive",
+            "contentUrl": null
+          }
+        ],
+        "type": "message"
+      },
+      "text": "web is live\nThe health check of web failed three times in a row.\nProject: shop\nEnvironment: production\nView in Ever One: https://app.example.test/projects/shop/deployments/dpl_1"
+    },
+    {
+      "body": {
+        "attachments": [
+          {
+            "content": {
+              "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
+              "actions": [
+                {
+                  "title": "View in Ever One",
+                  "type": "Action.OpenUrl",
+                  "url": "https://app.example.test/projects/shop/deployments/dpl_1"
+                }
+              ],
+              "body": [
+                {
+                  "color": "Warning",
+                  "size": "Medium",
+                  "text": "CPU above 90 % on web",
+                  "type": "TextBlock",
+                  "weight": "Bolder",
+                  "wrap": true
+                },
+                {
+                  "text": "The health check of web failed three times in a row.",
+                  "type": "TextBlock",
+                  "wrap": true
+                },
+                {
+                  "facts": [
+                    {
+                      "title": "Project",
+                      "value": "shop"
+                    },
+                    {
+                      "title": "Environment",
+                      "value": "production"
+                    }
+                  ],
+                  "type": "FactSet"
+                },
+                {
+                  "isSubtle": true,
+                  "size": "Small",
+                  "text": "Ever One · alerts · 2026-11-23 10:00 UTC",
+                  "type": "TextBlock",
+                  "wrap": true
+                }
+              ],
+              "msteams": {
+                "width": "Full"
+              },
+              "type": "AdaptiveCard",
+              "version": "1.5"
+            },
+            "contentType": "application/vnd.microsoft.card.adaptive",
+            "contentUrl": null
+          }
+        ],
+        "type": "message"
+      },
+      "text": "CPU above 90 % on web\nThe health check of web failed three times in a row.\nProject: shop\nEnvironment: production\nView in Ever One: https://app.example.test/projects/shop/deployments/dpl_1"
+    },
+    {
+      "body": {
+        "attachments": [
+          {
+            "content": {
+              "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
+              "actions": [
+                {
+                  "title": "View in Ever One",
+                  "type": "Action.OpenUrl",
+                  "url": "https://app.example.test/projects/shop/deployments/dpl_1"
+                }
+              ],
+              "body": [
+                {
+                  "color": "Attention",
+                  "size": "Medium",
+                  "text": "Deployment of web failed",
+                  "type": "TextBlock",
+                  "weight": "Bolder",
+                  "wrap": true
+                },
+                {
+                  "text": "The health check of web failed three times in a row.",
+                  "type": "TextBlock",
+                  "wrap": true
+                },
+                {
+                  "facts": [
+                    {
+                      "title": "Project",
+                      "value": "shop"
+                    },
+                    {
+                      "title": "Environment",
+                      "value": "production"
+                    }
+                  ],
+                  "type": "FactSet"
+                },
+                {
+                  "isSubtle": true,
+                  "size": "Small",
+                  "text": "Ever One · deployments · 2026-11-23 10:00 UTC",
+                  "type": "TextBlock",
+                  "wrap": true
+                }
+              ],
+              "msteams": {
+                "width": "Full"
+              },
+              "type": "AdaptiveCard",
+              "version": "1.5"
+            },
+            "contentType": "application/vnd.microsoft.card.adaptive",
+            "contentUrl": null
+          }
+        ],
+        "type": "message"
+      },
+      "text": "Deployment of web failed\nThe health check of web failed three times in a row.\nProject: shop\nEnvironment: production\nView in Ever One: https://app.example.test/projects/shop/deployments/dpl_1"
+    },
+    {
+      "body": {
+        "attachments": [
+          {
+            "content": {
+              "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
+              "actions": [
+                {
+                  "title": "View in Ever One",
+                  "type": "Action.OpenUrl",
+                  "url": "https://app.example.test/projects/shop/deployments/dpl_1"
+                }
+              ],
+              "body": [
+                {
+                  "color": "Good",
+                  "size": "Medium",
+                  "text": "CPU back to normal on web",
+                  "type": "TextBlock",
+                  "weight": "Bolder",
+                  "wrap": true
+                },
+                {
+                  "text": "The health check of web failed three times in a row.",
+                  "type": "TextBlock",
+                  "wrap": true
+                },
+                {
+                  "facts": [
+                    {
+                      "title": "Project",
+                      "value": "shop"
+                    },
+                    {
+                      "title": "Environment",
+                      "value": "production"
+                    }
+                  ],
+                  "type": "FactSet"
+                },
+                {
+                  "isSubtle": true,
+                  "size": "Small",
+                  "text": "Ever One · alerts · 2026-11-23 10:00 UTC",
+                  "type": "TextBlock",
+                  "wrap": true
+                }
+              ],
+              "msteams": {
+                "width": "Full"
+              },
+              "type": "AdaptiveCard",
+              "version": "1.5"
+            },
+            "contentType": "application/vnd.microsoft.card.adaptive",
+            "contentUrl": null
+          }
+        ],
+        "type": "message"
+      },
+      "text": "CPU back to normal on web\nThe health check of web failed three times in a row.\nProject: shop\nEnvironment: production\nView in Ever One: https://app.example.test/projects/shop/deployments/dpl_1"
+    }
+  ]
+}

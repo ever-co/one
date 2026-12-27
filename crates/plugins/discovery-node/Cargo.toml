@@ -1,0 +1,29 @@
+[package]
+name = "ever-one-plugin-discovery-node"
+description = "Servers with the node agent as a discovery source (spec 080 / H59): resolves the server through the target directory and sends inventory.scan over its agent's link, page by page."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ever-one-core = { workspace = true }
+ever-one-plugin-api = { workspace = true }
+ever-one-deploy-api = { workspace = true }
+ever-one-discovery-api = { workspace = true }
+ever-one-node-proto = { workspace = true }
+async-trait = { workspace = true }
+serde_json = { workspace = true }
+# A change an agent said is looked up off the link's reading path (spec 080).
+tokio = { workspace = true, features = ["rt"] }
+tracing = { workspace = true }
+ulid = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt", "macros", "sync", "time"] }

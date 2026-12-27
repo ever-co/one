@@ -1,0 +1,41 @@
+{
+  "action": "created",
+  "issue": {
+    "id": 77,
+    "number": 8,
+    "title": "Cart from a fork",
+    "state": "open",
+    "user": {
+      "id": 9,
+      "login": "mallory"
+    },
+    "labels": [
+      {
+        "id": 5,
+        "name": "preview"
+      }
+    ],
+    "pull_request": {
+      "merged": false,
+      "draft": false
+    }
+  },
+  "comment": {
+    "id": 501,
+    "body": "/ever preview",
+    "user": {
+      "id": 4,
+      "login": "ada"
+    }
+  },
+  "repository": {
+    "id": 12,
+    "name": "shop",
+    "full_name": "acme/shop"
+  },
+  "sender": {
+    "id": 4,
+    "login": "ada"
+  },
+  "is_pull": true
+}

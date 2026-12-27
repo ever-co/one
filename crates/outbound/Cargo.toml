@@ -1,0 +1,31 @@
+[package]
+name = "ever-one-outbound"
+description = "Outbound HTTP for plugins, limited to the hosts their manifest declares (rule R14)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ever-one-plugin-api = { workspace = true }
+reqwest = { workspace = true }
+# An uptime probe's tls check: the chain and its end (spec 037 / H16, `probe`).
+rustls = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true, features = ["net", "time"] }
+tokio-rustls = { workspace = true }
+tracing = { workspace = true }
+url = { workspace = true }
+webpki-roots = { workspace = true }
+x509-parser = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true }

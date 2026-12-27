@@ -1,0 +1,25 @@
+[package]
+name = "ever-one-plugin-db-postgres"
+description = "The PostgreSQL database engine driver: its catalogue and a database compiled to a workload (spec 035 / H14)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ever-one-database-engine-api = { workspace = true }
+ever-one-deploy-api = { workspace = true }
+ever-one-plugin-api = { workspace = true }
+async-trait = { workspace = true }
+serde_json = { workspace = true }
+
+[dev-dependencies]
+ever-one-database-engine-api = { workspace = true, features = ["testing"] }
+ever-one-licences-api = { workspace = true }
+tokio = { workspace = true }

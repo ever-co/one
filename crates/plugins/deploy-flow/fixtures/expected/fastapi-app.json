@@ -1,0 +1,84 @@
+{
+  "builder": "detect",
+  "builders": [
+    "detect"
+  ],
+  "evidence": [
+    {
+      "decided": "port 8000: the framework's default",
+      "file": "",
+      "part": "port"
+    },
+    {
+      "decided": "database postgres: dependency asyncpg",
+      "file": "requirements.txt",
+      "part": "database"
+    },
+    {
+      "decided": "fastapi: depends on `fastapi`",
+      "file": "requirements.txt",
+      "part": "kind"
+    }
+  ],
+  "findings": [],
+  "framework": "fastapi",
+  "kind": "app",
+  "monorepo": false,
+  "next_actions": [
+    "ready"
+  ],
+  "plan": {
+    "framework": "fastapi",
+    "install": "pip install -r requirements.txt",
+    "language": "python",
+    "package_manager": "pip",
+    "port": 8000,
+    "start": "uvicorn main:app --host 0.0.0.0 --port 8000",
+    "versions": {
+      "python": "3.12"
+    }
+  },
+  "port": 8000,
+  "preset": {
+    "chosen": "fastapi",
+    "evidence": [
+      {
+        "decided": "fastapi: depends on `fastapi`",
+        "file": "requirements.txt",
+        "part": "kind"
+      }
+    ]
+  },
+  "read": {
+    "bytes": 77,
+    "files": 2,
+    "ms": 0,
+    "truncated": false
+  },
+  "root": "",
+  "roots": [
+    {
+      "language": "python",
+      "path": "",
+      "runnable": true
+    }
+  ],
+  "roots_truncated": false,
+  "variables": [],
+  "wants": [
+    {
+      "because": [
+        "dependency asyncpg"
+      ],
+      "engine": "postgres",
+      "kind": "database"
+    },
+    {
+      "because": [
+        "dependency redis"
+      ],
+      "engine": "redis",
+      "kind": "cache"
+    }
+  ]
+}

@@ -1,0 +1,66 @@
+[package]
+name = "ever-one-plugin-compute"
+description = "Where work runs: runner and server-sandbox selection per team and project (Zero 054/055)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# The in-process SSH host other crates' tests bootstrap into (`ssh_standin`).
+standin = []
+
+[dependencies]
+ever-one-core = { workspace = true }
+ever-one-plugin-api = { workspace = true }
+ever-one-http-api = { workspace = true }
+ever-one-db = { workspace = true }
+ever-one-audit = { workspace = true }
+ever-one-tenancy = { workspace = true }
+ever-one-runner-api = { workspace = true }
+ever-one-project-registry-api = { workspace = true }
+ever-one-billing-api = { workspace = true }
+ever-one-cloud-api = { workspace = true }
+# The providers of connected accounts: a server adopted from one names its provider (spec 081).
+ever-one-account-api = { workspace = true }
+ever-one-deploy-api = { workspace = true }
+ever-one-discovery-api = { workspace = true }
+ever-one-resources-api = { workspace = true }
+ever-one-preflight-api = { workspace = true }
+ever-one-node-proto = { workspace = true }
+ever-one-staff-api = { workspace = true }
+ever-one-crypto = { workspace = true }
+ever-one-auth = { workspace = true }
+async-trait = { workspace = true }
+axum = { workspace = true }
+futures-util = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sqlx = { workspace = true }
+time = { workspace = true }
+tracing = { workspace = true }
+tokio = { workspace = true }
+tokio-util = { workspace = true }
+ever-one-programs = { workspace = true }
+russh = { workspace = true }
+zeroize = { workspace = true }
+rand = { workspace = true }
+# Node identity (spec 025 / H04 decisions 8, 14): the node CA, command signatures, chain checks.
+rcgen = { workspace = true }
+ring = { workspace = true }
+x509-parser = { workspace = true, features = ["verify"] }
+hex = { workspace = true }
+base64 = { workspace = true }
+thiserror = { workspace = true }
+ulid = { workspace = true }
+utoipa = { workspace = true }
+
+[dev-dependencies]
+ever-one-secrets-api = { workspace = true }
+tokio = { workspace = true, features = ["test-util", "macros", "rt"] }

@@ -1,0 +1,20 @@
+[package]
+name = "ever-one-cloud-api"
+description = "Cloud providers that create servers (managed and connected clouds) + their registry, and the optional read-only inventory of a connected account."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ever-one-core = { workspace = true }
+async-trait = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }

@@ -1,0 +1,43 @@
+[package]
+name = "ever-one-plugin-databases"
+description = "Managed databases: the database resource kind, p_databases, the engine catalogue (spec 035 / H14)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ever-one-core = { workspace = true }
+ever-one-backup-api = { workspace = true }
+ever-one-op-secrets = { workspace = true }
+ever-one-plugin-api = { workspace = true }
+ever-one-http-api = { workspace = true }
+ever-one-tenancy = { workspace = true }
+ever-one-resources-api = { workspace = true }
+ever-one-deploy-api = { workspace = true }
+ever-one-database-engine-api = { workspace = true }
+ever-one-licences-api = { workspace = true }
+ever-one-secrets-api = { workspace = true }
+ever-one-programs = { workspace = true }
+ever-one-audit = { workspace = true }
+async-trait = { workspace = true }
+axum = { workspace = true }
+ring = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sqlx = { workspace = true }
+time = { workspace = true }
+tokio = { workspace = true }
+ulid = { workspace = true }
+tracing = { workspace = true }
+utoipa = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true }
+ever-one-database-engine-api = { workspace = true, features = ["testing"] }

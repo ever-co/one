@@ -1,0 +1,21 @@
+{
+  "packages/plugins/admin/src/flags.tsx": 1,
+  "packages/plugins/admin/src/staff-tab.tsx": 1,
+  "packages/plugins/billing/src/sections.tsx": 2,
+  "packages/plugins/compute/src/servers.tsx": 1,
+  "packages/plugins/compute/src/shared.tsx": 1,
+  "packages/plugins/console/src/pages/project-console.tsx": 2,
+  "packages/plugins/console/src/v2-panel.tsx": 2,
+  "packages/plugins/domains/src/certificates.tsx": 1,
+  "packages/plugins/domains/src/shared.tsx": 1,
+  "packages/plugins/integrations/src/catalogue.tsx": 1,
+  "packages/plugins/logs/src/shared.tsx": 2,
+  "packages/plugins/projects/src/pages/project.tsx": 1,
+  "packages/plugins/projects/src/shared.tsx": 1,
+  "packages/plugins/secrets/src/shared.tsx": 1,
+  "packages/plugins/sso-oidc/src/pages/team-sso.tsx": 2,
+  "packages/plugins/surfaces/src/view/render.tsx": 2,
+  "packages/plugins/teams/src/pages/team-settings.tsx": 2,
+  "packages/plugins/webhooks/src/endpoint-sheet.tsx": 2,
+  "packages/plugins/webhooks/src/pages/team-webhooks.tsx": 1
+}

@@ -1,0 +1,18 @@
+# Points `current` back at the previous runtime binary (instance-agent spec §2.4, §10.3); root oneshot.
+[Unit]
+Description=Ever agent runtime: roll back to the previous binary
+ConditionPathExists=/opt/ever-instance-agent/previous/ever-instance-agent
+# It records the rollback in the runtime's state on /srv (instance-agent spec §10.3).
+# Only on the data volume: if /srv is not mounted, this unit does not start, so nothing is written
+# to the bare /srv on the root disk, which is not encrypted (srv.mount is nofail).
+RequiresMountsFor=/srv
+# After the policy is loaded: the profile this unit names attaches to no path, so the unit fails
+# to start without it (apparmor/ever-instance-agent).
+After=apparmor.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/ever-instance-agent/previous/ever-instance-agent rollback
+# The runtime's AppArmor profile, by name: it attaches to no path, so without this line the runtime
+# would run unconfined (apparmor/ever-instance-agent).
+AppArmorProfile=ever-instance-agent

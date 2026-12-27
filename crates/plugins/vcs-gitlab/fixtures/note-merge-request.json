@@ -1,0 +1,55 @@
+{
+  "object_kind": "note",
+  "event_type": "note",
+  "user": {
+    "id": 4,
+    "name": "Ada",
+    "username": "ada"
+  },
+  "project": {
+    "id": 15,
+    "name": "Shop",
+    "path_with_namespace": "acme/platform/shop",
+    "default_branch": "main",
+    "web_url": "https://gitlab.example/acme/platform/shop",
+    "visibility_level": 0
+  },
+  "object_attributes": {
+    "id": 1244,
+    "note": "/ever preview",
+    "noteable_type": "MergeRequest",
+    "author_id": 4,
+    "action": "create"
+  },
+  "merge_request": {
+    "id": 101,
+    "iid": 8,
+    "title": "Cart from a fork",
+    "state": "opened",
+    "author_id": 9,
+    "source_branch": "feature/cart",
+    "target_branch": "main",
+    "source_project_id": 31,
+    "target_project_id": 15,
+    "draft": false,
+    "work_in_progress": false,
+    "last_commit": {
+      "id": "c0ffee86d4f094c3e6c9ef40349f7d38b5d27d7a",
+      "message": "cart"
+    },
+    "source": {
+      "id": 31,
+      "path_with_namespace": "mallory/shop"
+    },
+    "target": {
+      "id": 15,
+      "path_with_namespace": "acme/platform/shop"
+    },
+    "labels": [
+      {
+        "id": 206,
+        "title": "preview"
+      }
+    ]
+  }
+}

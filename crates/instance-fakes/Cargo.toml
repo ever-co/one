@@ -1,0 +1,50 @@
+[package]
+name = "ever-one-instance-fakes"
+description = "Doubles of what the agent runtime talks to (spec 016): the controller's Runtime API (enrollment with a development Instance CA, the link, meter events, uploads, the lease, GitHub tokens, certificate renewal, an action sink), Ever One's inference gateway (recorded Anthropic and OpenAI streams) and bao-edge. A test double, never a service."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "ever-one-instance-fakes"
+path = "src/main.rs"
+
+[dependencies]
+ever-one-instance-proto = { workspace = true }
+anyhow = { workspace = true }
+axum = { workspace = true }
+base64 = { workspace = true }
+clap = { workspace = true }
+futures-util = { workspace = true }
+hyper = { workspace = true }
+hyper-util = { workspace = true }
+rcgen = { workspace = true }
+ring = { workspace = true }
+rustls = { workspace = true }
+ruzstd = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+hex = { workspace = true }
+tar = { workspace = true }
+time = { workspace = true }
+tokio = { workspace = true }
+tokio-rustls = { workspace = true }
+tokio-util = { workspace = true }
+tower = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+ulid = { workspace = true }
+x509-parser = { workspace = true }
+
+[dev-dependencies]
+reqwest = { workspace = true }
+tokio = { workspace = true, features = ["rt", "macros"] }
+tokio-tungstenite = { workspace = true }

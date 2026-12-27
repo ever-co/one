@@ -1,0 +1,74 @@
+{
+  "schema_version": 2,
+  "id": "shop",
+  "name": "Shop",
+  "description": "An example version 2 manifest: an app from any registry, a worker group, a volume, a job and a database.",
+  "license": "Apache-2.0",
+  "modes": ["global"],
+  "images": {
+    "shop": "registry.example.com/acme/shop",
+    "worker": {
+      "repository": "registry.example.com/acme/shop-worker",
+      "pull_secret": "REGISTRY_TOKEN"
+    }
+  },
+  "processes": [
+    {
+      "name": "web",
+      "image": "shop",
+      "ports": [{ "name": "http", "port": 8080 }],
+      "replicas": { "dev": 1, "stage": 1, "prod": 3 },
+      "resources": {
+        "requests": { "cpu": "100m", "memory": "256Mi" },
+        "limits": { "cpu": "1", "memory": "1Gi" }
+      },
+      "volumes": [{ "volume": "uploads", "path": "/srv/uploads" }]
+    },
+    {
+      "name": "queue",
+      "group": "worker",
+      "image": "worker",
+      "args": ["work", "--queue", "orders"],
+      "replicas": { "dev": 1, "stage": 1, "prod": 2 },
+      "resources": {
+        "requests": { "cpu": "100m", "memory": "128Mi" },
+        "limits": { "cpu": "500m", "memory": "512Mi" }
+      }
+    }
+  ],
+  "health": { "liveness": "/healthz", "readiness": "/readyz" },
+  "routes": [
+    {
+      "name": "web",
+      "host": {
+        "dev": "shop-dev.example.com",
+        "stage": "shop-stage.example.com",
+        "prod": "shop.example.com"
+      },
+      "process": "web",
+      "port": "http",
+      "path": "/",
+      "body_limit": "20m"
+    }
+  ],
+  "volumes": [{ "name": "uploads", "size_mib": 10240 }],
+  "jobs": [
+    { "name": "nightly", "image": "shop", "command": ["shop", "nightly"], "schedule": "0 3 * * *" }
+  ],
+  "databases": [{ "name": "db", "engine": "postgres", "version": "17", "size_mib": 20480 }],
+  "env": {
+    "all": { "SHOP_MODE": "live" },
+    "dev": { "SHOP_LOG": "debug" },
+    "qa": { "SHOP_LOG": "trace" }
+  },
+  "secrets": {
+    "store": "openbao",
+    "path": {
+      "dev": "github/acme/shop/env/develop/secrets",
+      "stage": "github/acme/shop/env/stage/secrets",
+      "prod": "github/acme/shop/env/main/secrets"
+    },
+    "keys": ["STRIPE_KEY"]
+  },
+  "placement": { "target": "tgt_example" }
+}

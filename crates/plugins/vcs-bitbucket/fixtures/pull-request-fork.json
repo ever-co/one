@@ -1,0 +1,45 @@
+{
+  "actor": {
+    "nickname": "ada"
+  },
+  "repository": {
+    "uuid": "{7d1b7a3e-1f6a-4c55-9c3e-5c3f0c2b1a11}",
+    "full_name": "acme/shop",
+    "name": "shop"
+  },
+  "pullrequest": {
+    "id": 8,
+    "title": "Cart",
+    "state": "OPEN",
+    "draft": false,
+    "author": {
+      "nickname": "mallory",
+      "display_name": "Mallory",
+      "account_id": "557058:9"
+    },
+    "source": {
+      "branch": {
+        "name": "feature/cart"
+      },
+      "commit": {
+        "hash": "c0ffee123456"
+      },
+      "repository": {
+        "uuid": "{0f0f0f0f-0000-4000-8000-00000000000f}",
+        "full_name": "mallory/shop"
+      }
+    },
+    "destination": {
+      "branch": {
+        "name": "main"
+      },
+      "commit": {
+        "hash": "aaaaaaaaaaaa"
+      },
+      "repository": {
+        "uuid": "{7d1b7a3e-1f6a-4c55-9c3e-5c3f0c2b1a11}",
+        "full_name": "acme/shop"
+      }
+    }
+  }
+}

@@ -1,0 +1,58 @@
+{
+  "digest": {
+    "body": {
+      "body": "[info] Deployment of web started\n[success] web is live\n[warning] CPU above 90 % on web\n[critical] Deployment of web failed\n[success] CPU back to normal on web\nhttps://app.example.test/notifications",
+      "format": "text",
+      "title": "5 notifications from Ever One",
+      "type": "failure"
+    },
+    "text": "5 notifications from Ever One\n[info] Deployment of web started\n[success] web is live\n[warning] CPU above 90 % on web\n[critical] Deployment of web failed\n[success] CPU back to normal on web"
+  },
+  "notices": [
+    {
+      "body": {
+        "body": "The health check of web failed three times in a row.\nProject: shop\nEnvironment: production\nEver One · deployments · 2026-11-23 10:00 UTC\nView in Ever One: https://app.example.test/projects/shop/deployments/dpl_1",
+        "format": "text",
+        "title": "Deployment of web started",
+        "type": "info"
+      },
+      "text": "Deployment of web started\nThe health check of web failed three times in a row.\nProject: shop\nEnvironment: production\nView in Ever One: https://app.example.test/projects/shop/deployments/dpl_1"
+    },
+    {
+      "body": {
+        "body": "The health check of web failed three times in a row.\nProject: shop\nEnvironment: production\nEver One · deployments · 2026-11-23 10:00 UTC\nView in Ever One: https://app.example.test/projects/shop/deployments/dpl_1",
+        "format": "text",
+        "title": "web is live",
+        "type": "success"
+      },
+      "text": "web is live\nThe health check of web failed three times in a row.\nProject: shop\nEnvironment: production\nView in Ever One: https://app.example.test/projects/shop/deployments/dpl_1"
+    },
+    {
+      "body": {
+        "body": "The health check of web failed three times in a row.\nProject: shop\nEnvironment: production\nEver One · alerts · 2026-11-23 10:00 UTC\nView in Ever One: https://app.example.test/projects/shop/deployments/dpl_1",
+        "format": "text",
+        "title": "CPU above 90 % on web",
+        "type": "warning"
+      },
+      "text": "CPU above 90 % on web\nThe health check of web failed three times in a row.\nProject: shop\nEnvironment: production\nView in Ever One: https://app.example.test/projects/shop/deployments/dpl_1"
+    },
+    {
+      "body": {
+        "body": "The health check of web failed three times in a row.\nProject: shop\nEnvironment: production\nEver One · deployments · 2026-11-23 10:00 UTC\nView in Ever One: https://app.example.test/projects/shop/deployments/dpl_1",
+        "format": "text",
+        "title": "Deployment of web failed",
+        "type": "failure"
+      },
+      "text": "Deployment of web failed\nThe health check of web failed three times in a row.\nProject: shop\nEnvironment: production\nView in Ever One: https://app.example.test/projects/shop/deployments/dpl_1"
+    },
+    {
+      "body": {
+        "body": "The health check of web failed three times in a row.\nProject: shop\nEnvironment: production\nEver One · alerts · 2026-11-23 10:00 UTC\nView in Ever One: https://app.example.test/projects/shop/deployments/dpl_1",
+        "format": "text",
+        "title": "CPU back to normal on web",
+        "type": "success"
+      },
+      "text": "CPU back to normal on web\nThe health check of web failed three times in a row.\nProject: shop\nEnvironment: production\nView in Ever One: https://app.example.test/projects/shop/deployments/dpl_1"
+    }
+  ]
+}

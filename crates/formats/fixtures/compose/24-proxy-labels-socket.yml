@@ -1,0 +1,17 @@
+services:
+  proxy:
+    image: example/edge-proxy:3.1
+    command:
+      - "--providers.docker=true"
+      - "--entrypoints.web.address=:80"
+    ports:
+      - "80:80"
+      - "8080:8080"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+  whoami:
+    image: example/whoami:1.10
+    labels:
+      - "proxy.enable=true"
+      - "proxy.http.routers.whoami.rule=Host(`whoami.localhost`)"
+      - "proxy.http.routers.whoami.entrypoints=web"

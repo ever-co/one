@@ -1,0 +1,18 @@
+{
+  "schema": "ever-flow/v1",
+  "name": "Say \"hello\" — déjà vu 🚀",
+  "description": "Line one\nline two\ttabbed, a back\\slash, a slash /, a bell \u0007, a delete \u007f and a separator.",
+  "steps": {
+    "say": {
+      "kind": "notify",
+      "with": {
+        "title": "Ünïcödé ✓ and 日本語 and 𝄞",
+        "body": "control \u0001\u001f, quote \", form \f, back \b, return \r",
+        "~/odd key": "keys may hold ~ and /",
+        "Z": 1,
+        "a": -9007199254740992,
+        "_": [true, false, 0, "x", { "b": 2, "A": 1 }]
+      }
+    }
+  }
+}

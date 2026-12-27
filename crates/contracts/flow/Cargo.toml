@@ -1,0 +1,36 @@
+[package]
+name = "ever-one-flow-api"
+description = "Operations workflows (spec 082 / H61): the workflow document ever-flow/v1 and its canonical form, placeholders, conditions, the validator, and the slots step kinds, trigger kinds, hold providers and templates are registered into."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# `testing`: scripted step, trigger and hold providers, a test environment and the kind conformance
+# kit, for this crate's tests and for every crate that registers a kind. Never in the product binary.
+testing = []
+
+[dependencies]
+ever-one-core = { workspace = true }
+ever-one-plugin-api = { workspace = true }
+ever-one-secrets-api = { workspace = true }
+async-trait = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+hex = { workspace = true }
+thiserror = { workspace = true }
+url = { workspace = true }
+time = { workspace = true }
+yaml-rust2 = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt", "macros"] }
+ulid = { workspace = true }

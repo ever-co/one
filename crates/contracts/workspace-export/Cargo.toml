@@ -1,0 +1,26 @@
+[package]
+name = "ever-one-workspace-export"
+description = "The workspace export format (spec 019; provisioning spec §7.6): tar → zstd → age, with pack, verify, re-encrypt and unpack, shared by the runtime, the provisioner, platform-fake and the conformance suite."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+age = { workspace = true }
+hex = { workspace = true }
+ruzstd = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+tar = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+ulid = { workspace = true }

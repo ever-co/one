@@ -1,0 +1,97 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://one-docs.ever.co/schemas/kinds/volume.schema.json",
+  "title": "Ever One resource kind volume (spec 034 / H13 decision 2)",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "size_gib": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 16384,
+      "description": "The size; 1 when neither this nor size_mib is set. It only grows (decision 24)."
+    },
+    "size_mib": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 16777216,
+      "description": "The size in MiB, as App manifests and specs written before H13 give it; size_gib wins when both are set."
+    },
+    "class": {
+      "type": "string",
+      "pattern": "^[a-z0-9]([a-z0-9.-]{0,61}[a-z0-9])?$",
+      "description": "The node storage pool, or the Kubernetes StorageClass (decision 7); the target's default when absent."
+    },
+    "access": {
+      "enum": ["exclusive", "node", "shared"],
+      "description": "Who may mount it at once (decision 4): one process and replica, any on its node (default), or any node."
+    },
+    "per_replica": {
+      "type": "boolean",
+      "description": "One volume per replica of its single consuming process (decision 5)."
+    },
+    "encrypted": {
+      "enum": [false, true, "required"],
+      "description": "Encryption at rest (decisions 19-23): `required` refuses a target that cannot."
+    },
+    "io_limits": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "read_mbps": { "type": "integer", "minimum": 1, "maximum": 100000 },
+        "write_mbps": { "type": "integer", "minimum": 1, "maximum": 100000 },
+        "read_iops": { "type": "integer", "minimum": 1, "maximum": 10000000 },
+        "write_iops": { "type": "integer", "minimum": 1, "maximum": 10000000 }
+      },
+      "description": "Per-volume IO limits (decision 11)."
+    },
+    "backup": {
+      "type": "boolean",
+      "description": "Covered by the default backup policy (true when absent; spec H15)."
+    },
+    "content": {
+      "enum": ["generic", "sqlite"],
+      "description": "A hint for backups: `sqlite` uses SQLite's online backup (spec H15)."
+    },
+    "adopt": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 253 }
+      },
+      "description": "An existing engine volume or claim this resource stands for (decision 34): labelled, never moved or wiped."
+    },
+    "hooks": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "process": { "type": "string", "minLength": 1, "maxLength": 41 },
+        "pre_snapshot": {
+          "type": "array",
+          "items": { "type": "string" },
+          "minItems": 1,
+          "maxItems": 64
+        },
+        "post_snapshot": {
+          "type": "array",
+          "items": { "type": "string" },
+          "minItems": 1,
+          "maxItems": 64
+        }
+      },
+      "description": "Commands run in a consumer around an application-consistent snapshot (decision 25, 60 s each)."
+    },
+    "auto_grow": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["max_gib"],
+      "properties": {
+        "threshold_pct": { "type": "integer", "minimum": 50, "maximum": 95 },
+        "step_gib": { "type": "integer", "minimum": 1, "maximum": 1024 },
+        "max_gib": { "type": "integer", "minimum": 1, "maximum": 16384 }
+      },
+      "description": "Grow when usage passes threshold_pct (80 by default), by step_gib (10 % of the size by default), up to max_gib, with a notice; never shrinks."
+    }
+  }
+}

@@ -1,0 +1,18 @@
+event: response.created
+data: {"type":"response.created","sequence_number":0,"response":{"id":"resp_fake01","object":"response","created_at":1793000000,"status":"in_progress","model":"__MODEL__","output":[],"usage":null}}
+
+event: response.output_item.added
+data: {"type":"response.output_item.added","sequence_number":1,"output_index":0,"item":{"id":"msg_fake03","type":"message","status":"in_progress","role":"assistant","content":[]}}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","sequence_number":2,"item_id":"msg_fake03","output_index":0,"content_index":0,"delta":"Looking at "}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","sequence_number":3,"item_id":"msg_fake03","output_index":0,"content_index":0,"delta":"the repository "}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","sequence_number":4,"item_id":"msg_fake03","output_index":0,"content_index":0,"delta":"now."}
+
+event: response.completed
+data: {"type":"response.completed","sequence_number":5,"response":{"id":"resp_fake01","object":"response","created_at":1793000000,"status":"completed","model":"__MODEL__","output":[{"id":"msg_fake03","type":"message","status":"completed","role":"assistant","content":[{"type":"output_text","text":"Looking at the repository now.","annotations":[]}]}],"usage":{"input_tokens":1500,"input_tokens_details":{"cached_tokens":1024},"output_tokens":40,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":1540}}}
+

@@ -1,0 +1,41 @@
+{
+  "name": "@ever-one/programs",
+  "version": "0.1.0",
+  "description": "Durable programs in the console (spec 023): the live program timeline any kind page shows, and cancel through the same action as every other surface.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./src/index.tsx",
+      "default": "./src/index.tsx"
+    }
+  },
+  "files": [
+    "src",
+    "dist/NOTICE",
+    "dist/CREDITS.md"
+  ],
+  "publishConfig": {
+    "access": "restricted"
+  },
+  "scripts": {
+    "prepack": "node ../../../tools/pack-notices.mjs",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@ever-one/plugin-sdk": "workspace:*",
+    "@ever-one/ui": "workspace:*"
+  },
+  "peerDependencies": {
+    "solid-js": "^1.9.0"
+  },
+  "devDependencies": {
+    "@solidjs/testing-library": "^0.8.10",
+    "happy-dom": "^21.0.4",
+    "solid-js": "^1.9.21",
+    "typescript": "5.9.3",
+    "vite-plugin-solid": "^2.11.17",
+    "vitest": "^4.1.12"
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "id": "bad-route",
+  "name": "Bad route",
+  "description": "A known-bad manifest: a route to a process that does not exist.",
+  "repo": "ever-co/bad",
+  "license": "Apache-2.0",
+  "modes": ["global"],
+  "images": { "server": "ghcr.io/ever-co/bad-server" },
+  "processes": [
+    {
+      "name": "server",
+      "image": "server",
+      "ports": [{ "name": "http", "port": 8080 }],
+      "replicas": { "dev": 1, "stage": 1, "prod": 1 },
+      "resources": {
+        "requests": { "cpu": "50m", "memory": "64Mi" },
+        "limits": { "cpu": "500m", "memory": "256Mi" }
+      }
+    }
+  ],
+  "health": { "liveness": "/healthz", "readiness": "/readyz" },
+  "routes": [
+    {
+      "name": "web",
+      "host": { "dev": "bad-dev.ever.co" },
+      "process": "api",
+      "port": "http",
+      "path": "/"
+    }
+  ],
+  "catalog": { "title": "Bad", "tagline": "Known bad.", "icon": "x", "category": "test" }
+}

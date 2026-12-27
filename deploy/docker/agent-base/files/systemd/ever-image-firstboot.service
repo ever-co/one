@@ -1,0 +1,13 @@
+# First boot of a machine from this image: removes the cloud image's default user the Proxmox build logged
+# in as (locked since the build). Root oneshot, once.
+[Unit]
+Description=ever-agent-base first boot
+ConditionPathExists=!/var/lib/ever-agent-base/firstboot.done
+After=local-fs.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/ever-image-firstboot
+
+[Install]
+WantedBy=multi-user.target

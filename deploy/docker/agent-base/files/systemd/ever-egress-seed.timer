@@ -1,0 +1,10 @@
+# Refreshes the allow sets every 10 minutes (the set elements time out after 1 hour).
+[Unit]
+Description=Ever agent egress: refresh the allow sets
+
+[Timer]
+OnBootSec=30s
+OnUnitActiveSec=10min
+
+[Install]
+WantedBy=timers.target

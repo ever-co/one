@@ -1,0 +1,65 @@
+{
+  "flow_input": {
+    "repository": "github.com:acme/shop",
+    "ref": "main",
+    "project": "shop",
+    "build": {
+      "build": "npm run build",
+      "start": "npm start"
+    },
+    "variables": {
+      "DATABASE_URL": "given",
+      "NEXT_PUBLIC_SITE": "given"
+    },
+    "domain": "generated"
+  },
+  "findings": [
+    {
+      "code": "framework.detected_again",
+      "level": "info",
+      "subject": "nextjs",
+      "fix": "One detects the framework again from the repository; the deploy plan shows both."
+    },
+    {
+      "code": "build.detected_again",
+      "level": "info",
+      "subject": "output_dir",
+      "fix": "One detects the output directory again from the repository; the platform's was `.next`."
+    },
+    {
+      "code": "build.detected_again",
+      "level": "info",
+      "subject": "runtime",
+      "fix": "One detects the runtime again from the repository; the platform's was `node 22`."
+    },
+    {
+      "code": "variable.value_needed",
+      "level": "warning",
+      "subject": "DATABASE_URL",
+      "fix": "Give it a value when you import, or tick \"Copy values\"."
+    },
+    {
+      "code": "domain.move",
+      "level": "info",
+      "subject": "shop.example.test",
+      "fix": "Point the domain's records at One when you are ready; One never moves a domain by itself."
+    }
+  ],
+  "unmapped": [
+    {
+      "feature": "scheduled_functions",
+      "detail": "No equivalent in One; see docs/platform/connected-accounts.md."
+    }
+  ],
+  "variables": [
+    {
+      "name": "DATABASE_URL",
+      "secret_like": true
+    },
+    {
+      "name": "NEXT_PUBLIC_SITE",
+      "secret_like": false,
+      "default": "https://shop.example.test"
+    }
+  ]
+}

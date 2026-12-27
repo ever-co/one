@@ -1,0 +1,44 @@
+{
+  "apiVersion": "networking.k8s.io/v1",
+  "kind": "Ingress",
+  "metadata": {
+    "annotations": {
+      "nginx.ingress.kubernetes.io/proxy-buffering": "off",
+      "nginx.ingress.kubernetes.io/proxy-http-version": "1.1",
+      "nginx.ingress.kubernetes.io/proxy-read-timeout": "3600",
+      "nginx.ingress.kubernetes.io/proxy-send-timeout": "3600",
+      "nginx.ingress.kubernetes.io/ssl-redirect": "false"
+    },
+    "labels": {
+      "app.kubernetes.io/component": "server",
+      "app.kubernetes.io/name": "acme-shop-server",
+      "app.kubernetes.io/part-of": "acme-shop"
+    },
+    "name": "acme-shop-live",
+    "namespace": "acme-shop-prod"
+  },
+  "spec": {
+    "ingressClassName": "nginx",
+    "rules": [
+      {
+        "host": "shop.example.com",
+        "http": {
+          "paths": [
+            {
+              "backend": {
+                "service": {
+                  "name": "acme-shop-server",
+                  "port": {
+                    "number": 8080
+                  }
+                }
+              },
+              "path": "/v1/live",
+              "pathType": "Prefix"
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

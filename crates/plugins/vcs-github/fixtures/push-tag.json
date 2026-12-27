@@ -1,0 +1,30 @@
+{
+  "ref": "refs/tags/v1.2.0",
+  "before": "0000000000000000000000000000000000000000",
+  "after": "0d1a26e67d8f5eaf1f6ba5c57fc3c7d91ac0fd1c",
+  "created": true,
+  "deleted": false,
+  "base_ref": "refs/heads/main",
+  "repository": {
+    "id": 1296269,
+    "name": "shop",
+    "full_name": "acme/shop",
+    "private": true,
+    "owner": {
+      "login": "acme",
+      "id": 9919
+    },
+    "default_branch": "main"
+  },
+  "installation": {
+    "id": 42
+  },
+  "commits": [],
+  "head_commit": {
+    "id": "0d1a26e67d8f5eaf1f6ba5c57fc3c7d91ac0fd1c",
+    "message": "release 1.2.0",
+    "added": [],
+    "removed": [],
+    "modified": []
+  }
+}

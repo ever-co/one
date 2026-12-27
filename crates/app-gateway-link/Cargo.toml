@@ -1,0 +1,31 @@
+[package]
+name = "ever-one-app-gateway-link"
+description = "One's side of the link to its app gateways (spec 088 / H67, plan section 3): every request proven by the gateway's control key, the held question for a policy, the parts and the reports, handed to the contract's slot."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ever-one-app-gateway-api = { workspace = true }
+ever-one-app-gateway-core = { workspace = true }
+ever-one-core = { workspace = true }
+ever-one-crypto = { workspace = true }
+axum = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true, features = ["time"] }
+tracing = { workspace = true }
+url = { workspace = true }
+
+[dev-dependencies]
+async-trait = { workspace = true }
+futures-util = { workspace = true }
+tokio = { workspace = true, features = ["macros", "rt"] }
+tower = { workspace = true, features = ["util"] }
+tracing-subscriber = { workspace = true }

@@ -1,0 +1,119 @@
+{
+  "digest": {
+    "body": {
+      "link_preview_options": {
+        "is_disabled": true
+      },
+      "parse_mode": "HTML",
+      "text": "<b>5 notifications from Ever One</b>\n<b>info</b> <a href=\"https://app.example.test/projects/shop/deployments/dpl_1\">Deployment of web started</a>\n<b>success</b> <a href=\"https://app.example.test/projects/shop/deployments/dpl_1\">web is live</a>\n<b>warning</b> <a href=\"https://app.example.test/projects/shop/deployments/dpl_1\">CPU above 90 % on web</a>\n<b>critical</b> <a href=\"https://app.example.test/projects/shop/deployments/dpl_1\">Deployment of web failed</a>\n<b>success</b> <a href=\"https://app.example.test/projects/shop/deployments/dpl_1\">CPU back to normal on web</a>"
+    },
+    "text": "5 notifications from Ever One\n[info] Deployment of web started\n[success] web is live\n[warning] CPU above 90 % on web\n[critical] Deployment of web failed\n[success] CPU back to normal on web"
+  },
+  "notices": [
+    {
+      "body": {
+        "category": "deployments",
+        "link_preview_options": {
+          "is_disabled": true
+        },
+        "parse_mode": "HTML",
+        "reply_markup": {
+          "inline_keyboard": [
+            [
+              {
+                "text": "View in Ever One",
+                "url": "https://app.example.test/projects/shop/deployments/dpl_1"
+              }
+            ]
+          ]
+        },
+        "text": "<b>Deployment of web started</b>\n<i>info · deployments</i>\nThe health check of web failed three times in a row.\n<b>Project:</b> shop\n<b>Environment:</b> production\n<i>Ever One · deployments · 2026-11-23 10:00 UTC</i>"
+      },
+      "text": "Deployment of web started\nThe health check of web failed three times in a row.\nProject: shop\nEnvironment: production\nView in Ever One: https://app.example.test/projects/shop/deployments/dpl_1"
+    },
+    {
+      "body": {
+        "category": "deployments",
+        "link_preview_options": {
+          "is_disabled": true
+        },
+        "parse_mode": "HTML",
+        "reply_markup": {
+          "inline_keyboard": [
+            [
+              {
+                "text": "View in Ever One",
+                "url": "https://app.example.test/projects/shop/deployments/dpl_1"
+              }
+            ]
+          ]
+        },
+        "text": "<b>web is live</b>\n<i>success · deployments</i>\nThe health check of web failed three times in a row.\n<b>Project:</b> shop\n<b>Environment:</b> production\n<i>Ever One · deployments · 2026-11-23 10:00 UTC</i>"
+      },
+      "text": "web is live\nThe health check of web failed three times in a row.\nProject: shop\nEnvironment: production\nView in Ever One: https://app.example.test/projects/shop/deployments/dpl_1"
+    },
+    {
+      "body": {
+        "category": "alerts",
+        "link_preview_options": {
+          "is_disabled": true
+        },
+        "parse_mode": "HTML",
+        "reply_markup": {
+          "inline_keyboard": [
+            [
+              {
+                "text": "View in Ever One",
+                "url": "https://app.example.test/projects/shop/deployments/dpl_1"
+              }
+            ]
+          ]
+        },
+        "text": "<b>CPU above 90 % on web</b>\n<i>warning · alerts</i>\nThe health check of web failed three times in a row.\n<b>Project:</b> shop\n<b>Environment:</b> production\n<i>Ever One · alerts · 2026-11-23 10:00 UTC</i>"
+      },
+      "text": "CPU above 90 % on web\nThe health check of web failed three times in a row.\nProject: shop\nEnvironment: production\nView in Ever One: https://app.example.test/projects/shop/deployments/dpl_1"
+    },
+    {
+      "body": {
+        "category": "deployments",
+        "link_preview_options": {
+          "is_disabled": true
+        },
+        "parse_mode": "HTML",
+        "reply_markup": {
+          "inline_keyboard": [
+            [
+              {
+                "text": "View in Ever One",
+                "url": "https://app.example.test/projects/shop/deployments/dpl_1"
+              }
+            ]
+          ]
+        },
+        "text": "<b>Deployment of web failed</b>\n<i>critical · deployments</i>\nThe health check of web failed three times in a row.\n<b>Project:</b> shop\n<b>Environment:</b> production\n<i>Ever One · deployments · 2026-11-23 10:00 UTC</i>"
+      },
+      "text": "Deployment of web failed\nThe health check of web failed three times in a row.\nProject: shop\nEnvironment: production\nView in Ever One: https://app.example.test/projects/shop/deployments/dpl_1"
+    },
+    {
+      "body": {
+        "category": "alerts",
+        "link_preview_options": {
+          "is_disabled": true
+        },
+        "parse_mode": "HTML",
+        "reply_markup": {
+          "inline_keyboard": [
+            [
+              {
+                "text": "View in Ever One",
+                "url": "https://app.example.test/projects/shop/deployments/dpl_1"
+              }
+            ]
+          ]
+        },
+        "text": "<b>CPU back to normal on web</b>\n<i>success · alerts</i>\nThe health check of web failed three times in a row.\n<b>Project:</b> shop\n<b>Environment:</b> production\n<i>Ever One · alerts · 2026-11-23 10:00 UTC</i>"
+      },
+      "text": "CPU back to normal on web\nThe health check of web failed three times in a row.\nProject: shop\nEnvironment: production\nView in Ever One: https://app.example.test/projects/shop/deployments/dpl_1"
+    }
+  ]
+}

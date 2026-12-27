@@ -1,0 +1,17 @@
+{
+  "sec_admins": ["sec-admin-1@example.invalid", "sec-admin-2@example.invalid"],
+  "ever_ops_admins": ["ever-ops-admin@example.invalid"],
+  "tenants": [
+    {
+      "short10": "q2v6t4m1n0",
+      "direct_ssh": true,
+      "operators": ["operator-1@example.invalid"],
+      "note": "example tenant with direct SSH: placeholder short10 and operators"
+    },
+    {
+      "short10": "a8k3z7w2p1",
+      "direct_ssh": false,
+      "note": "example third-party tenant: operators reach machines only through Ever Ops' session broker (direct_ssh false, the default)"
+    }
+  ]
+}

@@ -1,0 +1,154 @@
+{
+  "builder": null,
+  "evidence": [],
+  "findings": [
+    {
+      "check": "detect",
+      "code": "detect.several_roots",
+      "fix": "Several directories can be deployed: pick one.",
+      "level": "blocker",
+      "next": "pick_root",
+      "subject": "repository"
+    }
+  ],
+  "framework": null,
+  "kind": null,
+  "monorepo": true,
+  "next_actions": [
+    "pick_root"
+  ],
+  "plan": {},
+  "port": null,
+  "preset": {},
+  "read": {
+    "bytes": 2379,
+    "files": 20,
+    "ms": 0,
+    "truncated": false
+  },
+  "root": null,
+  "roots": [
+    {
+      "framework": "express",
+      "language": "node",
+      "path": "packages/pkg-01",
+      "runnable": true
+    },
+    {
+      "framework": "express",
+      "language": "node",
+      "path": "packages/pkg-02",
+      "runnable": true
+    },
+    {
+      "framework": "express",
+      "language": "node",
+      "path": "packages/pkg-03",
+      "runnable": true
+    },
+    {
+      "framework": "express",
+      "language": "node",
+      "path": "packages/pkg-04",
+      "runnable": true
+    },
+    {
+      "framework": "express",
+      "language": "node",
+      "path": "packages/pkg-05",
+      "runnable": true
+    },
+    {
+      "framework": "express",
+      "language": "node",
+      "path": "packages/pkg-06",
+      "runnable": true
+    },
+    {
+      "framework": "express",
+      "language": "node",
+      "path": "packages/pkg-07",
+      "runnable": true
+    },
+    {
+      "framework": "express",
+      "language": "node",
+      "path": "packages/pkg-08",
+      "runnable": true
+    },
+    {
+      "framework": "express",
+      "language": "node",
+      "path": "packages/pkg-09",
+      "runnable": true
+    },
+    {
+      "framework": "express",
+      "language": "node",
+      "path": "packages/pkg-10",
+      "runnable": true
+    },
+    {
+      "framework": "express",
+      "language": "node",
+      "path": "packages/pkg-11",
+      "runnable": true
+    },
+    {
+      "framework": "express",
+      "language": "node",
+      "path": "packages/pkg-12",
+      "runnable": true
+    },
+    {
+      "framework": "express",
+      "language": "node",
+      "path": "packages/pkg-13",
+      "runnable": true
+    },
+    {
+      "framework": "express",
+      "language": "node",
+      "path": "packages/pkg-14",
+      "runnable": true
+    },
+    {
+      "framework": "express",
+      "language": "node",
+      "path": "packages/pkg-15",
+      "runnable": true
+    },
+    {
+      "framework": "express",
+      "language": "node",
+      "path": "packages/pkg-16",
+      "runnable": true
+    },
+    {
+      "framework": "express",
+      "language": "node",
+      "path": "packages/pkg-17",
+      "runnable": true
+    },
+    {
+      "framework": "express",
+      "language": "node",
+      "path": "packages/pkg-18",
+      "runnable": true
+    },
+    {
+      "framework": "express",
+      "language": "node",
+      "path": "packages/pkg-19",
+      "runnable": true
+    },
+    {
+      "language": "node",
+      "path": "",
+      "runnable": false
+    }
+  ],
+  "roots_truncated": true,
+  "variables": [],
+  "wants": []
+}

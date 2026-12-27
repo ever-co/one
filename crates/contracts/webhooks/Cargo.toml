@@ -1,0 +1,18 @@
+[package]
+name = "ever-one-webhooks-api"
+description = "The outgoing-webhook sender slot (first-party delivery by default; Svix optional)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ever-one-core = { workspace = true }
+async-trait = { workspace = true }
+serde_json = { workspace = true }

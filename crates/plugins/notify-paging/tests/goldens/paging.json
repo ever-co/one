@@ -1,0 +1,158 @@
+{
+  "digest": {
+    "body": {
+      "client": "Ever One",
+      "client_url": "https://app.example.test",
+      "dedup_key": "digest:ws_1:deployment.started",
+      "event_action": "trigger",
+      "payload": {
+        "custom_details": {
+          "notices": [
+            "Deployment of web started",
+            "web is live",
+            "CPU above 90 % on web",
+            "Deployment of web failed",
+            "CPU back to normal on web"
+          ]
+        },
+        "severity": "critical",
+        "source": "Ever One",
+        "summary": "5 notifications from Ever One"
+      }
+    },
+    "text": "5 notifications from Ever One\nDeployment of web started\nweb is live\nCPU above 90 % on web\nDeployment of web failed\nCPU back to normal on web"
+  },
+  "notices": [
+    {
+      "body": {
+        "client": "Ever One",
+        "client_url": "https://app.example.test",
+        "dedup_key": "ws_1:deployment.started:res_1",
+        "event_action": "trigger",
+        "links": [
+          {
+            "href": "https://app.example.test/projects/shop/deployments/dpl_1",
+            "text": "View in Ever One"
+          }
+        ],
+        "payload": {
+          "class": "deployment.started",
+          "component": "env_1",
+          "custom_details": {
+            "Environment": "production",
+            "Project": "shop",
+            "category": "deployments",
+            "event": "deployment.started",
+            "summary": "The health check of web failed three times in a row."
+          },
+          "group": "prj_1",
+          "severity": "info",
+          "source": "res_1",
+          "summary": "Deployment of web started",
+          "timestamp": "2026-11-23T10:00:00Z"
+        }
+      },
+      "text": "Deployment of web started\nThe health check of web failed three times in a row.\nProject: shop\nEnvironment: production\nView in Ever One: https://app.example.test/projects/shop/deployments/dpl_1"
+    },
+    {
+      "body": {
+        "client": "Ever One",
+        "client_url": "https://app.example.test",
+        "dedup_key": "ws_1:deployment.succeeded:res_1",
+        "event_action": "trigger",
+        "links": [
+          {
+            "href": "https://app.example.test/projects/shop/deployments/dpl_1",
+            "text": "View in Ever One"
+          }
+        ],
+        "payload": {
+          "class": "deployment.succeeded",
+          "component": "env_1",
+          "custom_details": {
+            "Environment": "production",
+            "Project": "shop",
+            "category": "deployments",
+            "event": "deployment.succeeded",
+            "summary": "The health check of web failed three times in a row."
+          },
+          "group": "prj_1",
+          "severity": "info",
+          "source": "res_1",
+          "summary": "web is live",
+          "timestamp": "2026-11-23T10:00:00Z"
+        }
+      },
+      "text": "web is live\nThe health check of web failed three times in a row.\nProject: shop\nEnvironment: production\nView in Ever One: https://app.example.test/projects/shop/deployments/dpl_1"
+    },
+    {
+      "body": {
+        "client": "Ever One",
+        "client_url": "https://app.example.test",
+        "dedup_key": "ws_1:alert.firing:res_1",
+        "event_action": "trigger",
+        "links": [
+          {
+            "href": "https://app.example.test/projects/shop/deployments/dpl_1",
+            "text": "View in Ever One"
+          }
+        ],
+        "payload": {
+          "class": "alert.firing",
+          "component": "env_1",
+          "custom_details": {
+            "Environment": "production",
+            "Project": "shop",
+            "category": "alerts",
+            "event": "alert.firing",
+            "summary": "The health check of web failed three times in a row."
+          },
+          "group": "prj_1",
+          "severity": "warning",
+          "source": "res_1",
+          "summary": "CPU above 90 % on web",
+          "timestamp": "2026-11-23T10:00:00Z"
+        }
+      },
+      "text": "CPU above 90 % on web\nThe health check of web failed three times in a row.\nProject: shop\nEnvironment: production\nView in Ever One: https://app.example.test/projects/shop/deployments/dpl_1"
+    },
+    {
+      "body": {
+        "client": "Ever One",
+        "client_url": "https://app.example.test",
+        "dedup_key": "ws_1:deployment.failed:res_1",
+        "event_action": "trigger",
+        "links": [
+          {
+            "href": "https://app.example.test/projects/shop/deployments/dpl_1",
+            "text": "View in Ever One"
+          }
+        ],
+        "payload": {
+          "class": "deployment.failed",
+          "component": "env_1",
+          "custom_details": {
+            "Environment": "production",
+            "Project": "shop",
+            "category": "deployments",
+            "event": "deployment.failed",
+            "summary": "The health check of web failed three times in a row."
+          },
+          "group": "prj_1",
+          "severity": "critical",
+          "source": "res_1",
+          "summary": "Deployment of web failed",
+          "timestamp": "2026-11-23T10:00:00Z"
+        }
+      },
+      "text": "Deployment of web failed\nThe health check of web failed three times in a row.\nProject: shop\nEnvironment: production\nView in Ever One: https://app.example.test/projects/shop/deployments/dpl_1"
+    },
+    {
+      "body": {
+        "dedup_key": "ws_1:alert.resolved:res_1",
+        "event_action": "resolve"
+      },
+      "text": "CPU back to normal on web\nThe health check of web failed three times in a row.\nProject: shop\nEnvironment: production\nView in Ever One: https://app.example.test/projects/shop/deployments/dpl_1"
+    }
+  ]
+}

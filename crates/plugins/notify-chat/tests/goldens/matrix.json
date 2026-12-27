@@ -1,0 +1,64 @@
+{
+  "digest": {
+    "body": {
+      "body": "5 notifications from Ever One\n[info] Deployment of web started\n[success] web is live\n[warning] CPU above 90 % on web\n[critical] Deployment of web failed\n[success] CPU back to normal on web",
+      "format": "org.matrix.custom.html",
+      "formatted_body": "<p><strong>5 notifications from Ever One</strong></p><ul><li><strong>info</strong> <a href=\"https://app.example.test/projects/shop/deployments/dpl_1\">Deployment of web started</a></li><li><strong>success</strong> <a href=\"https://app.example.test/projects/shop/deployments/dpl_1\">web is live</a></li><li><strong>warning</strong> <a href=\"https://app.example.test/projects/shop/deployments/dpl_1\">CPU above 90 % on web</a></li><li><strong>critical</strong> <a href=\"https://app.example.test/projects/shop/deployments/dpl_1\">Deployment of web failed</a></li><li><strong>success</strong> <a href=\"https://app.example.test/projects/shop/deployments/dpl_1\">CPU back to normal on web</a></li></ul>",
+      "m.mentions": {},
+      "msgtype": "m.notice"
+    },
+    "text": "5 notifications from Ever One\n[info] Deployment of web started\n[success] web is live\n[warning] CPU above 90 % on web\n[critical] Deployment of web failed\n[success] CPU back to normal on web"
+  },
+  "notices": [
+    {
+      "body": {
+        "body": "Deployment of web started\nThe health check of web failed three times in a row.\nProject: shop\nEnvironment: production\nView in Ever One: https://app.example.test/projects/shop/deployments/dpl_1",
+        "format": "org.matrix.custom.html",
+        "formatted_body": "<p><font data-mx-color=\"#2e90fa\">●</font> <strong>Deployment of web started</strong></p><p>The health check of web failed three times in a row.</p><ul><li><strong>Project:</strong> shop</li><li><strong>Environment:</strong> production</li></ul><p><a href=\"https://app.example.test/projects/shop/deployments/dpl_1\">View in Ever One</a></p><p><sub>Ever One · deployments · 2026-11-23 10:00 UTC</sub></p>",
+        "m.mentions": {},
+        "msgtype": "m.notice"
+      },
+      "text": "Deployment of web started\nThe health check of web failed three times in a row.\nProject: shop\nEnvironment: production\nView in Ever One: https://app.example.test/projects/shop/deployments/dpl_1"
+    },
+    {
+      "body": {
+        "body": "web is live\nThe health check of web failed three times in a row.\nProject: shop\nEnvironment: production\nView in Ever One: https://app.example.test/projects/shop/deployments/dpl_1",
+        "format": "org.matrix.custom.html",
+        "formatted_body": "<p><font data-mx-color=\"#12b76a\">●</font> <strong>web is live</strong></p><p>The health check of web failed three times in a row.</p><ul><li><strong>Project:</strong> shop</li><li><strong>Environment:</strong> production</li></ul><p><a href=\"https://app.example.test/projects/shop/deployments/dpl_1\">View in Ever One</a></p><p><sub>Ever One · deployments · 2026-11-23 10:00 UTC</sub></p>",
+        "m.mentions": {},
+        "msgtype": "m.notice"
+      },
+      "text": "web is live\nThe health check of web failed three times in a row.\nProject: shop\nEnvironment: production\nView in Ever One: https://app.example.test/projects/shop/deployments/dpl_1"
+    },
+    {
+      "body": {
+        "body": "CPU above 90 % on web\nThe health check of web failed three times in a row.\nProject: shop\nEnvironment: production\nView in Ever One: https://app.example.test/projects/shop/deployments/dpl_1",
+        "format": "org.matrix.custom.html",
+        "formatted_body": "<p><font data-mx-color=\"#f79009\">●</font> <strong>CPU above 90 % on web</strong></p><p>The health check of web failed three times in a row.</p><ul><li><strong>Project:</strong> shop</li><li><strong>Environment:</strong> production</li></ul><p><a href=\"https://app.example.test/projects/shop/deployments/dpl_1\">View in Ever One</a></p><p><sub>Ever One · alerts · 2026-11-23 10:00 UTC</sub></p>",
+        "m.mentions": {},
+        "msgtype": "m.notice"
+      },
+      "text": "CPU above 90 % on web\nThe health check of web failed three times in a row.\nProject: shop\nEnvironment: production\nView in Ever One: https://app.example.test/projects/shop/deployments/dpl_1"
+    },
+    {
+      "body": {
+        "body": "Deployment of web failed\nThe health check of web failed three times in a row.\nProject: shop\nEnvironment: production\nView in Ever One: https://app.example.test/projects/shop/deployments/dpl_1",
+        "format": "org.matrix.custom.html",
+        "formatted_body": "<p><font data-mx-color=\"#d92d20\">●</font> <strong>Deployment of web failed</strong></p><p>The health check of web failed three times in a row.</p><ul><li><strong>Project:</strong> shop</li><li><strong>Environment:</strong> production</li></ul><p><a href=\"https://app.example.test/projects/shop/deployments/dpl_1\">View in Ever One</a></p><p><sub>Ever One · deployments · 2026-11-23 10:00 UTC</sub></p>",
+        "m.mentions": {},
+        "msgtype": "m.notice"
+      },
+      "text": "Deployment of web failed\nThe health check of web failed three times in a row.\nProject: shop\nEnvironment: production\nView in Ever One: https://app.example.test/projects/shop/deployments/dpl_1"
+    },
+    {
+      "body": {
+        "body": "CPU back to normal on web\nThe health check of web failed three times in a row.\nProject: shop\nEnvironment: production\nView in Ever One: https://app.example.test/projects/shop/deployments/dpl_1",
+        "format": "org.matrix.custom.html",
+        "formatted_body": "<p><font data-mx-color=\"#12b76a\">●</font> <strong>CPU back to normal on web</strong></p><p>The health check of web failed three times in a row.</p><ul><li><strong>Project:</strong> shop</li><li><strong>Environment:</strong> production</li></ul><p><a href=\"https://app.example.test/projects/shop/deployments/dpl_1\">View in Ever One</a></p><p><sub>Ever One · alerts · 2026-11-23 10:00 UTC</sub></p>",
+        "m.mentions": {},
+        "msgtype": "m.notice"
+      },
+      "text": "CPU back to normal on web\nThe health check of web failed three times in a row.\nProject: shop\nEnvironment: production\nView in Ever One: https://app.example.test/projects/shop/deployments/dpl_1"
+    }
+  ]
+}

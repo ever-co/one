@@ -1,0 +1,57 @@
+{
+  "builder": null,
+  "evidence": [],
+  "findings": [
+    {
+      "check": "detect",
+      "code": "detect.several_roots",
+      "fix": "Several directories can be deployed: pick one.",
+      "level": "blocker",
+      "next": "pick_root",
+      "subject": "repository"
+    }
+  ],
+  "framework": null,
+  "kind": null,
+  "monorepo": true,
+  "next_actions": [
+    "pick_root"
+  ],
+  "plan": {},
+  "port": null,
+  "preset": {},
+  "read": {
+    "bytes": 531,
+    "files": 4,
+    "ms": 0,
+    "truncated": false
+  },
+  "root": null,
+  "roots": [
+    {
+      "framework": "express",
+      "language": "node",
+      "path": "apps/api",
+      "runnable": true
+    },
+    {
+      "framework": "nextjs",
+      "language": "node",
+      "path": "apps/web",
+      "runnable": true
+    },
+    {
+      "language": "node",
+      "path": "",
+      "runnable": false
+    },
+    {
+      "language": "node",
+      "path": "packages/ui",
+      "runnable": false
+    }
+  ],
+  "roots_truncated": false,
+  "variables": [],
+  "wants": []
+}

@@ -1,0 +1,12 @@
+// The supervisor (ever-agent) may start and stop only ever-harness@<task>.service (instance-agent spec §2.4).
+polkit.addRule(function (action, subject) {
+  if (action.id !== "org.freedesktop.systemd1.manage-units" || subject.user !== "ever-agent") {
+    return polkit.Result.NOT_HANDLED;
+  }
+  var unit = action.lookup("unit");
+  var verb = action.lookup("verb");
+  if (/^ever-harness@[a-z0-9_]+\.service$/.test(unit) && (verb === "start" || verb === "stop" || verb === "restart")) {
+    return polkit.Result.YES;
+  }
+  return polkit.Result.NO;
+});

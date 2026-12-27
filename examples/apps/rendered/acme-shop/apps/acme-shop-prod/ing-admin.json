@@ -1,0 +1,41 @@
+{
+  "apiVersion": "networking.k8s.io/v1",
+  "kind": "Ingress",
+  "metadata": {
+    "annotations": {
+      "nginx.ingress.kubernetes.io/proxy-body-size": "10m",
+      "nginx.ingress.kubernetes.io/ssl-redirect": "false"
+    },
+    "labels": {
+      "app.kubernetes.io/component": "server",
+      "app.kubernetes.io/name": "acme-shop-server",
+      "app.kubernetes.io/part-of": "acme-shop"
+    },
+    "name": "acme-shop-admin",
+    "namespace": "acme-shop-prod"
+  },
+  "spec": {
+    "ingressClassName": "nginx",
+    "rules": [
+      {
+        "host": "shop-admin.example.com",
+        "http": {
+          "paths": [
+            {
+              "backend": {
+                "service": {
+                  "name": "acme-shop-server",
+                  "port": {
+                    "number": 8081
+                  }
+                }
+              },
+              "path": "/",
+              "pathType": "Prefix"
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

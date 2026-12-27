@@ -1,0 +1,31 @@
+node_modules/
+dist/
+.cache/
+.turbo/
+*.tsbuildinfo
+*.log
+.DS_Store
+.env
+.env.*
+!.env.example
+
+# build outputs
+.output/
+ever.output/
+.docusaurus/
+
+# graphify knowledge-graph output (rebuildable; regenerate with /graphify)
+graphify-out/
+
+# Rust build output
+/target
+target-*/
+# …but not the `node` workload target plugin.
+!crates/plugins/target-node/
+# Agent worktrees (Claude Code's isolation tool hard-codes this path)
+.claude/worktrees/
+
+# Development CA keys (`ever-one platform dev-ca`), provision ledgers and minted enrollment tokens
+.platform-dev-ca/
+provision-ledger*.csv
+*.token

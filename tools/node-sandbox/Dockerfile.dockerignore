@@ -1,0 +1,6 @@
+# Only what the agent's build reads goes to the builder (BuildKit reads this file for this Dockerfile).
+*
+!Cargo.toml
+!Cargo.lock
+!crates
+crates/**/target

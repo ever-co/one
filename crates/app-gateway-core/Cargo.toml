@@ -1,0 +1,24 @@
+[package]
+name = "ever-one-app-gateway-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+description = "Every decision of the app gateway (spec 088): a state machine without clock, random source, async or socket, the same in the server form and in the worker form."
+
+[dependencies]
+base64 = { workspace = true }
+ever-app-policy = { workspace = true }
+ever-app-route = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+
+# The example `traces` is also built for WebAssembly, where the signing library does not build.
+[target.'cfg(not(target_family = "wasm"))'.dev-dependencies]
+ever-one-crypto = { workspace = true }
+
+[lints]
+workspace = true

@@ -1,0 +1,533 @@
+name: ci
+
+# The PR gate for the platform: Rust (fmt, clippy, tier check, deny, tests against real Postgres)
+# and TypeScript (biome, typecheck, tests, build). The docs site has its own workflow.
+on:
+  pull_request:
+    branches: [develop, stage, main]
+  push:
+    branches: [develop]
+  schedule:
+    # Nightly: the e2e suite under per-plugin database roles (spec 010, `e2e-roles` below).
+    - cron: "17 2 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+# Independent jobs, each whole by itself: a runner may give each one a machine or pod of its own, or run
+# them one after another in one place. So no job needs another, no two use the same port, and each builds
+# for one selection of packages: cargo builds the server again when the selection, and with it the
+# features of what it shares, changes.
+env:
+  CARGO_TERM_COLOR: always
+  # A runner's work directory can be small, or in memory: debug target dirs filled it (an `ld` bus
+  # error, "no space left on device"). Without debug info and incremental dirs a target dir is a fraction of the size; a
+  # panic still names its file and line.
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  CARGO_INCREMENTAL: "0"
+  # Downloads only (the toolchain, crates): a connection can be slow, and both tools give up after
+  # three tries.
+  CARGO_NET_RETRY: "10"
+  RUSTUP_MAX_RETRIES: "10"
+
+jobs:
+  lint:
+    if: github.event_name != 'schedule'
+    runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-latest' || vars.RUNNER_LINUX_X64_8 || vars.RUNNER_LINUX_X64_4 || 'ubuntu-latest' }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/rust
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26.12.1
+          # Node runs only the repository's own scripts here; there is no pnpm store to cache, and
+          # the automatic cache's post step fails the job when the path does not exist.
+          package-manager-cache: false
+      - name: fmt
+        run: cargo fmt --all -- --check
+      - name: package publication policy
+        run: node --test tools/package-policy.test.mjs
+      - name: crate tiers
+        run: node tools/check-crate-tiers.mjs && node tools/check-crate-tiers.mjs --self-test
+      - name: the list of this file's jobs is up to date
+        run: node tools/check-ci-jobs.mjs && node tools/check-ci-jobs.mjs --self-test
+      - name: the server tests' runner can fail
+        run: node tools/server-tests.mjs --self-test
+      - name: clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: deny
+        # The released program itself, not its action: that one builds an image and then downloads a
+        # second Rust toolchain into it on every run, one more download that can fail.
+        env:
+          VERSION: 0.22.3
+          SHA256: f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c
+        run: |
+          name="cargo-deny-$VERSION-x86_64-unknown-linux-musl"
+          curl -fsSL --retry 6 --retry-all-errors --connect-timeout 20 -o "$RUNNER_TEMP/$name.tar.gz" \
+            "https://github.com/EmbarkStudios/cargo-deny/releases/download/$VERSION/$name.tar.gz"
+          echo "$SHA256  $RUNNER_TEMP/$name.tar.gz" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/$name.tar.gz" -C "$RUNNER_TEMP"
+          "$RUNNER_TEMP/$name/cargo-deny" --log-level warn --manifest-path ./Cargo.toml --all-features \
+            check licenses bans sources advisories
+
+  # The server as its other features build it; `lint` and the tests use the defaults.
+  server-features:
+    if: github.event_name != 'schedule'
+    runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-latest' || vars.RUNNER_LINUX_X64_8 || vars.RUNNER_LINUX_X64_4 || 'ubuntu-latest' }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/rust
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+      - name: zero-byte plugin check (build with every default plugin feature off)
+        run: cargo check -p ever-one-server --no-default-features
+      - name: optional OTLP exporter builds (spec 007)
+        run: cargo clippy -p ever-one-server --features otlp -- -D warnings
+      - name: the live tier builds (R144; its tests run in live.yml, never here)
+        run: cargo clippy -p ever-one-server --all-targets --features live -- -D warnings
+
+  # Plugins run here. The other workspace crates, including the gateway server,
+  # run in unit-core. The platform server has its own e2e job.
+  unit-plugins:
+    if: github.event_name != 'schedule'
+    runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-latest' || vars.RUNNER_LINUX_X64_8 || vars.RUNNER_LINUX_X64_4 || 'ubuntu-latest' }}
+    timeout-minutes: 45
+    services:
+      postgres:
+        # By digest, the same in every job and in tools/server-tests.mjs: every job runs
+        # the same image, and a rebuild of the tag upstream neither changes a run nor makes a registry
+        # mirror download it again. The major, 17, is the product's own. When the tag moves,
+        # refresh every `postgres:17-alpine@sha256:` pin in
+        # .github/workflows/ and tools/server-tests.mjs (`git grep postgres:17-alpine@`) to the "Digest:"
+        # line of `docker buildx imagetools inspect postgres:17-alpine`.
+        image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+        env:
+          POSTGRES_USER: one
+          POSTGRES_PASSWORD: one
+          POSTGRES_DB: one
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U one -d one" --health-interval 5s --health-timeout 3s
+          --health-retries 20
+    env:
+      DATABASE_URL: postgres://one:one@localhost:5432/one
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/rust
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+      - name: test
+        run: cargo test -p 'ever-one-plugin-*'
+      - name: the fake builder's test switches
+        # It has tests for the switches being off without its `testing` feature (the step above) and
+        # tests for what they do with it.
+        run: cargo test -p ever-one-plugin-builder-fake --features testing
+
+  unit-core:
+    if: github.event_name != 'schedule'
+    runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-latest' || vars.RUNNER_LINUX_X64_8 || vars.RUNNER_LINUX_X64_4 || 'ubuntu-latest' }}
+    timeout-minutes: 45
+    services:
+      postgres:
+        # By digest, as in unit-plugins; refresh: `docker buildx imagetools inspect postgres:17-alpine`.
+        image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+        env:
+          POSTGRES_USER: one
+          POSTGRES_PASSWORD: one
+          POSTGRES_DB: one
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U one -d one" --health-interval 5s --health-timeout 3s
+          --health-retries 20
+    env:
+      DATABASE_URL: postgres://one:one@localhost:5432/one
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/rust
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+      - name: test
+        run: cargo test --workspace --exclude ever-one-server --exclude 'ever-one-plugin-*'
+      - name: platform contract (spec 014)
+        # The Ever One platform API's contract as its own red/green step: the checked-in OpenAPI
+        # documents and frame catalogue are current, and the one conformance suite passes against
+        # platform-fake (every case). The `e2e` job has the same step for the real service.
+        run: >-
+          cargo test -p ever-one-platform-api -p ever-one-instance-proto
+          -p ever-one-platform-conformance
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26.12.1
+          package-manager-cache: false
+      - name: the app gateway decides the same as WebAssembly (spec 088)
+        # `cargo test` has compared the native run of its scenes with the record; this does the same with
+        # the build for WebAssembly, which the worker form of the gateway is made of.
+        run: |
+          rustup target add wasm32-unknown-unknown wasm32-wasip1
+          cargo build -p ever-one-app-gateway-core --lib --target wasm32-unknown-unknown
+          cargo build -p ever-one-app-gateway-core --example traces --target wasm32-wasip1
+          node tools/check-gateway-traces.mjs --self-test
+          node tools/check-gateway-traces.mjs
+
+  # Run the ignored latency test separately from the functional tests in unit-core.
+  # A-H67-31 compares direct and proxied requests under the same load.
+  gateway-suite:
+    if: github.event_name != 'schedule'
+    runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-latest' || vars.RUNNER_LINUX_X64_8 || vars.RUNNER_LINUX_X64_4 || 'ubuntu-latest' }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/rust
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+      - name: the delay the gateway adds (A-H67-31), alone
+        run: |
+          echo "open files: soft $(ulimit -Sn), hard $(ulimit -Hn)"
+          cargo test -p ever-one-app-gateway-server --test delay -- --ignored --test-threads=1 --nocapture
+
+  # The server's tests: its unit tests and the end-to-end suite against real Postgres, as ten
+  # processes that share nothing (tools/server-tests.mjs says why), and its command line's.
+  e2e:
+    if: github.event_name != 'schedule'
+    runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-latest' || vars.RUNNER_LINUX_X64_8 || vars.RUNNER_LINUX_X64_4 || 'ubuntu-latest' }}
+    timeout-minutes: 45
+    # For the load test alone: the other steps' processes each start a PostgreSQL of their own.
+    services:
+      postgres:
+        # By digest, as in unit-plugins; refresh: `docker buildx imagetools inspect postgres:17-alpine`.
+        image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+        env:
+          POSTGRES_USER: one
+          POSTGRES_PASSWORD: one
+          POSTGRES_DB: one
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U one -d one" --health-interval 5s --health-timeout 3s
+          --health-retries 20
+    env:
+      # Read only by the hosting e2e's app (its `url_key_env`), a public test value. Never
+      # ONE_HOSTING_URL_KEY: a runner pod has a service account, so that would wake hosting in
+      # every test app, against the runner's cluster.
+      ONE_E2E_HOSTING_URL_KEY: e2e-only-hosting-url-key-not-a-secret
+      # Of each of the ten processes.
+      ONE_E2E_APPS_AT_ONCE: "3"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/rust
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+      # tools/server-tests.mjs runs on the runner's own Node: it needs nothing but Node itself, and a
+      # pinned one is one more download.
+      - name: build
+        id: build
+        run: cargo test -p ever-one-server --no-run
+      - name: platform contract on the real service (spec 014)
+        # The conformance suite against the real service (real Postgres, the mTLS listener; core
+        # tier, named skips) as its own red/green step; the next step leaves these tests out.
+        run: node tools/server-tests.mjs --shards 1 --filter e2e::platform
+      # These run when a test above failed too: one red test is no reason to learn of the next one only
+      # after it is repaired.
+      - name: test
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: node tools/server-tests.mjs --shards 10 --skip e2e::platform
+      - name: the command line's tests
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: cargo test -p ever-one-server --test '*'
+      - name: load test (spec 007, 1/20 of the reference load, same p99 budgets)
+        # Reported on every PR, not blocking: its numbers vary on shared runners (a debug build,
+        # small samples). It runs in a scratch database it creates and drops, with the server the
+        # step above built.
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        continue-on-error: true
+        env:
+          DATABASE_URL: postgres://one:one@localhost:5432/one
+          ONE_PUBLIC_URL: http://localhost:8970
+          RUST_LOG: warn
+        run: ./target/debug/ever-one loadtest --scale 0.05 --seconds 20
+
+  # Spec 010 (security §6 item 21): the whole server e2e suite with every plugin on its own
+  # database login (`ONE_DB_ROLES=isolated`), so a grant the role plan misses fails with 42501.
+  # The `e2e` job above runs the same suite in `off` plus the role proofs; this one runs on PRs
+  # that touch the database tier, the plugin contract or host, the server, a plugin or a core
+  # helper's SQL, on develop, and nightly.
+  # Spec 025 / H04 besides: a real Linux container runs `ever-node` against this pod's Docker engine
+  # and links to the e2e's One from behind the engine's NAT, no inbound port.
+  e2e-roles:
+    runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-latest' || vars.RUNNER_LINUX_X64_8 || vars.RUNNER_LINUX_X64_4 || 'ubuntu-latest' }}
+    # On a busy runner it takes about twice as long as on a quiet one.
+    timeout-minutes: 90
+    env:
+      # Read only by the hosting e2e's app (its `url_key_env`), a public test value. Never
+      # ONE_HOSTING_URL_KEY: a runner pod has a service account, so that would wake hosting in
+      # every test app, against the runner's cluster.
+      ONE_E2E_HOSTING_URL_KEY: e2e-only-hosting-url-key-not-a-secret
+      ONE_E2E_DB_ROLES: isolated
+      # Of each of the ten processes. An app builds about a hundred plugin roles and holds a pool
+      # per plugin domain, hence its servers' `--max-connections`. With six processes the suite used
+      # 5 of the runner's 12 CPUs and 7 GiB: an app mostly waits.
+      ONE_E2E_APPS_AT_ONCE: "2"
+      # The production default. One connection per plugin pool stalled every request that holds
+      # one and asks its pool for another (flows, dns-write) until its acquire timed out.
+      ONE_DB_PLUGIN_MAX_CONNECTIONS: "2"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The PR's merge commit and its base: enough to see what the PR changes.
+          fetch-depth: 2
+      - name: what changed
+        id: changed
+        run: |
+          if [ "${{ github.event_name }}" != "pull_request" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          elif git diff --name-only HEAD^1 HEAD | grep -qE '^(crates/(db|plugin-api|plugin-host|server|plugins|auth|tenancy|audit|ledger)/|Cargo\.(toml|lock)$|tools/server-tests\.mjs$|\.github/(workflows/ci\.yml$|actions/rust/))'; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+      # The same list as the job node-sandbox's.
+      - name: what changed for the node sandbox
+        id: node
+        run: |
+          if [ "${{ github.event_name }}" != "pull_request" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          elif git diff --name-only HEAD^1 HEAD | grep -qE '^(crates/(runner-agent|node|contracts/node-proto|contracts/edge|edge-caddy|plugins/compute|server|app-gateway-core|app-gateway-server|app-gateway-link|contracts/app-gateway)/|tools/(node|edge)-sandbox/|\.github/(workflows/ci\.yml$|actions/rust/))'; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: ./.github/actions/rust
+        if: steps.changed.outputs.run == 'true' || steps.node.outputs.run == 'true'
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        if: steps.changed.outputs.run == 'true' || steps.node.outputs.run == 'true'
+      - name: the server's tests, and the node sandbox's image beside them
+        id: build
+        if: steps.changed.outputs.run == 'true' || steps.node.outputs.run == 'true'
+        env:
+          NODE_SANDBOX: ${{ steps.node.outputs.run }}
+        # The image goes on building through the e2e, which doesn't wait for it: only the node
+        # sandbox's e2e needs it, and its base image can take long to pull.
+        # It runs in a session of its own, so the end of this step's terminal doesn't hang
+        # it up, and writes its exit code to image.rc.
+        run: |
+          if [ "$NODE_SANDBOX" = "true" ]; then
+            # shellcheck disable=SC2016 # expanded by the inner shell on purpose
+            setsid bash -c 'bash tools/node-sandbox/build.sh > "$1/image" 2> "$1/image.log"
+              echo "$?" > "$1/image.rc.part" && mv "$1/image.rc.part" "$1/image.rc"' \
+              node-sandbox-image "$RUNNER_TEMP" < /dev/null > /dev/null 2>&1 &
+          fi
+          cargo test --no-run -p ever-one-server --bin ever-one
+      - name: e2e with ONE_DB_ROLES=isolated
+        if: steps.changed.outputs.run == 'true'
+        run: node tools/server-tests.mjs --shards 10 --filter e2e --max-connections 300
+      # Here and not in the job node-sandbox, which would build the whole server for this minute of
+      # tests.
+      - name: the node sandbox's e2e
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.node.outputs.run == 'true' }}
+        env:
+          ONE_E2E_DB_ROLES: "off"
+        run: |
+          # The image the build step started: at most 40 more minutes.
+          for _ in $(seq 480); do
+            [ -f "$RUNNER_TEMP/image.rc" ] && break
+            sleep 5
+          done
+          rc=$(cat "$RUNNER_TEMP/image.rc" 2> /dev/null || echo "none after 40 minutes")
+          if [ "$rc" != "0" ]; then
+            echo "::error::the node sandbox's image: exit code ${rc}"
+            cat "$RUNNER_TEMP/image.log" || true
+            exit 1
+          fi
+          ONE_NODE_SANDBOX_IMAGE=$(cat "$RUNNER_TEMP/image")
+          test -n "$ONE_NODE_SANDBOX_IMAGE"
+          export ONE_NODE_SANDBOX_IMAGE
+          node tools/server-tests.mjs --shards 1 --filter e2e::sandbox --filter e2e::link
+      - name: the node agent's log
+        if: failure() && steps.node.outputs.run == 'true'
+        run: docker ps -a --filter name=ever-node- --format '{{.Names}}' | xargs -r -n1 docker logs --tail 200 || true
+
+  # Spec 025 / H04: what the node agent does on a real Linux container engine: volumes, runs and its
+  # edge. Runs when the agent, its protocol, the compute plugin or the sandbox change, on develop,
+  # nightly. The agent linked to a One is the job e2e-roles' last step.
+  node-sandbox:
+    runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-latest' || vars.RUNNER_LINUX_X64_8 || vars.RUNNER_LINUX_X64_4 || 'ubuntu-latest' }}
+    # The edge sandbox builds the agent's tests in its own toolchain container besides.
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: what changed
+        id: changed
+        run: |
+          if [ "${{ github.event_name }}" != "pull_request" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          elif git diff --name-only HEAD^1 HEAD | grep -qE '^(crates/(runner-agent|node|contracts/node-proto|contracts/edge|edge-caddy|plugins/compute|server|app-gateway-core|app-gateway-server|app-gateway-link|contracts/app-gateway)/|tools/(node|edge)-sandbox/|\.github/(workflows/ci\.yml$|actions/rust/))'; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: ./.github/actions/rust
+        if: steps.changed.outputs.run == 'true'
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        if: steps.changed.outputs.run == 'true'
+      # Two builds side by side: the image's, by the engine in a container of its own, and the tests'.
+      # One after the other they were half of this job.
+      - name: the sandbox image and the tests that use it
+        if: steps.changed.outputs.run == 'true'
+        run: |
+          bash tools/node-sandbox/build.sh > "$RUNNER_TEMP/image" 2> "$RUNNER_TEMP/image.log" & image=$!
+          cargo test --no-run -p ever-one-runner-agent --lib
+          wait "$image" || { cat "$RUNNER_TEMP/image.log"; exit 1; }
+          echo "ONE_NODE_SANDBOX_IMAGE=$(cat "$RUNNER_TEMP/image")" >> "$GITHUB_ENV"
+      # Spec 034 / H13: `image` volumes on the engine with the image just built as
+      # the volume helper — loop devices, LUKS2 (the key on the helper's standard input), an
+      # online rekey, re-encryption and grow, and IO limits.
+      - name: image volumes on the engine
+        if: steps.changed.outputs.run == 'true'
+        env:
+          EVER_ONE_IMAGE_IT: ${{ env.ONE_NODE_SANDBOX_IMAGE }}
+        run: >-
+          cargo test -p ever-one-runner-agent --lib --
+          volumes::image::tests::image_volumes_on_a_real_engine
+          volumes::image::tests::encrypted_image_volumes_on_a_real_engine
+          runs::tests::runs_on_a_real_engine --nocapture
+          --test-threads=1
+      # Spec 026 / H05 decision 5 (A-H05-18): replicas made before their processes answered on
+      # their resources' hosts join their environment's network by them with no restart; another
+      # resource's container resolves the hosts and keeps the connection it had open.
+      - name: hosts inside an environment on the engine
+        if: steps.changed.outputs.run == 'true'
+        env:
+          EVER_ONE_IMAGE_IT: ${{ env.ONE_NODE_SANDBOX_IMAGE }}
+        run: >-
+          cargo test -p ever-one-runner-agent --lib --
+          engine::docker::tests::replicas_answer_on_their_hosts_on_a_real_engine --nocapture
+      # The node's edge on a real Caddy (spec 027 / H06, tools/edge-sandbox): the conformance
+      # scenarios, HTTP-01 from a local ACME server, the admin API on its socket only, a wiped
+      # node's kept certificate, and the `platform` gate through the agent's gate socket
+      # (A-H06-14), and the node's app gateway beside Caddy (spec 088: through the inner
+      # listener, two switches under load). The checkout goes into the sandbox by copy: this engine
+      # does not see the pod's paths.
+      - name: the edge sandbox
+        if: steps.changed.outputs.run == 'true'
+        env:
+          EDGE_SANDBOX_COPY: "1"
+          EDGE_SANDBOX_GATEWAY: "1"
+        run: |
+          bash tools/edge-sandbox/up.sh ci-edge
+          bash tools/edge-sandbox/test.sh ci-edge edge::sandbox
+      - name: the edge sandbox's teardown
+        if: always() && steps.changed.outputs.run == 'true'
+        run: EDGE_SANDBOX_DROP_BUILD=1 bash tools/edge-sandbox/down.sh ci-edge || true
+      - name: the agent's log
+        if: failure() && steps.changed.outputs.run == 'true'
+        run: docker ps -a --filter name=ever-node- --format '{{.Names}}' | xargs -r -n1 docker logs --tail 200 || true
+
+  # Spec 036 / H15 (A-H15-1): the backup destination conformance on a real S3 implementation
+  # (tools/s3-sandbox: SeaweedFS, test-only). Runs when the S3 client, the backup contract, a
+  # backup provider, the S3 double or the sandbox change, on develop, nightly.
+  s3-sandbox:
+    runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-latest' || vars.RUNNER_LINUX_X64_4 || 'ubuntu-latest' }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: what changed
+        id: changed
+        run: |
+          if [ "${{ github.event_name }}" != "pull_request" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          elif git diff --name-only HEAD^1 HEAD | grep -qE '^(crates/(s3|contracts/backup|plugins/backup-[a-z0-9-]+|provisioner-mocks)/|tools/s3-sandbox/|\.github/(workflows/ci\.yml$|actions/rust/))'; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: ./.github/actions/rust
+        if: steps.changed.outputs.run == 'true'
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        if: steps.changed.outputs.run == 'true'
+      - name: the S3 sandbox
+        if: steps.changed.outputs.run == 'true'
+        run: echo "S3_SANDBOX_ENV=$(bash tools/s3-sandbox/up.sh ci-s3)" >> "$GITHUB_ENV"
+      - name: the destination conformance on it
+        if: steps.changed.outputs.run == 'true'
+        run: cargo test -p ever-one-plugin-backup-s3 --lib -- sandbox --nocapture
+      - name: the S3 sandbox's teardown
+        if: always() && steps.changed.outputs.run == 'true'
+        run: bash tools/s3-sandbox/down.sh ci-s3 || true
+
+  web:
+    if: github.event_name != 'schedule'
+    runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-latest' || vars.RUNNER_LINUX_X64_8 || vars.RUNNER_LINUX_X64_4 || 'ubuntu-latest' }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26.12.1
+          cache: pnpm
+      - name: install
+        env:
+          VERDACCIO_REGISTRY: ${{ github.event_name != 'pull_request' && vars.VERDACCIO_REGISTRY || '' }}
+        run: |
+          if [ -n "$VERDACCIO_REGISTRY" ]; then pnpm config set registry "$VERDACCIO_REGISTRY"; fi
+          pnpm install --frozen-lockfile
+      - name: npm advisories (spec 007 T14; the docs site's are listed, not gated)
+        run: node tools/npm-audit.mjs --self-test && node tools/npm-audit.mjs
+      - name: lint
+        run: pnpm exec biome check .
+      - name: status colours (spec 046; no new Badge with a computed tone)
+        run: node tools/check-status-colours.mjs
+      - name: typecheck
+        run: pnpm -r --filter "./packages/**" --filter "./apps/app" typecheck
+      - name: test
+        # Node 25+ defines a global `localStorage` (Web Storage, on by default) that is `undefined`
+        # without `--localstorage-file`, and vitest 4 keeps it instead of happy-dom's, so DOM tests
+        # that touch storage fail. vitest 5 fixes this (vitest-dev/vitest#10293); until then, run the
+        # tests with Node's own Web Storage off so happy-dom's applies.
+        #
+        # One package at a time (pnpm's default is four). Each package's vitest already starts a
+        # worker per CPU, and a test's limit is on the wall clock: four packages' workers at once
+        # on a busy runner take a short test past its 5 s.
+        #
+        # Workers too: each vitest starts one per CPU of the machine, less one, and a runner in a
+        # container may get only a few of them. Many workers then share few cores, and a short test takes
+        # seconds. 4 workers cost a normal run next to nothing and keep each one fast enough.
+        # `node --test` packages don't read this variable.
+        env:
+          NODE_OPTIONS: --no-experimental-webstorage
+          VITEST_MAX_WORKERS: "4"
+        run: >-
+          pnpm -r --workspace-concurrency=1 --filter "./packages/**" --filter "./apps/app"
+          --if-present test
+      - name: build
+        run: pnpm --filter @ever-one/app build
+      - name: size budget (gzipped KiB per chunk)
+        run: pnpm --filter @ever-one/app size

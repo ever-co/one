@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Once per machine: drop the cloud image's default user (locked since the build).
+set -euo pipefail
+if id -u ubuntu >/dev/null 2>&1; then userdel -r ubuntu 2>/dev/null || userdel ubuntu; fi
+install -d -m 0755 /var/lib/ever-agent-base
+touch /var/lib/ever-agent-base/firstboot.done

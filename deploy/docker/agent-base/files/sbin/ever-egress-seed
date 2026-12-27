@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Fills the nftables allow sets with the current addresses of the base allowlist (egress-base.txt), with a
+# 1-hour timeout. The runtime's `egress` subcommand takes this over with the signed allowlist (IA §11.2).
+set -euo pipefail
+list=/etc/ever-instance-agent/egress-base.txt
+[[ -f "${list}" ]] || exit 0
+v4=() v6=()
+while read -r name; do
+  [[ -z "${name}" || "${name}" == \#* ]] && continue
+  while read -r addr _; do
+    case "${addr}" in
+      *:*) v6+=("${addr}") ;;
+      *.*) v4+=("${addr}") ;;
+    esac
+  done < <(getent ahosts "${name}" | awk '{print $1}' | sort -u)
+done <"${list}"
+if ((${#v4[@]})); then
+  nft add element inet ever_egress allow4 "{ $(printf '%s timeout 1h, ' "${v4[@]}" | sed 's/, $//') }"
+fi
+if ((${#v6[@]})); then
+  nft add element inet ever_egress allow6 "{ $(printf '%s timeout 1h, ' "${v6[@]}" | sed 's/, $//') }"
+fi

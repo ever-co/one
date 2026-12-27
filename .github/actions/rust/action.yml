@@ -1,0 +1,35 @@
+name: Rust
+description: The toolchain of rust-toolchain.toml, with only what a job asks for.
+
+inputs:
+  components:
+    description: Besides the compiler, cargo and the standard library, for example "clippy, rustfmt".
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - name: rustup, and no toolchain of its own
+      id: file
+      shell: bash
+      # Only what a job compiles with is downloaded:
+      # - Some runners have a stand-in for `rustup` that installs the newest stable toolchain first,
+      #   and nothing here uses it. So rustup is installed before anything calls the stand-in.
+      # - The first `cargo` would add what rust-toolchain.toml lists for an editor (the standard
+      #   library's source, its documentation, rust-analyzer). RUSTUP_TOOLCHAIN names the same
+      #   version and goes before that file, so its list is not read.
+      run: |
+        if [ ! -x "$HOME/.cargo/bin/rustup" ]; then
+          installer=$(mktemp)
+          curl --proto '=https' --tlsv1.2 --retry 10 --retry-all-errors -fsSL -o "$installer" https://sh.rustup.rs
+          RUSTUP_INIT_SKIP_PATH_CHECK=yes sh "$installer" -y --no-modify-path --profile minimal --default-toolchain none
+        fi
+        channel=$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)
+        test -n "$channel"
+        echo "channel=$channel" >> "$GITHUB_OUTPUT"
+        echo "RUSTUP_TOOLCHAIN=$channel" >> "$GITHUB_ENV"
+        echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+    - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master, 2026-10
+      with:
+        toolchain: ${{ steps.file.outputs.channel }}
+        components: ${{ inputs.components }}

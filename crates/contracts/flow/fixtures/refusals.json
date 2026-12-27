@@ -1,0 +1,1501 @@
+{
+  "about": "Written by every_refusal_case_is_what_the_server_says (crates/contracts/flow/tests/refusals.rs): documents the server's reader refuses, each with how many problems it reports and the code and path of its first, and documents it reads, each with its canonical text. The console's reader is checked against it (spec 082). EVER_FLOW_BLESS=1 rewrites it.",
+  "read": [
+    {
+      "canonical": "{\"edges\":[{\"from\":\"backup\",\"to\":\"deploy\",\"when\":\"success\"}],\"name\":\"Deploy\",\"schema\":\"ever-flow/v1\",\"steps\":{\"backup\":{\"kind\":\"backup\",\"on\":{\"resource\":\"{{inputs.app}}\"},\"with\":{\"scope\":\"databases\"}},\"deploy\":{\"kind\":\"deploy\",\"retry\":{\"attempts\":2,\"backoff\":\"30s\"},\"timeout\":\"20m\"}}}",
+      "document": {
+        "edges": [
+          {
+            "from": "backup",
+            "to": "deploy",
+            "when": "success"
+          }
+        ],
+        "name": "Deploy",
+        "schema": "ever-flow/v1",
+        "steps": {
+          "backup": {
+            "kind": "backup",
+            "on": {
+              "resource": "{{inputs.app}}"
+            },
+            "with": {
+              "scope": "databases"
+            }
+          },
+          "deploy": {
+            "kind": "deploy",
+            "retry": {
+              "attempts": 2,
+              "backoff": "30s"
+            },
+            "timeout": "20m"
+          }
+        }
+      },
+      "name": "sample"
+    },
+    {
+      "canonical": "{\"edges\":[{\"from\":\"backup\",\"to\":\"deploy\",\"when\":\"success\"}],\"name\":\"Deploy\",\"schema\":\"ever-flow/v1\",\"steps\":{\"backup\":{\"kind\":\"backup\",\"on\":{\"resource\":\"{{inputs.app}}\"},\"with\":{\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk\":9007199254740992,\"low\":-9007199254740992}},\"deploy\":{\"kind\":\"deploy\",\"retry\":{\"attempts\":2,\"backoff\":\"30s\"},\"timeout\":\"20m\"}}}",
+      "document": {
+        "edges": [
+          {
+            "from": "backup",
+            "to": "deploy",
+            "when": "success"
+          }
+        ],
+        "name": "Deploy",
+        "schema": "ever-flow/v1",
+        "steps": {
+          "backup": {
+            "kind": "backup",
+            "on": {
+              "resource": "{{inputs.app}}"
+            },
+            "with": {
+              "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk": 9007199254740992,
+              "low": -9007199254740992
+            }
+          },
+          "deploy": {
+            "kind": "deploy",
+            "retry": {
+              "attempts": 2,
+              "backoff": "30s"
+            },
+            "timeout": "20m"
+          }
+        }
+      },
+      "name": "edge_values"
+    },
+    {
+      "canonical": "{\"edges\":[{\"from\":\"backup\",\"to\":\"deploy\",\"when\":\"success\"}],\"name\":\"Deploy\",\"schema\":\"ever-flow/v1\",\"steps\":{\"backup\":{\"kind\":\"backup\",\"on\":{\"resource\":\"{{inputs.app}}\"},\"with\":{\"scope\":\"data🚀\"}},\"deploy\":{\"kind\":\"deploy\",\"retry\":{\"attempts\":2,\"backoff\":\"30s\"},\"timeout\":\"20m\"}}}",
+      "document": {
+        "edges": [
+          {
+            "from": "backup",
+            "to": "deploy",
+            "when": "success"
+          }
+        ],
+        "name": "Deploy",
+        "schema": "ever-flow/v1",
+        "steps": {
+          "backup": {
+            "kind": "backup",
+            "on": {
+              "resource": "{{inputs.app}}"
+            },
+            "with": {
+              "scope": "data🚀"
+            }
+          },
+          "deploy": {
+            "kind": "deploy",
+            "retry": {
+              "attempts": 2,
+              "backoff": "30s"
+            },
+            "timeout": "20m"
+          }
+        }
+      },
+      "name": "astral_text"
+    },
+    {
+      "canonical": "{\"edges\":[{\"from\":\"backup\",\"to\":\"deploy\",\"when\":\"success\"}],\"name\":\"Deploy\",\"schema\":\"ever-flow/v1\",\"steps\":{\"backup\":{\"kind\":\"backup\",\"on\":{\"resource\":\"{{inputs.app}}\"},\"with\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}},\"deploy\":{\"kind\":\"deploy\",\"retry\":{\"attempts\":2,\"backoff\":\"30s\"},\"timeout\":\"20m\"}}}",
+      "document": {
+        "edges": [
+          {
+            "from": "backup",
+            "to": "deploy",
+            "when": "success"
+          }
+        ],
+        "name": "Deploy",
+        "schema": "ever-flow/v1",
+        "steps": {
+          "backup": {
+            "kind": "backup",
+            "on": {
+              "resource": "{{inputs.app}}"
+            },
+            "with": {
+              "n": {
+                "n": {
+                  "n": {
+                    "n": {
+                      "n": {
+                        "n": {
+                          "n": {
+                            "n": {
+                              "n": {
+                                "n": {
+                                  "n": {
+                                    "n": {
+                                      "n": {
+                                        "n": {
+                                          "n": {
+                                            "n": {
+                                              "n": {
+                                                "n": {
+                                                  "n": {
+                                                    "n": {
+                                                      "n": {
+                                                        "n": {
+                                                          "n": {
+                                                            "n": {
+                                                              "n": {
+                                                                "n": {
+                                                                  "n": {
+                                                                    "n": {
+                                                                      "n": {}
+                                                                    }
+                                                                  }
+                                                                }
+                                                              }
+                                                            }
+                                                          }
+                                                        }
+                                                      }
+                                                    }
+                                                  }
+                                                }
+                                              }
+                                            }
+                                          }
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "deploy": {
+            "kind": "deploy",
+            "retry": {
+              "attempts": 2,
+              "backoff": "30s"
+            },
+            "timeout": "20m"
+          }
+        }
+      },
+      "name": "deep_enough"
+    },
+    {
+      "canonical": "{\"edges\":[{\"from\":\"backup\",\"to\":\"deploy\",\"when\":\"success\"}],\"name\":\"Deploy\",\"schema\":\"ever-flow/v1\",\"steps\":{\"backup\":{\"kind\":\"backup\",\"on\":{\"resource\":\"{{inputs.app}}\"},\"with\":{\"scope\":\"databases\"}},\"deploy\":{\"kind\":\"deploy\",\"retry\":{\"attempts\":2,\"backoff\":\"30s\"}}}}",
+      "document": {
+        "edges": [
+          {
+            "from": "backup",
+            "to": "deploy",
+            "when": "success"
+          }
+        ],
+        "name": "Deploy",
+        "schema": "ever-flow/v1",
+        "steps": {
+          "backup": {
+            "kind": "backup",
+            "on": {
+              "resource": "{{inputs.app}}"
+            },
+            "with": {
+              "scope": "databases"
+            }
+          },
+          "deploy": {
+            "kind": "deploy",
+            "name": null,
+            "on": null,
+            "retry": {
+              "attempts": 2,
+              "backoff": "30s"
+            },
+            "timeout": null
+          }
+        }
+      },
+      "name": "null_options"
+    },
+    {
+      "canonical": "{\"name\":\"Deploy\",\"schema\":\"ever-flow/v1\",\"steps\":{\"backup\":{\"kind\":\"backup\",\"on\":{\"resource\":\"{{inputs.app}}\"},\"with\":{\"scope\":\"databases\"}},\"deploy\":{\"kind\":\"deploy\",\"retry\":{\"attempts\":2,\"backoff\":\"30s\"},\"timeout\":\"20m\"}}}",
+      "document": {
+        "description": null,
+        "edges": null,
+        "inputs": null,
+        "name": "Deploy",
+        "schema": "ever-flow/v1",
+        "settings": null,
+        "steps": {
+          "backup": {
+            "kind": "backup",
+            "on": {
+              "resource": "{{inputs.app}}"
+            },
+            "with": {
+              "scope": "databases"
+            }
+          },
+          "deploy": {
+            "kind": "deploy",
+            "retry": {
+              "attempts": 2,
+              "backoff": "30s"
+            },
+            "timeout": "20m"
+          }
+        },
+        "triggers": null
+      },
+      "name": "null_top_level_lists"
+    },
+    {
+      "canonical": "{\"name\":\"Deploy\",\"schema\":\"ever-flow/v1\",\"steps\":{}}",
+      "document": {
+        "edges": null,
+        "name": "Deploy",
+        "schema": "ever-flow/v1",
+        "steps": null
+      },
+      "name": "null_steps"
+    }
+  ],
+  "refused": [
+    {
+      "code": "schema",
+      "count": 1,
+      "document": {
+        "edges": [
+          {
+            "from": "backup",
+            "to": "deploy",
+            "when": "success"
+          }
+        ],
+        "name": "Deploy",
+        "schema": "ever-flow/v1",
+        "steps": {
+          "backup": {
+            "kind": "backup",
+            "on": {
+              "resource": "{{inputs.app}}"
+            },
+            "with": {
+              "scope": "databases"
+            }
+          },
+          "deploy": {
+            "kind": "deploy",
+            "retry": {
+              "attempts": 2.5,
+              "backoff": "30s"
+            },
+            "timeout": "20m"
+          }
+        }
+      },
+      "name": "float",
+      "path": "/steps/deploy/retry/attempts"
+    },
+    {
+      "code": "schema",
+      "count": 1,
+      "document": {
+        "edges": [
+          {
+            "from": "backup",
+            "to": "deploy",
+            "when": "success"
+          }
+        ],
+        "name": "Deploy",
+        "schema": "ever-flow/v1",
+        "steps": {
+          "backup": {
+            "kind": "backup",
+            "on": {
+              "resource": "{{inputs.app}}"
+            },
+            "with": {
+              "scope": "databases"
+            }
+          },
+          "deploy": {
+            "kind": "deploy",
+            "retry": {
+              "attempts": -0.0,
+              "backoff": "30s"
+            },
+            "timeout": "20m"
+          }
+        }
+      },
+      "name": "negative_zero",
+      "path": "/steps/deploy/retry/attempts"
+    },
+    {
+      "code": "schema",
+      "count": 1,
+      "document": {
+        "edges": [
+          {
+            "from": "backup",
+            "to": "deploy",
+            "when": "success"
+          }
+        ],
+        "name": "Deploy",
+        "schema": "ever-flow/v1",
+        "steps": {
+          "backup": {
+            "kind": "backup",
+            "on": {
+              "resource": "{{inputs.app}}"
+            },
+            "with": {
+              "scöpe": "databases"
+            }
+          },
+          "deploy": {
+            "kind": "deploy",
+            "retry": {
+              "attempts": 2,
+              "backoff": "30s"
+            },
+            "timeout": "20m"
+          }
+        }
+      },
+      "name": "non_ascii_key",
+      "path": "/steps/backup/with/scöpe"
+    },
+    {
+      "code": "schema",
+      "count": 1,
+      "document": {
+        "edges": [
+          {
+            "from": "backup",
+            "to": "deploy",
+            "when": "success"
+          }
+        ],
+        "name": "Deploy",
+        "schema": "ever-flow/v1",
+        "steps": {
+          "backup": {
+            "kind": "backup",
+            "on": {
+              "resource": "{{inputs.app}}"
+            },
+            "with": {
+              "n": 9007199254740994
+            }
+          },
+          "deploy": {
+            "kind": "deploy",
+            "retry": {
+              "attempts": 2,
+              "backoff": "30s"
+            },
+            "timeout": "20m"
+          }
+        }
+      },
+      "name": "huge_integer",
+      "path": "/steps/backup/with/n"
+    },
+    {
+      "code": "schema",
+      "count": 1,
+      "document": {
+        "edges": [
+          {
+            "from": "backup",
+            "to": "deploy",
+            "when": "success"
+          }
+        ],
+        "name": "Deploy",
+        "schema": "ever-flow/v1",
+        "steps": {
+          "backup": {
+            "kind": "backup",
+            "on": {
+              "resource": "{{inputs.app}}"
+            },
+            "with": {
+              "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk": 1
+            }
+          },
+          "deploy": {
+            "kind": "deploy",
+            "retry": {
+              "attempts": 2,
+              "backoff": "30s"
+            },
+            "timeout": "20m"
+          }
+        }
+      },
+      "name": "long_key",
+      "path": "/steps/backup/with/kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk"
+    },
+    {
+      "code": "schema",
+      "count": 1,
+      "document": {
+        "edges": [
+          {
+            "from": "backup",
+            "to": "deploy",
+            "when": "success"
+          }
+        ],
+        "name": "Deploy",
+        "schema": "ever-flow/v1",
+        "steps": {
+          "backup": {
+            "kind": "backup",
+            "on": {
+              "resource": "{{inputs.app}}"
+            },
+            "with": {
+              "{{inputs.app}}": 1
+            }
+          },
+          "deploy": {
+            "kind": "deploy",
+            "retry": {
+              "attempts": 2,
+              "backoff": "30s"
+            },
+            "timeout": "20m"
+          }
+        }
+      },
+      "name": "placeholder_key",
+      "path": "/steps/backup/with/{{inputs.app}}"
+    },
+    {
+      "code": "schema",
+      "count": 1,
+      "document": {
+        "edges": [
+          {
+            "from": "backup",
+            "to": "deploy",
+            "when": "success"
+          }
+        ],
+        "name": "Deploy",
+        "schema": "ever-flow/v1",
+        "steps": {
+          "backup": {
+            "kind": "backup",
+            "on": {
+              "resource": "{{inputs.app}}"
+            },
+            "with": {
+              "scope": "data\u0000bases"
+            }
+          },
+          "deploy": {
+            "kind": "deploy",
+            "retry": {
+              "attempts": 2,
+              "backoff": "30s"
+            },
+            "timeout": "20m"
+          }
+        }
+      },
+      "name": "nul_text",
+      "path": "/steps/backup/with/scope"
+    },
+    {
+      "code": "schema",
+      "count": 1,
+      "document": {
+        "edges": [
+          {
+            "from": "backup",
+            "to": "deploy",
+            "when": "success"
+          }
+        ],
+        "name": "Deploy",
+        "schema": "ever-flow/v1",
+        "steps": {
+          "backup": {
+            "kind": "backup",
+            "on": {
+              "resource": "{{inputs.app}}"
+            },
+            "with": {
+              "n": {
+                "n": {
+                  "n": {
+                    "n": {
+                      "n": {
+                        "n": {
+                          "n": {
+                            "n": {
+                              "n": {
+                                "n": {
+                                  "n": {
+                                    "n": {
+                                      "n": {
+                                        "n": {
+                                          "n": {
+                                            "n": {
+                                              "n": {
+                                                "n": {
+                                                  "n": {
+                                                    "n": {
+                                                      "n": {
+                                                        "n": {
+                                                          "n": {
+                                                            "n": {
+                                                              "n": {
+                                                                "n": {
+                                                                  "n": {
+                                                                    "n": {
+                                                                      "n": {
+                                                                        "n": {}
+                                                                      }
+                                                                    }
+                                                                  }
+                                                                }
+                                                              }
+                                                            }
+                                                          }
+                                                        }
+                                                      }
+                                                    }
+                                                  }
+                                                }
+                                              }
+                                            }
+                                          }
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "deploy": {
+            "kind": "deploy",
+            "retry": {
+              "attempts": 2,
+              "backoff": "30s"
+            },
+            "timeout": "20m"
+          }
+        }
+      },
+      "name": "too_deep",
+      "path": "/steps/backup/with/n/n/n/n/n/n/n/n/n/n/n/n/n/n/n/n/n/n/n/n/n/n/n/n/n/n/n/n/n/n"
+    },
+    {
+      "code": "schema",
+      "count": 1,
+      "document": {
+        "edges": [
+          {
+            "from": "backup",
+            "to": "deploy",
+            "when": "success"
+          }
+        ],
+        "name": "Deploy",
+        "schema": "ever-flow/v1",
+        "steps": {
+          "backup": {
+            "kind": "backup",
+            "on": {
+              "resource": "{{inputs.app}}"
+            },
+            "with": {
+              "scope": "databases"
+            }
+          },
+          "deploy": {
+            "kind": "deploy",
+            "retry": {
+              "attempts": 2,
+              "backoff": "30s"
+            },
+            "surprise": 1,
+            "timeout": "20m"
+          }
+        }
+      },
+      "name": "unknown_field",
+      "path": "/steps/deploy"
+    },
+    {
+      "code": "schema",
+      "count": 1,
+      "document": {
+        "edges": [
+          {
+            "from": "backup",
+            "to": "deploy",
+            "when": "success"
+          }
+        ],
+        "extra": true,
+        "name": "Deploy",
+        "schema": "ever-flow/v1",
+        "steps": {
+          "backup": {
+            "kind": "backup",
+            "on": {
+              "resource": "{{inputs.app}}"
+            },
+            "with": {
+              "scope": "databases"
+            }
+          },
+          "deploy": {
+            "kind": "deploy",
+            "retry": {
+              "attempts": 2,
+              "backoff": "30s"
+            },
+            "timeout": "20m"
+          }
+        }
+      },
+      "name": "unknown_top_level_field",
+      "path": "/extra"
+    },
+    {
+      "code": "schema",
+      "count": 1,
+      "document": {
+        "edges": [
+          {
+            "from": "backup",
+            "to": "deploy",
+            "when": "success"
+          }
+        ],
+        "name": "Deploy",
+        "schema": "ever-flow/v1",
+        "steps": {
+          "backup": {
+            "kind": "backup",
+            "on": {
+              "node": "b",
+              "resource": "a"
+            },
+            "with": {
+              "scope": "databases"
+            }
+          },
+          "deploy": {
+            "kind": "deploy",
+            "retry": {
+              "attempts": 2,
+              "backoff": "30s"
+            },
+            "timeout": "20m"
+          }
+        }
+      },
+      "name": "two_targets",
+      "path": "/steps/backup"
+    },
+    {
+      "code": "schema",
+      "count": 1,
+      "document": {
+        "edges": [
+          {
+            "from": "backup",
+            "to": "deploy",
+            "when": "success"
+          }
+        ],
+        "name": "Deploy",
+        "schema": "ever-flow/v1",
+        "steps": {
+          "backup": {
+            "kind": "backup",
+            "on": {
+              "resource": "{{inputs.app}}"
+            },
+            "with": {
+              "scope": "databases"
+            }
+          },
+          "deploy": {
+            "kind": "deploy",
+            "retry": {
+              "attempts": 2,
+              "backoff": "soon"
+            },
+            "timeout": "20m"
+          }
+        }
+      },
+      "name": "bad_duration",
+      "path": "/steps/deploy"
+    },
+    {
+      "code": "schema",
+      "count": 1,
+      "document": {
+        "edges": [
+          {
+            "from": "backup",
+            "to": "deploy",
+            "when": "success"
+          }
+        ],
+        "name": "Deploy",
+        "schema": "ever-flow/v2",
+        "steps": {
+          "backup": {
+            "kind": "backup",
+            "on": {
+              "resource": "{{inputs.app}}"
+            },
+            "with": {
+              "scope": "databases"
+            }
+          },
+          "deploy": {
+            "kind": "deploy",
+            "retry": {
+              "attempts": 2,
+              "backoff": "30s"
+            },
+            "timeout": "20m"
+          }
+        }
+      },
+      "name": "other_schema",
+      "path": "/schema"
+    },
+    {
+      "code": "schema",
+      "count": 1,
+      "document": {
+        "edges": [
+          {
+            "from": "backup",
+            "to": "deploy",
+            "when": "success"
+          }
+        ],
+        "name": "Deploy",
+        "schema": "ever-flow/v1"
+      },
+      "name": "no_steps",
+      "path": ""
+    },
+    {
+      "code": "schema",
+      "count": 1,
+      "document": {
+        "edges": [
+          {
+            "from": "backup",
+            "to": "deploy",
+            "when": "success"
+          }
+        ],
+        "name": "Deploy",
+        "schema": "ever-flow/v1",
+        "steps": {
+          "backup": {
+            "kind": "backup",
+            "on": {
+              "resource": "{{inputs.app}}"
+            },
+            "with": {
+              "scope": "databases"
+            }
+          },
+          "deploy": {
+            "kind": "deploy",
+            "retry": {
+              "attempts": 2,
+              "backoff": "30s"
+            },
+            "timeout": "20m",
+            "with": null
+          }
+        }
+      },
+      "name": "null_with",
+      "path": "/steps/deploy"
+    },
+    {
+      "code": "schema",
+      "count": 1,
+      "document": {
+        "edges": [
+          {
+            "from": "backup",
+            "to": "deploy",
+            "when": "success"
+          }
+        ],
+        "inputs": {
+          "app": {
+            "required": null,
+            "type": "resource"
+          }
+        },
+        "name": "Deploy",
+        "schema": "ever-flow/v1",
+        "steps": {
+          "backup": {
+            "kind": "backup",
+            "on": {
+              "resource": "{{inputs.app}}"
+            },
+            "with": {
+              "scope": "databases"
+            }
+          },
+          "deploy": {
+            "kind": "deploy",
+            "retry": {
+              "attempts": 2,
+              "backoff": "30s"
+            },
+            "timeout": "20m"
+          }
+        }
+      },
+      "name": "null_required",
+      "path": "/inputs/app"
+    },
+    {
+      "code": "schema",
+      "count": 1,
+      "document": {
+        "edges": [
+          {
+            "from": "backup",
+            "to": "deploy",
+            "when": "success"
+          }
+        ],
+        "name": "Deploy",
+        "schema": "ever-flow/v1",
+        "settings": {
+          "hosts": null
+        },
+        "steps": {
+          "backup": {
+            "kind": "backup",
+            "on": {
+              "resource": "{{inputs.app}}"
+            },
+            "with": {
+              "scope": "databases"
+            }
+          },
+          "deploy": {
+            "kind": "deploy",
+            "retry": {
+              "attempts": 2,
+              "backoff": "30s"
+            },
+            "timeout": "20m"
+          }
+        }
+      },
+      "name": "null_hosts",
+      "path": "/settings"
+    },
+    {
+      "code": "schema",
+      "count": 1,
+      "document": {
+        "edges": [
+          {
+            "from": "backup",
+            "to": "deploy",
+            "when": "success"
+          }
+        ],
+        "name": "Deploy",
+        "schema": "ever-flow/v1",
+        "steps": {
+          "backup": {
+            "kind": "backup",
+            "on": {
+              "resource": "{{inputs.app}}"
+            },
+            "with": {
+              "scope": "databases"
+            }
+          },
+          "deploy": [
+            "deploy"
+          ]
+        }
+      },
+      "name": "step_as_a_list",
+      "path": "/steps/deploy"
+    },
+    {
+      "code": "schema",
+      "count": 1,
+      "document": {
+        "edges": [
+          [
+            "backup",
+            "deploy",
+            "success"
+          ]
+        ],
+        "name": "Deploy",
+        "schema": "ever-flow/v1",
+        "steps": {
+          "backup": {
+            "kind": "backup",
+            "on": {
+              "resource": "{{inputs.app}}"
+            },
+            "with": {
+              "scope": "databases"
+            }
+          },
+          "deploy": {
+            "kind": "deploy",
+            "retry": {
+              "attempts": 2,
+              "backoff": "30s"
+            },
+            "timeout": "20m"
+          }
+        }
+      },
+      "name": "edge_as_a_list",
+      "path": "/edges/0"
+    },
+    {
+      "code": "schema",
+      "count": 1,
+      "document": {
+        "edges": [
+          {
+            "from": "backup",
+            "to": "deploy",
+            "when": "success"
+          }
+        ],
+        "name": "Deploy",
+        "schema": "ever-flow/v1",
+        "steps": {
+          "backup": {
+            "kind": "backup",
+            "on": {
+              "resource": "{{inputs.app}}"
+            },
+            "with": {
+              "scope": "databases"
+            }
+          },
+          "deploy": {
+            "kind": "deploy",
+            "retry": [
+              2,
+              "30s"
+            ],
+            "timeout": "20m"
+          }
+        }
+      },
+      "name": "retry_as_a_list",
+      "path": "/steps/deploy"
+    },
+    {
+      "code": "schema",
+      "count": 1,
+      "document": {
+        "edges": [
+          {
+            "from": "backup",
+            "to": "deploy",
+            "when": {
+              "success": null
+            }
+          }
+        ],
+        "name": "Deploy",
+        "schema": "ever-flow/v1",
+        "steps": {
+          "backup": {
+            "kind": "backup",
+            "on": {
+              "resource": "{{inputs.app}}"
+            },
+            "with": {
+              "scope": "databases"
+            }
+          },
+          "deploy": {
+            "kind": "deploy",
+            "retry": {
+              "attempts": 2,
+              "backoff": "30s"
+            },
+            "timeout": "20m"
+          }
+        }
+      },
+      "name": "when_as_an_object",
+      "path": "/edges/0"
+    },
+    {
+      "code": "schema",
+      "count": 1,
+      "document": {
+        "edges": [
+          {
+            "from": "backup",
+            "to": "deploy",
+            "when": "success"
+          }
+        ],
+        "name": "Deploy",
+        "schema": "ever-flow/v1",
+        "settings": [],
+        "steps": {
+          "backup": {
+            "kind": "backup",
+            "on": {
+              "resource": "{{inputs.app}}"
+            },
+            "with": {
+              "scope": "databases"
+            }
+          },
+          "deploy": {
+            "kind": "deploy",
+            "retry": {
+              "attempts": 2,
+              "backoff": "30s"
+            },
+            "timeout": "20m"
+          }
+        }
+      },
+      "name": "settings_as_a_list",
+      "path": "/settings"
+    },
+    {
+      "code": "schema",
+      "count": 1,
+      "document": {
+        "edges": [
+          {
+            "from": "backup",
+            "to": "deploy",
+            "when": "success"
+          }
+        ],
+        "name": "Deploy",
+        "schema": "ever-flow/v1",
+        "settings": {
+          "concurrency": {
+            "queue": null
+          }
+        },
+        "steps": {
+          "backup": {
+            "kind": "backup",
+            "on": {
+              "resource": "{{inputs.app}}"
+            },
+            "with": {
+              "scope": "databases"
+            }
+          },
+          "deploy": {
+            "kind": "deploy",
+            "retry": {
+              "attempts": 2,
+              "backoff": "30s"
+            },
+            "timeout": "20m"
+          }
+        }
+      },
+      "name": "concurrency_as_an_object",
+      "path": "/settings"
+    },
+    {
+      "code": "schema",
+      "count": 1,
+      "document": {
+        "edges": [
+          {
+            "from": "backup",
+            "to": "deploy",
+            "when": "success"
+          }
+        ],
+        "inputs": {
+          "app": {
+            "type": {
+              "resource": null
+            }
+          }
+        },
+        "name": "Deploy",
+        "schema": "ever-flow/v1",
+        "steps": {
+          "backup": {
+            "kind": "backup",
+            "on": {
+              "resource": "{{inputs.app}}"
+            },
+            "with": {
+              "scope": "databases"
+            }
+          },
+          "deploy": {
+            "kind": "deploy",
+            "retry": {
+              "attempts": 2,
+              "backoff": "30s"
+            },
+            "timeout": "20m"
+          }
+        }
+      },
+      "name": "input_type_as_an_object",
+      "path": "/inputs/app"
+    },
+    {
+      "code": "schema",
+      "count": 50,
+      "document": {
+        "edges": [
+          {
+            "from": "backup",
+            "to": "deploy",
+            "when": "success"
+          }
+        ],
+        "name": "Deploy",
+        "qa_unknown_01": 1,
+        "qa_unknown_02": 1,
+        "qa_unknown_03": 1,
+        "qa_unknown_04": 1,
+        "qa_unknown_05": 1,
+        "qa_unknown_06": 1,
+        "qa_unknown_07": 1,
+        "qa_unknown_08": 1,
+        "qa_unknown_09": 1,
+        "qa_unknown_10": 1,
+        "qa_unknown_11": 1,
+        "qa_unknown_12": 1,
+        "qa_unknown_13": 1,
+        "qa_unknown_14": 1,
+        "qa_unknown_15": 1,
+        "qa_unknown_16": 1,
+        "qa_unknown_17": 1,
+        "qa_unknown_18": 1,
+        "qa_unknown_19": 1,
+        "qa_unknown_20": 1,
+        "qa_unknown_21": 1,
+        "qa_unknown_22": 1,
+        "qa_unknown_23": 1,
+        "qa_unknown_24": 1,
+        "qa_unknown_25": 1,
+        "qa_unknown_26": 1,
+        "qa_unknown_27": 1,
+        "qa_unknown_28": 1,
+        "qa_unknown_29": 1,
+        "qa_unknown_30": 1,
+        "qa_unknown_31": 1,
+        "qa_unknown_32": 1,
+        "qa_unknown_33": 1,
+        "qa_unknown_34": 1,
+        "qa_unknown_35": 1,
+        "qa_unknown_36": 1,
+        "qa_unknown_37": 1,
+        "qa_unknown_38": 1,
+        "qa_unknown_39": 1,
+        "qa_unknown_40": 1,
+        "qa_unknown_41": 1,
+        "qa_unknown_42": 1,
+        "qa_unknown_43": 1,
+        "qa_unknown_44": 1,
+        "qa_unknown_45": 1,
+        "qa_unknown_46": 1,
+        "qa_unknown_47": 1,
+        "qa_unknown_48": 1,
+        "qa_unknown_49": 1,
+        "qa_unknown_50": 1,
+        "qa_unknown_51": 1,
+        "schema": "ever-flow/v1",
+        "steps": {
+          "backup": {
+            "kind": "backup",
+            "on": {
+              "resource": "{{inputs.app}}"
+            },
+            "with": {
+              "scope": "databases"
+            }
+          },
+          "deploy": {
+            "kind": "deploy",
+            "retry": {
+              "attempts": 2,
+              "backoff": "30s"
+            },
+            "timeout": "20m"
+          }
+        }
+      },
+      "name": "fifty_one_unknown_fields",
+      "path": "/qa_unknown_01"
+    },
+    {
+      "code": "schema",
+      "count": 50,
+      "document": {
+        "edges": [
+          {
+            "from": "backup",
+            "to": "deploy",
+            "when": "success"
+          }
+        ],
+        "name": "Deploy",
+        "schema": "ever-flow/v1",
+        "steps": {
+          "backup": {
+            "kind": "backup",
+            "on": {
+              "resource": "{{inputs.app}}"
+            },
+            "with": {
+              "é_01": 1,
+              "é_02": 1,
+              "é_03": 1,
+              "é_04": 1,
+              "é_05": 1,
+              "é_06": 1,
+              "é_07": 1,
+              "é_08": 1,
+              "é_09": 1,
+              "é_10": 1,
+              "é_11": 1,
+              "é_12": 1,
+              "é_13": 1,
+              "é_14": 1,
+              "é_15": 1,
+              "é_16": 1,
+              "é_17": 1,
+              "é_18": 1,
+              "é_19": 1,
+              "é_20": 1,
+              "é_21": 1,
+              "é_22": 1,
+              "é_23": 1,
+              "é_24": 1,
+              "é_25": 1,
+              "é_26": 1,
+              "é_27": 1,
+              "é_28": 1,
+              "é_29": 1,
+              "é_30": 1,
+              "é_31": 1,
+              "é_32": 1,
+              "é_33": 1,
+              "é_34": 1,
+              "é_35": 1,
+              "é_36": 1,
+              "é_37": 1,
+              "é_38": 1,
+              "é_39": 1,
+              "é_40": 1,
+              "é_41": 1,
+              "é_42": 1,
+              "é_43": 1,
+              "é_44": 1,
+              "é_45": 1,
+              "é_46": 1,
+              "é_47": 1,
+              "é_48": 1,
+              "é_49": 1,
+              "é_50": 1,
+              "é_51": 1
+            }
+          },
+          "deploy": {
+            "kind": "deploy",
+            "retry": {
+              "attempts": 2,
+              "backoff": "30s"
+            },
+            "timeout": "20m"
+          }
+        }
+      },
+      "name": "fifty_one_bad_keys",
+      "path": "/steps/backup/with/é_01"
+    },
+    {
+      "code": "schema",
+      "count": 50,
+      "document": {
+        "edges": [
+          {
+            "from": "backup",
+            "to": "deploy",
+            "when": "success"
+          }
+        ],
+        "name": "Deploy",
+        "schema": "ever-flow/v1",
+        "steps": {
+          "backup": {
+            "kind": "backup",
+            "on": {
+              "resource": "{{inputs.app}}"
+            },
+            "with": {
+              "scope": "databases"
+            }
+          },
+          "bad_01": 5,
+          "bad_02": 5,
+          "bad_03": 5,
+          "bad_04": 5,
+          "bad_05": 5,
+          "bad_06": 5,
+          "bad_07": 5,
+          "bad_08": 5,
+          "bad_09": 5,
+          "bad_10": 5,
+          "bad_11": 5,
+          "bad_12": 5,
+          "bad_13": 5,
+          "bad_14": 5,
+          "bad_15": 5,
+          "bad_16": 5,
+          "bad_17": 5,
+          "bad_18": 5,
+          "bad_19": 5,
+          "bad_20": 5,
+          "bad_21": 5,
+          "bad_22": 5,
+          "bad_23": 5,
+          "bad_24": 5,
+          "bad_25": 5,
+          "bad_26": 5,
+          "bad_27": 5,
+          "bad_28": 5,
+          "bad_29": 5,
+          "bad_30": 5,
+          "bad_31": 5,
+          "bad_32": 5,
+          "bad_33": 5,
+          "bad_34": 5,
+          "bad_35": 5,
+          "bad_36": 5,
+          "bad_37": 5,
+          "bad_38": 5,
+          "bad_39": 5,
+          "bad_40": 5,
+          "bad_41": 5,
+          "bad_42": 5,
+          "bad_43": 5,
+          "bad_44": 5,
+          "bad_45": 5,
+          "bad_46": 5,
+          "bad_47": 5,
+          "bad_48": 5,
+          "bad_49": 5,
+          "bad_50": 5,
+          "bad_51": 5,
+          "deploy": {
+            "kind": "deploy",
+            "retry": {
+              "attempts": 2,
+              "backoff": "30s"
+            },
+            "timeout": "20m"
+          }
+        }
+      },
+      "name": "fifty_one_bad_steps",
+      "path": "/steps/bad_01"
+    },
+    {
+      "code": "schema",
+      "count": 2,
+      "document": {
+        "edges": [
+          {
+            "from": "backup",
+            "to": "deploy",
+            "when": "success"
+          }
+        ],
+        "name": "Deploy",
+        "schema": "ever-flow/v1",
+        "steps": {
+          "backup": {
+            "kind": "backup",
+            "on": {
+              "resource": "{{inputs.app}}"
+            },
+            "with": {
+              "10": 1.5,
+              "9": 2.5
+            }
+          },
+          "deploy": {
+            "kind": "deploy",
+            "retry": {
+              "attempts": 2,
+              "backoff": "30s"
+            },
+            "timeout": "20m"
+          }
+        }
+      },
+      "name": "integer_like_keys",
+      "path": "/steps/backup/with/10"
+    }
+  ]
+}

@@ -1,0 +1,10 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://one-docs.ever.co/schemas/kinds/volume.schema.json",
+  "title": "Ever One resource kind volume (baseline; spec H13 owns the kind)",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "size_mib": { "type": "integer", "minimum": 1, "maximum": 16777216 }
+  }
+}

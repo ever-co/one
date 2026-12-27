@@ -1,0 +1,17 @@
+[package]
+name = "ever-one-plugin-login-ever-id"
+description = "Sign in with Ever ID (ZITADEL at auth.ever.co)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ever-one-plugin-api = { workspace = true }
+ever-one-oauth = { workspace = true }

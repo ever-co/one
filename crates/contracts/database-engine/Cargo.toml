@@ -1,0 +1,31 @@
+[package]
+name = "ever-one-database-engine-api"
+description = "What a database engine driver provides (spec 035 / H14): catalogue, compile, roles, rotation, URLs, the ops run inside the database, and the conformance suite."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ever-one-deploy-api = { workspace = true }
+ever-one-licences-api = { workspace = true }
+async-trait = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+time = { workspace = true }
+toml = { workspace = true }
+
+[features]
+# The fake engine, its in-memory server and the conformance harness (`testing`), for other crates' tests
+# and the `db-fake` plugin.
+testing = []
+
+[dev-dependencies]
+tokio = { workspace = true }

@@ -1,0 +1,41 @@
+{
+  "ref": "refs/heads/main",
+  "before": "6113728f27ae82c7b1a177c8d03f9e96e0adf246",
+  "after": "0d1a26e67d8f5eaf1f6ba5c57fc3c7d91ac0fd1c",
+  "created": false,
+  "deleted": false,
+  "forced": false,
+  "repository": {
+    "id": 1296269,
+    "name": "shop",
+    "full_name": "acme/shop",
+    "private": true,
+    "owner": {
+      "login": "acme",
+      "id": 9919
+    },
+    "default_branch": "main"
+  },
+  "pusher": {
+    "name": "octo"
+  },
+  "installation": {
+    "id": 42
+  },
+  "commits": [
+    {
+      "id": "0d1a26e67d8f5eaf1f6ba5c57fc3c7d91ac0fd1c",
+      "message": "fix: the cart [skip ci]",
+      "added": [],
+      "removed": [],
+      "modified": ["apps/web/cart.ts"]
+    }
+  ],
+  "head_commit": {
+    "id": "0d1a26e67d8f5eaf1f6ba5c57fc3c7d91ac0fd1c",
+    "message": "fix: the cart [skip ci]",
+    "added": [],
+    "removed": [],
+    "modified": ["apps/web/cart.ts"]
+  }
+}

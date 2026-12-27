@@ -1,0 +1,21 @@
+[package]
+name = "ever-one-platform-client"
+description = "The Rust client of the Ever One platform API (spec 014): Provisioner API v1 and Inference control API v1 with a client certificate per consumer. Ever Ops' platform-ever-one plugin depends on it."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ever-one-platform-api = { workspace = true }
+reqwest = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+ulid = { workspace = true }

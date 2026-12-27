@@ -1,0 +1,30 @@
+{
+  "name": "@ever-one/api-client",
+  "version": "0.1.0",
+  "description": "Typed fetch client for the Ever One API: same-origin, JSON, RFC 9457 problems, CSRF and idempotency headers.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    }
+  },
+  "files": [
+    "src",
+    "dist/NOTICE",
+    "dist/CREDITS.md"
+  ],
+  "publishConfig": {
+    "access": "restricted"
+  },
+  "scripts": {
+    "prepack": "node ../../../tools/pack-notices.mjs",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3",
+    "vitest": "^4.1.12"
+  }
+}

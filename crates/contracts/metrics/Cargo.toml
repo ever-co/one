@@ -1,0 +1,23 @@
+[package]
+name = "ever-one-metrics-api"
+description = "Metrics (spec 037 / H16): the closed series catalogue, minute batches, queries, the store slot, pushers and their conformance scenarios."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ever-one-core = { workspace = true }
+async-trait = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+time = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true }

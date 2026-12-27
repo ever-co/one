@@ -1,0 +1,21 @@
+version: "2.4"
+services:
+  app:
+    image: example/legacy:3
+    mem_limit: 1g
+    cpus: 1.5
+    scale: 2
+    links:
+      - db
+    restart: on-failure
+    environment:
+      - DB_HOST=db
+  db:
+    image: mariadb:10.11
+    mem_limit: 512m
+    environment:
+      MARIADB_ROOT_PASSWORD: example
+    volumes:
+      - mariadb:/var/lib/mysql
+volumes:
+  mariadb:

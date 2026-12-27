@@ -1,0 +1,51 @@
+[package]
+name = "ever-one-plugin-deploy-flow"
+description = "One-flow Git deploy (spec 083 / H62): from a repository to a running app in one flow — detect, plan, create, follow — the same on every surface."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ever-one-core = { workspace = true }
+ever-one-plugin-api = { workspace = true }
+ever-one-http-api = { workspace = true }
+ever-one-db = { workspace = true }
+ever-one-audit = { workspace = true }
+ever-one-auth = { workspace = true }
+ever-one-tenancy = { workspace = true }
+ever-one-resources-api = { workspace = true }
+ever-one-project-registry-api = { workspace = true }
+ever-one-vcs-api = { workspace = true }
+ever-one-preflight-api = { workspace = true }
+ever-one-build-detect = { workspace = true }
+# A stack's services, read at detection: the Compose reader and its stack shape.
+ever-one-formats = { workspace = true }
+# A stack image's grammar: the registries contract's reference.
+ever-one-image-registry-api = { workspace = true }
+ever-one-crypto = { workspace = true }
+ever-one-deploy-api = { workspace = true }
+ever-one-build-api = { workspace = true }
+ever-one-programs = { workspace = true }
+async-trait = { workspace = true }
+axum = { workspace = true }
+hex = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+sqlx = { workspace = true }
+time = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+utoipa = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt", "macros", "test-util"] }
+ever-one-programs = { workspace = true, features = ["harness"] }
+ulid = { workspace = true }

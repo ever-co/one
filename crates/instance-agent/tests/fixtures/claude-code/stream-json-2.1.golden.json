@@ -1,0 +1,54 @@
+[
+  {
+    "event": "started",
+    "session": "5a7c0b1e-3f6d-4e2a-9b8c-1d2e3f4a5b6c"
+  },
+  {
+    "event": "turn_started",
+    "turn": 1
+  },
+  {
+    "event": "tool_call",
+    "name": "Write",
+    "summary": "NOTES.md"
+  },
+  {
+    "event": "file_changed",
+    "path": "NOTES.md",
+    "op": "created"
+  },
+  {
+    "event": "tool_result",
+    "name": "Write",
+    "ok": true
+  },
+  {
+    "event": "tool_call",
+    "name": "Bash",
+    "summary": "git add -A && git commit -q -m 'docs: notes'"
+  },
+  {
+    "event": "tool_result",
+    "name": "Bash",
+    "ok": true
+  },
+  {
+    "event": "assistant_text",
+    "chars": 34
+  },
+  {
+    "event": "usage",
+    "model": "",
+    "input": 2700,
+    "output": 90,
+    "cache_read": 0,
+    "cache_write": 0
+  },
+  {
+    "event": "turn_ended",
+    "turn": 1
+  },
+  {
+    "event": "idle"
+  }
+]

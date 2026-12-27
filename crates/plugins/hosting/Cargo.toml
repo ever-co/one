@@ -1,0 +1,40 @@
+[package]
+name = "ever-one-plugin-hosting"
+description = "Ever-hosted sites on Kubernetes at one-<project>.ever.app and attached domains (spec 001 D16, D17)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ever-one-outbound = { workspace = true }
+ever-one-k8s-apply = { workspace = true }
+ever-one-core = { workspace = true }
+ever-one-plugin-api = { workspace = true }
+ever-one-http-api = { workspace = true }
+ever-one-db = { workspace = true }
+ever-one-crypto = { workspace = true }
+ever-one-deploy-api = { workspace = true }
+ever-one-logs-api = { workspace = true }
+ever-one-runner-api = { workspace = true }
+ever-one-secrets-api = { workspace = true }
+ever-one-storage-api = { workspace = true }
+ever-one-project-registry-api = { workspace = true }
+async-trait = { workspace = true }
+axum = { workspace = true }
+hex = { workspace = true }
+rand = { workspace = true }
+reqwest = { workspace = true }
+ring = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sqlx = { workspace = true }
+time = { workspace = true }
+tokio = { workspace = true, features = ["sync"] }
+tracing = { workspace = true }

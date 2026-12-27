@@ -1,0 +1,3172 @@
+# R143 data-residency allow-list: every stored table.column and its type.
+# Regenerate with ONE_RESIDENCY_WRITE=1 cargo test residency_guard, and review
+# each new line: what is stored, whether it is personal data, where it lives.
+p_account.attempts.account_id text
+p_account.attempts.failures integer
+p_account.attempts.locked_until timestamp with time zone
+p_account.challenges.account_id text
+p_account.challenges.challenge text
+p_account.challenges.expires_at timestamp with time zone
+p_account.challenges.session_id text
+p_account.factors.account_id text
+p_account.factors.challenge text
+p_account.factors.confirmed_at timestamp with time zone
+p_account.factors.created_at timestamp with time zone
+p_account.factors.credential_id text
+p_account.factors.id text
+p_account.factors.kind text
+p_account.factors.last_used_at timestamp with time zone
+p_account.factors.name text
+p_account.factors.public_key text
+p_account.factors.secret_sealed text
+p_account.factors.sign_count bigint
+p_account.recovery_codes.account_id text
+p_account.recovery_codes.code_hash text
+p_account.recovery_codes.created_at timestamp with time zone
+p_account.recovery_codes.used_at timestamp with time zone
+p_account.used_steps.factor_id text
+p_account.used_steps.step bigint
+p_accounts.budgets.calls integer
+p_accounts.budgets.connection_id text
+p_accounts.budgets.hour timestamp with time zone
+p_accounts.connections.created_at timestamp with time zone
+p_accounts.connections.created_by text
+p_accounts.connections.credential_backend text
+p_accounts.connections.credential_erased_at timestamp with time zone
+p_accounts.connections.credential_fields ARRAY
+p_accounts.connections.disconnected_at timestamp with time zone
+p_accounts.connections.disconnected_by text
+p_accounts.connections.erase_failures integer
+p_accounts.connections.erase_tried_at timestamp with time zone
+p_accounts.connections.external_id text
+p_accounts.connections.external_name text
+p_accounts.connections.family text
+p_accounts.connections.id text
+p_accounts.connections.kinds_missing ARRAY
+p_accounts.connections.kinds_readable ARRAY
+p_accounts.connections.last_error text
+p_accounts.connections.method text
+p_accounts.connections.name text
+p_accounts.connections.not_before timestamp with time zone
+p_accounts.connections.provider text
+p_accounts.connections.scan_period_minutes integer
+p_accounts.connections.state text
+p_accounts.connections.updated_at timestamp with time zone
+p_accounts.connections.verified_at timestamp with time zone
+p_accounts.connections.verify_claimed_at timestamp with time zone
+p_accounts.connections.workspace_id text
+p_accounts.imports.claimed_by text
+p_accounts.imports.connection_id text
+p_accounts.imports.copy_values boolean
+p_accounts.imports.created_at timestamp with time zone
+p_accounts.imports.created_by text
+p_accounts.imports.file_digest text
+p_accounts.imports.file_name text
+p_accounts.imports.finished_at timestamp with time zone
+p_accounts.imports.flow_id text
+p_accounts.imports.id text
+p_accounts.imports.idempotency_key text
+p_accounts.imports.importer text
+p_accounts.imports.item_key text
+p_accounts.imports.plan jsonb
+p_accounts.imports.plan_hash text
+p_accounts.imports.request_hash text
+p_accounts.imports.source_kind text
+p_accounts.imports.state text
+p_accounts.imports.updated_at timestamp with time zone
+p_accounts.imports.workspace_id text
+p_accounts.server_links.connection_id text
+p_accounts.server_links.created_at timestamp with time zone
+p_accounts.server_links.created_by text
+p_accounts.server_links.id text
+p_accounts.server_links.item_key text
+p_accounts.server_links.joined_at timestamp with time zone
+p_accounts.server_links.method text
+p_accounts.server_links.native_id text
+p_accounts.server_links.program_id text
+p_accounts.server_links.released_at timestamp with time zone
+p_accounts.server_links.server_id text
+p_accounts.server_links.state text
+p_accounts.server_links.target_id text
+p_accounts.server_links.workspace_id text
+p_admin.attempts.account_id text
+p_admin.attempts.failures integer
+p_admin.attempts.locked_until timestamp with time zone
+p_admin.elevations.account_id text
+p_admin.elevations.expires_at timestamp with time zone
+p_admin.elevations.session_id text
+p_admin.staff.account_id text
+p_admin.staff.created_at timestamp with time zone
+p_admin.staff.created_by text
+p_admin.staff.scopes ARRAY
+p_admin.staff.totp_confirmed boolean
+p_admin.staff.totp_secret_sealed text
+p_admin.used_codes.account_id text
+p_admin.used_codes.step bigint
+p_analytics.events.account_id text
+p_analytics.events.at timestamp with time zone
+p_analytics.events.id text
+p_analytics.events.name text
+p_analytics.events.properties jsonb
+p_analytics.events.workspace_id text
+p_app_document.documents.commit_sha text
+p_app_document.documents.hash text
+p_app_document.documents.issues jsonb
+p_app_document.documents.path text
+p_app_document.documents.pushed_by text
+p_app_document.documents.read_at timestamp with time zone
+p_app_document.documents.ref text
+p_app_document.documents.resource_id text
+p_app_document.documents.spec_version integer
+p_app_document.documents.state text
+p_app_document.documents.workspace_id text
+p_app_document.followed.resource_id text
+p_app_document.followed.seq bigint
+p_approvals.decisions.approver text
+p_approvals.decisions.at timestamp with time zone
+p_approvals.decisions.comment text
+p_approvals.decisions.decision text
+p_approvals.decisions.request_id text
+p_approvals.overrides.created_at timestamp with time zone
+p_approvals.overrides.created_by text
+p_approvals.overrides.environment_id text
+p_approvals.overrides.id text
+p_approvals.overrides.reason text
+p_approvals.overrides.until timestamp with time zone
+p_approvals.overrides.workspace_id text
+p_approvals.requests.action text
+p_approvals.requests.approvers jsonb
+p_approvals.requests.canceled_by text
+p_approvals.requests.created_at timestamp with time zone
+p_approvals.requests.decided_at timestamp with time zone
+p_approvals.requests.environment_id text
+p_approvals.requests.expires_at timestamp with time zone
+p_approvals.requests.id text
+p_approvals.requests.overridden_by text
+p_approvals.requests.override_reason text
+p_approvals.requests.plan_hash text
+p_approvals.requests.program_id text
+p_approvals.requests.ready_at timestamp with time zone
+p_approvals.requests.reason text
+p_approvals.requests.recent_auth_minutes integer
+p_approvals.requests.requested_by text
+p_approvals.requests.required integer
+p_approvals.requests.signalled_at timestamp with time zone
+p_approvals.requests.state text
+p_approvals.requests.subject text
+p_approvals.requests.used_at timestamp with time zone
+p_approvals.requests.wait_minutes integer
+p_approvals.requests.workspace_id text
+p_approvals.rules.environment_id text
+p_approvals.rules.project_id text
+p_approvals.rules.rule jsonb
+p_approvals.rules.updated_at timestamp with time zone
+p_approvals.rules.updated_by text
+p_approvals.rules.workspace_id text
+p_apps.apps.created_at timestamp with time zone
+p_apps.apps.id text
+p_apps.apps.manifest jsonb
+p_apps.apps.registered_by text
+p_apps.apps.updated_at timestamp with time zone
+p_assistant.conversations.account_id text
+p_assistant.conversations.created_at timestamp with time zone
+p_assistant.conversations.id text
+p_assistant.conversations.state text
+p_assistant.conversations.team_sso boolean
+p_assistant.conversations.title text
+p_assistant.conversations.updated_at timestamp with time zone
+p_assistant.conversations.workspace_id text
+p_assistant.messages.completion_tokens bigint
+p_assistant.messages.content text
+p_assistant.messages.conversation_id text
+p_assistant.messages.cost_micro_usd bigint
+p_assistant.messages.created_at timestamp with time zone
+p_assistant.messages.id text
+p_assistant.messages.prompt_tokens bigint
+p_assistant.messages.role text
+p_assistant.messages.seq bigint
+p_assistant.messages.status text
+p_assistant.messages.tool_call_id text
+p_assistant.messages.tool_calls jsonb
+p_backups.backups.bytes_cipher bigint
+p_backups.backups.bytes_plain bigint
+p_backups.backups.deleted_at timestamp with time zone
+p_backups.backups.destination_id text
+p_backups.backups.error text
+p_backups.backups.file_count bigint
+p_backups.backups.finished_at timestamp with time zone
+p_backups.backups.id text
+p_backups.backups.key_id text
+p_backups.backups.legal_hold boolean
+p_backups.backups.manifest_key text
+p_backups.backups.metadata jsonb
+p_backups.backups.object_key text
+p_backups.backups.occurrence timestamp with time zone
+p_backups.backups.policy_id text
+p_backups.backups.program_id text
+p_backups.backups.restore_verified_at timestamp with time zone
+p_backups.backups.sha256_cipher text
+p_backups.backups.sha256_tar text
+p_backups.backups.started_at timestamp with time zone
+p_backups.backups.status text
+p_backups.backups.subject jsonb
+p_backups.backups.subject_id text
+p_backups.backups.subject_kind text
+p_backups.backups.trigger text
+p_backups.backups.verified_at timestamp with time zone
+p_backups.backups.workspace_id text
+p_backups.copies.backup_id text
+p_backups.copies.copied_at timestamp with time zone
+p_backups.copies.deleted_at timestamp with time zone
+p_backups.copies.destination_id text
+p_backups.copies.object_key text
+p_backups.copies.sha256_cipher text
+p_backups.copies.status text
+p_backups.destinations.bucket text
+p_backups.destinations.created_at timestamp with time zone
+p_backups.destinations.created_by text
+p_backups.destinations.credentials_ref text
+p_backups.destinations.credentials_sealed text
+p_backups.destinations.deleted_at timestamp with time zone
+p_backups.destinations.endpoint text
+p_backups.destinations.health text
+p_backups.destinations.id text
+p_backups.destinations.last_checked_at timestamp with time zone
+p_backups.destinations.last_error text
+p_backups.destinations.name text
+p_backups.destinations.object_lock_days integer
+p_backups.destinations.path_style boolean
+p_backups.destinations.prefix text
+p_backups.destinations.preset text
+p_backups.destinations.provider text
+p_backups.destinations.region text
+p_backups.destinations.residency_code text
+p_backups.destinations.versioning text
+p_backups.destinations.workspace_id text
+p_backups.keys.created_at timestamp with time zone
+p_backups.keys.id text
+p_backups.keys.identity_sealed text
+p_backups.keys.mode text
+p_backups.keys.recipients ARRAY
+p_backups.keys.retired_at timestamp with time zone
+p_backups.keys.state text
+p_backups.keys.workspace_id text
+p_backups.policies.consistency text
+p_backups.policies.copies jsonb
+p_backups.policies.cpu_percent integer
+p_backups.policies.created_at timestamp with time zone
+p_backups.policies.created_by text
+p_backups.policies.databases ARRAY
+p_backups.policies.destination_id text
+p_backups.policies.enabled boolean
+p_backups.policies.id text
+p_backups.policies.key_id text
+p_backups.policies.method text
+p_backups.policies.node_credentials text
+p_backups.policies.parallel_jobs integer
+p_backups.policies.retention jsonb
+p_backups.policies.schedule text
+p_backups.policies.subject_id text
+p_backups.policies.subject_kind text
+p_backups.policies.timeout_s integer
+p_backups.policies.timezone text
+p_backups.policies.updated_at timestamp with time zone
+p_backups.policies.verify jsonb
+p_backups.policies.workspace_id text
+p_backups.restores.backup_id text
+p_backups.restores.error text
+p_backups.restores.finished_at timestamp with time zone
+p_backups.restores.id text
+p_backups.restores.mode text
+p_backups.restores.program_id text
+p_backups.restores.requested_by text
+p_backups.restores.source text
+p_backups.restores.started_at timestamp with time zone
+p_backups.restores.status text
+p_backups.restores.target_resource_id text
+p_backups.restores.undo_backup_id text
+p_backups.verifications.backup_id text
+p_backups.verifications.checks jsonb
+p_backups.verifications.duration_ms bigint
+p_backups.verifications.error text
+p_backups.verifications.finished_at timestamp with time zone
+p_backups.verifications.id text
+p_backups.verifications.level text
+p_backups.verifications.started_at timestamp with time zone
+p_backups.verifications.status text
+p_backups.verifications.target_id text
+p_billing.accounts.alerted_period timestamp with time zone
+p_billing.accounts.cancel_at_period_end boolean
+p_billing.accounts.created_at timestamp with time zone
+p_billing.accounts.customer_id text
+p_billing.accounts.paused_period timestamp with time zone
+p_billing.accounts.period_end timestamp with time zone
+p_billing.accounts.period_start timestamp with time zone
+p_billing.accounts.plan text
+p_billing.accounts.provider text
+p_billing.accounts.provider_credit_minor bigint
+p_billing.accounts.spend_cap_minor bigint
+p_billing.accounts.status text
+p_billing.accounts.subscription_id text
+p_billing.accounts.synced_at timestamp with time zone
+p_billing.accounts.updated_at timestamp with time zone
+p_billing.accounts.workspace_id text
+p_billing.builder_minutes.account_id text
+p_billing.builder_minutes.minute timestamp with time zone
+p_billing.builder_minutes.rolled_at timestamp with time zone
+p_billing.builder_minutes.skipped text
+p_billing.builder_minutes.usage_id text
+p_billing.builder_minutes.workspace_id text
+p_billing.control_plane.accrued_cents bigint
+p_billing.control_plane.cluster text
+p_billing.control_plane.first_seen timestamp with time zone
+p_billing.control_plane.node_minutes bigint
+p_billing.control_plane.period_end timestamp with time zone
+p_billing.control_plane.updated_at timestamp with time zone
+p_billing.control_plane.workspace_id text
+p_billing.holds.placed_at timestamp with time zone
+p_billing.holds.placed_by text
+p_billing.holds.reason text
+p_billing.holds.workspace_id text
+p_billing.node_minutes.at timestamp with time zone
+p_billing.node_minutes.cluster text
+p_billing.node_minutes.id text
+p_billing.node_minutes.minutes bigint
+p_billing.node_minutes.period_end timestamp with time zone
+p_billing.node_minutes.recorded_at timestamp with time zone
+p_billing.node_minutes.server_id text
+p_billing.node_minutes.since timestamp with time zone
+p_billing.node_minutes.state text
+p_billing.node_minutes.workspace_id text
+p_billing.periods.closed_at timestamp with time zone
+p_billing.periods.credit_drawn_minor bigint
+p_billing.periods.credit_passed_at timestamp with time zone
+p_billing.periods.lines jsonb
+p_billing.periods.paid boolean
+p_billing.periods.period_end timestamp with time zone
+p_billing.periods.period_start timestamp with time zone
+p_billing.periods.plan text
+p_billing.periods.rates jsonb
+p_billing.periods.spent_minor bigint
+p_billing.periods.workspace_id text
+p_billing.provider_events.id text
+p_billing.provider_events.kind text
+p_billing.provider_events.provider text
+p_billing.provider_events.received_at timestamp with time zone
+p_billing.usage.at timestamp with time zone
+p_billing.usage.billable boolean
+p_billing.usage.detail text
+p_billing.usage.id text
+p_billing.usage.meter text
+p_billing.usage.quantity bigint
+p_billing.usage.recorded_at timestamp with time zone
+p_billing.usage.report_error text
+p_billing.usage.reported_at timestamp with time zone
+p_billing.usage.source text
+p_billing.usage.workspace_id text
+p_builds.affinity.at timestamp with time zone
+p_builds.affinity.resource_id text
+p_builds.affinity.target_id text
+p_builds.builds.admitted_at timestamp with time zone
+p_builds.builds.build_tries integer
+p_builds.builds.builder_target_id text
+p_builds.builds.created_at timestamp with time zone
+p_builds.builds.created_by text
+p_builds.builds.debug boolean
+p_builds.builds.deployment_id text
+p_builds.builds.ended_at timestamp with time zone
+p_builds.builds.environment_id text
+p_builds.builds.error text
+p_builds.builds.executor text
+p_builds.builds.fingerprint text
+p_builds.builds.force_rebuild boolean
+p_builds.builds.handle text
+p_builds.builds.id text
+p_builds.builds.images jsonb
+p_builds.builds.log_bytes bigint
+p_builds.builds.log_dropped bigint
+p_builds.builds.log_head_bytes bigint
+p_builds.builds.log_head_lines bigint
+p_builds.builds.log_lines bigint
+p_builds.builds.log_tail text
+p_builds.builds.log_tail_bytes bigint
+p_builds.builds.log_tail_from bigint
+p_builds.builds.no_cache boolean
+p_builds.builds.parent_id text
+p_builds.builds.platforms ARRAY
+p_builds.builds.processes ARRAY
+p_builds.builds.program_id text
+p_builds.builds.project_id text
+p_builds.builds.ref_key text
+p_builds.builds.request_key text
+p_builds.builds.resource_id text
+p_builds.builds.reused_from text
+p_builds.builds.sbom_summary jsonb
+p_builds.builds.signature_ref text
+p_builds.builds.slot integer
+p_builds.builds.source jsonb
+p_builds.builds.start_sends integer
+p_builds.builds.start_sent_at timestamp with time zone
+p_builds.builds.started_at timestamp with time zone
+p_builds.builds.status text
+p_builds.builds.strategy text
+p_builds.builds.timeout_secs integer
+p_builds.builds.trigger text
+p_builds.builds.trust text
+p_builds.builds.workspace_id text
+p_builds.log_lines.build_id text
+p_builds.log_lines.line text
+p_builds.log_lines.part text
+p_builds.log_lines.seq bigint
+p_builds.slots.build_id text
+p_builds.slots.claimed_at timestamp with time zone
+p_builds.slots.slot integer
+p_builds.slots.target_id text
+p_cli.device_codes.account_id text
+p_cli.device_codes.api_key_id text
+p_cli.device_codes.approved_session_id text
+p_cli.device_codes.auth_method text
+p_cli.device_codes.client_id text
+p_cli.device_codes.created_at timestamp with time zone
+p_cli.device_codes.decided_at timestamp with time zone
+p_cli.device_codes.device_code_hash text
+p_cli.device_codes.expires_at timestamp with time zone
+p_cli.device_codes.interval_s bigint
+p_cli.device_codes.last_polled_at timestamp with time zone
+p_cli.device_codes.network text
+p_cli.device_codes.requester text
+p_cli.device_codes.scopes ARRAY
+p_cli.device_codes.status text
+p_cli.device_codes.team_sso boolean
+p_cli.device_codes.user_code text
+p_cli.device_codes.workspace_id text
+p_compute.agent_releases.arch text
+p_compute.agent_releases.channel text
+p_compute.agent_releases.created_at timestamp with time zone
+p_compute.agent_releases.created_by text
+p_compute.agent_releases.id text
+p_compute.agent_releases.min_from text
+p_compute.agent_releases.sha256 text
+p_compute.agent_releases.signature text
+p_compute.agent_releases.url text
+p_compute.agent_releases.version text
+p_compute.agent_rollouts.halted_reason text
+p_compute.agent_rollouts.id text
+p_compute.agent_rollouts.nodes jsonb
+p_compute.agent_rollouts.program_id text
+p_compute.agent_rollouts.release_id text
+p_compute.agent_rollouts.started_at timestamp with time zone
+p_compute.agent_rollouts.status text
+p_compute.agent_rollouts.updated_at timestamp with time zone
+p_compute.agent_rollouts.wave integer
+p_compute.clouds.created_at timestamp with time zone
+p_compute.clouds.created_by text
+p_compute.clouds.managed_until timestamp with time zone
+p_compute.clouds.provider text
+p_compute.clouds.token_sealed text
+p_compute.clouds.workspace_id text
+p_compute.enrolment_tokens.created_at timestamp with time zone
+p_compute.enrolment_tokens.created_by text
+p_compute.enrolment_tokens.expires_at timestamp with time zone
+p_compute.enrolment_tokens.group_name text
+p_compute.enrolment_tokens.id text
+p_compute.enrolment_tokens.labels jsonb
+p_compute.enrolment_tokens.name text
+p_compute.enrolment_tokens.policy jsonb
+p_compute.enrolment_tokens.revoked_at timestamp with time zone
+p_compute.enrolment_tokens.token_hash text
+p_compute.enrolment_tokens.used integer
+p_compute.enrolment_tokens.uses integer
+p_compute.enrolment_tokens.workspace_id text
+p_compute.host_findings.counted boolean
+p_compute.host_findings.detail jsonb
+p_compute.host_findings.first_at timestamp with time zone
+p_compute.host_findings.last_at timestamp with time zone
+p_compute.host_findings.probe text
+p_compute.host_findings.readings integer
+p_compute.host_findings.server_id text
+p_compute.host_findings.status text
+p_compute.links.connected_at timestamp with time zone
+p_compute.links.info jsonb
+p_compute.links.replica_id text
+p_compute.links.server_id text
+p_compute.node_ca.cert_pem text
+p_compute.node_ca.created_at timestamp with time zone
+p_compute.node_ca.id text
+p_compute.node_ca.installation text
+p_compute.node_ca.key_sealed text
+p_compute.node_ca.sign_sealed text
+p_compute.node_commands.command jsonb
+p_compute.node_commands.created_at timestamp with time zone
+p_compute.node_commands.id text
+p_compute.node_commands.idempotency_key text
+p_compute.node_commands.replica_id text
+p_compute.node_commands.result jsonb
+p_compute.node_commands.server_id text
+p_compute.node_commands.status text
+p_compute.node_commands.updated_at timestamp with time zone
+p_compute.placement_policies.allowed_regions ARRAY
+p_compute.placement_policies.allowed_target_kinds ARRAY
+p_compute.placement_policies.created_at timestamp with time zone
+p_compute.placement_policies.created_by text
+p_compute.placement_policies.max_hourly_cost_micro_usd bigint
+p_compute.placement_policies.min_isolation text
+p_compute.placement_policies.version integer
+p_compute.placement_policies.workspace_id text
+p_compute.policy_rules.created_at timestamp with time zone
+p_compute.policy_rules.created_by text
+p_compute.policy_rules.id text
+p_compute.policy_rules.name text
+p_compute.policy_rules.policy jsonb
+p_compute.policy_rules.position integer
+p_compute.policy_rules.selector text
+p_compute.policy_rules.workspace_id text
+p_compute.replicas.id text
+p_compute.replicas.seen_at timestamp with time zone
+p_compute.selections.runner text
+p_compute.selections.sandbox text
+p_compute.selections.scope text
+p_compute.selections.updated_at timestamp with time zone
+p_compute.selections.updated_by text
+p_compute.selections.workspace_id text
+p_compute.server_groups.created_at timestamp with time zone
+p_compute.server_groups.created_by text
+p_compute.server_groups.id text
+p_compute.server_groups.name text
+p_compute.server_groups.policy jsonb
+p_compute.server_groups.selector text
+p_compute.server_groups.workspace_id text
+p_compute.server_jobs.created_at timestamp with time zone
+p_compute.server_jobs.delivered_at timestamp with time zone
+p_compute.server_jobs.delivered_boot text
+p_compute.server_jobs.end_requested boolean
+p_compute.server_jobs.end_requested_at timestamp with time zone
+p_compute.server_jobs.end_sent_at timestamp with time zone
+p_compute.server_jobs.ended_at timestamp with time zone
+p_compute.server_jobs.env_sealed text
+p_compute.server_jobs.exit_code integer
+p_compute.server_jobs.id text
+p_compute.server_jobs.kind text
+p_compute.server_jobs.server_id text
+p_compute.server_jobs.state text
+p_compute.server_link_events.agent_version text
+p_compute.server_link_events.at timestamp with time zone
+p_compute.server_link_events.boot_id text
+p_compute.server_link_events.event text
+p_compute.server_link_events.id bigint
+p_compute.server_link_events.mode text
+p_compute.server_link_events.reason text
+p_compute.server_link_events.replica_id text
+p_compute.server_link_events.server_id text
+p_compute.servers.agent_channel text
+p_compute.servers.agent_pin text
+p_compute.servers.agent_version text
+p_compute.servers.boot_id text
+p_compute.servers.cert_not_after timestamp with time zone
+p_compute.servers.cert_serial text
+p_compute.servers.checkup_at timestamp with time zone
+p_compute.servers.created_at timestamp with time zone
+p_compute.servers.created_by text
+p_compute.servers.deleted_at timestamp with time zone
+p_compute.servers.ended_boot_id text
+p_compute.servers.enroll_expires_at timestamp with time zone
+p_compute.servers.enroll_hash text
+p_compute.servers.facts jsonb
+p_compute.servers.id text
+p_compute.servers.info jsonb
+p_compute.servers.ipv4 text
+p_compute.servers.kind text
+p_compute.servers.labels jsonb
+p_compute.servers.lapsed_at timestamp with time zone
+p_compute.servers.last_seen_at timestamp with time zone
+p_compute.servers.link_at timestamp with time zone
+p_compute.servers.link_mode text
+p_compute.servers.metered_until timestamp with time zone
+p_compute.servers.name text
+p_compute.servers.policy jsonb
+p_compute.servers.provider text
+p_compute.servers.provider_ref text
+p_compute.servers.reconcile_program text
+p_compute.servers.region text
+p_compute.servers.request_fingerprint text
+p_compute.servers.request_key text
+p_compute.servers.revoked_at timestamp with time zone
+p_compute.servers.roles ARRAY
+p_compute.servers.size text
+p_compute.servers.ssh jsonb
+p_compute.servers.ssh_key_generated boolean
+p_compute.servers.ssh_key_next_public text
+p_compute.servers.ssh_key_next_sealed text
+p_compute.servers.ssh_key_public text
+p_compute.servers.ssh_key_sealed text
+p_compute.servers.ssh_report jsonb
+p_compute.servers.token_hash text
+p_compute.servers.workspace_id text
+p_compute.target_offers.created_at timestamp with time zone
+p_compute.target_offers.created_by text
+p_compute.target_offers.isolation_level text
+p_compute.target_offers.plan text
+p_compute.target_offers.target_id text
+p_compute.target_offers.workspace_id text
+p_compute.targets.agent_enroll_expires_at timestamp with time zone
+p_compute.targets.agent_enroll_hash text
+p_compute.targets.agent_enroll_role text
+p_compute.targets.capabilities jsonb
+p_compute.targets.capacity jsonb
+p_compute.targets.config jsonb
+p_compute.targets.created_at timestamp with time zone
+p_compute.targets.created_by text
+p_compute.targets.deleted_at timestamp with time zone
+p_compute.targets.health text
+p_compute.targets.health_at timestamp with time zone
+p_compute.targets.id text
+p_compute.targets.kind text
+p_compute.targets.labels jsonb
+p_compute.targets.name text
+p_compute.targets.server_id text
+p_compute.targets.workspace_id text
+p_compute.workspace_policies.policy jsonb
+p_compute.workspace_policies.updated_at timestamp with time zone
+p_compute.workspace_policies.workspace_id text
+p_console.ai_spans.at timestamp with time zone
+p_console.ai_spans.cost_micro_usd bigint
+p_console.ai_spans.session_id text
+p_console.ai_spans.span_id text
+p_console.session_state.active_profile text
+p_console.session_state.checkpoint_refs jsonb
+p_console.session_state.project_id text
+p_console.session_state.session_id text
+p_console.session_state.updated_at timestamp with time zone
+p_console.session_state.worker_ids ARRAY
+p_console.sessions.byok boolean
+p_console.sessions.created_at timestamp with time zone
+p_console.sessions.created_by text
+p_console.sessions.ended_at timestamp with time zone
+p_console.sessions.ended_detail text
+p_console.sessions.ended_reason text
+p_console.sessions.id text
+p_console.sessions.identity_hash text
+p_console.sessions.job_id text
+p_console.sessions.last_activity_at timestamp with time zone
+p_console.sessions.otlp_hash text
+p_console.sessions.project_id text
+p_console.sessions.project_slug text
+p_console.sessions.runner text
+p_console.sessions.runner_seen_at timestamp with time zone
+p_console.sessions.scoped boolean
+p_console.sessions.started_at timestamp with time zone
+p_console.sessions.state text
+p_console.sessions.token_hash text
+p_console.sessions.workspace_id text
+p_contact.leads.account_id text
+p_contact.leads.company text
+p_contact.leads.created_at timestamp with time zone
+p_contact.leads.email text
+p_contact.leads.employees bigint
+p_contact.leads.first_name text
+p_contact.leads.id text
+p_contact.leads.kubernetes boolean
+p_contact.leads.last_name text
+p_contact.leads.message text
+p_contact.leads.reason text
+p_contact.leads.servers bigint
+p_contact.leads.workspace_id text
+p_databases.databases.admin_secret_ref text
+p_databases.databases.attach_cluster text
+p_databases.databases.created_at timestamp with time zone
+p_databases.databases.disk_guard boolean
+p_databases.databases.engine text
+p_databases.databases.exposure jsonb
+p_databases.databases.flavour text
+p_databases.databases.image_digest text
+p_databases.databases.licence_class text
+p_databases.databases.licence_spdx text
+p_databases.databases.maintenance jsonb
+p_databases.databases.mode text
+p_databases.databases.params jsonb
+p_databases.databases.params_pending jsonb
+p_databases.databases.pooler jsonb
+p_databases.databases.resource_id text
+p_databases.databases.tls_mode text
+p_databases.databases.updated_at timestamp with time zone
+p_databases.databases.version_full text
+p_databases.databases.version_major text
+p_databases.databases.workspace_id text
+p_databases.licence_acks.accepted_at timestamp with time zone
+p_databases.licence_acks.accepted_by text
+p_databases.licence_acks.spdx text
+p_databases.licence_acks.workspace_id text
+p_databases.logical.created_at timestamp with time zone
+p_databases.logical.deleted_at timestamp with time zone
+p_databases.logical.extensions ARRAY
+p_databases.logical.id text
+p_databases.logical.init_ref text
+p_databases.logical.name text
+p_databases.logical.resource_id text
+p_databases.roles.conn_limit integer
+p_databases.roles.created_at timestamp with time zone
+p_databases.roles.deleted_at timestamp with time zone
+p_databases.roles.grants jsonb
+p_databases.roles.id text
+p_databases.roles.kind text
+p_databases.roles.logical_id text
+p_databases.roles.name text
+p_databases.roles.resource_id text
+p_databases.roles.rotated_at timestamp with time zone
+p_databases.roles.rotation_days integer
+p_databases.roles.secret_ref text
+p_databases.roles.slot_active character
+p_databases.roles.statement_timeout_ms integer
+p_deploy_flow.flows.created_at timestamp with time zone
+p_deploy_flow.flows.created_by text
+p_deploy_flow.flows.credential jsonb
+p_deploy_flow.flows.detection jsonb
+p_deploy_flow.flows.diagnosis jsonb
+p_deploy_flow.flows.findings jsonb
+p_deploy_flow.flows.finished_at timestamp with time zone
+p_deploy_flow.flows.id text
+p_deploy_flow.flows.idempotency_key text
+p_deploy_flow.flows.input jsonb
+p_deploy_flow.flows.plan jsonb
+p_deploy_flow.flows.plan_hash text
+p_deploy_flow.flows.principal jsonb
+p_deploy_flow.flows.program_id text
+p_deploy_flow.flows.request_hash text
+p_deploy_flow.flows.result jsonb
+p_deploy_flow.flows.run integer
+p_deploy_flow.flows.status text
+p_deploy_flow.flows.surface text
+p_deploy_flow.flows.updated_at timestamp with time zone
+p_deploy_flow.flows.workspace_id text
+p_deploy_flow.idempotency_keys.caller text
+p_deploy_flow.idempotency_keys.created_at timestamp with time zone
+p_deploy_flow.idempotency_keys.flow_id text
+p_deploy_flow.idempotency_keys.key text
+p_deploy_flow.idempotency_keys.request_hash text
+p_deploy_flow.idempotency_keys.workspace_id text
+p_deploy_flow.pending_values.created_at timestamp with time zone
+p_deploy_flow.pending_values.flow_id text
+p_deploy_flow.pending_values.name text
+p_deploy_flow.pending_values.sealed text
+p_deploy_flow.steps.detail jsonb
+p_deploy_flow.steps.error text
+p_deploy_flow.steps.finished_at timestamp with time zone
+p_deploy_flow.steps.flow_id text
+p_deploy_flow.steps.object_id text
+p_deploy_flow.steps.op text
+p_deploy_flow.steps.seq integer
+p_deploy_flow.steps.started_at timestamp with time zone
+p_deploy_flow.steps.state text
+p_deploy_flow.steps.subject text
+p_deployments.approvals.account_id text
+p_deployments.approvals.at timestamp with time zone
+p_deployments.approvals.comment text
+p_deployments.approvals.decision text
+p_deployments.approvals.deployment_id text
+p_deployments.deployments.approval jsonb
+p_deployments.deployments.build_id text
+p_deployments.deployments.commit_sha text
+p_deployments.deployments.created_at timestamp with time zone
+p_deployments.deployments.created_by text
+p_deployments.deployments.env text
+p_deployments.deployments.git_ref text
+p_deployments.deployments.id text
+p_deployments.deployments.job text
+p_deployments.deployments.message text
+p_deployments.deployments.notes jsonb
+p_deployments.deployments.parent_id text
+p_deployments.deployments.pending_reason text
+p_deployments.deployments.phases jsonb
+p_deployments.deployments.program_id text
+p_deployments.deployments.project_id text
+p_deployments.deployments.ready_at timestamp with time zone
+p_deployments.deployments.reason text
+p_deployments.deployments.ref_key text
+p_deployments.deployments.release_id text
+p_deployments.deployments.render_id text
+p_deployments.deployments.request_key text
+p_deployments.deployments.resource_id text
+p_deployments.deployments.snapshots jsonb
+p_deployments.deployments.source text
+p_deployments.deployments.status text
+p_deployments.deployments.target text
+p_deployments.deployments.trigger text
+p_deployments.deployments.trigger_detail jsonb
+p_deployments.deployments.updated_at timestamp with time zone
+p_deployments.deployments.url text
+p_deployments.deployments.workspace_id text
+p_deployments.hook_failures.addr_hash text
+p_deployments.hook_failures.blocked_until timestamp with time zone
+p_deployments.hook_failures.count integer
+p_deployments.hook_failures.since timestamp with time zone
+p_deployments.hooks.allowed_params ARRAY
+p_deployments.hooks.calls integer
+p_deployments.hooks.calls_since timestamp with time zone
+p_deployments.hooks.created_at timestamp with time zone
+p_deployments.hooks.created_by text
+p_deployments.hooks.id text
+p_deployments.hooks.label text
+p_deployments.hooks.last_used_at timestamp with time zone
+p_deployments.hooks.project_id text
+p_deployments.hooks.revoked_at timestamp with time zone
+p_deployments.hooks.secret_sealed text
+p_deployments.hooks.selector jsonb
+p_deployments.hooks.token_hash text
+p_deployments.hooks.workspace_id text
+p_deployments.pointers.deployment_id text
+p_deployments.pointers.env text
+p_deployments.pointers.project_id text
+p_deployments.pointers.ref_key text
+p_deployments.pointers.rolled_back boolean
+p_deployments.pointers.updated_at timestamp with time zone
+p_deployments.release_pointers.deployment_id text
+p_deployments.release_pointers.previous_release_id text
+p_deployments.release_pointers.release_id text
+p_deployments.release_pointers.resource_id text
+p_deployments.release_pointers.rolled_back boolean
+p_deployments.release_pointers.updated_at timestamp with time zone
+p_deployments.release_pointers.workspace_id text
+p_discovery.adoptions.adopted_at timestamp with time zone
+p_discovery.adoptions.adopted_by text
+p_discovery.adoptions.effect text
+p_discovery.adoptions.environment text
+p_discovery.adoptions.id text
+p_discovery.adoptions.includes ARRAY
+p_discovery.adoptions.item_id text
+p_discovery.adoptions.item_key text
+p_discovery.adoptions.name text
+p_discovery.adoptions.place_refused text
+p_discovery.adoptions.place_refused_at timestamp with time zone
+p_discovery.adoptions.project text
+p_discovery.adoptions.released_at timestamp with time zone
+p_discovery.adoptions.released_by text
+p_discovery.adoptions.resource text
+p_discovery.adoptions.source_id text
+p_discovery.adoptions.source_kind text
+p_discovery.adoptions.verbs ARRAY
+p_discovery.adoptions.workspace_id text
+p_discovery.item_events.at timestamp with time zone
+p_discovery.item_events.changed ARRAY
+p_discovery.item_events.first_scan boolean
+p_discovery.item_events.id bigint
+p_discovery.item_events.item_id text
+p_discovery.item_events.kind text
+p_discovery.item_events.scan_id text
+p_discovery.item_events.workspace_id text
+p_discovery.items.attrs jsonb
+p_discovery.items.class text
+p_discovery.items.confidence smallint
+p_discovery.items.fingerprint text
+p_discovery.items.first_seen timestamp with time zone
+p_discovery.items.gone_at timestamp with time zone
+p_discovery.items.id text
+p_discovery.items.key text
+p_discovery.items.kind text
+p_discovery.items.last_scan text
+p_discovery.items.last_seen timestamp with time zone
+p_discovery.items.links jsonb
+p_discovery.items.managed boolean
+p_discovery.items.missed smallint
+p_discovery.items.name text
+p_discovery.items.notes jsonb
+p_discovery.items.probe text
+p_discovery.items.product text
+p_discovery.items.source_id text
+p_discovery.items.source_kind text
+p_discovery.items.state text
+p_discovery.items.version text
+p_discovery.items.workspace_id text
+p_discovery.place_offers.allows text
+p_discovery.place_offers.offered jsonb
+p_discovery.place_offers.place_id text
+p_discovery.place_offers.place_kind text
+p_discovery.place_offers.said_at timestamp with time zone
+p_discovery.place_offers.unlogged boolean
+p_discovery.place_offers.unsigned boolean
+p_discovery.place_offers.workspace_id text
+p_discovery.place_probes.probe text
+p_discovery.place_probes.since timestamp with time zone
+p_discovery.place_probes.source_id text
+p_discovery.place_probes.source_kind text
+p_discovery.place_probes.workspace_id text
+p_discovery.scans.back integer
+p_discovery.scans.changed integer
+p_discovery.scans.digest text
+p_discovery.scans.error text
+p_discovery.scans.error_reason text
+p_discovery.scans.finished_at timestamp with time zone
+p_discovery.scans.first_scan boolean
+p_discovery.scans.found integer
+p_discovery.scans.gone integer
+p_discovery.scans.id text
+p_discovery.scans.items integer
+p_discovery.scans.probes jsonb
+p_discovery.scans.requested_by text
+p_discovery.scans.scanned_at_ms bigint
+p_discovery.scans.source_id text
+p_discovery.scans.source_kind text
+p_discovery.scans.started_at timestamp with time zone
+p_discovery.scans.status text
+p_discovery.scans.took_ms bigint
+p_discovery.scans.truncated boolean
+p_discovery.scans.unchanged boolean
+p_discovery.scans.workspace_id text
+p_domains.acme_accounts.created_at timestamp with time zone
+p_domains.acme_accounts.credentials_sealed text
+p_domains.acme_accounts.directory text
+p_domains.acme_orders.challenge_name text
+p_domains.acme_orders.challenge_value text
+p_domains.acme_orders.created_at timestamp with time zone
+p_domains.acme_orders.host text
+p_domains.acme_orders.id text
+p_domains.acme_orders.last_error text
+p_domains.acme_orders.looks integer
+p_domains.acme_orders.next_at timestamp with time zone
+p_domains.acme_orders.order_url text
+p_domains.acme_orders.updated_at timestamp with time zone
+p_domains.acme_orders.workspace_id text
+p_domains.attachments.committed boolean
+p_domains.attachments.created_at timestamp with time zone
+p_domains.attachments.domain_id text
+p_domains.attachments.project_id text
+p_domains.attachments.workspace_id text
+p_domains.bindings.created_at timestamp with time zone
+p_domains.bindings.created_by text
+p_domains.bindings.domain_id text
+p_domains.bindings.environment_id text
+p_domains.bindings.host text
+p_domains.bindings.id text
+p_domains.bindings.path text
+p_domains.bindings.resource_id text
+p_domains.bindings.route text
+p_domains.bindings.workspace_id text
+p_domains.certificates.chain_pem text
+p_domains.certificates.host text
+p_domains.certificates.id text
+p_domains.certificates.issuer text
+p_domains.certificates.key_sealed text
+p_domains.certificates.not_after timestamp with time zone
+p_domains.certificates.plugin text
+p_domains.certificates.resource_id text
+p_domains.certificates.source text
+p_domains.certificates.status text
+p_domains.certificates.trust_scope text
+p_domains.certificates.updated_at timestamp with time zone
+p_domains.certificates.warned_days integer
+p_domains.certificates.workspace_id text
+p_domains.delivered.environment_id text
+p_domains.delivered.host text
+p_domains.delivered.resource_id text
+p_domains.delivered.updated_at timestamp with time zone
+p_domains.delivered.workspace_id text
+p_domains.dns_providers.created_at timestamp with time zone
+p_domains.dns_providers.created_by text
+p_domains.dns_providers.id text
+p_domains.dns_providers.last_error text
+p_domains.dns_providers.provider text
+p_domains.dns_providers.status text
+p_domains.dns_providers.synced_at timestamp with time zone
+p_domains.dns_providers.token_sealed text
+p_domains.dns_providers.workspace_id text
+p_domains.dns_providers.zone text
+p_domains.domains.created_at timestamp with time zone
+p_domains.domains.created_by text
+p_domains.domains.hsts boolean
+p_domains.domains.id text
+p_domains.domains.last_checked_at timestamp with time zone
+p_domains.domains.method text
+p_domains.domains.name text
+p_domains.domains.pointing jsonb
+p_domains.domains.record_name text
+p_domains.domains.record_value text
+p_domains.domains.redirect text
+p_domains.domains.status text
+p_domains.domains.tls_mode text
+p_domains.domains.trusted ARRAY
+p_domains.domains.updated_at timestamp with time zone
+p_domains.domains.verified_at timestamp with time zone
+p_domains.domains.workspace_id text
+p_domains.gate_codes.account_id text
+p_domains.gate_codes.code_hash text
+p_domains.gate_codes.expires_at timestamp with time zone
+p_domains.gate_codes.host text
+p_domains.gate_codes.oidc_group text
+p_domains.gate_codes.session_id text
+p_domains.gate_codes.workspace_id text
+p_domains.generated_hosts.created_at timestamp with time zone
+p_domains.generated_hosts.environment_id text
+p_domains.generated_hosts.host text
+p_domains.generated_hosts.owner text
+p_domains.generated_hosts.resource_id text
+p_domains.generated_hosts.workspace_id text
+p_domains.managed_records.created_at timestamp with time zone
+p_domains.managed_records.dns_provider_id text
+p_domains.managed_records.foreign_value text
+p_domains.managed_records.id text
+p_domains.managed_records.last_error text
+p_domains.managed_records.name text
+p_domains.managed_records.provider_ref text
+p_domains.managed_records.purpose text
+p_domains.managed_records.replace_confirmed_at timestamp with time zone
+p_domains.managed_records.replace_confirmed_by text
+p_domains.managed_records.state text
+p_domains.managed_records.ttl integer
+p_domains.managed_records.type text
+p_domains.managed_records.updated_at timestamp with time zone
+p_domains.managed_records.value text
+p_domains.managed_records.wanted boolean
+p_domains.managed_records.workspace_id text
+p_domains.route_flags.environment_id text
+p_domains.route_flags.maintenance boolean
+p_domains.route_flags.message text
+p_domains.route_flags.resource_id text
+p_domains.route_flags.route text
+p_domains.route_flags.set_at timestamp with time zone
+p_domains.route_flags.set_by text
+p_domains.route_flags.workspace_id text
+p_domains.served_hosts.host text
+p_domains.served_hosts.relay text
+p_domains.served_hosts.route text
+p_domains.served_hosts.target_id text
+p_domains.served_hosts.updated_at timestamp with time zone
+p_domains.served_hosts.v4 ARRAY
+p_domains.served_hosts.v6 ARRAY
+p_domains.served_hosts.workload text
+p_domains.served_hosts.workspace_id text
+p_flags.flags.accounts ARRAY
+p_flags.flags.description text
+p_flags.flags.enabled boolean
+p_flags.flags.key text
+p_flags.flags.rollout integer
+p_flags.flags.updated_at timestamp with time zone
+p_flags.flags.workspaces ARRAY
+p_flows.buckets.bucket_key text
+p_flows.buckets.events integer
+p_flows.buckets.fields jsonb
+p_flows.buckets.fire_at timestamp with time zone
+p_flows.buckets.first_at timestamp with time zone
+p_flows.buckets.held_until timestamp with time zone
+p_flows.buckets.id text
+p_flows.buckets.last_event text
+p_flows.buckets.program_id text
+p_flows.buckets.state text
+p_flows.buckets.subject jsonb
+p_flows.buckets.trigger_filter jsonb
+p_flows.buckets.trigger_idx integer
+p_flows.buckets.trigger_kind text
+p_flows.buckets.workflow_id text
+p_flows.deliveries.at timestamp with time zone
+p_flows.deliveries.event_id text
+p_flows.deliveries.trigger_idx integer
+p_flows.deliveries.workflow_id text
+p_flows.gathered_deliveries.at timestamp with time zone
+p_flows.gathered_deliveries.dedupe_key text
+p_flows.gathered_deliveries.run_id text
+p_flows.gathered_deliveries.workflow_id text
+p_flows.hook_failures.addr_hash text
+p_flows.hook_failures.blocked_until timestamp with time zone
+p_flows.hook_failures.count integer
+p_flows.hook_failures.hook_id text
+p_flows.hook_failures.since timestamp with time zone
+p_flows.hooks.calls integer
+p_flows.hooks.calls_since timestamp with time zone
+p_flows.hooks.created_at timestamp with time zone
+p_flows.hooks.created_by text
+p_flows.hooks.id text
+p_flows.hooks.revealed_at timestamp with time zone
+p_flows.hooks.rotated_at timestamp with time zone
+p_flows.hooks.secret_sealed text
+p_flows.hooks.trigger_idx integer
+p_flows.hooks.workflow_id text
+p_flows.hooks.workspace_id text
+p_flows.inbox.event_at timestamp with time zone
+p_flows.inbox.event_data jsonb
+p_flows.inbox.event_id text
+p_flows.inbox.event_seq bigint
+p_flows.inbox.event_topic text
+p_flows.inbox.event_type text
+p_flows.inbox.id bigint
+p_flows.inbox.next_at timestamp with time zone
+p_flows.inbox.tries integer
+p_flows.inbox.workspace_id text
+p_flows.inbox_drains.generation bigint
+p_flows.inbox_drains.program_id text
+p_flows.inbox_drains.workspace_id text
+p_flows.run_logs.at timestamp with time zone
+p_flows.run_logs.attempt integer
+p_flows.run_logs.line text
+p_flows.run_logs.run_id text
+p_flows.run_logs.seq bigint
+p_flows.run_logs.step text
+p_flows.run_steps.attempt integer
+p_flows.run_steps.error text
+p_flows.run_steps.finished_at timestamp with time zone
+p_flows.run_steps.handle jsonb
+p_flows.run_steps.key text
+p_flows.run_steps.key_open boolean
+p_flows.run_steps.log_bytes integer
+p_flows.run_steps.outputs jsonb
+p_flows.run_steps.run_id text
+p_flows.run_steps.shown_outputs jsonb
+p_flows.run_steps.started_at timestamp with time zone
+p_flows.run_steps.status text
+p_flows.run_steps.step text
+p_flows.run_steps.target jsonb
+p_flows.runs.created_at timestamp with time zone
+p_flows.runs.dedupe_key text
+p_flows.runs.finished_at timestamp with time zone
+p_flows.runs.handled boolean
+p_flows.runs.id text
+p_flows.runs.inputs jsonb
+p_flows.runs.origin_at timestamp with time zone
+p_flows.runs.parent_run text
+p_flows.runs.program_id text
+p_flows.runs.reason text
+p_flows.runs.repeat_key text
+p_flows.runs.repeats integer
+p_flows.runs.replay_from text
+p_flows.runs.replay_of text
+p_flows.runs.shown_inputs jsonb
+p_flows.runs.shown_trigger jsonb
+p_flows.runs.shown_trigger_whole boolean
+p_flows.runs.started_at timestamp with time zone
+p_flows.runs.started_by text
+p_flows.runs.status text
+p_flows.runs.trigger jsonb
+p_flows.runs.version integer
+p_flows.runs.work_may_run boolean
+p_flows.runs.work_watched integer
+p_flows.runs.workflow_id text
+p_flows.runs.workspace_id text
+p_flows.templates.audience ARRAY
+p_flows.templates.created_at timestamp with time zone
+p_flows.templates.created_by text
+p_flows.templates.document jsonb
+p_flows.templates.id text
+p_flows.templates.name text
+p_flows.templates.workspace_id text
+p_flows.trigger_deliveries.at timestamp with time zone
+p_flows.trigger_deliveries.event_id text
+p_flows.trigger_deliveries.trigger_key text
+p_flows.trigger_deliveries.trigger_n integer
+p_flows.trigger_deliveries.workflow_id text
+p_flows.triggers.cron text
+p_flows.triggers.debounce_ms bigint
+p_flows.triggers.event_types ARRAY
+p_flows.triggers.filter jsonb
+p_flows.triggers.hold_rule text
+p_flows.triggers.hook_id text
+p_flows.triggers.idx integer
+p_flows.triggers.kind text
+p_flows.triggers.listening_since timestamp with time zone
+p_flows.triggers.next_fire_at timestamp with time zone
+p_flows.triggers.timezone text
+p_flows.triggers.trigger_key text
+p_flows.triggers.workflow_id text
+p_flows.triggers.workspace_id text
+p_flows.versions.document jsonb
+p_flows.versions.granted ARRAY
+p_flows.versions.hash text
+p_flows.versions.kinds ARRAY
+p_flows.versions.permissions ARRAY
+p_flows.versions.saved_at timestamp with time zone
+p_flows.versions.saved_by text
+p_flows.versions.saved_with_key text
+p_flows.versions.sign_in_method text
+p_flows.versions.team_sso boolean
+p_flows.versions.version integer
+p_flows.versions.workflow_id text
+p_flows.workflows.created_at timestamp with time zone
+p_flows.workflows.created_by text
+p_flows.workflows.current_version integer
+p_flows.workflows.deleted_at timestamp with time zone
+p_flows.workflows.id text
+p_flows.workflows.name text
+p_flows.workflows.paused_reason text
+p_flows.workflows.project_id text
+p_flows.workflows.resumed_at timestamp with time zone
+p_flows.workflows.saved_at timestamp with time zone
+p_flows.workflows.saved_by text
+p_flows.workflows.state text
+p_flows.workflows.workspace_id text
+p_hello.greetings.created_at timestamp with time zone
+p_hello.greetings.id bigint
+p_hello.greetings.name text
+p_hosting.domain_failures.name text
+p_hosting.domain_failures.seq bigint
+p_hosting.domain_failures.workspace_id text
+p_hosting.domains.detached boolean
+p_hosting.domains.name text
+p_hosting.domains.project_id text
+p_hosting.domains.seq bigint
+p_hosting.domains.workspace_id text
+p_hosting.hosts.env text
+p_hosting.hosts.host text
+p_hosting.hosts.project_id text
+p_hosting.hosts.ref_key text
+p_hosting.renders.artifact_key text
+p_hosting.renders.created_at timestamp with time zone
+p_hosting.renders.deployment_id text
+p_hosting.renders.env text
+p_hosting.renders.env_names jsonb
+p_hosting.renders.project_id text
+p_hosting.renders.ref_key text
+p_hosting.renders.render_id text
+p_hosting.sites.env text
+p_hosting.sites.last_deployed_at timestamp with time zone
+p_hosting.sites.logs_token text
+p_hosting.sites.metered_until timestamp with time zone
+p_hosting.sites.project_id text
+p_hosting.sites.ref_key text
+p_hosting.sites.removing_at timestamp with time zone
+p_hosting.sites.render_id text
+p_hosting.sites.revalidate_token text
+p_hosting.sites.ui_token text
+p_hosting.sites.updated_at timestamp with time zone
+p_hosting.sites.workspace_id text
+p_hosting_local.hosts.env text
+p_hosting_local.hosts.host text
+p_hosting_local.hosts.project_id text
+p_hosting_local.hosts.ref_key text
+p_hosting_local.renders.artifact_key text
+p_hosting_local.renders.created_at timestamp with time zone
+p_hosting_local.renders.deployment_id text
+p_hosting_local.renders.env text
+p_hosting_local.renders.env_names jsonb
+p_hosting_local.renders.project_id text
+p_hosting_local.renders.ref_key text
+p_hosting_local.renders.render_id text
+p_hosting_local.sites.env text
+p_hosting_local.sites.host text
+p_hosting_local.sites.last_deployed_at timestamp with time zone
+p_hosting_local.sites.metered_until timestamp with time zone
+p_hosting_local.sites.project_id text
+p_hosting_local.sites.ref_key text
+p_hosting_local.sites.render_id text
+p_hosting_local.sites.updated_at timestamp with time zone
+p_hosting_local.sites.workspace_id text
+p_inference_gateway.activity.at timestamp with time zone
+p_inference_gateway.activity.hour_bucket text
+p_inference_gateway.activity.instance_id text
+p_inference_gateway.activity.state text
+p_inference_gateway.budgets.cost_usd numeric
+p_inference_gateway.budgets.created_at timestamp with time zone
+p_inference_gateway.budgets.hard_sent_at timestamp with time zone
+p_inference_gateway.budgets.hour_bucket text
+p_inference_gateway.budgets.instance_id text
+p_inference_gateway.budgets.limit_usd numeric
+p_inference_gateway.budgets.override jsonb
+p_inference_gateway.budgets.soft_sent_at timestamp with time zone
+p_inference_gateway.caps.caller text
+p_inference_gateway.caps.hard_sent_at timestamp with time zone
+p_inference_gateway.caps.period text
+p_inference_gateway.caps.scope text
+p_inference_gateway.caps.scope_id text
+p_inference_gateway.caps.soft_sent_at timestamp with time zone
+p_inference_gateway.caps.used_usd numeric
+p_inference_gateway.events.at timestamp with time zone
+p_inference_gateway.events.caller text
+p_inference_gateway.events.client_id text
+p_inference_gateway.events.data jsonb
+p_inference_gateway.events.id text
+p_inference_gateway.events.instance_id text
+p_inference_gateway.events.kind text
+p_inference_gateway.events.labels jsonb
+p_inference_gateway.events.seq bigint
+p_inference_gateway.events.tenant_id text
+p_inference_gateway.events.xid xid8
+p_inference_gateway.idempotency.caller text
+p_inference_gateway.idempotency.created_at timestamp with time zone
+p_inference_gateway.idempotency.key text
+p_inference_gateway.idempotency.request_hash text
+p_inference_gateway.idempotency.response jsonb
+p_inference_gateway.idempotency.status smallint
+p_inference_gateway.instances.budget jsonb
+p_inference_gateway.instances.caller text
+p_inference_gateway.instances.client_id text
+p_inference_gateway.instances.cost_centre text
+p_inference_gateway.instances.deregistered_at timestamp with time zone
+p_inference_gateway.instances.group_id text
+p_inference_gateway.instances.instance_id text
+p_inference_gateway.instances.labels jsonb
+p_inference_gateway.instances.managed boolean
+p_inference_gateway.instances.models jsonb
+p_inference_gateway.instances.monthly_cap_usd numeric
+p_inference_gateway.instances.policy_version bigint
+p_inference_gateway.instances.registered_at timestamp with time zone
+p_inference_gateway.instances.runtime text
+p_inference_gateway.instances.runtime_providers_callable ARRAY
+p_inference_gateway.instances.tenant_id text
+p_inference_gateway.instances.updated_at timestamp with time zone
+p_inference_gateway.kills.caller text
+p_inference_gateway.kills.created_at timestamp with time zone
+p_inference_gateway.kills.issued_by text
+p_inference_gateway.kills.kill_id text
+p_inference_gateway.kills.lifted_at timestamp with time zone
+p_inference_gateway.kills.reason text
+p_inference_gateway.kills.scope text
+p_inference_gateway.kills.scope_id text
+p_inference_gateway.kills.tenant_id text
+p_inference_gateway.policies.caller text
+p_inference_gateway.policies.policy jsonb
+p_inference_gateway.policies.scope text
+p_inference_gateway.policies.scope_id text
+p_inference_gateway.policies.tenant_id text
+p_inference_gateway.policies.updated_at timestamp with time zone
+p_inference_gateway.policies.version bigint
+p_inference_gateway.prices.cache_read_per_m numeric
+p_inference_gateway.prices.cache_write_per_m numeric
+p_inference_gateway.prices.input_per_m numeric
+p_inference_gateway.prices.model text
+p_inference_gateway.prices.output_per_m numeric
+p_inference_gateway.prices.price_source text
+p_inference_gateway.prices.valid_from timestamp with time zone
+p_inference_gateway.tenants.caller text
+p_inference_gateway.tenants.created_at timestamp with time zone
+p_inference_gateway.tenants.tenant_id text
+p_inference_gateway.tokens.created_at timestamp with time zone
+p_inference_gateway.tokens.expires_at timestamp with time zone
+p_inference_gateway.tokens.instance_id text
+p_inference_gateway.tokens.revoked_at timestamp with time zone
+p_inference_gateway.tokens.token_hash text
+p_inference_gateway.usage.cache_read_tokens bigint
+p_inference_gateway.usage.cache_write_tokens bigint
+p_inference_gateway.usage.caller text
+p_inference_gateway.usage.client_id text
+p_inference_gateway.usage.cost_centre text
+p_inference_gateway.usage.cost_usd numeric
+p_inference_gateway.usage.created_at timestamp with time zone
+p_inference_gateway.usage.fallback_hop smallint
+p_inference_gateway.usage.group_id text
+p_inference_gateway.usage.hour_bucket text
+p_inference_gateway.usage.id bigint
+p_inference_gateway.usage.input_tokens bigint
+p_inference_gateway.usage.instance_id text
+p_inference_gateway.usage.labels jsonb
+p_inference_gateway.usage.latency_ms integer
+p_inference_gateway.usage.managed boolean
+p_inference_gateway.usage.model text
+p_inference_gateway.usage.model_provider text
+p_inference_gateway.usage.output_tokens bigint
+p_inference_gateway.usage.price_version text
+p_inference_gateway.usage.requested_model text
+p_inference_gateway.usage.routed_from text
+p_inference_gateway.usage.run_id text
+p_inference_gateway.usage.runtime text
+p_inference_gateway.usage.status integer
+p_inference_gateway.usage.task_class text
+p_inference_gateway.usage.task_id text
+p_inference_gateway.usage.tenant_id text
+p_inference_gateway.usage_hourly.cache_read_tokens bigint
+p_inference_gateway.usage_hourly.cache_write_tokens bigint
+p_inference_gateway.usage_hourly.caller text
+p_inference_gateway.usage_hourly.client_id text
+p_inference_gateway.usage_hourly.cost_centre text
+p_inference_gateway.usage_hourly.cost_usd numeric
+p_inference_gateway.usage_hourly.fallbacks bigint
+p_inference_gateway.usage_hourly.group_id text
+p_inference_gateway.usage_hourly.hour_utc timestamp with time zone
+p_inference_gateway.usage_hourly.input_tokens bigint
+p_inference_gateway.usage_hourly.instance_id text
+p_inference_gateway.usage_hourly.labels jsonb
+p_inference_gateway.usage_hourly.managed boolean
+p_inference_gateway.usage_hourly.model text
+p_inference_gateway.usage_hourly.model_provider text
+p_inference_gateway.usage_hourly.output_tokens bigint
+p_inference_gateway.usage_hourly.price_source text
+p_inference_gateway.usage_hourly.price_versions ARRAY
+p_inference_gateway.usage_hourly.requests bigint
+p_inference_gateway.usage_hourly.runtime text
+p_inference_gateway.usage_hourly.seq bigint
+p_inference_gateway.usage_hourly.task_class text
+p_inference_gateway.usage_hourly.tenant_id text
+p_inference_gateway.usage_hourly.xid xid8
+p_integrations.snapshots.declared jsonb
+p_integrations.snapshots.error text
+p_integrations.snapshots.last_result jsonb
+p_integrations.snapshots.plugins jsonb
+p_integrations.snapshots.project_id text
+p_integrations.snapshots.refreshed_at timestamp with time zone
+p_integrations.snapshots.state text
+p_integrations.snapshots.task_id text
+p_integrations.snapshots.updated_at timestamp with time zone
+p_integrations.snapshots.workspace_id text
+p_jobs.host_task_flags.changed_at timestamp with time zone
+p_jobs.host_task_flags.changed_by text
+p_jobs.host_task_flags.enabled boolean
+p_jobs.host_task_flags.run_as text
+p_jobs.host_task_flags.server_id text
+p_jobs.jobs.active_deadline_s integer
+p_jobs.jobs.command jsonb
+p_jobs.jobs.consecutive_failures integer
+p_jobs.jobs.created_at timestamp with time zone
+p_jobs.jobs.deleted_at timestamp with time zone
+p_jobs.jobs.environment_id text
+p_jobs.jobs.failing_since timestamp with time zone
+p_jobs.jobs.id text
+p_jobs.jobs.keep_days integer
+p_jobs.jobs.keep_runs integer
+p_jobs.jobs.last_run_id text
+p_jobs.jobs.max_consecutive_failures integer
+p_jobs.jobs.name text
+p_jobs.jobs.next_occurrence timestamp with time zone
+p_jobs.jobs.notify_on_success boolean
+p_jobs.jobs.process text
+p_jobs.jobs.project_id text
+p_jobs.jobs.pushed_suspended boolean
+p_jobs.jobs.release_id text
+p_jobs.jobs.resource_id text
+p_jobs.jobs.schedule text
+p_jobs.jobs.scope text
+p_jobs.jobs.server_id text
+p_jobs.jobs.starting_deadline_s integer
+p_jobs.jobs.suspend_reason text
+p_jobs.jobs.suspended boolean
+p_jobs.jobs.suspended_at timestamp with time zone
+p_jobs.jobs.target_id text
+p_jobs.jobs.timezone text
+p_jobs.jobs.updated_at timestamp with time zone
+p_jobs.jobs.watched_until timestamp with time zone
+p_jobs.jobs.workspace_id text
+p_jobs.runs.attempt integer
+p_jobs.runs.command jsonb
+p_jobs.runs.created_at timestamp with time zone
+p_jobs.runs.deadline_s integer
+p_jobs.runs.ended_at timestamp with time zone
+p_jobs.runs.environment_id text
+p_jobs.runs.error text
+p_jobs.runs.exit_code integer
+p_jobs.runs.id text
+p_jobs.runs.job_id text
+p_jobs.runs.kind text
+p_jobs.runs.node_or_pod text
+p_jobs.runs.occurrence timestamp with time zone
+p_jobs.runs.process text
+p_jobs.runs.program_id text
+p_jobs.runs.project_id text
+p_jobs.runs.reason text
+p_jobs.runs.release_id text
+p_jobs.runs.request_key text
+p_jobs.runs.requested_by text
+p_jobs.runs.resource_id text
+p_jobs.runs.run_key text
+p_jobs.runs.started_at timestamp with time zone
+p_jobs.runs.status text
+p_jobs.runs.tail text
+p_jobs.runs.target_id text
+p_jobs.runs.trigger text
+p_jobs.runs.workspace_id text
+p_kubernetes.clusters.api_host text
+p_kubernetes.clusters.api_ip text
+p_kubernetes.clusters.api_port integer
+p_kubernetes.clusters.api_server text
+p_kubernetes.clusters.builds_enabled boolean
+p_kubernetes.clusters.ca_pem text
+p_kubernetes.clusters.cluster_issuer text
+p_kubernetes.clusters.created_at timestamp with time zone
+p_kubernetes.clusters.created_by text
+p_kubernetes.clusters.credential_kind text
+p_kubernetes.clusters.credential_sealed text
+p_kubernetes.clusters.detached_at timestamp with time zone
+p_kubernetes.clusters.discovered_at timestamp with time zone
+p_kubernetes.clusters.egress_allow jsonb
+p_kubernetes.clusters.facts jsonb
+p_kubernetes.clusters.gateway_ref text
+p_kubernetes.clusters.ingress_class text
+p_kubernetes.clusters.ingress_namespaces jsonb
+p_kubernetes.clusters.limit_range_enabled boolean
+p_kubernetes.clusters.misses integer
+p_kubernetes.clusters.mode text
+p_kubernetes.clusters.name text
+p_kubernetes.clusters.namespace_scope text
+p_kubernetes.clusters.node_selector jsonb
+p_kubernetes.clusters.precreated_namespaces jsonb
+p_kubernetes.clusters.quota_enabled boolean
+p_kubernetes.clusters.route_api text
+p_kubernetes.clusters.state text
+p_kubernetes.clusters.target_id text
+p_kubernetes.clusters.tls_mode text
+p_kubernetes.clusters.tls_server_name text
+p_kubernetes.clusters.tolerations jsonb
+p_kubernetes.clusters.updated_at timestamp with time zone
+p_kubernetes.clusters.validated_at timestamp with time zone
+p_kubernetes.clusters.validation jsonb
+p_kubernetes.clusters.workspace_id text
+p_kubernetes.gitops_targets.auto_merge boolean
+p_kubernetes.gitops_targets.branch text
+p_kubernetes.gitops_targets.connection text
+p_kubernetes.gitops_targets.connection_workspace_id text
+p_kubernetes.gitops_targets.controller text
+p_kubernetes.gitops_targets.created_at timestamp with time zone
+p_kubernetes.gitops_targets.created_by text
+p_kubernetes.gitops_targets.deleted_at timestamp with time zone
+p_kubernetes.gitops_targets.host text
+p_kubernetes.gitops_targets.layout text
+p_kubernetes.gitops_targets.name text
+p_kubernetes.gitops_targets.observer_target_id text
+p_kubernetes.gitops_targets.path text
+p_kubernetes.gitops_targets.repository text
+p_kubernetes.gitops_targets.target_id text
+p_kubernetes.gitops_targets.workspace_id text
+p_kubernetes.proposals.branch text
+p_kubernetes.proposals.commit_sha text
+p_kubernetes.proposals.created_at timestamp with time zone
+p_kubernetes.proposals.ended_at timestamp with time zone
+p_kubernetes.proposals.environment_id text
+p_kubernetes.proposals.id text
+p_kubernetes.proposals.idempotency_key text
+p_kubernetes.proposals.instance text
+p_kubernetes.proposals.merge_sha text
+p_kubernetes.proposals.number bigint
+p_kubernetes.proposals.project_id text
+p_kubernetes.proposals.release text
+p_kubernetes.proposals.resource_id text
+p_kubernetes.proposals.state text
+p_kubernetes.proposals.target_id text
+p_kubernetes.proposals.url text
+p_kubernetes.proposals.workload text
+p_kubernetes.proposals.workspace_id text
+p_logs.drains.config jsonb
+p_logs.drains.created_at timestamp with time zone
+p_logs.drains.created_by text
+p_logs.drains.cursor_id text
+p_logs.drains.cursor_ts timestamp with time zone
+p_logs.drains.delivered bigint
+p_logs.drains.dropped bigint
+p_logs.drains.failing_since timestamp with time zone
+p_logs.drains.filters jsonb
+p_logs.drains.id text
+p_logs.drains.kind text
+p_logs.drains.labels ARRAY
+p_logs.drains.last_error text
+p_logs.drains.last_id text
+p_logs.drains.last_ts timestamp with time zone
+p_logs.drains.last_xid xid8
+p_logs.drains.mode text
+p_logs.drains.name text
+p_logs.drains.paused_at timestamp with time zone
+p_logs.drains.secrets_sealed text
+p_logs.drains.updated_at timestamp with time zone
+p_logs.drains.workspace_id text
+p_logs.ingest_tokens.created_at timestamp with time zone
+p_logs.ingest_tokens.env text
+p_logs.ingest_tokens.project_id text
+p_logs.ingest_tokens.revoked_at timestamp with time zone
+p_logs.ingest_tokens.token_hash text
+p_logs.ingest_tokens.workspace_id text
+p_logs.lines.attributes jsonb
+p_logs.lines.deployment_id text
+p_logs.lines.environment_id text
+p_logs.lines.id text
+p_logs.lines.level text
+p_logs.lines.level_rank smallint
+p_logs.lines.message text
+p_logs.lines.node_id text
+p_logs.lines.process_key text
+p_logs.lines.project_id text
+p_logs.lines.release_id text
+p_logs.lines.request_id text
+p_logs.lines.resource_id text
+p_logs.lines.retention_class smallint
+p_logs.lines.route text
+p_logs.lines.search tsvector
+p_logs.lines.source text
+p_logs.lines.stream text
+p_logs.lines.target_id text
+p_logs.lines.ts timestamp with time zone
+p_logs.lines.workspace_id text
+p_logs.lines.xid xid8
+p_logs.records.attributes jsonb
+p_logs.records.cache_hit boolean
+p_logs.records.created_at timestamp with time zone
+p_logs.records.degradation jsonb
+p_logs.records.deployment_id text
+p_logs.records.env text
+p_logs.records.id text
+p_logs.records.level text
+p_logs.records.level_rank smallint
+p_logs.records.message text
+p_logs.records.project_id text
+p_logs.records.provenance jsonb
+p_logs.records.replay jsonb
+p_logs.records.request_id text
+p_logs.records.route text
+p_logs.records.source text
+p_logs.records.tier text
+p_logs.records.ts timestamp with time zone
+p_logs.records.workspace_id text
+p_logs.settings.access_log text
+p_logs.settings.retain_bodies text
+p_logs.settings.updated_at timestamp with time zone
+p_logs.settings.updated_by text
+p_logs.settings.workspace_id text
+p_mail.captured.created_at timestamp with time zone
+p_mail.captured.html_body text
+p_mail.captured.id bigint
+p_mail.captured.recipient text
+p_mail.captured.subject text
+p_mail.captured.tag text
+p_mail.captured.text_body text
+p_mcp.clients.created_at timestamp with time zone
+p_mcp.clients.id text
+p_mcp.clients.name text
+p_mcp.clients.redirect_uris ARRAY
+p_mcp.codes.account_id text
+p_mcp.codes.auth_method text
+p_mcp.codes.challenge text
+p_mcp.codes.client_id text
+p_mcp.codes.code_hash text
+p_mcp.codes.expires_at timestamp with time zone
+p_mcp.codes.grant_id text
+p_mcp.codes.method_until timestamp with time zone
+p_mcp.codes.redirect_uri text
+p_mcp.codes.resource text
+p_mcp.codes.scopes ARRAY
+p_mcp.codes.session_id text
+p_mcp.codes.team_sso boolean
+p_mcp.codes.used_at timestamp with time zone
+p_mcp.codes.workspace_id text
+p_mcp.grants.access_key_id text
+p_mcp.grants.account_id text
+p_mcp.grants.auth_method text
+p_mcp.grants.client_id text
+p_mcp.grants.created_at timestamp with time zone
+p_mcp.grants.expires_at timestamp with time zone
+p_mcp.grants.id text
+p_mcp.grants.previous_refresh_hash text
+p_mcp.grants.refresh_hash text
+p_mcp.grants.refreshed_at timestamp with time zone
+p_mcp.grants.revoked_at timestamp with time zone
+p_mcp.grants.scopes ARRAY
+p_mcp.grants.team_sso boolean
+p_mcp.grants.workspace_id text
+p_mcp.spent.at timestamp with time zone
+p_mcp.spent.grant_id text
+p_mcp.spent.refresh_hash text
+p_notifications.buckets.channel_id text
+p_notifications.buckets.refreshed_at timestamp with time zone
+p_notifications.buckets.tokens double precision
+p_notifications.channels.account_id text
+p_notifications.channels.config jsonb
+p_notifications.channels.created_at timestamp with time zone
+p_notifications.channels.created_by text
+p_notifications.channels.digest jsonb
+p_notifications.channels.disabled_reason text
+p_notifications.channels.failing_since timestamp with time zone
+p_notifications.channels.id text
+p_notifications.channels.kind text
+p_notifications.channels.name text
+p_notifications.channels.quiet_hours jsonb
+p_notifications.channels.secret_sealed text
+p_notifications.channels.state text
+p_notifications.channels.updated_at timestamp with time zone
+p_notifications.channels.workspace_id text
+p_notifications.defaults_created.created_at timestamp with time zone
+p_notifications.defaults_created.workspace_id text
+p_notifications.deliveries.addressed jsonb
+p_notifications.deliveries.attempts integer
+p_notifications.deliveries.channel_id text
+p_notifications.deliveries.created_at timestamp with time zone
+p_notifications.deliveries.group_due_at timestamp with time zone
+p_notifications.deliveries.id text
+p_notifications.deliveries.last_error text
+p_notifications.deliveries.last_response text
+p_notifications.deliveries.last_status integer
+p_notifications.deliveries.latency_ms integer
+p_notifications.deliveries.next_attempt_at timestamp with time zone
+p_notifications.deliveries.notice_id text
+p_notifications.deliveries.status text
+p_notifications.deliveries.summarized_at timestamp with time zone
+p_notifications.deliveries.suppressed_reason text
+p_notifications.deliveries.workspace_id text
+p_notifications.digest_items.account_id text
+p_notifications.digest_items.channel_id text
+p_notifications.digest_items.claimed_until timestamp with time zone
+p_notifications.digest_items.due_at timestamp with time zone
+p_notifications.digest_items.notice_id text
+p_notifications.email_addresses.address text
+p_notifications.email_addresses.channel_id text
+p_notifications.email_addresses.confirmed_at timestamp with time zone
+p_notifications.email_addresses.created_at timestamp with time zone
+p_notifications.email_addresses.token_hash text
+p_notifications.items.account_id text
+p_notifications.items.body text
+p_notifications.items.created_at timestamp with time zone
+p_notifications.items.event_id text
+p_notifications.items.href text
+p_notifications.items.id text
+p_notifications.items.kind text
+p_notifications.items.read_at timestamp with time zone
+p_notifications.items.title text
+p_notifications.items.workspace_id text
+p_notifications.notices.body jsonb
+p_notifications.notices.category text
+p_notifications.notices.created_at timestamp with time zone
+p_notifications.notices.dedupe_key text
+p_notifications.notices.event_type text
+p_notifications.notices.group_key text
+p_notifications.notices.id text
+p_notifications.notices.occurred_at timestamp with time zone
+p_notifications.notices.severity text
+p_notifications.notices.state text
+p_notifications.notices.subject jsonb
+p_notifications.notices.workspace_id text
+p_notifications.preferences.account_id text
+p_notifications.preferences.digest jsonb
+p_notifications.preferences.muted_projects ARRAY
+p_notifications.preferences.per_event jsonb
+p_notifications.preferences.quiet_hours jsonb
+p_notifications.preferences.timezone text
+p_notifications.preferences.updated_at timestamp with time zone
+p_notifications.rules.account_id text
+p_notifications.rules.builtin text
+p_notifications.rules.channel_ids ARRAY
+p_notifications.rules.created_by text
+p_notifications.rules.delivery text
+p_notifications.rules.enabled boolean
+p_notifications.rules.id text
+p_notifications.rules.match jsonb
+p_notifications.rules.name text
+p_notifications.rules.repeat_interval_s integer
+p_notifications.rules.scope jsonb
+p_notifications.rules.updated_at timestamp with time zone
+p_notifications.rules.workspace_id text
+p_notifications.throttle.acknowledged_at timestamp with time zone
+p_notifications.throttle.channel_id text
+p_notifications.throttle.dedupe_key text
+p_notifications.throttle.flapping_until timestamp with time zone
+p_notifications.throttle.last_sent_at timestamp with time zone
+p_notifications.throttle.last_state text
+p_notifications.throttle.seen_notice text
+p_notifications.throttle.suppressed integer
+p_notifications.throttle.transitions jsonb
+p_notifications.vapid.active boolean
+p_notifications.vapid.id text
+p_notifications.vapid.private_sealed text
+p_notifications.vapid.public_key text
+p_notifications.webpush_subscriptions.account_id text
+p_notifications.webpush_subscriptions.created_at timestamp with time zone
+p_notifications.webpush_subscriptions.device_label text
+p_notifications.webpush_subscriptions.endpoint text
+p_notifications.webpush_subscriptions.id text
+p_notifications.webpush_subscriptions.keys_sealed text
+p_notifications.webpush_subscriptions.last_ok_at timestamp with time zone
+p_notifications.webpush_subscriptions.min_severity text
+p_observe.alert_rules.builtin text
+p_observe.alert_rules.created_at timestamp with time zone
+p_observe.alert_rules.created_by text
+p_observe.alert_rules.enabled boolean
+p_observe.alert_rules.expr jsonb
+p_observe.alert_rules.for_s integer
+p_observe.alert_rules.id text
+p_observe.alert_rules.kind text
+p_observe.alert_rules.labels jsonb
+p_observe.alert_rules.name text
+p_observe.alert_rules.resolve_for_s integer
+p_observe.alert_rules.runbook_url text
+p_observe.alert_rules.scope jsonb
+p_observe.alert_rules.severity text
+p_observe.alert_rules.summary text
+p_observe.alert_rules.updated_at timestamp with time zone
+p_observe.alert_rules.workspace_id text
+p_observe.alert_states.acked_at timestamp with time zone
+p_observe.alert_states.acked_by text
+p_observe.alert_states.labels jsonb
+p_observe.alert_states.labels_hash text
+p_observe.alert_states.memory jsonb
+p_observe.alert_states.rule_id text
+p_observe.alert_states.since timestamp with time zone
+p_observe.alert_states.state text
+p_observe.alert_states.updated_at timestamp with time zone
+p_observe.alert_states.value double precision
+p_observe.dashboards.created_at timestamp with time zone
+p_observe.dashboards.created_by text
+p_observe.dashboards.id text
+p_observe.dashboards.name text
+p_observe.dashboards.panels jsonb
+p_observe.dashboards.project_id text
+p_observe.dashboards.updated_at timestamp with time zone
+p_observe.dashboards.vars jsonb
+p_observe.dashboards.workspace_id text
+p_observe.events.actor text
+p_observe.events.audit_id text
+p_observe.events.detail jsonb
+p_observe.events.environment_id text
+p_observe.events.id text
+p_observe.events.kind text
+p_observe.events.node_id text
+p_observe.events.occurred_at timestamp with time zone
+p_observe.events.project_id text
+p_observe.events.resource_id text
+p_observe.events.severity text
+p_observe.events.source text
+p_observe.events.source_event_id text
+p_observe.events.title text
+p_observe.events.workspace_id text
+p_observe.exports.config jsonb
+p_observe.exports.created_at timestamp with time zone
+p_observe.exports.created_by text
+p_observe.exports.enabled boolean
+p_observe.exports.failing_since timestamp with time zone
+p_observe.exports.filters jsonb
+p_observe.exports.id text
+p_observe.exports.kind text
+p_observe.exports.last_error text
+p_observe.exports.last_pushed_bucket timestamp with time zone
+p_observe.exports.name text
+p_observe.exports.pushed bigint
+p_observe.exports.secret_sealed text
+p_observe.exports.updated_at timestamp with time zone
+p_observe.exports.workspace_id text
+p_observe.samples_1h.avg double precision
+p_observe.samples_1h.count smallint
+p_observe.samples_1h.hour timestamp with time zone
+p_observe.samples_1h.last double precision
+p_observe.samples_1h.max double precision
+p_observe.samples_1h.min double precision
+p_observe.samples_1h.series_id bigint
+p_observe.samples_1m.avg double precision
+p_observe.samples_1m.count smallint
+p_observe.samples_1m.last double precision
+p_observe.samples_1m.max double precision
+p_observe.samples_1m.min double precision
+p_observe.samples_1m.minute timestamp with time zone
+p_observe.samples_1m.series_id bigint
+p_observe.series.created_at timestamp with time zone
+p_observe.series.id bigint
+p_observe.series.labels jsonb
+p_observe.series.labels_key text
+p_observe.series.last_seen_at timestamp with time zone
+p_observe.series.name text
+p_observe.series.workspace_id text
+p_observe.settings.client_address text
+p_observe.settings.updated_at timestamp with time zone
+p_observe.settings.updated_by text
+p_observe.settings.workspace_id text
+p_observe.silences.created_at timestamp with time zone
+p_observe.silences.created_by text
+p_observe.silences.ends_at timestamp with time zone
+p_observe.silences.id text
+p_observe.silences.matchers jsonb
+p_observe.silences.reason text
+p_observe.silences.starts_at timestamp with time zone
+p_observe.silences.workspace_id text
+p_observe.traffic_top.count bigint
+p_observe.traffic_top.host text
+p_observe.traffic_top.hour timestamp with time zone
+p_observe.traffic_top.key text
+p_observe.traffic_top.kind text
+p_observe.traffic_top.workspace_id text
+p_observe.uptime_auto_off.created_at timestamp with time zone
+p_observe.uptime_auto_off.created_by text
+p_observe.uptime_auto_off.resource_id text
+p_observe.uptime_auto_off.workspace_id text
+p_observe.uptime_checks.auto boolean
+p_observe.uptime_checks.auto_key text
+p_observe.uptime_checks.config jsonb
+p_observe.uptime_checks.created_at timestamp with time zone
+p_observe.uptime_checks.created_by text
+p_observe.uptime_checks.enabled boolean
+p_observe.uptime_checks.failure_threshold integer
+p_observe.uptime_checks.failures integer
+p_observe.uptime_checks.heartbeat_token_hash text
+p_observe.uptime_checks.id text
+p_observe.uptime_checks.interval_s integer
+p_observe.uptime_checks.kind text
+p_observe.uptime_checks.last_beat_at timestamp with time zone
+p_observe.uptime_checks.last_result jsonb
+p_observe.uptime_checks.last_run_at timestamp with time zone
+p_observe.uptime_checks.name text
+p_observe.uptime_checks.next_run_at timestamp with time zone
+p_observe.uptime_checks.project_id text
+p_observe.uptime_checks.resource_id text
+p_observe.uptime_checks.secret_sealed text
+p_observe.uptime_checks.state text
+p_observe.uptime_checks.target text
+p_observe.uptime_checks.timeout_s integer
+p_observe.uptime_checks.updated_at timestamp with time zone
+p_observe.uptime_checks.vantages jsonb
+p_observe.uptime_checks.workspace_id text
+p_observe.uptime_incidents.cause text
+p_observe.uptime_incidents.check_id text
+p_observe.uptime_incidents.ended_at timestamp with time zone
+p_observe.uptime_incidents.id text
+p_observe.uptime_incidents.started_at timestamp with time zone
+p_observe.uptime_incidents.workspace_id text
+p_payments_fake.customers.cancel_at_period_end boolean
+p_payments_fake.customers.created_at timestamp with time zone
+p_payments_fake.customers.id text
+p_payments_fake.customers.period_end timestamp with time zone
+p_payments_fake.customers.period_start timestamp with time zone
+p_payments_fake.customers.plan text
+p_payments_fake.customers.status text
+p_payments_fake.customers.subscription_id text
+p_payments_fake.customers.workspace_id text
+p_payments_fake.sessions.amount_minor bigint
+p_payments_fake.sessions.completed_at timestamp with time zone
+p_payments_fake.sessions.created_at timestamp with time zone
+p_payments_fake.sessions.customer_id text
+p_payments_fake.sessions.id text
+p_payments_fake.sessions.kind text
+p_payments_fake.sessions.plan text
+p_payments_fake.sessions.success_url text
+p_payments_fake.usage.at timestamp with time zone
+p_payments_fake.usage.customer_id text
+p_payments_fake.usage.identifier text
+p_payments_fake.usage.meter text
+p_payments_fake.usage.quantity bigint
+p_previews.members.database_mode text
+p_previews.members.deploy_program text
+p_previews.members.instance_resource_id text
+p_previews.members.preview_id text
+p_previews.members.template_resource_id text
+p_previews.previews.admitted_at timestamp with time zone
+p_previews.previews.approved_by text
+p_previews.previews.approved_sha text
+p_previews.previews.comment_hash text
+p_previews.previews.comment_ref text
+p_previews.previews.comment_updated_at timestamp with time zone
+p_previews.previews.created_at timestamp with time zone
+p_previews.previews.destroyed_at timestamp with time zone
+p_previews.previews.expires_at timestamp with time zone
+p_previews.previews.feedback_due_at timestamp with time zone
+p_previews.previews.head_ref text
+p_previews.previews.head_sha text
+p_previews.previews.host text
+p_previews.previews.id text
+p_previews.previews.image text
+p_previews.previews.last_deployed_at timestamp with time zone
+p_previews.previews.number integer
+p_previews.previews.origin text
+p_previews.previews.program_id text
+p_previews.previews.project_id text
+p_previews.previews.reason text
+p_previews.previews.ref_key text
+p_previews.previews.repo text
+p_previews.previews.status text
+p_previews.previews.trust text
+p_previews.previews.woken_at timestamp with time zone
+p_previews.previews.workspace_id text
+p_previews.settings.project_id text
+p_previews.settings.settings jsonb
+p_previews.settings.updated_at timestamp with time zone
+p_previews.settings.updated_by text
+p_previews.settings.workspace_id text
+p_projects.projects.branch text
+p_projects.projects.created_at timestamp with time zone
+p_projects.projects.created_by text
+p_projects.projects.deploy_target text
+p_projects.projects.id text
+p_projects.projects.kind text
+p_projects.projects.labels jsonb
+p_projects.projects.name text
+p_projects.projects.owner text
+p_projects.projects.pointer_checked_at timestamp with time zone
+p_projects.projects.pointer_lost_at timestamp with time zone
+p_projects.projects.pointer_misses integer
+p_projects.projects.provider text
+p_projects.projects.registry_committed boolean
+p_projects.projects.registry_path text
+p_projects.projects.renderer text
+p_projects.projects.repo text
+p_projects.projects.seeded_from text
+p_projects.projects.slug text
+p_projects.projects.status text
+p_projects.projects.updated_at timestamp with time zone
+p_projects.projects.visibility text
+p_projects.projects.workspace_id text
+p_projects.registries.branch text
+p_projects.registries.created_at timestamp with time zone
+p_projects.registries.last_synced_at timestamp with time zone
+p_projects.registries.last_synced_sha text
+p_projects.registries.owner text
+p_projects.registries.provider text
+p_projects.registries.repo text
+p_projects.registries.updated_at timestamp with time zone
+p_projects.registries.workspace_id text
+p_projects.request_keys.caller text
+p_projects.request_keys.created_at timestamp with time zone
+p_projects.request_keys.fingerprint text
+p_projects.request_keys.key text
+p_projects.request_keys.object_id text
+p_projects.request_keys.workspace_id text
+p_projects.rerender_events.action text
+p_projects.rerender_events.at timestamp with time zone
+p_projects.rerender_events.class text
+p_projects.rerender_events.detail jsonb
+p_projects.rerender_events.id text
+p_projects.rerender_events.outcome text
+p_projects.rerender_events.sha text
+p_projects.rerender_events.trigger text
+p_projects.rerender_events.watch_id text
+p_projects.tombstones.at timestamp with time zone
+p_projects.tombstones.slug text
+p_projects.tombstones.workspace_id text
+p_projects.watches.access_checked_at timestamp with time zone
+p_projects.watches.access_lost_at timestamp with time zone
+p_projects.watches.checked_at timestamp with time zone
+p_projects.watches.created_at timestamp with time zone
+p_projects.watches.id text
+p_projects.watches.installation text
+p_projects.watches.last_rendered_sha text
+p_projects.watches.owner text
+p_projects.watches.project_id text
+p_projects.watches.provider text
+p_projects.watches.repo text
+p_projects.watches.status text
+p_projects.watches.updated_at timestamp with time zone
+p_projects.watches.watched_ref text
+p_projects.watches.workspace_id text
+p_projects.workspace_defaults.deploy_target text
+p_projects.workspace_defaults.renderer text
+p_projects.workspace_defaults.updated_at timestamp with time zone
+p_projects.workspace_defaults.visibility text
+p_projects.workspace_defaults.workspace_id text
+p_provisioner.batches.batch_id text
+p_provisioner.batches.caller text
+p_provisioner.batches.concluded_at timestamp with time zone
+p_provisioner.batches.created_at timestamp with time zone
+p_provisioner.batches.group_id text
+p_provisioner.batches.mode text
+p_provisioner.config_managed.caller text
+p_provisioner.config_managed.scope text
+p_provisioner.config_managed.tenant_id text
+p_provisioner.export_handovers.caller text
+p_provisioner.export_handovers.created_at timestamp with time zone
+p_provisioner.export_handovers.expires_at timestamp with time zone
+p_provisioner.export_handovers.export_id text
+p_provisioner.export_handovers.failed_detail text
+p_provisioner.export_handovers.handover_id text
+p_provisioner.export_handovers.lease_until timestamp with time zone
+p_provisioner.export_handovers.object_key text
+p_provisioner.export_handovers.ready_at timestamp with time zone
+p_provisioner.export_handovers.recipient text
+p_provisioner.export_handovers.recipient_fingerprint text
+p_provisioner.export_handovers.recipient_kind text
+p_provisioner.export_handovers.state text
+p_provisioner.export_handovers.subject text
+p_provisioner.exports.attempts integer
+p_provisioner.exports.caller text
+p_provisioner.exports.client_id text
+p_provisioner.exports.completed_at timestamp with time zone
+p_provisioner.exports.created_at timestamp with time zone
+p_provisioner.exports.export_id text
+p_provisioner.exports.failed_check text
+p_provisioner.exports.failed_detail text
+p_provisioner.exports.instance_id text
+p_provisioner.exports.lease_until timestamp with time zone
+p_provisioner.exports.machine_id text
+p_provisioner.exports.manifest jsonb
+p_provisioner.exports.object_key text
+p_provisioner.exports.part_count integer
+p_provisioner.exports.part_size bigint
+p_provisioner.exports.reason text
+p_provisioner.exports.recipient text
+p_provisioner.exports.retention_days integer
+p_provisioner.exports.retention_until timestamp with time zone
+p_provisioner.exports.state text
+p_provisioner.exports.store text
+p_provisioner.exports.tenant_id text
+p_provisioner.exports.upload_id text
+p_provisioner.exports.verification jsonb
+p_provisioner.exports.verified_at timestamp with time zone
+p_provisioner.exports.wiped_at timestamp with time zone
+p_provisioner.idempotency.caller text
+p_provisioner.idempotency.created_at timestamp with time zone
+p_provisioner.idempotency.key text
+p_provisioner.idempotency.request_hash text
+p_provisioner.idempotency.response jsonb
+p_provisioner.idempotency.status smallint
+p_provisioner.identity_certs.caller text
+p_provisioner.identity_certs.instance_id text
+p_provisioner.identity_certs.issued_at timestamp with time zone
+p_provisioner.identity_certs.kind text
+p_provisioner.identity_certs.machine_id text
+p_provisioner.identity_certs.not_after timestamp with time zone
+p_provisioner.identity_certs.revoked_at timestamp with time zone
+p_provisioner.identity_certs.serial text
+p_provisioner.instance_holds.caller text
+p_provisioner.instance_holds.case_ref text
+p_provisioner.instance_holds.instance_id text
+p_provisioner.instance_holds.legal_hold boolean
+p_provisioner.instance_holds.reason text
+p_provisioner.instance_holds.set_at timestamp with time zone
+p_provisioner.instance_holds.set_by text
+p_provisioner.machine_cost_hours.backend text
+p_provisioner.machine_cost_hours.caller text
+p_provisioner.machine_cost_hours.client_id text
+p_provisioner.machine_cost_hours.compute_eur numeric
+p_provisioner.machine_cost_hours.cost_basis text
+p_provisioner.machine_cost_hours.group_id text
+p_provisioner.machine_cost_hours.hibernated_s integer
+p_provisioner.machine_cost_hours.hour_utc timestamp with time zone
+p_provisioner.machine_cost_hours.instance_id text
+p_provisioner.machine_cost_hours.ipv4_eur numeric
+p_provisioner.machine_cost_hours.labels jsonb
+p_provisioner.machine_cost_hours.location text
+p_provisioner.machine_cost_hours.machine_id text
+p_provisioner.machine_cost_hours.managed boolean
+p_provisioner.machine_cost_hours.mode text
+p_provisioner.machine_cost_hours.running_s integer
+p_provisioner.machine_cost_hours.stopped_s integer
+p_provisioner.machine_cost_hours.target_id text
+p_provisioner.machine_cost_hours.tenant_id text
+p_provisioner.machine_cost_hours.traffic_eur numeric
+p_provisioner.machine_cost_hours.volume_eur numeric
+p_provisioner.machine_destroy_audit.approval_refs ARRAY
+p_provisioner.machine_destroy_audit.audit_id text
+p_provisioner.machine_destroy_audit.caller text
+p_provisioner.machine_destroy_audit.caller_subject text
+p_provisioner.machine_destroy_audit.destroyed_at timestamp with time zone
+p_provisioner.machine_destroy_audit.export_id text
+p_provisioner.machine_destroy_audit.instance_id text
+p_provisioner.machine_destroy_audit.machine_ids ARRAY
+p_provisioner.machine_destroy_audit.mode text
+p_provisioner.machine_destroy_audit.provider_confirmed_absent boolean
+p_provisioner.machine_destroy_audit.reason text
+p_provisioner.machine_destroy_audit.retention_until timestamp with time zone
+p_provisioner.machine_destroy_audit.target_id text
+p_provisioner.machine_destroy_audit.tenant_id text
+p_provisioner.machine_destroy_audit.verified_sha256_ciphertext text
+p_provisioner.machine_events.at timestamp with time zone
+p_provisioner.machine_events.batch_id text
+p_provisioner.machine_events.caller text
+p_provisioner.machine_events.client_id text
+p_provisioner.machine_events.data jsonb
+p_provisioner.machine_events.id text
+p_provisioner.machine_events.instance_id text
+p_provisioner.machine_events.kind text
+p_provisioner.machine_events.labels jsonb
+p_provisioner.machine_events.machine_id text
+p_provisioner.machine_events.pjob_id text
+p_provisioner.machine_events.seq bigint
+p_provisioner.machine_events.target_id text
+p_provisioner.machine_events.tenant_id text
+p_provisioner.machine_events.xid xid8
+p_provisioner.machine_jobs.caller text
+p_provisioner.machine_jobs.created_at timestamp with time zone
+p_provisioner.machine_jobs.kind text
+p_provisioner.machine_jobs.last_error text
+p_provisioner.machine_jobs.lease_until timestamp with time zone
+p_provisioner.machine_jobs.machine_id text
+p_provisioner.machine_jobs.pjob_id text
+p_provisioner.machine_jobs.state text
+p_provisioner.machine_jobs.steps jsonb
+p_provisioner.machine_jobs.tenant_id text
+p_provisioner.machine_jobs.updated_at timestamp with time zone
+p_provisioner.machines.accrued_until timestamp with time zone
+p_provisioner.machines.backend text
+p_provisioner.machines.batch_id text
+p_provisioner.machines.caller text
+p_provisioner.machines.client_id text
+p_provisioner.machines.created_at timestamp with time zone
+p_provisioner.machines.disk_gb integer
+p_provisioner.machines.est_cost_eur_hour numeric
+p_provisioner.machines.group_id text
+p_provisioner.machines.hibernate_due_at timestamp with time zone
+p_provisioner.machines.identity_expires_at timestamp with time zone
+p_provisioner.machines.identity_idem_key text
+p_provisioner.machines.identity_issued boolean
+p_provisioner.machines.identity_issued_at timestamp with time zone
+p_provisioner.machines.identity_serial text
+p_provisioner.machines.image_channel text
+p_provisioner.machines.image_version text
+p_provisioner.machines.instance_id text
+p_provisioner.machines.ipv4 text
+p_provisioner.machines.isolation text
+p_provisioner.machines.labels jsonb
+p_provisioner.machines.last_running_at timestamp with time zone
+p_provisioner.machines.location text
+p_provisioner.machines.machine_id text
+p_provisioner.machines.managed boolean
+p_provisioner.machines.mode text
+p_provisioner.machines.off_restarted_at timestamp with time zone
+p_provisioner.machines.predecessor_machine_id text
+p_provisioner.machines.provider_server_id text
+p_provisioner.machines.reached_running_at timestamp with time zone
+p_provisioner.machines.ready_at timestamp with time zone
+p_provisioner.machines.rotate_nonce_hash text
+p_provisioner.machines.running_since timestamp with time zone
+p_provisioner.machines.size_class text
+p_provisioner.machines.size_name text
+p_provisioner.machines.state text
+p_provisioner.machines.tailnet_device_id text
+p_provisioner.machines.tailnet_ip text
+p_provisioner.machines.tailnet_tags ARRAY
+p_provisioner.machines.target_id text
+p_provisioner.machines.tenant_id text
+p_provisioner.machines.updated_at timestamp with time zone
+p_provisioner.machines.vcpu integer
+p_provisioner.machines.volume_provider_id text
+p_provisioner.provider_ops.backend text
+p_provisioner.provider_ops.created_at timestamp with time zone
+p_provisioner.provider_ops.idem_key text
+p_provisioner.provider_ops.pjob_id text
+p_provisioner.provider_ops.provider_op_id text
+p_provisioner.provider_ops.request_hash text
+p_provisioner.provider_ops.resource_id text
+p_provisioner.provider_ops.status text
+p_provisioner.provider_ops.step text
+p_provisioner.provider_ops.target_id text
+p_provisioner.provider_ops.updated_at timestamp with time zone
+p_provisioner.reconcile_findings.detail jsonb
+p_provisioner.reconcile_findings.found_at timestamp with time zone
+p_provisioner.reconcile_findings.id bigint
+p_provisioner.reconcile_findings.kind text
+p_provisioner.reconcile_findings.machine_id text
+p_provisioner.reconcile_findings.provider_id text
+p_provisioner.reconcile_findings.run_id text
+p_provisioner.reconcile_findings.target_id text
+p_provisioner.reconcile_runs.errors jsonb
+p_provisioner.reconcile_runs.finished_at timestamp with time zone
+p_provisioner.reconcile_runs.hibernate_due integer
+p_provisioner.reconcile_runs.hibernated integer
+p_provisioner.reconcile_runs.image_drift integer
+p_provisioner.reconcile_runs.label_drift integer
+p_provisioner.reconcile_runs.machines integer
+p_provisioner.reconcile_runs.missing integer
+p_provisioner.reconcile_runs.orphans integer
+p_provisioner.reconcile_runs.powered_off integer
+p_provisioner.reconcile_runs.ready integer
+p_provisioner.reconcile_runs.resources integer
+p_provisioner.reconcile_runs.run_id text
+p_provisioner.reconcile_runs.started_at timestamp with time zone
+p_provisioner.reconcile_runs.target_ids ARRAY
+p_provisioner.reconcile_runs.targets integer
+p_provisioner.target_policies.caller text
+p_provisioner.target_policies.client_id text
+p_provisioner.target_policies.policy jsonb
+p_provisioner.target_policies.tenant_id text
+p_provisioner.target_policies.updated_at timestamp with time zone
+p_provisioner.target_policies.version bigint
+p_provisioner.tenant_quotas.caller text
+p_provisioner.tenant_quotas.direct_ssh boolean
+p_provisioner.tenant_quotas.max_concurrent_provisioning integer
+p_provisioner.tenant_quotas.max_machine_eur_month numeric
+p_provisioner.tenant_quotas.max_machines integer
+p_provisioner.tenant_quotas.max_running integer
+p_provisioner.tenant_quotas.max_vcpu integer
+p_provisioner.tenant_quotas.tenant_id text
+p_provisioner.tenant_quotas.updated_at timestamp with time zone
+p_provisioner.tenant_quotas.version bigint
+p_provisioner.tenants.caller text
+p_provisioner.tenants.created_at timestamp with time zone
+p_provisioner.tenants.tenant_id text
+p_provisioner.wipe_reports.approval_refs ARRAY
+p_provisioner.wipe_reports.caller text
+p_provisioner.wipe_reports.created_at timestamp with time zone
+p_provisioner.wipe_reports.finished_at timestamp with time zone
+p_provisioner.wipe_reports.initiated_by text
+p_provisioner.wipe_reports.instance_id text
+p_provisioner.wipe_reports.lease_until timestamp with time zone
+p_provisioner.wipe_reports.report jsonb
+p_provisioner.wipe_reports.state text
+p_provisioner.wipe_reports.subject text
+p_provisioner.wipe_reports.tenant_id text
+p_provisioner.wipe_reports.wipe_id text
+p_registry.images.build_id text
+p_registry.images.deleted_at timestamp with time zone
+p_registry.images.digest text
+p_registry.images.pushed_at timestamp with time zone
+p_registry.images.registry_id text
+p_registry.images.repository text
+p_registry.images.signature_ref text
+p_registry.registries.allow_delete boolean
+p_registry.registries.ca_bundle text
+p_registry.registries.created_at timestamp with time zone
+p_registry.registries.created_by text
+p_registry.registries.credential_sealed text
+p_registry.registries.default_push boolean
+p_registry.registries.deleted_at timestamp with time zone
+p_registry.registries.endpoint text
+p_registry.registries.flavour text
+p_registry.registries.id text
+p_registry.registries.name text
+p_registry.registries.namespace text
+p_registry.registries.provider text
+p_registry.registries.updated_at timestamp with time zone
+p_registry.registries.username text
+p_registry.registries.workspace_id text
+p_registry.repositories.created_at timestamp with time zone
+p_registry.repositories.name text
+p_registry.repositories.registry_id text
+p_registry.repositories.resource_id text
+p_registry.repositories.workspace_id text
+p_registry.signing_keys.created_at timestamp with time zone
+p_registry.signing_keys.kid text
+p_registry.signing_keys.private_key_sealed text
+p_registry.signing_keys.public_key_pem text
+p_registry.signing_keys.retired_at timestamp with time zone
+p_registry.signing_keys.workspace_id text
+p_resources.archive.kind text
+p_resources.archive.purged_at timestamp with time zone
+p_resources.archive.snapshot jsonb
+p_resources.archive.subject_id text
+p_resources.archive.workspace_id text
+p_resources.environments.created_at timestamp with time zone
+p_resources.environments.created_by text
+p_resources.environments.default_placement jsonb
+p_resources.environments.deleted_at timestamp with time zone
+p_resources.environments.id text
+p_resources.environments.kind text
+p_resources.environments.labels jsonb
+p_resources.environments.name text
+p_resources.environments.project_id text
+p_resources.environments.protected boolean
+p_resources.environments.settings jsonb
+p_resources.environments.source text
+p_resources.environments.updated_at timestamp with time zone
+p_resources.environments.workspace_id text
+p_resources.releases.config_hash text
+p_resources.releases.created_at timestamp with time zone
+p_resources.releases.created_by text
+p_resources.releases.environment_id text
+p_resources.releases.id text
+p_resources.releases.reason text
+p_resources.releases.resource_id text
+p_resources.releases.source jsonb
+p_resources.releases.spec_hash text
+p_resources.releases.workload jsonb
+p_resources.releases.workload_hash text
+p_resources.releases.workspace_id text
+p_resources.request_keys.caller text
+p_resources.request_keys.created_at timestamp with time zone
+p_resources.request_keys.fingerprint text
+p_resources.request_keys.key text
+p_resources.request_keys.object_id text
+p_resources.request_keys.workspace_id text
+p_resources.resources.created_at timestamp with time zone
+p_resources.resources.created_by text
+p_resources.resources.current_release_id text
+p_resources.resources.deleted_at timestamp with time zone
+p_resources.resources.destroy_confirmed jsonb
+p_resources.resources.disposable boolean
+p_resources.resources.environment_id text
+p_resources.resources.expires_at timestamp with time zone
+p_resources.resources.generation bigint
+p_resources.resources.id text
+p_resources.resources.kind text
+p_resources.resources.labels jsonb
+p_resources.resources.name text
+p_resources.resources.observed_generation bigint
+p_resources.resources.placement jsonb
+p_resources.resources.prevent_destroy boolean
+p_resources.resources.preview_of text
+p_resources.resources.project_id text
+p_resources.resources.purge_after timestamp with time zone
+p_resources.resources.ref_key text
+p_resources.resources.spec jsonb
+p_resources.resources.spec_version integer
+p_resources.resources.status jsonb
+p_resources.resources.untrusted boolean
+p_resources.resources.updated_at timestamp with time zone
+p_resources.resources.workspace_id text
+p_search.documents.hidden boolean
+p_search.documents.href text
+p_search.documents.kind text
+p_search.documents.permission text
+p_search.documents.project_id text
+p_search.documents.ref_id text
+p_search.documents.subtitle text
+p_search.documents.title text
+p_search.documents.tsv tsvector
+p_search.documents.updated_at timestamp with time zone
+p_search.documents.workspace_id text
+p_secrets.bindings.assignments jsonb
+p_secrets.bindings.backend text
+p_secrets.bindings.config jsonb
+p_secrets.bindings.created_at timestamp with time zone
+p_secrets.bindings.created_by text
+p_secrets.bindings.credential_sealed text
+p_secrets.bindings.deleted_at timestamp with time zone
+p_secrets.bindings.id text
+p_secrets.bindings.label text
+p_secrets.bindings.updated_at timestamp with time zone
+p_secrets.bindings.workspace_id text
+p_secrets.drift.config_hash text
+p_secrets.drift.names ARRAY
+p_secrets.drift.release_hash text
+p_secrets.drift.resource_id text
+p_secrets.drift.since timestamp with time zone
+p_secrets.drift.workspace_id text
+p_secrets.external_versions.binding_id text
+p_secrets.external_versions.checked_at timestamp with time zone
+p_secrets.external_versions.key text
+p_secrets.external_versions.path text
+p_secrets.external_versions.version text
+p_secrets.generations.generation bigint
+p_secrets.generations.workspace_id text
+p_secrets.resource_settings.config_change text
+p_secrets.resource_settings.predefined boolean
+p_secrets.resource_settings.resource_id text
+p_secrets.resource_settings.updated_at timestamp with time zone
+p_secrets.resource_settings.updated_by text
+p_secrets.resource_settings.workspace_id text
+p_secrets.retired_values.backend text
+p_secrets.retired_values.name text
+p_secrets.retired_values.retired_at timestamp with time zone
+p_secrets.retired_values.seq bigint
+p_secrets.retired_values.value_version text
+p_secrets.retired_values.variable_id text
+p_secrets.retired_values.workspace_id text
+p_secrets.selections.backend text
+p_secrets.selections.scope text
+p_secrets.selections.updated_at timestamp with time zone
+p_secrets.selections.updated_by text
+p_secrets.selections.workspace_id text
+p_secrets.variables.backend text
+p_secrets.variables.created_at timestamp with time zone
+p_secrets.variables.created_by text
+p_secrets.variables.deleted_at timestamp with time zone
+p_secrets.variables.description text
+p_secrets.variables.environment_id text
+p_secrets.variables.environment_name text
+p_secrets.variables.expression text
+p_secrets.variables.external jsonb
+p_secrets.variables.file jsonb
+p_secrets.variables.generator jsonb
+p_secrets.variables.id text
+p_secrets.variables.inherit boolean
+p_secrets.variables.kind text
+p_secrets.variables.literal boolean
+p_secrets.variables.multiline boolean
+p_secrets.variables.name text
+p_secrets.variables.phase text
+p_secrets.variables.position integer
+p_secrets.variables.project_id text
+p_secrets.variables.required boolean
+p_secrets.variables.resource_id text
+p_secrets.variables.scope text
+p_secrets.variables.updated_at timestamp with time zone
+p_secrets.variables.updated_by text
+p_secrets.variables.value_sealed text
+p_secrets.variables.value_version text
+p_secrets.variables.version bigint
+p_secrets.variables.workspace_id text
+p_secrets_doppler.bindings.configs jsonb
+p_secrets_doppler.bindings.doppler_project text
+p_secrets_doppler.bindings.scope text
+p_secrets_doppler.bindings.token_sealed text
+p_secrets_doppler.bindings.updated_at timestamp with time zone
+p_secrets_doppler.bindings.workspace_id text
+p_secrets_ever.secret_values.environment text
+p_secrets_ever.secret_values.name text
+p_secrets_ever.secret_values.scope text
+p_secrets_ever.secret_values.sealed_key text
+p_secrets_ever.secret_values.sealed_value text
+p_secrets_ever.secret_values.updated_at timestamp with time zone
+p_secrets_ever.secret_values.version bigint
+p_secrets_ever.secret_values.workspace_id text
+p_secrets_ever.secret_versions.created_at timestamp with time zone
+p_secrets_ever.secret_versions.environment text
+p_secrets_ever.secret_versions.name text
+p_secrets_ever.secret_versions.scope text
+p_secrets_ever.secret_versions.sealed_key text
+p_secrets_ever.secret_versions.sealed_value text
+p_secrets_ever.secret_versions.version bigint
+p_secrets_ever.secret_versions.workspace_id text
+p_sources.apps.api_base text
+p_sources.apps.client_id text
+p_sources.apps.client_secret_sealed text
+p_sources.apps.created_at timestamp with time zone
+p_sources.apps.created_by text
+p_sources.apps.deleted_at timestamp with time zone
+p_sources.apps.external_id text
+p_sources.apps.host text
+p_sources.apps.html_url text
+p_sources.apps.id text
+p_sources.apps.name text
+p_sources.apps.organization text
+p_sources.apps.owner text
+p_sources.apps.private_key_sealed text
+p_sources.apps.slug text
+p_sources.apps.status text
+p_sources.apps.updated_at timestamp with time zone
+p_sources.apps.web_base text
+p_sources.apps.webhook_secret_sealed text
+p_sources.apps.workspace_id text
+p_sources.bindings.auto text
+p_sources.bindings.clone_warning text
+p_sources.bindings.connection_id text
+p_sources.bindings.delivery text
+p_sources.bindings.delivery_reason text
+p_sources.bindings.environment_id text
+p_sources.bindings.generation bigint
+p_sources.bindings.health text
+p_sources.bindings.health_reason text
+p_sources.bindings.host text
+p_sources.bindings.last_event_at timestamp with time zone
+p_sources.bindings.last_seen_sha text
+p_sources.bindings.next_poll_at timestamp with time zone
+p_sources.bindings.poll_interval_s integer
+p_sources.bindings.project_id text
+p_sources.bindings.ref_key text
+p_sources.bindings.ref_kind text
+p_sources.bindings.ref_value text
+p_sources.bindings.repo_external_id text
+p_sources.bindings.repo_name text
+p_sources.bindings.repo_owner text
+p_sources.bindings.resource_id text
+p_sources.bindings.root_dir text
+p_sources.bindings.skip_markers boolean
+p_sources.bindings.updated_at timestamp with time zone
+p_sources.bindings.watch_paths ARRAY
+p_sources.bindings.workspace_id text
+p_sources.branch_deliveries.delivery text
+p_sources.branch_deliveries.project_id text
+p_sources.branch_deliveries.received_at timestamp with time zone
+p_sources.clone_credentials.connection_id text
+p_sources.clone_credentials.created_at timestamp with time zone
+p_sources.clone_credentials.expires_at timestamp with time zone
+p_sources.clone_credentials.external_id text
+p_sources.clone_credentials.kind text
+p_sources.clone_credentials.public_key text
+p_sources.clone_credentials.repo_key text
+p_sources.clone_credentials.secret_sealed text
+p_sources.connections.app_id text
+p_sources.connections.base_url text
+p_sources.connections.created_at timestamp with time zone
+p_sources.connections.created_by text
+p_sources.connections.credential_sealed text
+p_sources.connections.deleted_at timestamp with time zone
+p_sources.connections.external_ref text
+p_sources.connections.host text
+p_sources.connections.host_key text
+p_sources.connections.host_key_fingerprint text
+p_sources.connections.host_key_pinned_at timestamp with time zone
+p_sources.connections.id text
+p_sources.connections.internal_url text
+p_sources.connections.kind text
+p_sources.connections.label text
+p_sources.connections.login text
+p_sources.connections.public_key text
+p_sources.connections.status text
+p_sources.connections.updated_at timestamp with time zone
+p_sources.connections.workspace_id text
+p_sources.hooks.blocked_until timestamp with time zone
+p_sources.hooks.connection_id text
+p_sources.hooks.created_at timestamp with time zone
+p_sources.hooks.external_hook_id text
+p_sources.hooks.failures integer
+p_sources.hooks.failures_since timestamp with time zone
+p_sources.hooks.host text
+p_sources.hooks.id text
+p_sources.hooks.kind text
+p_sources.hooks.last_delivery_at timestamp with time zone
+p_sources.hooks.repo_external_id text
+p_sources.hooks.repo_name text
+p_sources.hooks.repo_owner text
+p_sources.hooks.resource_id text
+p_sources.hooks.secret_sealed text
+p_sources.hooks.state text
+p_sources.hooks.state_reason text
+p_sources.hooks.token_hash text
+p_sources.hooks.updated_at timestamp with time zone
+p_sources.hooks.url text
+p_sources.hooks.workspace_id text
+p_sources.image_watches.hook_token_sha256 text
+p_sources.image_watches.interval_minutes integer
+p_sources.image_watches.last_digest text
+p_sources.image_watches.last_error text
+p_sources.image_watches.last_tag text
+p_sources.image_watches.mode text
+p_sources.image_watches.next_poll_at timestamp with time zone
+p_sources.image_watches.registry_id text
+p_sources.image_watches.repository text
+p_sources.image_watches.resource_id text
+p_sources.image_watches.updated_at timestamp with time zone
+p_sources.image_watches.value text
+p_sources.image_watches.workspace_id text
+p_sources.pr_comments.comment_ref text
+p_sources.pr_comments.host text
+p_sources.pr_comments.number bigint
+p_sources.pr_comments.project_id text
+p_sources.pr_comments.repo text
+p_sources.pr_comments.updated_at timestamp with time zone
+p_sources.pr_deliveries.delivery text
+p_sources.pr_deliveries.project_id text
+p_sources.pr_deliveries.received_at timestamp with time zone
+p_sources.pr_permissions.checked_at timestamp with time zone
+p_sources.pr_permissions.connection_id text
+p_sources.pr_permissions.head_sha text
+p_sources.pr_permissions.login text
+p_sources.pr_permissions.permission text
+p_sources.pr_permissions.repo_key text
+p_sources.request_keys.caller text
+p_sources.request_keys.created_at timestamp with time zone
+p_sources.request_keys.fingerprint text
+p_sources.request_keys.key text
+p_sources.request_keys.object_id text
+p_sources.request_keys.workspace_id text
+p_sources.upload_refs.resource_id text
+p_sources.upload_refs.updated_at timestamp with time zone
+p_sources.upload_refs.upload_id text
+p_sources.upload_refs.workspace_id text
+p_sources.uploads.content_bytes bigint
+p_sources.uploads.created_at timestamp with time zone
+p_sources.uploads.created_by text
+p_sources.uploads.declared_bytes bigint
+p_sources.uploads.entries bigint
+p_sources.uploads.expires_at timestamp with time zone
+p_sources.uploads.format text
+p_sources.uploads.id text
+p_sources.uploads.raw_key text
+p_sources.uploads.ready_at timestamp with time zone
+p_sources.uploads.refused_reason text
+p_sources.uploads.resource_id text
+p_sources.uploads.sha256 text
+p_sources.uploads.size_bytes bigint
+p_sources.uploads.status text
+p_sources.uploads.storage_key text
+p_sources.uploads.stripped text
+p_sources.uploads.via text
+p_sources.uploads.workspace_id text
+p_sso_oidc.configs.authorization_endpoint text
+p_sso_oidc.configs.client_id text
+p_sso_oidc.configs.client_secret_sealed text
+p_sso_oidc.configs.created_at timestamp with time zone
+p_sso_oidc.configs.created_by text
+p_sso_oidc.configs.email_trust text
+p_sso_oidc.configs.groups_claim text
+p_sso_oidc.configs.id text
+p_sso_oidc.configs.iss_param_supported boolean
+p_sso_oidc.configs.issuer text
+p_sso_oidc.configs.jit_role text
+p_sso_oidc.configs.label text
+p_sso_oidc.configs.metadata_checked_at timestamp with time zone
+p_sso_oidc.configs.session_hours integer
+p_sso_oidc.configs.signing_algs ARRAY
+p_sso_oidc.configs.status text
+p_sso_oidc.configs.token_auth text
+p_sso_oidc.configs.token_endpoint text
+p_sso_oidc.configs.updated_at timestamp with time zone
+p_sso_oidc.configs.userinfo_endpoint text
+p_sso_oidc.configs.workspace_id text
+p_sso_oidc.domains.created_at timestamp with time zone
+p_sso_oidc.domains.created_by text
+p_sso_oidc.domains.id text
+p_sso_oidc.domains.last_checked_at timestamp with time zone
+p_sso_oidc.domains.name text
+p_sso_oidc.domains.record_name text
+p_sso_oidc.domains.record_value text
+p_sso_oidc.domains.status text
+p_sso_oidc.domains.verified_at timestamp with time zone
+p_sso_oidc.domains.workspace_id text
+p_sso_oidc.flows.config_id text
+p_sso_oidc.flows.expires_at timestamp with time zone
+p_sso_oidc.flows.link_account_id text
+p_sso_oidc.flows.link_session_id text
+p_sso_oidc.flows.nonce text
+p_sso_oidc.flows.redirect text
+p_sso_oidc.flows.state_hash text
+p_sso_oidc.flows.verifier text
+p_sso_oidc.flows.workspace_id text
+p_sso_oidc.gate_flows.back text
+p_sso_oidc.gate_flows.expires_at timestamp with time zone
+p_sso_oidc.gate_flows.host text
+p_sso_oidc.gate_flows.nonce text
+p_sso_oidc.gate_flows.state_hash text
+p_sso_oidc.gate_flows.verifier text
+p_sso_oidc.identities.account_id text
+p_sso_oidc.identities.config_id text
+p_sso_oidc.identities.created_at timestamp with time zone
+p_sso_oidc.identities.email text
+p_sso_oidc.identities.issuer text
+p_sso_oidc.identities.last_used_at timestamp with time zone
+p_sso_oidc.identities.removed_at timestamp with time zone
+p_sso_oidc.identities.subject text
+p_sso_oidc.identities.via text
+p_sso_oidc.identities.workspace_id text
+p_target_node.edge_scopes.declared jsonb
+p_target_node.edge_scopes.environment text
+p_target_node.edge_scopes.generation bigint
+p_target_node.edge_scopes.resource text
+p_target_node.edge_scopes.scope text
+p_target_node.edge_scopes.state jsonb
+p_target_node.edge_scopes.subject jsonb
+p_target_node.edge_scopes.target_id text
+p_target_node.edge_scopes.updated_at timestamp with time zone
+p_target_node.edge_scopes.workspace_id text
+p_target_node.node_ports.allocated_at timestamp with time zone
+p_target_node.node_ports.asked boolean
+p_target_node.node_ports.node_port integer
+p_target_node.node_ports.protocol text
+p_target_node.node_ports.route text
+p_target_node.node_ports.scope text
+p_target_node.node_ports.target_id text
+p_target_node.node_ports.tls boolean
+p_target_node.node_ports.workspace_id text
+p_target_node.relay_usage.bytes_down bigint
+p_target_node.relay_usage.bytes_up bigint
+p_target_node.relay_usage.day date
+p_target_node.relay_usage.streams bigint
+p_target_node.relay_usage.target_id text
+p_target_node.relay_usage.updated_at timestamp with time zone
+p_target_node.relay_usage.workspace_id text
+p_tasks.tasks.artifact_key text
+p_tasks.tasks.command text
+p_tasks.tasks.created_at timestamp with time zone
+p_tasks.tasks.created_by text
+p_tasks.tasks.ended_at timestamp with time zone
+p_tasks.tasks.error text
+p_tasks.tasks.exit_code integer
+p_tasks.tasks.id text
+p_tasks.tasks.identity_hash text
+p_tasks.tasks.job_id text
+p_tasks.tasks.output_tail text
+p_tasks.tasks.payload jsonb
+p_tasks.tasks.project_id text
+p_tasks.tasks.purpose text
+p_tasks.tasks.result jsonb
+p_tasks.tasks.runner text
+p_tasks.tasks.scoped boolean
+p_tasks.tasks.state text
+p_tasks.tasks.token_hash text
+p_tasks.tasks.workspace_id text
+p_teams.audit_exports.created_at timestamp with time zone
+p_teams.audit_exports.created_by text
+p_teams.audit_exports.destination jsonb
+p_teams.audit_exports.first_day date
+p_teams.audit_exports.format text
+p_teams.audit_exports.id text
+p_teams.audit_exports.last_day date
+p_teams.audit_exports.last_error text
+p_teams.audit_exports.last_manifest_sha256 text
+p_teams.audit_exports.last_run_at timestamp with time zone
+p_teams.audit_exports.secret_sealed text
+p_teams.audit_exports.workspace_id text
+p_vcs_bitbucket.deliveries.delivery_id text
+p_vcs_bitbucket.deliveries.received_at timestamp with time zone
+p_vcs_gitea.deliveries.delivery_id text
+p_vcs_gitea.deliveries.received_at timestamp with time zone
+p_vcs_github.connections.access_token text
+p_vcs_github.connections.account_id text
+p_vcs_github.connections.avatar_url text
+p_vcs_github.connections.created_at timestamp with time zone
+p_vcs_github.connections.expires_at timestamp with time zone
+p_vcs_github.connections.github_user_id text
+p_vcs_github.connections.login text
+p_vcs_github.connections.refresh_expires_at timestamp with time zone
+p_vcs_github.connections.refresh_token text
+p_vcs_github.connections.updated_at timestamp with time zone
+p_vcs_github.deliveries.delivery_id text
+p_vcs_github.deliveries.event text
+p_vcs_github.deliveries.received_at timestamp with time zone
+p_vcs_gitlab.connections.access_token text
+p_vcs_gitlab.connections.account_id text
+p_vcs_gitlab.connections.avatar_url text
+p_vcs_gitlab.connections.created_at timestamp with time zone
+p_vcs_gitlab.connections.expires_at timestamp with time zone
+p_vcs_gitlab.connections.gitlab_user_id text
+p_vcs_gitlab.connections.login text
+p_vcs_gitlab.connections.refresh_token text
+p_vcs_gitlab.connections.updated_at timestamp with time zone
+p_vcs_gitlab.deliveries.delivery_id text
+p_vcs_gitlab.deliveries.received_at timestamp with time zone
+p_vcs_gitlab.watches.account_id text
+p_vcs_gitlab.watches.created_at timestamp with time zone
+p_vcs_gitlab.watches.hook_id bigint
+p_vcs_gitlab.watches.id text
+p_vcs_gitlab.watches.path text
+p_vcs_gitlab.watches.project_id bigint
+p_vcs_gitlab.watches.secret_hash text
+p_vcs_gitlab.watches.workspace_id text
+p_volumes.mounts.consumer_resource_id text
+p_volumes.mounts.path text
+p_volumes.mounts.process text
+p_volumes.mounts.read_only boolean
+p_volumes.mounts.release_id text
+p_volumes.mounts.volume_id text
+p_volumes.pools.capacity_bytes bigint
+p_volumes.pools.free_bytes bigint
+p_volumes.pools.fs_type text
+p_volumes.pools.is_default boolean
+p_volumes.pools.name text
+p_volumes.pools.path text
+p_volumes.pools.project_quota boolean
+p_volumes.pools.reflink boolean
+p_volumes.pools.reported_at timestamp with time zone
+p_volumes.pools.target_id text
+p_volumes.snapshots.consistency text
+p_volumes.snapshots.created_at timestamp with time zone
+p_volumes.snapshots.created_by text
+p_volumes.snapshots.expires_at timestamp with time zone
+p_volumes.snapshots.id text
+p_volumes.snapshots.key_version integer
+p_volumes.snapshots.kind text
+p_volumes.snapshots.location text
+p_volumes.snapshots.location_ref text
+p_volumes.snapshots.manual boolean
+p_volumes.snapshots.reason text
+p_volumes.snapshots.size_bytes bigint
+p_volumes.snapshots.state text
+p_volumes.snapshots.volume_id text
+p_volumes.transfers.bytes_done bigint
+p_volumes.transfers.bytes_total bigint
+p_volumes.transfers.dest_target text
+p_volumes.transfers.dest_volume_id text
+p_volumes.transfers.ended_at timestamp with time zone
+p_volumes.transfers.files_done bigint
+p_volumes.transfers.files_total bigint
+p_volumes.transfers.id text
+p_volumes.transfers.mode text
+p_volumes.transfers.outcome text
+p_volumes.transfers.pass integer
+p_volumes.transfers.path text
+p_volumes.transfers.program_id text
+p_volumes.transfers.source_target text
+p_volumes.transfers.started_at timestamp with time zone
+p_volumes.transfers.ticket_expires_at timestamp with time zone
+p_volumes.transfers.ticket_hash text
+p_volumes.transfers.ticket_used_at timestamp with time zone
+p_volumes.transfers.volume_id text
+p_volumes.volumes.access text
+p_volumes.volumes.created_at timestamp with time zone
+p_volumes.volumes.driver text
+p_volumes.volumes.encrypted boolean
+p_volumes.volumes.external_name text
+p_volumes.volumes.io_limits jsonb
+p_volumes.volumes.key_next_sealed text
+p_volumes.volumes.key_next_version integer
+p_volumes.volumes.key_sealed text
+p_volumes.volumes.key_version integer
+p_volumes.volumes.last_error text
+p_volumes.volumes.node_target_id text
+p_volumes.volumes.parent_id text
+p_volumes.volumes.per_replica boolean
+p_volumes.volumes.pool text
+p_volumes.volumes.replica integer
+p_volumes.volumes.resource_id text
+p_volumes.volumes.size_gib integer
+p_volumes.volumes.state text
+p_volumes.volumes.target_id text
+p_volumes.volumes.updated_at timestamp with time zone
+p_volumes.volumes.usage_level smallint
+p_volumes.volumes.used_at timestamp with time zone
+p_volumes.volumes.used_bytes bigint
+p_volumes.volumes.used_inodes bigint
+p_volumes.volumes.workspace_id text
+p_webhooks.deliveries.attempts integer
+p_webhooks.deliveries.created_at timestamp with time zone
+p_webhooks.deliveries.endpoint_id text
+p_webhooks.deliveries.id text
+p_webhooks.deliveries.last_attempt_at timestamp with time zone
+p_webhooks.deliveries.last_error text
+p_webhooks.deliveries.last_response text
+p_webhooks.deliveries.last_status integer
+p_webhooks.deliveries.message_id text
+p_webhooks.deliveries.next_attempt_at timestamp with time zone
+p_webhooks.deliveries.status text
+p_webhooks.deliveries.workspace_id text
+p_webhooks.endpoints.created_at timestamp with time zone
+p_webhooks.endpoints.created_by text
+p_webhooks.endpoints.description text
+p_webhooks.endpoints.disabled_reason text
+p_webhooks.endpoints.enabled boolean
+p_webhooks.endpoints.event_types ARRAY
+p_webhooks.endpoints.failing_since timestamp with time zone
+p_webhooks.endpoints.id text
+p_webhooks.endpoints.secret_sealed text
+p_webhooks.endpoints.updated_at timestamp with time zone
+p_webhooks.endpoints.url text
+p_webhooks.endpoints.workspace_id text
+p_webhooks.messages.created_at timestamp with time zone
+p_webhooks.messages.event_type text
+p_webhooks.messages.id text
+p_webhooks.messages.payload jsonb
+p_webhooks.messages.source_id text
+p_webhooks.messages.workspace_id text
+public.ledger_account.created_at timestamp with time zone
+public.ledger_account.currency text
+public.ledger_account.id bigint
+public.ledger_account.key text
+public.ledger_account.kind text
+public.ledger_entry.attestation_ref text
+public.ledger_entry.hash text
+public.ledger_entry.id bigint
+public.ledger_entry.kind text
+public.ledger_entry.occurred_at timestamp with time zone
+public.ledger_entry.platform_entity text
+public.ledger_entry.prev_hash text
+public.ledger_entry.rail text
+public.ledger_entry.reference text
+public.ledger_entry.ulid text
+public.ledger_idempotency.claimed_at timestamp with time zone
+public.ledger_idempotency.entry_id bigint
+public.ledger_idempotency.kind text
+public.ledger_idempotency.reference text
+public.ledger_posting.account_id bigint
+public.ledger_posting.amount_minor bigint
+public.ledger_posting.currency text
+public.ledger_posting.entry_id bigint
+public.ledger_posting.id bigint
+public.one_accounts.avatar_url text
+public.one_accounts.created_at timestamp with time zone
+public.one_accounts.deleted_at timestamp with time zone
+public.one_accounts.has_second_factor boolean
+public.one_accounts.id text
+public.one_accounts.kind text
+public.one_accounts.name text
+public.one_accounts.service_workspace_id text
+public.one_api_keys.account_id text
+public.one_api_keys.allowed_cidrs ARRAY
+public.one_api_keys.auth_method text
+public.one_api_keys.created_at timestamp with time zone
+public.one_api_keys.expires_at timestamp with time zone
+public.one_api_keys.expiry_warned_at timestamp with time zone
+public.one_api_keys.id text
+public.one_api_keys.key_hash text
+public.one_api_keys.kind text
+public.one_api_keys.last_used_at timestamp with time zone
+public.one_api_keys.name text
+public.one_api_keys.overlap_until timestamp with time zone
+public.one_api_keys.paused_at timestamp with time zone
+public.one_api_keys.prefix text
+public.one_api_keys.rate_limit_per_minute integer
+public.one_api_keys.restrict jsonb
+public.one_api_keys.revoked_at timestamp with time zone
+public.one_api_keys.rolled_hash text
+public.one_api_keys.scopes ARRAY
+public.one_api_keys.team_sso boolean
+public.one_api_keys.workspace_id text
+public.one_audit.action text
+public.one_audit.actor jsonb
+public.one_audit.at timestamp with time zone
+public.one_audit.client_net text
+public.one_audit.data jsonb
+public.one_audit.environment_id text
+public.one_audit.id text
+public.one_audit.project_id text
+public.one_audit.reason text
+public.one_audit.request_id text
+public.one_audit.resource_id text
+public.one_audit.source text
+public.one_audit.support_grant_id text
+public.one_audit.target text
+public.one_audit.undo jsonb
+public.one_audit.workspace_id text
+public.one_consumer_failures.attempts integer
+public.one_consumer_failures.consumer text
+public.one_consumer_failures.dead_at timestamp with time zone
+public.one_consumer_failures.event_id text
+public.one_consumer_failures.event_type text
+public.one_consumer_failures.first_failed_at timestamp with time zone
+public.one_consumer_failures.last_error text
+public.one_consumer_failures.last_failed_at timestamp with time zone
+public.one_consumer_offsets.consumer text
+public.one_consumer_offsets.last_id text
+public.one_consumer_offsets.last_xid xid8
+public.one_consumer_offsets.updated_at timestamp with time zone
+public.one_consumer_passed.builds text
+public.one_consumer_passed.consumer text
+public.one_consumer_passed.event_id text
+public.one_consumer_passed.event_type text
+public.one_consumer_passed.passed_at timestamp with time zone
+public.one_emails.account_id text
+public.one_emails.email text
+public.one_emails.is_primary boolean
+public.one_emails.verified_at timestamp with time zone
+public.one_federation_rules.account_id text
+public.one_federation_rules.audience text
+public.one_federation_rules.claims jsonb
+public.one_federation_rules.created_at timestamp with time zone
+public.one_federation_rules.created_by text
+public.one_federation_rules.id text
+public.one_federation_rules.issuer text
+public.one_federation_rules.workspace_id text
+public.one_group_members.account_id text
+public.one_group_members.added_at timestamp with time zone
+public.one_group_members.group_id text
+public.one_group_members.source text
+public.one_groups.created_at timestamp with time zone
+public.one_groups.created_by text
+public.one_groups.description text
+public.one_groups.id text
+public.one_groups.name text
+public.one_groups.sso_group text
+public.one_groups.workspace_id text
+public.one_identities.account_id text
+public.one_identities.created_at timestamp with time zone
+public.one_identities.email text
+public.one_identities.id text
+public.one_identities.last_used_at timestamp with time zone
+public.one_identities.provider text
+public.one_identities.subject text
+public.one_identities.username text
+public.one_invitation_bindings.binding jsonb
+public.one_invitation_bindings.invitation_id text
+public.one_invitations.accepted_at timestamp with time zone
+public.one_invitations.created_at timestamp with time zone
+public.one_invitations.email text
+public.one_invitations.expires_at timestamp with time zone
+public.one_invitations.id text
+public.one_invitations.invited_by text
+public.one_invitations.revoked_at timestamp with time zone
+public.one_invitations.role text
+public.one_invitations.token_hash text
+public.one_invitations.workspace_id text
+public.one_job.attempts integer
+public.one_job.claimed_at timestamp with time zone
+public.one_job.completed_at timestamp with time zone
+public.one_job.created_at timestamp with time zone
+public.one_job.dedupe_key text
+public.one_job.id bigint
+public.one_job.kind text
+public.one_job.last_error text
+public.one_job.parked_at timestamp with time zone
+public.one_job.payload jsonb
+public.one_job.run_at timestamp with time zone
+public.one_login_tokens.consumed_at timestamp with time zone
+public.one_login_tokens.created_at timestamp with time zone
+public.one_login_tokens.email text
+public.one_login_tokens.expires_at timestamp with time zone
+public.one_login_tokens.redirect text
+public.one_login_tokens.token_hash text
+public.one_memberships.account_id text
+public.one_memberships.created_at timestamp with time zone
+public.one_memberships.role text
+public.one_memberships.workspace_id text
+public.one_migrations.applied_at timestamp with time zone
+public.one_migrations.checksum text
+public.one_migrations.name text
+public.one_migrations.schema_name text
+public.one_migrations.version bigint
+public.one_oauth_states.expires_at timestamp with time zone
+public.one_oauth_states.link_account_id text
+public.one_oauth_states.provider text
+public.one_oauth_states.redirect text
+public.one_oauth_states.state text
+public.one_oauth_states.verifier text
+public.one_outbox.created_at timestamp with time zone
+public.one_outbox.data jsonb
+public.one_outbox.dispatched_at timestamp with time zone
+public.one_outbox.event_type text
+public.one_outbox.id text
+public.one_outbox.seq bigint
+public.one_outbox.topic text
+public.one_outbox.xid xid8
+public.one_program.active_kind text
+public.one_program.attempts integer
+public.one_program.created_at timestamp with time zone
+public.one_program.created_by text
+public.one_program.deadline_at timestamp with time zone
+public.one_program.ended_at timestamp with time zone
+public.one_program.ending text
+public.one_program.exclusive_group text
+public.one_program.frames jsonb
+public.one_program.hard_deadline_at timestamp with time zone
+public.one_program.id text
+public.one_program.kind text
+public.one_program.label text
+public.one_program.label_started_at timestamp with time zone
+public.one_program.last_error text
+public.one_program.lease_owner text
+public.one_program.lease_until timestamp with time zone
+public.one_program.next_run_at timestamp with time zone
+public.one_program.outcome jsonb
+public.one_program.overdue_label text
+public.one_program.overdue_sent boolean
+public.one_program.owner_plugin text
+public.one_program.parent_handles_failure boolean
+public.one_program.parent_id text
+public.one_program.queued_group text
+public.one_program.request_by text
+public.one_program.request_key text
+public.one_program.returned jsonb
+public.one_program.signal_seq bigint
+public.one_program.state jsonb
+public.one_program.status text
+public.one_program.step_seq bigint
+public.one_program.subject text
+public.one_program.updated_at timestamp with time zone
+public.one_program.wait_reason text
+public.one_program.wait_until timestamp with time zone
+public.one_program.wait_window jsonb
+public.one_program.waiting_since timestamp with time zone
+public.one_program.window_end timestamp with time zone
+public.one_program.workspace_id text
+public.one_program_event.at timestamp with time zone
+public.one_program_event.attempt integer
+public.one_program_event.id bigint
+public.one_program_event.kind text
+public.one_program_event.label text
+public.one_program_event.message text
+public.one_program_event.program_id text
+public.one_program_event.seq bigint
+public.one_program_event.started_at timestamp with time zone
+public.one_program_event.status text
+public.one_program_semaphore.count integer
+public.one_program_semaphore.name text
+public.one_program_semaphore.program_id text
+public.one_program_semaphore.updated_at timestamp with time zone
+public.one_rate_limits.bucket text
+public.one_rate_limits.hits integer
+public.one_rate_limits.window_start timestamp with time zone
+public.one_replica.build_commit text
+public.one_replica.consumes jsonb
+public.one_replica.host text
+public.one_replica.id text
+public.one_replica.role text
+public.one_replica.seen_at timestamp with time zone
+public.one_replica.started_at timestamp with time zone
+public.one_replica.version text
+public.one_role_bindings.condition jsonb
+public.one_role_bindings.created_at timestamp with time zone
+public.one_role_bindings.created_by text
+public.one_role_bindings.expires_at timestamp with time zone
+public.one_role_bindings.grant_kind text
+public.one_role_bindings.grant_name text
+public.one_role_bindings.id text
+public.one_role_bindings.scope_environment_id text
+public.one_role_bindings.scope_id text
+public.one_role_bindings.scope_kind text
+public.one_role_bindings.scope_project_id text
+public.one_role_bindings.source text
+public.one_role_bindings.subject_id text
+public.one_role_bindings.subject_kind text
+public.one_role_bindings.support_grant_id text
+public.one_role_bindings.workspace_id text
+public.one_roles.created_at timestamp with time zone
+public.one_roles.label text
+public.one_roles.name text
+public.one_roles.permissions ARRAY
+public.one_roles.workspace_id text
+public.one_session_proofs.expires_at timestamp with time zone
+public.one_session_proofs.method text
+public.one_session_proofs.proven_at timestamp with time zone
+public.one_session_proofs.session_id text
+public.one_sessions.account_id text
+public.one_sessions.active_workspace_id text
+public.one_sessions.auth_method text
+public.one_sessions.created_at timestamp with time zone
+public.one_sessions.expires_at timestamp with time zone
+public.one_sessions.id text
+public.one_sessions.ip text
+public.one_sessions.last_seen_at timestamp with time zone
+public.one_sessions.revoked_at timestamp with time zone
+public.one_sessions.scope_workspace_id text
+public.one_sessions.token_hash text
+public.one_sessions.user_agent text
+public.one_support_grants.decided_at timestamp with time zone
+public.one_support_grants.decided_by text
+public.one_support_grants.expires_at timestamp with time zone
+public.one_support_grants.hours integer
+public.one_support_grants.id text
+public.one_support_grants.level text
+public.one_support_grants.reason text
+public.one_support_grants.requested_at timestamp with time zone
+public.one_support_grants.scopes jsonb
+public.one_support_grants.staff_account_id text
+public.one_support_grants.status text
+public.one_support_grants.workspace_id text
+public.one_topic_seq.last_seq bigint
+public.one_topic_seq.topic text
+public.one_workspaces.created_at timestamp with time zone
+public.one_workspaces.deleted_at timestamp with time zone
+public.one_workspaces.id text
+public.one_workspaces.name text
+public.one_workspaces.owner_account_id text
+public.one_workspaces.personal boolean
+public.one_workspaces.require_second_factor boolean
+public.one_workspaces.slug text
+public.one_workspaces.sso_provider text

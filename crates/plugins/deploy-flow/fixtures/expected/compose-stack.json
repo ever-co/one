@@ -1,0 +1,61 @@
+{
+  "builder": "stack",
+  "evidence": [
+    {
+      "decided": "kind stack: a stack file at the root",
+      "file": "compose.yaml",
+      "part": "kind"
+    },
+    {
+      "decided": "variable names: 2",
+      "file": ".env.example",
+      "part": "variables"
+    }
+  ],
+  "findings": [],
+  "framework": null,
+  "kind": "stack",
+  "monorepo": false,
+  "next_actions": [
+    "set_variable",
+    "pick_port"
+  ],
+  "plan": {},
+  "port": null,
+  "preset": {},
+  "read": {
+    "bytes": 33,
+    "files": 1,
+    "ms": 0,
+    "truncated": false
+  },
+  "root": "",
+  "roots": [
+    {
+      "path": "",
+      "runnable": true
+    },
+    {
+      "path": "web",
+      "runnable": true
+    }
+  ],
+  "roots_truncated": false,
+  "variables": [
+    {
+      "has_default": true,
+      "name": "WEB_PORT",
+      "required": false,
+      "secret_like": false,
+      "source": "sample"
+    },
+    {
+      "has_default": false,
+      "name": "POSTGRES_PASSWORD",
+      "required": true,
+      "secret_like": true,
+      "source": "sample"
+    }
+  ],
+  "wants": []
+}

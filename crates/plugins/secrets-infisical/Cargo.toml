@@ -1,0 +1,29 @@
+[package]
+name = "ever-one-plugin-secrets-infisical"
+description = "Infisical as an external secret manager a workspace binds (read by reference)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ever-one-core = { workspace = true }
+ever-one-plugin-api = { workspace = true }
+ever-one-secrets-api = { workspace = true }
+ever-one-http-api = { workspace = true }
+ever-one-crypto = { workspace = true }
+ever-one-outbound = { workspace = true }
+async-trait = { workspace = true }
+reqwest = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+[dev-dependencies]
+axum = { workspace = true }
+tokio = { workspace = true }

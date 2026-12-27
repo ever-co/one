@@ -1,0 +1,18 @@
+{
+  "id": "html",
+  "name": "Static HTML",
+  "kind": "site",
+  "detectors": {
+    "every": [
+      {
+        "path": "index.html"
+      }
+    ]
+  },
+  "confidence": "weak",
+  "end_state": "static",
+  "static": {
+    "dir": ".",
+    "not_found": "page"
+  }
+}

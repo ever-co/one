@@ -1,0 +1,26 @@
+[package]
+name = "ever-one-discovery-api"
+description = "Discovery and adoption in place (spec 080 / H59): the inventory a read-only scan produces, item kinds, the probe seam of the node agent, the source seam of the platform (nodes, clusters, connected accounts), and what adopting an item unlocks."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ever-one-core = { workspace = true }
+async-trait = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+# The digest of a whole scan.
+sha2 = { workspace = true }
+hex = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true }

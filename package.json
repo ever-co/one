@@ -1,0 +1,42 @@
+{
+  "name": "ever-one",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Ever One™ — the open-source, all-in-one platform for Ever apps (one-app.ever.co). Docs at one-docs.ever.co.",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ever-co/one.git"
+  },
+  "packageManager": "pnpm@9.15.0",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "turbo run build",
+    "build:docs": "turbo run build --filter=ever-one-docs",
+    "dev:docs": "turbo run dev --filter=ever-one-docs",
+    "typecheck": "turbo run typecheck",
+    "clean": "turbo run clean",
+    "dev": "turbo run dev --filter=@ever-one/app",
+    "build:app": "turbo run build --filter=@ever-one/app",
+    "lint": "biome check .",
+    "format": "biome format --write .",
+    "test": "turbo run test"
+  },
+  "devDependencies": {
+    "turbo": "^2.11.17",
+    "@biomejs/biome": "2.5.11",
+    "typescript": "5.9.3"
+  },
+  "pnpm": {
+    "overrides": {
+      "websocket-driver": "^0.8.3",
+      "sockjs>uuid": "^11.1.1",
+      "tinypool": "^2.1.2",
+      "serialize-javascript": "^7.1.3",
+      "parse5": "^8.1.1",
+      "css-what": "^8.1.0"
+    }
+  }
+}

@@ -1,0 +1,48 @@
+[package]
+name = "ever-one-plugin-provisioner"
+description = "The provisioner (spec 014; provisioning spec §2A): the Provisioner API host that chooses a target by tenant policy and drives its backend through ever-one-provisioner-api."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ever-one-core = { workspace = true }
+ever-one-plugin-api = { workspace = true }
+ever-one-http-api = { workspace = true }
+ever-one-db = { workspace = true }
+ever-one-audit = { workspace = true }
+ever-one-provisioner-api = { workspace = true }
+ever-one-platform-api = { workspace = true, features = ["axum"] }
+ever-one-instance-proto = { workspace = true }
+ever-one-outbound = { workspace = true }
+ever-one-crypto = { workspace = true }
+ever-one-s3 = { workspace = true }
+ever-one-workspace-export = { workspace = true }
+async-trait = { workspace = true }
+axum = { workspace = true }
+base64 = { workspace = true }
+hex = { workspace = true }
+rand = { workspace = true }
+rcgen = { workspace = true }
+reqwest = { workspace = true }
+ring = { workspace = true }
+rust_decimal = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+sqlx = { workspace = true, features = ["rust_decimal"] }
+time = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+ulid = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt", "rt-multi-thread", "macros", "net"] }
+x509-parser = { workspace = true }

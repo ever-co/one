@@ -1,0 +1,58 @@
+{
+  "action": "opened",
+  "number": 7,
+  "pull_request": {
+    "id": 99,
+    "number": 7,
+    "title": "Cart",
+    "state": "open",
+    "merged": false,
+    "draft": false,
+    "user": {
+      "id": 4,
+      "login": "ada"
+    },
+    "labels": [
+      {
+        "id": 5,
+        "name": "preview"
+      }
+    ],
+    "head": {
+      "label": "feature/cart",
+      "ref": "feature/cart",
+      "sha": "da1560886d4f094c3e6c9ef40349f7d38b5d27d7",
+      "repo_id": 12,
+      "repo": {
+        "id": 12,
+        "full_name": "acme/shop"
+      }
+    },
+    "base": {
+      "label": "main",
+      "ref": "main",
+      "sha": "95790bf891e76fee5e1747ab589903a6a1f80f22",
+      "repo_id": 12,
+      "repo": {
+        "id": 12,
+        "full_name": "acme/shop"
+      }
+    }
+  },
+  "repository": {
+    "id": 12,
+    "name": "shop",
+    "full_name": "acme/shop",
+    "owner": {
+      "id": 3,
+      "login": "acme"
+    },
+    "private": true,
+    "default_branch": "main",
+    "html_url": "https://git.example.com/acme/shop"
+  },
+  "sender": {
+    "id": 4,
+    "login": "ada"
+  }
+}

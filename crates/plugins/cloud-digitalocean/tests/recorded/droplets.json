@@ -1,0 +1,387 @@
+[
+  {
+    "method": "GET",
+    "path": "/v2/droplets",
+    "query": "page=1&per_page=2",
+    "status": 200,
+    "headers": {
+      "ratelimit-limit": "5000",
+      "ratelimit-remaining": "4990"
+    },
+    "body": {
+      "droplets": [
+        {
+          "id": 3164441,
+          "name": "web-1",
+          "memory": 2048,
+          "vcpus": 1,
+          "disk": 50,
+          "locked": false,
+          "status": "active",
+          "created_at": "2026-03-01T10:00:00Z",
+          "image": {
+            "id": 1,
+            "name": "24.04 (LTS) x64",
+            "distribution": "Ubuntu",
+            "slug": "ubuntu-24-04-x64"
+          },
+          "size": {
+            "slug": "s-1vcpu-2gb",
+            "memory": 2048,
+            "vcpus": 1,
+            "disk": 50,
+            "price_monthly": 12,
+            "price_hourly": 0.01786
+          },
+          "size_slug": "s-1vcpu-2gb",
+          "networks": {
+            "v4": [
+              {
+                "ip_address": "10.10.0.191",
+                "netmask": "255.255.0.0",
+                "gateway": "10.10.0.1",
+                "type": "private"
+              },
+              {
+                "ip_address": "203.0.113.11",
+                "netmask": "255.255.240.0",
+                "gateway": "203.0.113.1",
+                "type": "public"
+              }
+            ],
+            "v6": []
+          },
+          "region": {
+            "name": "Frankfurt 1",
+            "slug": "fra1"
+          },
+          "tags": [
+            "env:prod"
+          ],
+          "volume_ids": [
+            "506f78a4-e098-11e5-ad9f-000f53306ae1"
+          ]
+        },
+        {
+          "id": 3164442,
+          "name": "web-2",
+          "memory": 2048,
+          "vcpus": 1,
+          "disk": 50,
+          "locked": false,
+          "status": "active",
+          "created_at": "2026-03-01T10:00:00Z",
+          "image": {
+            "id": 1,
+            "name": "24.04 (LTS) x64",
+            "distribution": "Ubuntu",
+            "slug": "ubuntu-24-04-x64"
+          },
+          "size": {
+            "slug": "s-1vcpu-2gb",
+            "memory": 2048,
+            "vcpus": 1,
+            "disk": 50,
+            "price_monthly": 12,
+            "price_hourly": 0.01786
+          },
+          "size_slug": "s-1vcpu-2gb",
+          "networks": {
+            "v4": [
+              {
+                "ip_address": "10.10.0.192",
+                "netmask": "255.255.0.0",
+                "gateway": "10.10.0.1",
+                "type": "private"
+              },
+              {
+                "ip_address": "203.0.113.12",
+                "netmask": "255.255.240.0",
+                "gateway": "203.0.113.1",
+                "type": "public"
+              }
+            ],
+            "v6": []
+          },
+          "region": {
+            "name": "Frankfurt 1",
+            "slug": "fra1"
+          },
+          "tags": [
+            "env:prod"
+          ],
+          "volume_ids": []
+        }
+      ],
+      "links": {
+        "pages": {
+          "next": "https://api.digitalocean.com/v2/droplets?page=2&per_page=2",
+          "last": "https://api.digitalocean.com/v2/droplets?page=3&per_page=2"
+        }
+      },
+      "meta": {
+        "total": 5
+      }
+    }
+  },
+  {
+    "method": "GET",
+    "path": "/v2/droplets",
+    "query": "page=2&per_page=2",
+    "status": 200,
+    "headers": {
+      "ratelimit-limit": "5000",
+      "ratelimit-remaining": "4990"
+    },
+    "body": {
+      "droplets": [
+        {
+          "id": 3164443,
+          "name": "worker-1",
+          "memory": 2048,
+          "vcpus": 1,
+          "disk": 50,
+          "locked": false,
+          "status": "off",
+          "created_at": "2026-03-01T10:00:00Z",
+          "image": {
+            "id": 1,
+            "name": "24.04 (LTS) x64",
+            "distribution": "Ubuntu",
+            "slug": "ubuntu-24-04-x64"
+          },
+          "size": {
+            "slug": "s-1vcpu-2gb",
+            "memory": 2048,
+            "vcpus": 1,
+            "disk": 50,
+            "price_monthly": 12,
+            "price_hourly": 0.01786
+          },
+          "size_slug": "s-1vcpu-2gb",
+          "networks": {
+            "v4": [
+              {
+                "ip_address": "10.10.0.193",
+                "netmask": "255.255.0.0",
+                "gateway": "10.10.0.1",
+                "type": "private"
+              },
+              {
+                "ip_address": "203.0.113.13",
+                "netmask": "255.255.240.0",
+                "gateway": "203.0.113.1",
+                "type": "public"
+              }
+            ],
+            "v6": []
+          },
+          "region": {
+            "name": "Frankfurt 1",
+            "slug": "fra1"
+          },
+          "tags": [
+            "env:prod"
+          ],
+          "volume_ids": []
+        },
+        {
+          "id": 3164444,
+          "name": "db-proxy",
+          "memory": 2048,
+          "vcpus": 1,
+          "disk": 50,
+          "locked": false,
+          "status": "active",
+          "created_at": "2026-03-01T10:00:00Z",
+          "image": {
+            "id": 1,
+            "name": "24.04 (LTS) x64",
+            "distribution": "Ubuntu",
+            "slug": "ubuntu-24-04-x64"
+          },
+          "size": {
+            "slug": "s-1vcpu-2gb",
+            "memory": 2048,
+            "vcpus": 1,
+            "disk": 50,
+            "price_monthly": 12,
+            "price_hourly": 0.01786
+          },
+          "size_slug": "s-1vcpu-2gb",
+          "networks": {
+            "v4": [
+              {
+                "ip_address": "10.10.0.194",
+                "netmask": "255.255.0.0",
+                "gateway": "10.10.0.1",
+                "type": "private"
+              },
+              {
+                "ip_address": "203.0.113.14",
+                "netmask": "255.255.240.0",
+                "gateway": "203.0.113.1",
+                "type": "public"
+              }
+            ],
+            "v6": []
+          },
+          "region": {
+            "name": "Frankfurt 1",
+            "slug": "fra1"
+          },
+          "tags": [
+            "role:proxy",
+            "api_key=SENTINEL-DO-TAG-0001"
+          ],
+          "volume_ids": []
+        }
+      ],
+      "links": {
+        "pages": {
+          "next": "https://api.digitalocean.com/v2/droplets?page=3&per_page=2",
+          "last": "https://api.digitalocean.com/v2/droplets?page=3&per_page=2",
+          "first": "https://api.digitalocean.com/v2/droplets?page=1&per_page=2",
+          "prev": "https://api.digitalocean.com/v2/droplets?page=1&per_page=2"
+        }
+      },
+      "meta": {
+        "total": 5
+      }
+    }
+  },
+  {
+    "method": "GET",
+    "path": "/v2/droplets",
+    "query": "page=3&per_page=2",
+    "status": 200,
+    "headers": {
+      "ratelimit-limit": "5000",
+      "ratelimit-remaining": "4990"
+    },
+    "body": {
+      "droplets": [
+        {
+          "id": 3164445,
+          "name": "staging",
+          "memory": 2048,
+          "vcpus": 1,
+          "disk": 50,
+          "locked": false,
+          "status": "new",
+          "created_at": "2026-03-01T10:00:00Z",
+          "image": {
+            "id": 1,
+            "name": "24.04 (LTS) x64",
+            "distribution": "Ubuntu",
+            "slug": "ubuntu-24-04-x64"
+          },
+          "size": {
+            "slug": "s-1vcpu-2gb",
+            "memory": 2048,
+            "vcpus": 1,
+            "disk": 50,
+            "price_monthly": 12,
+            "price_hourly": 0.01786
+          },
+          "size_slug": "s-1vcpu-2gb",
+          "networks": {
+            "v4": [
+              {
+                "ip_address": "10.10.0.195",
+                "netmask": "255.255.0.0",
+                "gateway": "10.10.0.1",
+                "type": "private"
+              },
+              {
+                "ip_address": "203.0.113.15",
+                "netmask": "255.255.240.0",
+                "gateway": "203.0.113.1",
+                "type": "public"
+              }
+            ],
+            "v6": []
+          },
+          "region": {
+            "name": "Frankfurt 1",
+            "slug": "fra1"
+          },
+          "tags": [
+            "env:prod"
+          ],
+          "volume_ids": []
+        }
+      ],
+      "links": {
+        "pages": {
+          "first": "https://api.digitalocean.com/v2/droplets?page=1&per_page=2",
+          "prev": "https://api.digitalocean.com/v2/droplets?page=2&per_page=2"
+        }
+      },
+      "meta": {
+        "total": 5
+      }
+    }
+  },
+  {
+    "method": "GET",
+    "path": "/v2/droplets/3164441",
+    "query": "",
+    "status": 200,
+    "headers": {},
+    "body": {
+      "droplet": {
+        "id": 3164441,
+        "name": "web-1",
+        "memory": 2048,
+        "vcpus": 1,
+        "disk": 50,
+        "locked": false,
+        "status": "active",
+        "created_at": "2026-03-01T10:00:00Z",
+        "image": {
+          "id": 1,
+          "name": "24.04 (LTS) x64",
+          "distribution": "Ubuntu",
+          "slug": "ubuntu-24-04-x64"
+        },
+        "size": {
+          "slug": "s-1vcpu-2gb",
+          "memory": 2048,
+          "vcpus": 1,
+          "disk": 50,
+          "price_monthly": 12,
+          "price_hourly": 0.01786
+        },
+        "size_slug": "s-1vcpu-2gb",
+        "networks": {
+          "v4": [
+            {
+              "ip_address": "10.10.0.191",
+              "netmask": "255.255.0.0",
+              "gateway": "10.10.0.1",
+              "type": "private"
+            },
+            {
+              "ip_address": "203.0.113.11",
+              "netmask": "255.255.240.0",
+              "gateway": "203.0.113.1",
+              "type": "public"
+            }
+          ],
+          "v6": []
+        },
+        "region": {
+          "name": "Frankfurt 1",
+          "slug": "fra1"
+        },
+        "tags": [
+          "env:prod"
+        ],
+        "volume_ids": [
+          "506f78a4-e098-11e5-ad9f-000f53306ae1"
+        ]
+      }
+    }
+  }
+]

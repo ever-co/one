@@ -1,0 +1,34 @@
+[package]
+name = "ever-one-discovery-scan"
+description = "The scan runner of discovery (spec 080 / H59): runs a set of probes inside a time budget, refines what they found and assembles the inventory; composes the standard probe families, one cargo feature each; renders an inventory as a table."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# One feature per probe family: a build without a family ships none of it.
+default = ["engine", "host", "web", "roles"]
+engine = ["dep:ever-one-probe-engine"]
+host = ["dep:ever-one-probe-host"]
+web = ["dep:ever-one-probe-web"]
+roles = ["dep:ever-one-probe-roles"]
+
+[dependencies]
+ever-one-discovery-api = { workspace = true }
+ever-one-probe-engine = { workspace = true, optional = true }
+ever-one-probe-host = { workspace = true, optional = true }
+ever-one-probe-web = { workspace = true, optional = true }
+ever-one-probe-roles = { workspace = true, optional = true }
+async-trait = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true, features = ["rt", "time"] }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time"] }

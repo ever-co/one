@@ -1,0 +1,16 @@
+# Loads the nftables table `inet ever_egress` before the network (provisioning spec §6.3, IA §2.4), so
+# egress is enforced even when the runtime is down. Root oneshot.
+[Unit]
+Description=Ever agent egress table (nftables inet ever_egress)
+DefaultDependencies=no
+Before=network-pre.target
+Wants=network-pre.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /etc/nftables.d/ever-egress.nft
+ExecReload=/usr/sbin/nft -f /etc/nftables.d/ever-egress.nft
+
+[Install]
+WantedBy=sysinit.target

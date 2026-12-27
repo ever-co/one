@@ -1,0 +1,29 @@
+# The CONNECT proxy on 127.0.0.1:3128 enforcing the signed host/SNI allowlist (instance-agent spec §11.2,
+# provisioning spec §6.3), as uid ever-egress.
+[Unit]
+Description=Ever agent runtime: egress proxy
+After=ever-nft.service unbound.service
+# After the policy is loaded: the profile this unit names attaches to no path, so the unit fails
+# to start without it (apparmor/ever-instance-agent).
+After=apparmor.service
+ConditionPathExists=/usr/local/bin/ever-instance-agent
+
+[Service]
+Type=simple
+User=ever-egress
+Group=ever-egress
+ExecStart=/usr/local/bin/ever-instance-agent egress
+Restart=always
+RestartSec=5
+NoNewPrivileges=yes
+# The runtime's AppArmor profile, by name: it attaches to no path, so without this line the runtime
+# would run unconfined (apparmor/ever-instance-agent).
+AppArmorProfile=ever-instance-agent
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+
+[Install]
+WantedBy=multi-user.target

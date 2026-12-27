@@ -1,0 +1,53 @@
+[package]
+name = "ever-one-app-gateway-server"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "The server form of the app gateway (spec 088): the store in SQLite or PostgreSQL, sealed values and the shell around the core."
+
+[[bin]]
+name = "ever-app-gateway"
+path = "src/bin/ever-app-gateway.rs"
+
+[dependencies]
+ever-crypto-envelope = { workspace = true }
+ever-one-app-gateway-core = { workspace = true }
+ever-one-crypto = { workspace = true }
+base64 = { workspace = true }
+bytes = { workspace = true }
+clap = { workspace = true }
+http-body-util = { workspace = true }
+hyper = { workspace = true, features = ["client", "server", "http1"] }
+hyper-util = { workspace = true, features = ["tokio"] }
+ring = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sqlx = { workspace = true, features = ["sqlite"] }
+thiserror = { workspace = true }
+tokio = { workspace = true, features = ["io-util", "io-std"] }
+tokio-util = { workspace = true, features = ["rt"] }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+zeroize = { workspace = true }
+
+[dev-dependencies]
+ever-one-app-gateway-api = { workspace = true }
+ever-one-app-gateway-link = { workspace = true }
+ever-one-core = { workspace = true }
+async-trait = { workspace = true }
+axum = { workspace = true }
+futures-util = { workspace = true }
+tokio-tungstenite = { workspace = true }
+ulid = { workspace = true }
+
+[target.'cfg(unix)'.dependencies]
+nix = { workspace = true }
+
+[target.'cfg(unix)'.dev-dependencies]
+nix = { workspace = true, features = ["resource"] }
+
+[lints]
+workspace = true

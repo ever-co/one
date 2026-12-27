@@ -1,0 +1,291 @@
+// Ever One tailnet policy (provisioning spec §6.2). GENERATED from deploy/tailscale/providers.json by
+// `ever-one platform tailscale-policy`: do not edit by hand. Review: group:sec-admins. Apply: the tailnet's admin.
+// Tailscale denies by default: no instance reaches another instance, whatever its tenant.
+{
+  "acls": [
+    {
+      "action": "accept",
+      "dst": [
+        "tag:runtime-api:443"
+      ],
+      "src": [
+        "tag:agent-instance"
+      ]
+    },
+    {
+      "action": "accept",
+      "dst": [
+        "tag:gateway:443"
+      ],
+      "src": [
+        "tag:agent-instance"
+      ]
+    },
+    {
+      "action": "accept",
+      "dst": [
+        "tag:inference-gateway:443"
+      ],
+      "src": [
+        "tag:agent-instance"
+      ]
+    },
+    {
+      "action": "accept",
+      "dst": [
+        "tag:platform:443,3100"
+      ],
+      "src": [
+        "tag:agent-instance"
+      ]
+    },
+    {
+      "action": "accept",
+      "dst": [
+        "tag:provisioner-api:443",
+        "tag:inference-gateway:9443"
+      ],
+      "src": [
+        "tag:ever-ops"
+      ]
+    },
+    {
+      "action": "accept",
+      "dst": [
+        "tag:agent-instance:9100,9469"
+      ],
+      "src": [
+        "tag:monitoring"
+      ]
+    },
+    {
+      "action": "accept",
+      "dst": [
+        "tag:ai-p-q2v6t4m1n0:22"
+      ],
+      "src": [
+        "group:ops-p-q2v6t4m1n0"
+      ]
+    },
+    {
+      "action": "accept",
+      "dst": [
+        "tag:agent-instance:22"
+      ],
+      "src": [
+        "tag:session-broker"
+      ]
+    },
+    {
+      "action": "accept",
+      "dst": [
+        "tag:agent-instance:22",
+        "tag:quarantine:22"
+      ],
+      "src": [
+        "group:sec-admins"
+      ]
+    },
+    {
+      "action": "accept",
+      "dst": [
+        "tag:ssh-recorder:80"
+      ],
+      "src": [
+        "tag:agent-instance",
+        "tag:quarantine"
+      ]
+    },
+    {
+      "action": "accept",
+      "dst": [
+        "tag:platform:3100"
+      ],
+      "src": [
+        "tag:quarantine"
+      ]
+    }
+  ],
+  "groups": {
+    "group:ever-ops-admins": [
+      "ever-ops-admin@example.invalid"
+    ],
+    "group:ops-p-q2v6t4m1n0": [
+      "operator-1@example.invalid"
+    ],
+    "group:sec-admins": [
+      "sec-admin-1@example.invalid",
+      "sec-admin-2@example.invalid"
+    ]
+  },
+  "ssh": [
+    {
+      "action": "check",
+      "checkPeriod": "12h",
+      "dst": [
+        "tag:ai-p-q2v6t4m1n0"
+      ],
+      "enforceRecorder": true,
+      "recorder": [
+        "tag:ssh-recorder"
+      ],
+      "src": [
+        "group:ops-p-q2v6t4m1n0"
+      ],
+      "users": [
+        "operator"
+      ]
+    },
+    {
+      "action": "accept",
+      "dst": [
+        "tag:agent-instance"
+      ],
+      "enforceRecorder": true,
+      "recorder": [
+        "tag:ssh-recorder"
+      ],
+      "src": [
+        "tag:session-broker"
+      ],
+      "users": [
+        "operator"
+      ]
+    },
+    {
+      "action": "check",
+      "checkPeriod": "1h",
+      "dst": [
+        "tag:agent-instance",
+        "tag:quarantine"
+      ],
+      "enforceRecorder": true,
+      "recorder": [
+        "tag:ssh-recorder"
+      ],
+      "src": [
+        "group:sec-admins"
+      ],
+      "users": [
+        "ever-ops"
+      ]
+    }
+  ],
+  "tagOwners": {
+    "tag:agent-instance": [
+      "tag:provisioner"
+    ],
+    "tag:ai-p-a8k3z7w2p1": [
+      "tag:provisioner"
+    ],
+    "tag:ai-p-q2v6t4m1n0": [
+      "tag:provisioner"
+    ],
+    "tag:ever-ops": [
+      "group:ever-ops-admins"
+    ],
+    "tag:gateway": [
+      "group:ever-ops-admins"
+    ],
+    "tag:inference-gateway": [
+      "group:sec-admins"
+    ],
+    "tag:monitoring": [
+      "group:sec-admins"
+    ],
+    "tag:platform": [
+      "group:sec-admins"
+    ],
+    "tag:provisioner": [
+      "group:sec-admins"
+    ],
+    "tag:provisioner-api": [
+      "group:sec-admins"
+    ],
+    "tag:quarantine": [
+      "tag:provisioner",
+      "group:sec-admins"
+    ],
+    "tag:runtime-api": [
+      "group:ever-ops-admins"
+    ],
+    "tag:session-broker": [
+      "group:ever-ops-admins"
+    ],
+    "tag:ssh-recorder": [
+      "group:sec-admins"
+    ]
+  },
+  "tests": [
+    {
+      "accept": [
+        "tag:runtime-api:443",
+        "tag:gateway:443",
+        "tag:inference-gateway:443",
+        "tag:platform:443"
+      ],
+      "deny": [
+        "tag:agent-instance:22",
+        "tag:agent-instance:9469",
+        "tag:session-broker:22",
+        "tag:platform:5432",
+        "tag:platform:8200",
+        "tag:provisioner-api:443",
+        "tag:inference-gateway:9443",
+        "tag:ever-ops:443"
+      ],
+      "src": "tag:agent-instance"
+    },
+    {
+      "accept": [
+        "tag:platform:3100"
+      ],
+      "deny": [
+        "tag:gateway:443",
+        "tag:inference-gateway:443",
+        "tag:platform:443",
+        "tag:runtime-api:443"
+      ],
+      "src": "tag:quarantine"
+    },
+    {
+      "accept": [
+        "tag:agent-instance:9100"
+      ],
+      "deny": [
+        "tag:agent-instance:22"
+      ],
+      "src": "tag:monitoring"
+    },
+    {
+      "accept": [
+        "tag:agent-instance:22"
+      ],
+      "deny": [
+        "tag:inference-gateway:443",
+        "tag:gateway:443",
+        "tag:provisioner-api:443"
+      ],
+      "src": "tag:session-broker"
+    },
+    {
+      "accept": [
+        "tag:provisioner-api:443"
+      ],
+      "deny": [
+        "tag:agent-instance:22"
+      ],
+      "src": "tag:ever-ops"
+    },
+    {
+      "accept": [
+        "tag:ai-p-q2v6t4m1n0:22"
+      ],
+      "deny": [
+        "tag:ai-p-a8k3z7w2p1:22",
+        "tag:quarantine:22"
+      ],
+      "src": "operator-1@example.invalid"
+    }
+  ]
+}

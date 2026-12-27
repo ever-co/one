@@ -1,0 +1,44 @@
+{
+  "callers": ["ever-ops"],
+  "model_providers": {
+    "anthropic": {
+      "wire": "anthropic",
+      "base_url": "https://api.anthropic.com",
+      "key_env": "ONE_ANTHROPIC_API_KEY",
+      "regions": ["us", "eu"]
+    },
+    "openai": {
+      "wire": "openai",
+      "base_url": "https://api.openai.com",
+      "key_env": "ONE_OPENAI_API_KEY",
+      "regions": ["us"]
+    },
+    "openrouter": {
+      "wire": "openai",
+      "base_url": "https://openrouter.ai/api",
+      "key_env": "ONE_OPENROUTER_API_KEY",
+      "strip_prefix": false,
+      "regions": ["us"]
+    }
+  },
+  "prices": [
+    {
+      "model": "anthropic/EXAMPLE-ONLY-replace-with-a-model",
+      "input_per_m": "0",
+      "output_per_m": "0",
+      "cache_read_per_m": "0",
+      "cache_write_per_m": "0",
+      "price_source": "list",
+      "valid_from": "2026-10-01T00:00:00Z"
+    }
+  ],
+  "platform": { "allowed_model_providers": ["anthropic", "openai", "openrouter"] },
+  "token_sink": {
+    "kind": "openbao",
+    "addr": "https://bao.example.internal:8200",
+    "mount": "kv-instances",
+    "token_env": "ONE_INFERENCE_BAO_TOKEN"
+  },
+  "global_daily_cap_usd": "500",
+  "statement_key_env": "ONE_INFERENCE_STATEMENT_KEY"
+}

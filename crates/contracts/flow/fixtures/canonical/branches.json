@@ -1,0 +1,33 @@
+{
+  "name": "Restart on crash, then ask",
+  "schema": "ever-flow/v1",
+  "settings": { "timeout": "1d", "concurrency": "skip_while_running" },
+  "inputs": {
+    "tries": { "type": "number", "default": 3 },
+    "mode": { "type": "enum", "values": ["soft", "hard"], "default": "soft" },
+    "notify": { "type": "boolean", "default": true }
+  },
+  "triggers": [
+    { "kind": "service.crash_loop", "filter": { "resource": "res_01J9ZQ8XW3V5T7Y2K4M6N8P0RS" }, "hold": "drop" },
+    { "kind": "manual" }
+  ],
+  "steps": {
+    "restart": { "kind": "restart", "on": { "resource": "res_01J9ZQ8XW3V5T7Y2K4M6N8P0RS" }, "with": { "mode": "{{inputs.mode}}" }, "layout": { "x": -40, "y": 0 } },
+    "still_down": {
+      "kind": "if",
+      "with": { "condition": { "any": [
+        { "left": "{{steps.restart.status}}", "op": "ne", "right": "running" },
+        { "not": { "left": "{{steps.restart.attempts}}", "op": "le", "right": "{{inputs.tries}}" } }
+      ] } },
+      "layout": { "x": 0, "y": 120 }
+    },
+    "ask": { "kind": "ask_operator", "with": { "question": "It is still down after a restart." } },
+    "done": { "kind": "notify", "with": { "to": "saver", "title": "Back up" } }
+  },
+  "edges": [
+    { "when": "false", "to": "done", "from": "still_down" },
+    { "when": "true", "to": "ask", "from": "still_down" },
+    { "when": "success", "to": "still_down", "from": "restart" },
+    { "when": "failure", "to": "ask", "from": "restart" }
+  ]
+}

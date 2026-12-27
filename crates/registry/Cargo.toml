@@ -1,0 +1,18 @@
+[package]
+name = "ever-one-registry"
+description = "The ever-workspace registry format, byte-compatible with Ever Zero's local 0 ui: ordered YAML, strict rules, read-merge."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ever-one-yaml = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }

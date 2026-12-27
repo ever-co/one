@@ -1,0 +1,17 @@
+{
+  "apiVersion": "postgresql.cnpg.io/v1",
+  "kind": "Database",
+  "metadata": {
+    "name": "acme-shop-dev",
+    "namespace": "databases"
+  },
+  "spec": {
+    "cluster": {
+      "name": "pg"
+    },
+    "databaseReclaimPolicy": "retain",
+    "ensure": "present",
+    "name": "acme_shop_dev",
+    "owner": "acme_shop_dev"
+  }
+}

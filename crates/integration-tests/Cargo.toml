@@ -1,0 +1,43 @@
+[package]
+name = "ever-one-integration-tests"
+description = "Cross-crate tests against real Postgres. Nothing depends on this crate."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+
+[dev-dependencies]
+ever-one-core = { workspace = true }
+ever-one-db = { workspace = true }
+ever-one-audit = { workspace = true }
+ever-one-auth = { workspace = true }
+ever-one-tenancy = { workspace = true }
+ever-one-ledger = { workspace = true }
+ever-one-plugin-api = { workspace = true }
+ever-one-realtime = { workspace = true }
+ever-one-programs = { workspace = true, features = ["harness"] }
+ever-one-deploy-api = { workspace = true }
+ever-one-plugin-deployments = { workspace = true }
+ever-one-plugin-deploy-fake = { workspace = true }
+ever-one-resources-api = { workspace = true }
+ever-one-test-utils = { workspace = true }
+async-trait = { workspace = true }
+axum = { workspace = true }
+serde = { workspace = true }
+time = { workspace = true }
+tokio-util = { workspace = true }
+serde_json = { workspace = true }
+sqlx = { workspace = true }
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time", "sync"] }
+# Counts the statements sqlx runs (one `sqlx::query` event each) in `authorize_each.rs`.
+tracing = { workspace = true }
+ulid = { workspace = true }
+url = { workspace = true }

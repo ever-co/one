@@ -1,0 +1,18 @@
+{
+  "schema": "ever-flow/v1",
+  "name": "Empty parts read as absent",
+  "description": null,
+  "inputs": {},
+  "settings": {},
+  "triggers": [],
+  "steps": {
+    "one": {
+      "kind": "http_request",
+      "name": null,
+      "with": { "url": "https://hooks.example.org/x", "headers": { "x-a": null, "x-b": "1" }, "list": [null, 1, {}], "empty": {} },
+      "retry": { "attempts": 1, "backoff": "0030s" }
+    },
+    "two": { "kind": "wait", "with": {} }
+  },
+  "edges": [{ "from": "one", "to": "two", "when": "always" }]
+}

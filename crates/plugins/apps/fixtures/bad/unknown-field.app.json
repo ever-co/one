@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "id": "bad-field",
+  "name": "Bad field",
+  "description": "A known-bad manifest: a field the schema does not know.",
+  "repo": "ever-co/bad",
+  "license": "Apache-2.0",
+  "modes": ["global"],
+  "colour": "blue",
+  "images": { "server": "ghcr.io/ever-co/bad-server" },
+  "processes": [
+    {
+      "name": "server",
+      "image": "server",
+      "ports": [{ "name": "http", "port": 8080 }],
+      "replicas": { "dev": 1, "stage": 1, "prod": 1 },
+      "resources": {
+        "requests": { "cpu": "50m", "memory": "64Mi" },
+        "limits": { "cpu": "500m", "memory": "256Mi" }
+      }
+    }
+  ],
+  "health": { "liveness": "/healthz", "readiness": "/readyz" },
+  "catalog": { "title": "Bad", "tagline": "Known bad.", "icon": "x", "category": "test" }
+}

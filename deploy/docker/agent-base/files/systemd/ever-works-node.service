@@ -1,0 +1,22 @@
+# The Ever Works Fleet node (instance-agent spec §12, Phase 2 sessions), as uid `agent`; it runs only after
+# the runtime enrolled it with the enrollment response's fleet code.
+[Unit]
+Description=Ever Works Fleet node
+After=network-online.target ever-srv-binds.service
+Requires=ever-srv-binds.service
+# Only on the data volume: if /srv is not mounted, this unit does not start, so nothing is written
+# to the bare /srv on the root disk, which is not encrypted (srv.mount is nofail).
+RequiresMountsFor=/srv
+ConditionPathExists=/run/ever-instance-agent/fleet-enrolled
+
+[Service]
+Type=simple
+User=agent
+Group=agent
+ExecStart=/opt/ever/node/bin/node /opt/ever/npm-global/lib/node_modules/ever-works-node/cli.js start
+Restart=always
+RestartSec=10
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target

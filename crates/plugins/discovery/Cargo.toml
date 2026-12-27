@@ -1,0 +1,39 @@
+[package]
+name = "ever-one-plugin-discovery"
+description = "Discovery and adoption in place (spec 080 / H59): scans of a workspace's places through the discovery sources, the current inventory and its history (found, changed, gone, back), adoption records, events and the routes under /v1/discovery."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ever-one-core = { workspace = true }
+ever-one-plugin-api = { workspace = true }
+ever-one-http-api = { workspace = true }
+ever-one-db = { workspace = true }
+ever-one-audit = { workspace = true }
+ever-one-tenancy = { workspace = true }
+ever-one-discovery-api = { workspace = true }
+ever-one-resources-api = { workspace = true }
+ever-one-project-registry-api = { workspace = true }
+ever-one-flow-api = { workspace = true }
+ever-one-notify-api = { workspace = true }
+async-trait = { workspace = true }
+axum = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sqlx = { workspace = true }
+time = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+utoipa = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt", "macros", "test-util"] }
+ulid = { workspace = true }

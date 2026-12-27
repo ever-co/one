@@ -1,0 +1,37 @@
+[
+  {
+    "event": "turn_started",
+    "turn": 1
+  },
+  {
+    "event": "tool_call",
+    "name": "terminal",
+    "summary": "git status --short"
+  },
+  {
+    "event": "tool_result",
+    "name": "terminal",
+    "ok": true
+  },
+  {
+    "event": "tool_call",
+    "name": "file_editor",
+    "summary": "/workspace/project/NOTES.md"
+  },
+  {
+    "event": "tool_result",
+    "name": "file_editor",
+    "ok": true
+  },
+  {
+    "event": "assistant_text",
+    "chars": 20
+  },
+  {
+    "event": "turn_ended",
+    "turn": 1
+  },
+  {
+    "event": "idle"
+  }
+]

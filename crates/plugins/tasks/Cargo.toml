@@ -1,0 +1,36 @@
+[package]
+name = "ever-one-plugin-tasks"
+description = "Builds and other run-to-completion work on a runner, with logs and artifacts (Zero 055)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ever-one-billing-api = { workspace = true }
+ever-one-core = { workspace = true }
+ever-one-deploy-api = { workspace = true }
+ever-one-plugin-api = { workspace = true }
+ever-one-http-api = { workspace = true }
+ever-one-db = { workspace = true }
+ever-one-auth = { workspace = true }
+ever-one-tenancy = { workspace = true }
+ever-one-runner-api = { workspace = true }
+ever-one-storage-api = { workspace = true }
+ever-one-logs-api = { workspace = true }
+ever-one-vcs-api = { workspace = true }
+ever-one-project-registry-api = { workspace = true }
+async-trait = { workspace = true }
+axum = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sqlx = { workspace = true }
+time = { workspace = true }
+tokio = { workspace = true, features = ["sync"] }
+ulid = { workspace = true }

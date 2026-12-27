@@ -1,0 +1,33 @@
+{
+  "source": "ever-co/zero apps/cli/src/console/contracts-v2.ts",
+  "commit": "25c0cd3",
+  "groups": {
+    "teach": [
+      "/fact",
+      "/correct",
+      "/forget",
+      "/prefer",
+      "/always",
+      "/never",
+      "/tone",
+      "/learn",
+      "/connect"
+    ],
+    "direct": ["/goal", "/loop", "/workflow"],
+    "inspect": ["/why", "/sources", "/diff", "/undo", "/review", "/eval", "/usage"],
+    "operate": [
+      "/preview",
+      "/deploy",
+      "/mode",
+      "/plan",
+      "/agents",
+      "/compact",
+      "/context",
+      "/resume",
+      "/model",
+      "/effort",
+      "/clear",
+      "/rewind"
+    ]
+  }
+}

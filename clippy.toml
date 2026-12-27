@@ -1,0 +1,29 @@
+# The unbounded_channel ban is load-bearing, not stylistic: the real-time hub's
+# bounded fan-out exists to prevent a slow SSE client from OOM-ing the node.
+# One unbounded_channel reintroduces exactly that failure. Shared with the other Ever Rust workspaces.
+#
+# The yaml-rust2 loaders are banned for the same kind of reason: each recurses once per nesting
+# level, so 100 KB of `- - - …` overflows a 2 MiB stack (a tokio worker's) and aborts
+# the whole process, and `YamlLoader` also keeps a copy of each anchored node and copies it again
+# at each alias, so a few lines of nested anchors or aliases grow into billions of nodes.
+# `YamlDecoder::decode` (the default `encoding` feature) loads with `YamlLoader` inside the crate,
+# where clippy does not look, and `YamlLoader` as an event receiver still copies each alias, so
+# both types are banned too. Read YAML with `ever_one_yaml` (crates/yaml), which reads event by
+# event under one set of limits and builds a tree from its own pass's events. Each ban sets
+# `allow-invalid`, so a path that stopped resolving would ban nothing: crates/yaml's tests hold a
+# canary per path (`every_banned_path_still_resolves`), which fails the lint run when one does.
+disallowed-types = [
+  { path = "yaml_rust2::YamlLoader", reason = "copies each alias and each anchored node, and its Clone and Drop recurse: read with ever_one_yaml (crates/yaml)", allow-invalid = true },
+  { path = "yaml_rust2::yaml::YamlDecoder", reason = "decodes and loads with YamlLoader, which recurses and copies each alias: read with ever_one_yaml (crates/yaml)", allow-invalid = true },
+]
+disallowed-methods = [
+  { path = "tokio::sync::mpsc::unbounded_channel", reason = "use a bounded channel; unbounded fan-out is how the realtime hub OOMs", allow-invalid = true },
+  { path = "yaml_rust2::parser::Parser::load", reason = "recurses once per nesting level: a deeply nested file overflows the stack and aborts the process; read with ever_one_yaml (crates/yaml)", allow-invalid = true },
+  { path = "yaml_rust2::YamlLoader::load_from_str", reason = "recurses once per nesting level and copies each alias: a deep or aliased file aborts the process or exhausts memory; read with ever_one_yaml (crates/yaml)", allow-invalid = true },
+  { path = "yaml_rust2::YamlLoader::load_from_iter", reason = "recurses once per nesting level and copies each alias: a deep or aliased file aborts the process or exhausts memory; read with ever_one_yaml (crates/yaml)", allow-invalid = true },
+  { path = "yaml_rust2::YamlLoader::load_from_parser", reason = "recurses once per nesting level and copies each alias: a deep or aliased file aborts the process or exhausts memory; read with ever_one_yaml (crates/yaml)", allow-invalid = true },
+  { path = "yaml_rust2::yaml::YamlDecoder::decode", reason = "loads with YamlLoader, which recurses once per nesting level and copies each alias: read with ever_one_yaml (crates/yaml)", allow-invalid = true },
+]
+
+# Product and provider names that are not code. `..` keeps clippy's defaults (GitHub, OAuth, …).
+doc-valid-idents = ["LinkedIn", "OpenBao", "DoH", "NXDOMAIN", "NODATA", "SERVFAIL", "NOERROR", "SigV4", "MinIO", "PostHog", "DigitalOcean", "GitLab", "OpenRouter", "PgBouncer", "OpenID", "HttpOnly", "SameSite", "..", ]

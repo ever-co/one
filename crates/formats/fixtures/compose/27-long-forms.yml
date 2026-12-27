@@ -1,0 +1,38 @@
+name: shop
+services:
+  web:
+    image: ghcr.io/acme/shop:2.0
+    ports:
+      - target: 8080
+        published: "80"
+        host_ip: 0.0.0.0
+      - "9090/udp"
+      - "8000-8001:8000-8001"
+    volumes:
+      - type: bind
+        source: ./static
+        target: /app/static
+        read_only: true
+      - /app/cache
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8080/healthz"]
+      interval: 1m
+      timeout: 1500ms
+      start_period: 40s
+      start_interval: 5s
+    depends_on:
+      jobs:
+        condition: service_completed_successfully
+      cache:
+        condition: service_started
+        restart: true
+  jobs:
+    image: ghcr.io/acme/shop:2.0
+    command: ["./migrate", "--yes"]
+    restart: "no"
+    healthcheck:
+      disable: true
+  cache:
+    image: valkey/valkey:7.2
+    healthcheck:
+      test: ["NONE"]

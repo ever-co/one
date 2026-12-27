@@ -1,0 +1,20 @@
+# Bind mounts from the data volume (provisioning spec §8.1): /home/agent and the supervisor's transcript
+# and recording directories. A service rather than .mount units, so no unit name needs escaping.
+# 60-ever-binaries orders user@<uid of agent>.service after it (rootless Docker lives in /home/agent).
+[Unit]
+Description=Ever agent runtime: bind mounts from /srv
+Requires=srv.mount ever-srv-layout.service
+# Only on the data volume: if /srv is not mounted, this unit does not start, so nothing is written
+# to the bare /srv on the root disk, which is not encrypted (srv.mount is nofail).
+RequiresMountsFor=/srv
+After=srv.mount ever-srv-layout.service
+Before=ever-instance-agent.service systemd-user-sessions.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/ever-srv-binds mount
+ExecStop=/usr/local/sbin/ever-srv-binds umount
+
+[Install]
+WantedBy=multi-user.target

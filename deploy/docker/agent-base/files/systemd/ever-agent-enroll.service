@@ -1,0 +1,27 @@
+# First enrollment and :rejoin (instance-agent spec §2.4, §3.2; provisioning spec §5): runs only while
+# enroll.toml exists, writes the identity to tmpfs, brings tailscaled up, deletes enroll.toml. Root
+# oneshot, the only uid that may reach the metadata address (it reads the server id).
+[Unit]
+Description=Ever agent runtime: enrollment
+ConditionPathExists=/etc/ever-instance-agent/enroll/enroll.toml
+ConditionPathExists=/usr/local/bin/ever-instance-agent
+After=network-online.target ever-nft.service unbound.service tailscaled.service
+Wants=network-online.target
+Before=ever-srv-unlock.service ever-instance-agent.service
+# After the policy is loaded: the profile this unit names attaches to no path, so the unit fails
+# to start without it (apparmor/ever-instance-agent).
+After=apparmor.service
+
+[Service]
+Type=oneshot
+# Not RemainAfterExit: ever-agent-enroll.path starts it again for a later delivery (:rejoin, spec 016
+# decision 5).
+RemainAfterExit=no
+ExecStart=/usr/local/bin/ever-instance-agent enroll
+# The runtime's AppArmor profile, by name: it attaches to no path, so without this line the runtime
+# would run unconfined (apparmor/ever-instance-agent).
+AppArmorProfile=ever-instance-agent
+TimeoutStartSec=900
+
+[Install]
+WantedBy=multi-user.target

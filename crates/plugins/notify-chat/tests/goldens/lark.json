@@ -1,0 +1,376 @@
+{
+  "digest": {
+    "body": {
+      "card": {
+        "config": {
+          "wide_screen_mode": true
+        },
+        "elements": [
+          {
+            "tag": "div",
+            "text": {
+              "content": "[info] Deployment of web started\n[success] web is live\n[warning] CPU above 90 % on web\n[critical] Deployment of web failed\n[success] CPU back to normal on web",
+              "tag": "plain_text"
+            }
+          }
+        ],
+        "header": {
+          "template": "red",
+          "title": {
+            "content": "5 notifications from Ever One",
+            "tag": "plain_text"
+          }
+        }
+      },
+      "msg_type": "interactive"
+    },
+    "text": "5 notifications from Ever One\n[info] Deployment of web started\n[success] web is live\n[warning] CPU above 90 % on web\n[critical] Deployment of web failed\n[success] CPU back to normal on web"
+  },
+  "notices": [
+    {
+      "body": {
+        "card": {
+          "config": {
+            "wide_screen_mode": true
+          },
+          "elements": [
+            {
+              "tag": "div",
+              "text": {
+                "content": "The health check of web failed three times in a row.",
+                "tag": "plain_text"
+              }
+            },
+            {
+              "fields": [
+                {
+                  "is_short": true,
+                  "text": {
+                    "content": "Project\nshop",
+                    "tag": "plain_text"
+                  }
+                },
+                {
+                  "is_short": true,
+                  "text": {
+                    "content": "Environment\nproduction",
+                    "tag": "plain_text"
+                  }
+                }
+              ],
+              "tag": "div"
+            },
+            {
+              "actions": [
+                {
+                  "tag": "button",
+                  "text": {
+                    "content": "View in Ever One",
+                    "tag": "plain_text"
+                  },
+                  "type": "default",
+                  "url": "https://app.example.test/projects/shop/deployments/dpl_1"
+                }
+              ],
+              "tag": "action"
+            },
+            {
+              "elements": [
+                {
+                  "content": "Ever One · deployments · 2026-11-23 10:00 UTC",
+                  "tag": "plain_text"
+                }
+              ],
+              "tag": "note"
+            }
+          ],
+          "header": {
+            "template": "blue",
+            "title": {
+              "content": "Deployment of web started",
+              "tag": "plain_text"
+            }
+          }
+        },
+        "msg_type": "interactive"
+      },
+      "text": "Deployment of web started\nThe health check of web failed three times in a row.\nProject: shop\nEnvironment: production\nView in Ever One: https://app.example.test/projects/shop/deployments/dpl_1"
+    },
+    {
+      "body": {
+        "card": {
+          "config": {
+            "wide_screen_mode": true
+          },
+          "elements": [
+            {
+              "tag": "div",
+              "text": {
+                "content": "The health check of web failed three times in a row.",
+                "tag": "plain_text"
+              }
+            },
+            {
+              "fields": [
+                {
+                  "is_short": true,
+                  "text": {
+                    "content": "Project\nshop",
+                    "tag": "plain_text"
+                  }
+                },
+                {
+                  "is_short": true,
+                  "text": {
+                    "content": "Environment\nproduction",
+                    "tag": "plain_text"
+                  }
+                }
+              ],
+              "tag": "div"
+            },
+            {
+              "actions": [
+                {
+                  "tag": "button",
+                  "text": {
+                    "content": "View in Ever One",
+                    "tag": "plain_text"
+                  },
+                  "type": "default",
+                  "url": "https://app.example.test/projects/shop/deployments/dpl_1"
+                }
+              ],
+              "tag": "action"
+            },
+            {
+              "elements": [
+                {
+                  "content": "Ever One · deployments · 2026-11-23 10:00 UTC",
+                  "tag": "plain_text"
+                }
+              ],
+              "tag": "note"
+            }
+          ],
+          "header": {
+            "template": "green",
+            "title": {
+              "content": "web is live",
+              "tag": "plain_text"
+            }
+          }
+        },
+        "msg_type": "interactive"
+      },
+      "text": "web is live\nThe health check of web failed three times in a row.\nProject: shop\nEnvironment: production\nView in Ever One: https://app.example.test/projects/shop/deployments/dpl_1"
+    },
+    {
+      "body": {
+        "card": {
+          "config": {
+            "wide_screen_mode": true
+          },
+          "elements": [
+            {
+              "tag": "div",
+              "text": {
+                "content": "The health check of web failed three times in a row.",
+                "tag": "plain_text"
+              }
+            },
+            {
+              "fields": [
+                {
+                  "is_short": true,
+                  "text": {
+                    "content": "Project\nshop",
+                    "tag": "plain_text"
+                  }
+                },
+                {
+                  "is_short": true,
+                  "text": {
+                    "content": "Environment\nproduction",
+                    "tag": "plain_text"
+                  }
+                }
+              ],
+              "tag": "div"
+            },
+            {
+              "actions": [
+                {
+                  "tag": "button",
+                  "text": {
+                    "content": "View in Ever One",
+                    "tag": "plain_text"
+                  },
+                  "type": "default",
+                  "url": "https://app.example.test/projects/shop/deployments/dpl_1"
+                }
+              ],
+              "tag": "action"
+            },
+            {
+              "elements": [
+                {
+                  "content": "Ever One · alerts · 2026-11-23 10:00 UTC",
+                  "tag": "plain_text"
+                }
+              ],
+              "tag": "note"
+            }
+          ],
+          "header": {
+            "template": "orange",
+            "title": {
+              "content": "CPU above 90 % on web",
+              "tag": "plain_text"
+            }
+          }
+        },
+        "msg_type": "interactive"
+      },
+      "text": "CPU above 90 % on web\nThe health check of web failed three times in a row.\nProject: shop\nEnvironment: production\nView in Ever One: https://app.example.test/projects/shop/deployments/dpl_1"
+    },
+    {
+      "body": {
+        "card": {
+          "config": {
+            "wide_screen_mode": true
+          },
+          "elements": [
+            {
+              "tag": "div",
+              "text": {
+                "content": "The health check of web failed three times in a row.",
+                "tag": "plain_text"
+              }
+            },
+            {
+              "fields": [
+                {
+                  "is_short": true,
+                  "text": {
+                    "content": "Project\nshop",
+                    "tag": "plain_text"
+                  }
+                },
+                {
+                  "is_short": true,
+                  "text": {
+                    "content": "Environment\nproduction",
+                    "tag": "plain_text"
+                  }
+                }
+              ],
+              "tag": "div"
+            },
+            {
+              "actions": [
+                {
+                  "tag": "button",
+                  "text": {
+                    "content": "View in Ever One",
+                    "tag": "plain_text"
+                  },
+                  "type": "default",
+                  "url": "https://app.example.test/projects/shop/deployments/dpl_1"
+                }
+              ],
+              "tag": "action"
+            },
+            {
+              "elements": [
+                {
+                  "content": "Ever One · deployments · 2026-11-23 10:00 UTC",
+                  "tag": "plain_text"
+                }
+              ],
+              "tag": "note"
+            }
+          ],
+          "header": {
+            "template": "red",
+            "title": {
+              "content": "Deployment of web failed",
+              "tag": "plain_text"
+            }
+          }
+        },
+        "msg_type": "interactive"
+      },
+      "text": "Deployment of web failed\nThe health check of web failed three times in a row.\nProject: shop\nEnvironment: production\nView in Ever One: https://app.example.test/projects/shop/deployments/dpl_1"
+    },
+    {
+      "body": {
+        "card": {
+          "config": {
+            "wide_screen_mode": true
+          },
+          "elements": [
+            {
+              "tag": "div",
+              "text": {
+                "content": "The health check of web failed three times in a row.",
+                "tag": "plain_text"
+              }
+            },
+            {
+              "fields": [
+                {
+                  "is_short": true,
+                  "text": {
+                    "content": "Project\nshop",
+                    "tag": "plain_text"
+                  }
+                },
+                {
+                  "is_short": true,
+                  "text": {
+                    "content": "Environment\nproduction",
+                    "tag": "plain_text"
+                  }
+                }
+              ],
+              "tag": "div"
+            },
+            {
+              "actions": [
+                {
+                  "tag": "button",
+                  "text": {
+                    "content": "View in Ever One",
+                    "tag": "plain_text"
+                  },
+                  "type": "default",
+                  "url": "https://app.example.test/projects/shop/deployments/dpl_1"
+                }
+              ],
+              "tag": "action"
+            },
+            {
+              "elements": [
+                {
+                  "content": "Ever One · alerts · 2026-11-23 10:00 UTC",
+                  "tag": "plain_text"
+                }
+              ],
+              "tag": "note"
+            }
+          ],
+          "header": {
+            "template": "green",
+            "title": {
+              "content": "CPU back to normal on web",
+              "tag": "plain_text"
+            }
+          }
+        },
+        "msg_type": "interactive"
+      },
+      "text": "CPU back to normal on web\nThe health check of web failed three times in a row.\nProject: shop\nEnvironment: production\nView in Ever One: https://app.example.test/projects/shop/deployments/dpl_1"
+    }
+  ]
+}

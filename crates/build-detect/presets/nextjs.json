@@ -1,0 +1,35 @@
+{
+  "id": "nextjs",
+  "name": "Next.js",
+  "kind": "app",
+  "detectors": {
+    "every": [
+      {
+        "path": "package.json",
+        "match_package": "next"
+      }
+    ]
+  },
+  "supersedes": ["vite", "express"],
+  "confidence": "strong",
+  "commands": {
+    "build": "next build",
+    "dev": "next dev"
+  },
+  "output_dir": ".next",
+  "end_state": "build-output",
+  "server": {
+    "command": "next start",
+    "port": 3000
+  },
+  "lift_assets": [
+    {
+      "dir": ".next/static",
+      "url_prefix": "/_next/static",
+      "immutable": true
+    }
+  ],
+  "env_prefix": "NEXT_PUBLIC_",
+  "cache_dirs": [".next/cache"],
+  "min_version": "13.0.0"
+}

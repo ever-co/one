@@ -1,0 +1,73 @@
+{
+  "digest": {
+    "body": {
+      "expire": 3600,
+      "message": "[info] Deployment of web started\n[success] web is live\n[warning] CPU above 90 % on web\n[critical] Deployment of web failed\n[success] CPU back to normal on web",
+      "priority": 2,
+      "retry": 60,
+      "title": "5 notifications from Ever One",
+      "url": "https://app.example.test/notifications",
+      "url_title": "See them all"
+    },
+    "text": "5 notifications from Ever One\n[info] Deployment of web started\n[success] web is live\n[warning] CPU above 90 % on web\n[critical] Deployment of web failed\n[success] CPU back to normal on web"
+  },
+  "notices": [
+    {
+      "body": {
+        "message": "The health check of web failed three times in a row.\nProject: shop\nEnvironment: production\nEver One · deployments · 2026-11-23 10:00 UTC",
+        "priority": 0,
+        "timestamp": 1795428000,
+        "title": "Deployment of web started",
+        "url": "https://app.example.test/projects/shop/deployments/dpl_1",
+        "url_title": "View in Ever One"
+      },
+      "text": "Deployment of web started\nThe health check of web failed three times in a row.\nProject: shop\nEnvironment: production\nView in Ever One: https://app.example.test/projects/shop/deployments/dpl_1"
+    },
+    {
+      "body": {
+        "message": "The health check of web failed three times in a row.\nProject: shop\nEnvironment: production\nEver One · deployments · 2026-11-23 10:00 UTC",
+        "priority": -1,
+        "timestamp": 1795428000,
+        "title": "web is live",
+        "url": "https://app.example.test/projects/shop/deployments/dpl_1",
+        "url_title": "View in Ever One"
+      },
+      "text": "web is live\nThe health check of web failed three times in a row.\nProject: shop\nEnvironment: production\nView in Ever One: https://app.example.test/projects/shop/deployments/dpl_1"
+    },
+    {
+      "body": {
+        "message": "The health check of web failed three times in a row.\nProject: shop\nEnvironment: production\nEver One · alerts · 2026-11-23 10:00 UTC",
+        "priority": 1,
+        "timestamp": 1795428000,
+        "title": "CPU above 90 % on web",
+        "url": "https://app.example.test/projects/shop/deployments/dpl_1",
+        "url_title": "View in Ever One"
+      },
+      "text": "CPU above 90 % on web\nThe health check of web failed three times in a row.\nProject: shop\nEnvironment: production\nView in Ever One: https://app.example.test/projects/shop/deployments/dpl_1"
+    },
+    {
+      "body": {
+        "expire": 3600,
+        "message": "The health check of web failed three times in a row.\nProject: shop\nEnvironment: production\nEver One · deployments · 2026-11-23 10:00 UTC",
+        "priority": 2,
+        "retry": 60,
+        "timestamp": 1795428000,
+        "title": "Deployment of web failed",
+        "url": "https://app.example.test/projects/shop/deployments/dpl_1",
+        "url_title": "View in Ever One"
+      },
+      "text": "Deployment of web failed\nThe health check of web failed three times in a row.\nProject: shop\nEnvironment: production\nView in Ever One: https://app.example.test/projects/shop/deployments/dpl_1"
+    },
+    {
+      "body": {
+        "message": "The health check of web failed three times in a row.\nProject: shop\nEnvironment: production\nEver One · alerts · 2026-11-23 10:00 UTC",
+        "priority": -1,
+        "timestamp": 1795428000,
+        "title": "CPU back to normal on web",
+        "url": "https://app.example.test/projects/shop/deployments/dpl_1",
+        "url_title": "View in Ever One"
+      },
+      "text": "CPU back to normal on web\nThe health check of web failed three times in a row.\nProject: shop\nEnvironment: production\nView in Ever One: https://app.example.test/projects/shop/deployments/dpl_1"
+    }
+  ]
+}

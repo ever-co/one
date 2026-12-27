@@ -1,0 +1,122 @@
+{
+  "builder": "detect",
+  "builders": [
+    "detect"
+  ],
+  "evidence": [
+    {
+      "decided": "package manager npm (the lock file is never read)",
+      "file": "package-lock.json",
+      "part": "build"
+    },
+    {
+      "decided": "port 3000: the framework's default",
+      "file": "",
+      "part": "port"
+    },
+    {
+      "decided": "variable names: 3",
+      "file": ".env.example",
+      "part": "variables"
+    },
+    {
+      "decided": "database postgres: variable DATABASE_URL",
+      "file": ".env.example",
+      "part": "database"
+    },
+    {
+      "decided": "vite set aside: nextjs supersedes it",
+      "file": "package.json",
+      "part": "kind"
+    },
+    {
+      "decided": "nextjs: depends on `next`",
+      "file": "package.json",
+      "part": "kind"
+    }
+  ],
+  "findings": [],
+  "framework": "nextjs",
+  "kind": "app",
+  "monorepo": false,
+  "next_actions": [
+    "set_variable"
+  ],
+  "plan": {
+    "build": "npm run build",
+    "framework": "nextjs",
+    "install": "npm ci",
+    "language": "node",
+    "package_manager": "npm",
+    "port": 3000,
+    "start": "npm start",
+    "versions": {
+      "node": "20"
+    }
+  },
+  "port": 3000,
+  "preset": {
+    "chosen": "nextjs",
+    "evidence": [
+      {
+        "decided": "vite set aside: nextjs supersedes it",
+        "file": "package.json",
+        "part": "kind"
+      },
+      {
+        "decided": "nextjs: depends on `next`",
+        "file": "package.json",
+        "part": "kind"
+      }
+    ]
+  },
+  "read": {
+    "bytes": 466,
+    "files": 3,
+    "ms": 0,
+    "truncated": false
+  },
+  "root": "",
+  "roots": [
+    {
+      "framework": "nextjs",
+      "language": "node",
+      "path": "",
+      "runnable": true
+    }
+  ],
+  "roots_truncated": false,
+  "variables": [
+    {
+      "has_default": false,
+      "name": "DATABASE_URL",
+      "provided_by": "database",
+      "required": true,
+      "secret_like": false,
+      "source": "sample"
+    },
+    {
+      "has_default": false,
+      "name": "NEXTAUTH_SECRET",
+      "required": true,
+      "secret_like": true,
+      "source": "sample"
+    },
+    {
+      "has_default": true,
+      "name": "NEXT_PUBLIC_SITE_URL",
+      "required": false,
+      "secret_like": false,
+      "source": "sample"
+    }
+  ],
+  "wants": [
+    {
+      "because": [
+        "variable DATABASE_URL"
+      ],
+      "engine": "postgres",
+      "kind": "database"
+    }
+  ]
+}

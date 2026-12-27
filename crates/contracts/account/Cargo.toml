@@ -1,0 +1,33 @@
+[package]
+name = "ever-one-account-api"
+description = "Connected accounts (spec 081 / H60): the account provider seam (connect methods, verify, read-only listing and describe), the item kinds an account reports, the discovery source of an account, the bridge from a cloud provider's inventory, and the conformance kit every provider passes."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# The conformance suite and the recording stand-in (an in-process HTTP double): for providers' tests.
+testing = ["dep:axum"]
+
+[dependencies]
+ever-one-core = { workspace = true }
+ever-one-cloud-api = { workspace = true }
+ever-one-discovery-api = { workspace = true }
+ever-one-secrets-api = { workspace = true }
+async-trait = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+axum = { workspace = true, optional = true }
+tokio = { workspace = true }
+
+[dev-dependencies]
+axum = { workspace = true }
+reqwest = { workspace = true }

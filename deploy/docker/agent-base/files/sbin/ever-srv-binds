@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Bind mounts from the data volume (provisioning spec §8.1), nodev,nosuid.
+set -euo pipefail
+binds=(
+  "/srv/state/home-agent:/home/agent"
+  "/srv/state/ia-transcripts:/var/lib/ever-instance-agent/transcripts"
+  "/srv/state/ia-recordings:/var/lib/ever-instance-agent/recordings"
+)
+case "${1:-}" in
+  mount)
+    install -d -m 0700 -o ever-agent -g ever-agent /var/lib/ever-instance-agent
+    for b in "${binds[@]}"; do
+      src="${b%%:*}" dst="${b##*:}"
+      mkdir -p "${dst}"
+      mountpoint -q "${dst}" || mount --bind "${src}" "${dst}"
+      mount -o remount,bind,nodev,nosuid "${dst}"
+    done
+    ;;
+  umount)
+    for ((i = ${#binds[@]} - 1; i >= 0; i--)); do
+      dst="${binds[i]##*:}"
+      mountpoint -q "${dst}" && umount "${dst}"
+    done
+    ;;
+  *) echo "usage: ever-srv-binds mount|umount" >&2; exit 2 ;;
+esac

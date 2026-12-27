@@ -1,0 +1,671 @@
+//! The App document of each push end to end (spec 089 / H68): a push with errors starts no
+//! release and leaves the running one, its commit gets a red status and the workspace a notice,
+//! and the next good push releases (A-H68-5); a deploy that names such a commit is refused; the
+//! document in force is that of the commit the running release was built from, whatever order
+//! the releases come in (decision 6); a version 1 document releases as before and a newer one
+//! waits for a person, who cannot take the app back with it (A-H68-4); switched off, the plugin
+//! answers `feature_off`, runs nothing and holds what is in force (A-H68-32). On the assembled app, real Postgres, the fake
+//! host, the fake target and the fake builder.
+
+use axum::http::{Method, StatusCode};
+use ever_one_core::{Event, WorkspaceId};
+use ever_one_deploy_api::pipeline::{PushGates, PushQuery, PushVerdict};
+use ever_one_vcs_api::{CommitState, CommitStatus, RepoRef};
+use serde_json::{Value, json};
+
+use super::pipeline::{
+    connect_fake, deployments_of, owner_project_target, placed, push, settle, tag,
+};
+use super::{App, Client, app, app_with, unique};
+
+const DOCUMENT: &str = ".works/works.yml";
+const GOOD: &str = "kind: app\nname: shop\nspec:\n  appSpecVersion: 2\n";
+const FIXED: &str = "# fixed\nkind: app\nname: shop\nspec:\n  appSpecVersion: 2\n";
+const BROKEN: &str = "kind: app\nname: shop\nspec: [\n";
+const V1: &str = "kind: app\nname: notes\nspec:\n  appSpecVersion: 1\n";
+const V3: &str = "kind: app\nname: notes\nspec:\n  appSpecVersion: 3\n  x-later: 1\n";
+
+/// The plugin's status on `sha` of `repo`, if it set one.
+fn status(repo: &str, sha: &str) -> Option<CommitStatus> {
+    let at = RepoRef {
+        host: "fake".into(),
+        owner: "fake-org".into(),
+        repo: repo.to_owned(),
+    };
+    ever_one_plugin_vcs_fake::scripted::FakeHost::new()
+        .fake()
+        .statuses(&at, sha)
+        .into_iter()
+        .find(|s| s.context == "ever/app-document")
+}
+
+async fn pointer(app: &App, resource: &str) -> Option<String> {
+    sqlx::query_scalar(
+        "SELECT release_id FROM p_deployments.release_pointers WHERE resource_id = $1",
+    )
+    .bind(resource)
+    .fetch_optional(app.inspect())
+    .await
+    .unwrap()
+}
+
+async fn current_release(client: &mut Client, resource: &str) -> Value {
+    let (status, now) = client
+        .call(Method::GET, &format!("/v1/resources/{resource}"), None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{now}");
+    now["current_release_id"].clone()
+}
+
+async fn documents(client: &mut Client, resource: &str) -> Value {
+    let (status, body) = client
+        .call(
+            Method::POST,
+            "/v1/actions/app-document.read",
+            Some(json!({ "input": { "resource": resource } })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    body
+}
+
+/// The first `kind` event of `commit` on `resource`, as it was delivered.
+async fn first_event(app: &App, kind: &str, resource: &str, commit: &str) -> Event {
+    let row: (String, i64, String, String, time::OffsetDateTime, Value) = sqlx::query_as(
+        "SELECT id, seq, topic, event_type, created_at, data FROM one_outbox
+          WHERE event_type = $1 AND data->>'resource_id' = $2 AND data->>'commit' = $3
+          ORDER BY created_at, id LIMIT 1",
+    )
+    .bind(kind)
+    .bind(resource)
+    .bind(commit)
+    .fetch_one(app.inspect())
+    .await
+    .expect("the event");
+    Event::new(
+        row.0.parse().expect("an event id"),
+        u64::try_from(row.1).unwrap_or_default(),
+        row.2,
+        row.3,
+        row.4,
+        row.5,
+    )
+}
+
+/// Hands `event` to the consumer `name` once, as its worker would.
+async fn hand(app: &App, name: &str, event: &Event) {
+    app.jobs
+        .consumers
+        .iter()
+        .find(|c| c.name() == name)
+        .expect("the consumer")
+        .handle(event)
+        .await
+        .expect("the event is handled");
+}
+
+/// Drives the newest deployment of `resource` to its end; it must be of `commit` and ready. The
+/// document in force then follows it.
+async fn released(app: &App, client: &mut Client, resource: &str, commit: &str) {
+    let rows = deployments_of(client, resource).await;
+    let row = rows.first().expect("a deployment");
+    assert_eq!(row["commit"], commit, "{row}");
+    let id = row["id"].as_str().unwrap().to_owned();
+    let row = settle(app, client, resource, &id).await;
+    assert_eq!(row["status"], "ready", "{row}");
+    app.drain_consumers().await;
+}
+
+/// Deploys `body` on `resource` by hand: the answer's status and body.
+async fn deploy(client: &mut Client, resource: &str, body: Value) -> (StatusCode, Value) {
+    client
+        .call(
+            Method::POST,
+            &format!("/v1/deployments/resources/{resource}"),
+            Some(body),
+        )
+        .await
+}
+
+/// A-H68-5: a push whose document has errors starts no release, the running release and its
+/// pointer stay, the commit's status is red with the first issue and the workspace gets one
+/// notice; the next good push releases.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_push_with_errors_changes_nothing_and_the_next_good_one_releases() {
+    let Some(app) = app().await else { return };
+    let (mut alice, slug, target) = owner_project_target(&app, "doc").await;
+    let con = connect_fake(&mut alice).await;
+    let repo = format!("doc-{}", tag());
+    ever_one_plugin_vcs_fake::scripted::FakeHost::new()
+        .fake()
+        .create_with("fake-org", &repo, &[(DOCUMENT, GOOD)])
+        .expect("a fresh repository");
+    let source = json!({ "kind": "git", "connection": con, "repo": format!("fake-org/{repo}"),
+                         "ref": { "branch": "main" } });
+    let web = placed(
+        &mut alice,
+        &slug,
+        "web",
+        json!({ "source": source }),
+        &target,
+    )
+    .await;
+    let web = web["id"].as_str().unwrap().to_owned();
+    app.drain_consumers().await;
+
+    // A good document: the push releases.
+    let good = push(&mut alice, &repo, json!({ "a.txt": "a" }), "feat: a").await;
+    app.drain_consumers().await;
+    app.drain_consumers().await;
+    released(&app, &mut alice, &web, &good).await;
+    let running = pointer(&app, &web).await.expect("a release pointer");
+    assert_eq!(current_release(&mut alice, &web).await, running.as_str());
+    assert_eq!(status(&repo, &good).unwrap().state, CommitState::Success);
+
+    // Errors: no release starts, and what runs stays.
+    let broken = push(&mut alice, &repo, json!({ DOCUMENT: BROKEN }), "break it").await;
+    app.drain_consumers().await;
+    app.drain_consumers().await;
+    assert_eq!(
+        deployments_of(&mut alice, &web).await.len(),
+        1,
+        "no release starts"
+    );
+    assert_eq!(pointer(&app, &web).await.as_deref(), Some(running.as_str()));
+    assert_eq!(current_release(&mut alice, &web).await, running.as_str());
+    let red = status(&repo, &broken).expect("a status on the broken commit");
+    assert_eq!(red.state, CommitState::Failure, "{red:?}");
+    assert!(red.description.starts_with("yaml_syntax"), "{red:?}");
+    let notices: Vec<Value> = sqlx::query_scalar(
+        "SELECT data FROM one_outbox
+          WHERE event_type = 'app_document.errors' AND data->>'resource_id' = $1",
+    )
+    .bind(&web)
+    .fetch_all(app.inspect())
+    .await
+    .unwrap();
+    assert_eq!(notices.len(), 1, "one notice: {notices:?}");
+    assert_eq!(notices[0]["commit"], broken.as_str());
+    assert_eq!(notices[0]["code"], "yaml_syntax");
+    let shown = documents(&mut alice, &web).await;
+    assert_eq!(shown["in_force"]["commit"], good.as_str(), "{shown}");
+    assert!(
+        shown["documents"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|d| d["commit"] == broken.as_str() && d["state"] == "errors"),
+        "{shown}"
+    );
+
+    // The next good push releases.
+    let fixed = push(&mut alice, &repo, json!({ DOCUMENT: FIXED }), "fix it").await;
+    app.drain_consumers().await;
+    app.drain_consumers().await;
+    assert_eq!(deployments_of(&mut alice, &web).await.len(), 2);
+    released(&app, &mut alice, &web, &fixed).await;
+    let now = pointer(&app, &web).await.expect("a release pointer");
+    assert_ne!(now, running, "a new release");
+    assert_eq!(status(&repo, &fixed).unwrap().state, CommitState::Success);
+    let shown = documents(&mut alice, &web).await;
+    assert_eq!(shown["in_force"]["commit"], fixed.as_str(), "{shown}");
+
+    // A deploy that names the broken commit asks the document too: refused with its first error.
+    let (code, refused) = deploy(&mut alice, &web, json!({ "commit": broken })).await;
+    assert_eq!(code, StatusCode::BAD_REQUEST, "{refused}");
+    assert!(
+        refused["detail"]
+            .as_str()
+            .is_some_and(|d| d.starts_with("yaml_syntax: ")),
+        "{refused}"
+    );
+    assert_eq!(deployments_of(&mut alice, &web).await.len(), 2);
+    assert!(
+        shown["documents"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|d| d["commit"] == good.as_str() && d["state"] == "superseded"),
+        "{shown}"
+    );
+}
+
+/// Decision 6: the document in force is that of the commit the running release was built from.
+/// A rollback brings the older commit's document back; a commit without a document leaves none in
+/// force; an older release's word handed again changes nothing, even one newer than every release
+/// that put a document in force (the last release, without one, is followed too).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_document_in_force_is_that_of_the_commit_that_runs() {
+    let Some(app) = app().await else { return };
+    let (mut alice, slug, target) = owner_project_target(&app, "doc-order").await;
+    let con = connect_fake(&mut alice).await;
+    let repo = format!("doc-order-{}", tag());
+    ever_one_plugin_vcs_fake::scripted::FakeHost::new()
+        .fake()
+        .create_with("fake-org", &repo, &[(DOCUMENT, GOOD)])
+        .expect("a fresh repository");
+    let source = json!({ "kind": "git", "connection": con, "repo": format!("fake-org/{repo}"),
+                         "ref": { "branch": "main" } });
+    let web = placed(
+        &mut alice,
+        &slug,
+        "web",
+        json!({ "source": source }),
+        &target,
+    )
+    .await;
+    let web = web["id"].as_str().unwrap().to_owned();
+    app.drain_consumers().await;
+
+    let first = push(&mut alice, &repo, json!({ "a.txt": "a" }), "feat: a").await;
+    app.drain_consumers().await;
+    app.drain_consumers().await;
+    released(&app, &mut alice, &web, &first).await;
+    let first_release = pointer(&app, &web).await.expect("a release pointer");
+    let second = push(&mut alice, &repo, json!({ DOCUMENT: FIXED }), "feat: b").await;
+    app.drain_consumers().await;
+    app.drain_consumers().await;
+    released(&app, &mut alice, &web, &second).await;
+    let shown = documents(&mut alice, &web).await;
+    assert_eq!(shown["in_force"]["commit"], second.as_str(), "{shown}");
+
+    // A rollback to the first release: the first commit runs, and its document is in force.
+    let (code, started) = deploy(&mut alice, &web, json!({ "release": first_release })).await;
+    assert_eq!(code, StatusCode::ACCEPTED, "{started}");
+    let id = started["deployment"]["id"].as_str().unwrap().to_owned();
+    assert_eq!(settle(&app, &mut alice, &web, &id).await["status"], "ready");
+    app.drain_consumers().await;
+    assert_eq!(
+        pointer(&app, &web).await.as_deref(),
+        Some(first_release.as_str())
+    );
+    let shown = documents(&mut alice, &web).await;
+    assert_eq!(shown["in_force"]["commit"], first.as_str(), "{shown}");
+    assert!(
+        shown["documents"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|d| d["commit"] == second.as_str() && d["state"] == "superseded"),
+        "{shown}"
+    );
+
+    // A commit without a document runs: nothing is in force.
+    let plain = push(&mut alice, &repo, json!({ DOCUMENT: null }), "no document").await;
+    app.drain_consumers().await;
+    app.drain_consumers().await;
+    released(&app, &mut alice, &web, &plain).await;
+    let shown = documents(&mut alice, &web).await;
+    assert_eq!(shown["in_force"], Value::Null, "{shown}");
+
+    // The first release's word once more (a replay): older than the last one, it moves nothing.
+    let old = first_event(&app, "deployment.released", &web, &first).await;
+    hand(&app, "app-document.on_release", &old).await;
+    let shown = documents(&mut alice, &web).await;
+    assert_eq!(shown["in_force"], Value::Null, "{shown}");
+
+    // A word of the first commit's release that comes late: newer than every release that put a
+    // document in force, older than the last one, which had none. It moves nothing either.
+    let last = first_event(&app, "deployment.released", &web, &plain).await;
+    let newest_with_document: i64 = sqlx::query_scalar(
+        "SELECT max(seq) FROM one_outbox
+          WHERE event_type = 'deployment.released' AND data->>'resource_id' = $1
+            AND data->>'commit' IN ($2, $3)",
+    )
+    .bind(&web)
+    .bind(&first)
+    .bind(&second)
+    .fetch_one(app.inspect())
+    .await
+    .unwrap();
+    let mut late = old.clone();
+    late.seq = last.seq - 1;
+    assert!(
+        i64::try_from(late.seq).unwrap() > newest_with_document,
+        "no room in the topic between the releases: {} after {newest_with_document}",
+        late.seq
+    );
+    hand(&app, "app-document.on_release", &late).await;
+    let shown = documents(&mut alice, &web).await;
+    assert_eq!(shown["in_force"], Value::Null, "{shown}");
+}
+
+/// A-H68-4 (with T7): a version 1 document is in force and its push releases as before, the
+/// resource's spec unchanged, with `two_documents` naming it beside `ever-app.json`; a document
+/// of version 3 does not come into force by itself and the app runs on; a person accepts it and
+/// it is in force and released, once however often it is asked.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_version_1_document_releases_as_before_and_a_newer_one_waits_for_a_person() {
+    let Some(app) = app().await else { return };
+    let (mut alice, slug, target) = owner_project_target(&app, "doc-v").await;
+    let con = connect_fake(&mut alice).await;
+    let repo = format!("doc-v-{}", tag());
+    ever_one_plugin_vcs_fake::scripted::FakeHost::new()
+        .fake()
+        .create_with(
+            "fake-org",
+            &repo,
+            &[(DOCUMENT, V1), ("ever-app.json", "{}")],
+        )
+        .expect("a fresh repository");
+    let source = json!({ "kind": "git", "connection": con, "repo": format!("fake-org/{repo}"),
+                         "ref": { "branch": "main" } });
+    let notes = placed(
+        &mut alice,
+        &slug,
+        "notes",
+        json!({ "source": source }),
+        &target,
+    )
+    .await;
+    let spec = notes["spec"].clone();
+    let notes = notes["id"].as_str().unwrap().to_owned();
+    app.drain_consumers().await;
+
+    let v1 = push(&mut alice, &repo, json!({ "a.txt": "a" }), "feat: a").await;
+    app.drain_consumers().await;
+    app.drain_consumers().await;
+    released(&app, &mut alice, &notes, &v1).await;
+    let (_, row) = alice
+        .call(Method::GET, &format!("/v1/resources/{notes}"), None)
+        .await;
+    assert_eq!(row["spec"], spec, "the same resource as before");
+    let shown = documents(&mut alice, &notes).await;
+    let in_force = &shown["in_force"];
+    assert_eq!(in_force["commit"], v1.as_str(), "{shown}");
+    assert_eq!(in_force["spec_version"], 1, "{shown}");
+    let two = in_force["issues"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["code"] == "two_documents")
+        .cloned()
+        .expect("two_documents");
+    assert_eq!(two["used"], DOCUMENT, "{two}");
+    assert_eq!(two["beside"], json!(["ever-app.json"]), "{two}");
+    let running = pointer(&app, &notes).await.expect("a release pointer");
+
+    // Version 3: read, not in force, the app runs on.
+    let v3 = push(
+        &mut alice,
+        &repo,
+        json!({ DOCUMENT: V3 }),
+        "a later version",
+    )
+    .await;
+    app.drain_consumers().await;
+    app.drain_consumers().await;
+    assert_eq!(deployments_of(&mut alice, &notes).await.len(), 1);
+    assert_eq!(
+        pointer(&app, &notes).await.as_deref(),
+        Some(running.as_str())
+    );
+    let waiting = status(&repo, &v3).expect("a status on the newer commit");
+    assert_eq!(waiting.state, CommitState::Pending, "{waiting:?}");
+    let shown = documents(&mut alice, &notes).await;
+    assert_eq!(shown["in_force"]["commit"], v1.as_str(), "{shown}");
+
+    // A person accepts it: in force, and released.
+    let (status_code, accepted) = alice
+        .call(
+            Method::POST,
+            "/v1/actions/app-document.accept",
+            Some(json!({ "input": { "resource": notes, "commit": v3 } })),
+        )
+        .await;
+    assert_eq!(status_code, StatusCode::OK, "{accepted}");
+    assert_eq!(accepted["state"], "accepted");
+    released(&app, &mut alice, &notes, &v3).await;
+    assert_ne!(
+        pointer(&app, &notes).await.as_deref(),
+        Some(running.as_str())
+    );
+    assert_eq!(status(&repo, &v3).unwrap().state, CommitState::Success);
+    let shown = documents(&mut alice, &notes).await;
+    assert_eq!(shown["in_force"]["commit"], v3.as_str(), "{shown}");
+    let (status_code, again) = alice
+        .call(
+            Method::POST,
+            "/v1/actions/app-document.accept",
+            Some(json!({ "input": { "resource": notes, "commit": v3 } })),
+        )
+        .await;
+    // Asked again (its release request failed, say): the same release, not a second one.
+    assert_eq!(status_code, StatusCode::OK, "{again}");
+    assert_eq!(again["deployment"], accepted["deployment"], "{again}");
+    assert_eq!(deployments_of(&mut alice, &notes).await.len(), 2);
+}
+
+/// An accept never takes the app back: a document of a newer version that waits is refused with
+/// 409 once a later push of its branch is in force, and what runs stays.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_waiting_document_is_not_accepted_over_a_later_push_in_force() {
+    let Some(app) = app().await else { return };
+    let (mut alice, slug, target) = owner_project_target(&app, "doc-back").await;
+    let con = connect_fake(&mut alice).await;
+    let repo = format!("doc-back-{}", tag());
+    ever_one_plugin_vcs_fake::scripted::FakeHost::new()
+        .fake()
+        .create_with("fake-org", &repo, &[(DOCUMENT, GOOD)])
+        .expect("a fresh repository");
+    let source = json!({ "kind": "git", "connection": con, "repo": format!("fake-org/{repo}"),
+                         "ref": { "branch": "main" } });
+    let web = placed(
+        &mut alice,
+        &slug,
+        "web",
+        json!({ "source": source }),
+        &target,
+    )
+    .await;
+    let web = web["id"].as_str().unwrap().to_owned();
+    app.drain_consumers().await;
+
+    let first = push(&mut alice, &repo, json!({ "a.txt": "a" }), "feat: a").await;
+    app.drain_consumers().await;
+    app.drain_consumers().await;
+    released(&app, &mut alice, &web, &first).await;
+    let waiting = push(
+        &mut alice,
+        &repo,
+        json!({ DOCUMENT: V3 }),
+        "a later version",
+    )
+    .await;
+    app.drain_consumers().await;
+    app.drain_consumers().await;
+    // A deploy that names it waits for a person too: a conflict that says how to accept it.
+    let (code, waits) = deploy(&mut alice, &web, json!({ "commit": waiting })).await;
+    assert_eq!(code, StatusCode::CONFLICT, "{waits}");
+    assert!(
+        waits["detail"]
+            .as_str()
+            .is_some_and(|d| d.contains("app-document.accept")),
+        "{waits}"
+    );
+    let later = push(
+        &mut alice,
+        &repo,
+        json!({ DOCUMENT: FIXED }),
+        "version 2 again",
+    )
+    .await;
+    app.drain_consumers().await;
+    app.drain_consumers().await;
+    released(&app, &mut alice, &web, &later).await;
+    let running = pointer(&app, &web).await.expect("a release pointer");
+
+    let (status_code, refused) = alice
+        .call(
+            Method::POST,
+            "/v1/actions/app-document.accept",
+            Some(json!({ "input": { "resource": web, "commit": waiting } })),
+        )
+        .await;
+    assert_eq!(status_code, StatusCode::CONFLICT, "{refused}");
+    assert!(
+        refused["detail"]
+            .as_str()
+            .is_some_and(|d| d.contains("a later push")),
+        "{refused}"
+    );
+    assert_eq!(deployments_of(&mut alice, &web).await.len(), 2);
+    assert_eq!(pointer(&app, &web).await.as_deref(), Some(running.as_str()));
+    let shown = documents(&mut alice, &web).await;
+    assert_eq!(shown["in_force"]["commit"], later.as_str(), "{shown}");
+}
+
+/// An accept never takes the app back, even for a commit never pushed (only a deploy named it, so
+/// nothing says where it stands): while a document is in force it is refused with 409, which says
+/// to push the commit first, and what runs stays.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_waiting_document_of_a_commit_never_pushed_is_not_accepted_over_one_in_force() {
+    let Some(app) = app().await else { return };
+    let (mut alice, slug, target) = owner_project_target(&app, "doc-aside").await;
+    let con = connect_fake(&mut alice).await;
+    let repo = format!("doc-aside-{}", tag());
+    ever_one_plugin_vcs_fake::scripted::FakeHost::new()
+        .fake()
+        .create_with("fake-org", &repo, &[(DOCUMENT, GOOD)])
+        .expect("a fresh repository");
+    let source = json!({ "kind": "git", "connection": con, "repo": format!("fake-org/{repo}"),
+                         "ref": { "branch": "main" } });
+    let web = placed(
+        &mut alice,
+        &slug,
+        "web",
+        json!({ "source": source }),
+        &target,
+    )
+    .await;
+    let web = web["id"].as_str().unwrap().to_owned();
+    app.drain_consumers().await;
+
+    let first = push(&mut alice, &repo, json!({ "a.txt": "a" }), "feat: a").await;
+    app.drain_consumers().await;
+    app.drain_consumers().await;
+    released(&app, &mut alice, &web, &first).await;
+    let running = pointer(&app, &web).await.expect("a release pointer");
+
+    // A commit of a newer version on a branch the app does not follow: a deploy names it.
+    let aside = super::sources::push(
+        &mut alice,
+        &repo,
+        "aside",
+        json!({ DOCUMENT: V3 }),
+        "a later version, aside",
+        json!({}),
+    )
+    .await;
+    app.drain_consumers().await;
+    let (code, waits) = deploy(&mut alice, &web, json!({ "commit": aside })).await;
+    assert_eq!(code, StatusCode::CONFLICT, "{waits}");
+    let pushed_by: Option<String> = sqlx::query_scalar(
+        "SELECT pushed_by FROM p_app_document.documents WHERE resource_id = $1 AND commit_sha = $2",
+    )
+    .bind(&web)
+    .bind(&aside)
+    .fetch_one(app.inspect())
+    .await
+    .unwrap();
+    assert_eq!(pushed_by, None, "only the deploy named it");
+
+    let (status_code, refused) = alice
+        .call(
+            Method::POST,
+            "/v1/actions/app-document.accept",
+            Some(json!({ "input": { "resource": web, "commit": aside } })),
+        )
+        .await;
+    assert_eq!(status_code, StatusCode::CONFLICT, "{refused}");
+    assert!(
+        refused["detail"]
+            .as_str()
+            .is_some_and(|d| d.contains("push the commit first")),
+        "{refused}"
+    );
+    assert_eq!(deployments_of(&mut alice, &web).await.len(), 1);
+    assert_eq!(pointer(&app, &web).await.as_deref(), Some(running.as_str()));
+    let shown = documents(&mut alice, &web).await;
+    assert_eq!(shown["in_force"]["commit"], first.as_str(), "{shown}");
+}
+
+/// A-H68-32: switched off, the plugin's actions answer `feature_off`, no consumer of it runs,
+/// and an app whose document is in force runs on with it: its pushes are held, while an app
+/// without one releases as before.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn switched_off_it_answers_feature_off_and_holds_what_is_in_force() {
+    let Some(off) = app_with(
+        "http://localhost:8970",
+        json!({ "app-document": { "enabled": false } }),
+    )
+    .await
+    else {
+        return;
+    };
+    assert!(
+        off.jobs
+            .consumers
+            .iter()
+            .all(|c| !c.name().starts_with("app-document.")),
+        "no job of the plugin runs"
+    );
+
+    let mut alice = off.sign_in(&unique("doc-off")).await;
+    let (status, body) = alice
+        .call(
+            Method::POST,
+            "/v1/actions/app-document.read",
+            Some(json!({ "input": { "resource": "res_none" } })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
+    assert!(
+        body["detail"]
+            .as_str()
+            .is_some_and(|d| d.starts_with("feature_off")),
+        "{body}"
+    );
+
+    let workspace = WorkspaceId::new();
+    let kept = format!("res_{}", tag());
+    sqlx::query(
+        "INSERT INTO p_app_document.documents
+                (resource_id, ref, commit_sha, path, workspace_id, hash, spec_version, state)
+         VALUES ($1, 'refs/heads/main', 'c0ffee', $2, $3, 'h', 2, 'in_force')",
+    )
+    .bind(&kept)
+    .bind(DOCUMENT)
+    .bind(workspace.to_string())
+    .execute(off.inspect())
+    .await
+    .unwrap();
+    let gates = off
+        .assembled
+        .composition
+        .host
+        .resources()
+        .get::<PushGates>()
+        .unwrap();
+    let ask = |resource: &str| PushQuery {
+        workspace,
+        resource: resource.to_owned(),
+        git_ref: "refs/heads/main".into(),
+        commit: "beef".into(),
+    };
+    assert_eq!(
+        gates.admit(&ask(&kept)).await.unwrap(),
+        PushVerdict::Hold("feature_off".into())
+    );
+    assert_eq!(
+        gates.admit(&ask(&format!("res_{}", tag()))).await.unwrap(),
+        PushVerdict::Release
+    );
+    let rows: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM p_app_document.documents WHERE resource_id = $1")
+            .bind(&kept)
+            .fetch_one(off.inspect())
+            .await
+            .unwrap();
+    assert_eq!(rows, 1, "nothing was read");
+}

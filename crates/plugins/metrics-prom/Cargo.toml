@@ -1,0 +1,28 @@
+[package]
+name = "ever-one-plugin-metrics-prom"
+description = "A Prometheus-compatible metrics store and the remote-write metric export (spec 037 / H16)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ever-one-core = { workspace = true }
+ever-one-metrics-api = { workspace = true }
+ever-one-outbound = { workspace = true }
+ever-one-plugin-api = { workspace = true }
+async-trait = { workspace = true }
+reqwest = { workspace = true }
+serde_json = { workspace = true }
+snap = { workspace = true }
+time = { workspace = true }
+
+[dev-dependencies]
+axum = { workspace = true }
+tokio = { workspace = true }

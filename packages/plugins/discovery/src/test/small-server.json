@@ -1,0 +1,739 @@
+{
+  "kinds": [
+    {
+      "adoptable": false,
+      "description": "A TLS certificate on the server's disk.",
+      "id": "certificate",
+      "plural": "Certificates",
+      "summary": ["names", "not_after"],
+      "title": "Certificate",
+      "verbs": []
+    },
+    {
+      "adoptable": true,
+      "description": "A container of the server's container engine.",
+      "id": "container",
+      "plural": "Containers",
+      "summary": ["image", "ports"],
+      "title": "Container",
+      "verbs": ["status", "logs", "start", "stop", "restart", "exec"]
+    },
+    {
+      "adoptable": true,
+      "description": "A database server, found through what runs it.",
+      "id": "database",
+      "plural": "Databases",
+      "summary": ["engine", "version"],
+      "title": "Database",
+      "verbs": ["status", "backup"]
+    },
+    {
+      "adoptable": false,
+      "description": "A socket something on the server listens on.",
+      "id": "listener",
+      "plural": "Open ports",
+      "summary": ["address", "port", "scope"],
+      "title": "Open port",
+      "verbs": []
+    },
+    {
+      "adoptable": false,
+      "description": "A network of the container engine.",
+      "id": "network",
+      "plural": "Networks",
+      "summary": ["driver", "subnet"],
+      "title": "Network",
+      "verbs": []
+    },
+    {
+      "adoptable": true,
+      "description": "A long-running process outside a container and outside the service manager.",
+      "id": "process",
+      "plural": "Processes",
+      "summary": ["command", "manager"],
+      "title": "Process",
+      "verbs": ["status"]
+    },
+    {
+      "adoptable": true,
+      "description": "A command the server runs on a schedule.",
+      "id": "schedule",
+      "plural": "Schedules",
+      "summary": ["when", "command"],
+      "title": "Schedule",
+      "verbs": ["status"]
+    },
+    {
+      "adoptable": true,
+      "description": "A virtual host of a reverse proxy or web server.",
+      "id": "site",
+      "plural": "Sites",
+      "summary": ["names", "upstreams", "proxy"],
+      "title": "Site",
+      "verbs": ["status"]
+    },
+    {
+      "adoptable": true,
+      "description": "Containers that were started together from one Compose file.",
+      "id": "stack",
+      "plural": "Stacks",
+      "summary": ["services", "working_dir"],
+      "title": "Stack",
+      "verbs": ["status", "logs", "start", "stop", "restart"]
+    },
+    {
+      "adoptable": true,
+      "description": "A service of the server's service manager.",
+      "id": "unit",
+      "plural": "Services",
+      "summary": ["exec", "user"],
+      "title": "Service",
+      "verbs": ["status", "logs", "start", "stop", "restart", "reload"]
+    },
+    {
+      "adoptable": false,
+      "description": "A named volume of the container engine.",
+      "id": "volume",
+      "plural": "Volumes",
+      "summary": ["driver", "mountpoint"],
+      "title": "Volume",
+      "verbs": []
+    }
+  ],
+  "place": {
+    "detail": "fixture small-server",
+    "id": "demo-server",
+    "kind": "fixture",
+    "last_scan": {
+      "back": 0,
+      "changed": 0,
+      "error": null,
+      "finished_at": "2026-11-13T11:03:13.900486Z",
+      "first_scan": false,
+      "found": 0,
+      "gone": 0,
+      "id": "scn_01M7A96V77VAK2P97SF7RCETX5",
+      "items": 17,
+      "probes": [
+        {
+          "id": "engine",
+          "items": 6,
+          "status": "ok",
+          "took_ms": 4,
+          "version": 1
+        },
+        {
+          "id": "units",
+          "items": 2,
+          "status": "ok",
+          "took_ms": 4,
+          "version": 1
+        },
+        {
+          "id": "listeners",
+          "items": 5,
+          "status": "ok",
+          "took_ms": 4,
+          "version": 1
+        },
+        {
+          "id": "schedules",
+          "items": 1,
+          "status": "ok",
+          "took_ms": 4,
+          "version": 1
+        },
+        {
+          "id": "sites.nginx",
+          "items": 1,
+          "status": "ok",
+          "took_ms": 4,
+          "version": 1
+        },
+        {
+          "id": "certificates",
+          "items": 1,
+          "status": "ok",
+          "took_ms": 4,
+          "version": 1
+        }
+      ],
+      "requested_by": "acc_1",
+      "source_id": "demo-server",
+      "source_kind": "fixture",
+      "started_at": "2026-11-13T11:03:13.892168Z",
+      "status": "ok",
+      "took_ms": 120,
+      "truncated": false
+    },
+    "listed": true,
+    "name": "Demo server",
+    "online": true,
+    "title": "Fixtures"
+  },
+  "items": [
+    {
+      "adopted": false,
+      "adoption": null,
+      "attrs": {
+        "issuer": "R11",
+        "names": ["shop.example.com"],
+        "not_after": "2027-02-01T00:00:00Z",
+        "renewal": "certbot"
+      },
+      "first_seen": "2026-11-13T11:00:01.978694Z",
+      "gone_at": null,
+      "id": "dsi_01M7A90ZSYNVT0H7VH11DXKCT6",
+      "key": "certificate:/etc/letsencrypt/live/shop.example.com/fullchain.pem",
+      "kind": "certificate",
+      "last_seen": "2026-11-13T11:03:13.900486Z",
+      "links": [],
+      "managed": false,
+      "missed": 0,
+      "name": "shop.example.com",
+      "notes": [],
+      "probe": "certificates",
+      "role": null,
+      "source_id": "demo-server",
+      "source_kind": "fixture",
+      "state": "unknown"
+    },
+    {
+      "adopted": false,
+      "adoption": null,
+      "attrs": {
+        "compose_service": "app",
+        "env": [
+          {
+            "name": "DATABASE_URL",
+            "secret": true
+          },
+          {
+            "name": "PORT",
+            "secret": false
+          }
+        ],
+        "image": "ghcr.io/example/shop:1.4.2",
+        "ports": [
+          {
+            "container": 8080,
+            "host": "127.0.0.1:8080"
+          }
+        ],
+        "restart": "unless-stopped"
+      },
+      "first_seen": "2026-11-13T11:00:01.978694Z",
+      "gone_at": null,
+      "id": "dsi_01M7A90ZSYNVT0H7VH11DXKCT7",
+      "key": "container:shop-app-1",
+      "kind": "container",
+      "last_seen": "2026-11-13T11:03:13.900486Z",
+      "links": [
+        {
+          "rel": "part_of",
+          "to": "stack:shop"
+        },
+        {
+          "rel": "joins",
+          "to": "network:shop_default"
+        }
+      ],
+      "managed": false,
+      "missed": 0,
+      "name": "shop-app-1",
+      "notes": [],
+      "probe": "engine",
+      "role": {
+        "class": "app",
+        "confidence": 90,
+        "product": "shop",
+        "version": "1.4.2"
+      },
+      "source_id": "demo-server",
+      "source_kind": "fixture",
+      "state": "running"
+    },
+    {
+      "adopted": false,
+      "adoption": null,
+      "attrs": {
+        "compose_service": "cache",
+        "image": "redis:7",
+        "restart": "unless-stopped"
+      },
+      "first_seen": "2026-11-13T11:00:01.978694Z",
+      "gone_at": null,
+      "id": "dsi_01M7A90ZSYNVT0H7VH11DXKCT8",
+      "key": "container:shop-cache-1",
+      "kind": "container",
+      "last_seen": "2026-11-13T11:03:13.900486Z",
+      "links": [
+        {
+          "rel": "part_of",
+          "to": "stack:shop"
+        },
+        {
+          "rel": "joins",
+          "to": "network:shop_default"
+        }
+      ],
+      "managed": false,
+      "missed": 0,
+      "name": "shop-cache-1",
+      "notes": [],
+      "probe": "engine",
+      "role": {
+        "class": "cache",
+        "confidence": 90,
+        "product": "redis",
+        "version": "7"
+      },
+      "source_id": "demo-server",
+      "source_kind": "fixture",
+      "state": "running"
+    },
+    {
+      "adopted": false,
+      "adoption": null,
+      "attrs": {
+        "compose_service": "db",
+        "env": [
+          {
+            "name": "POSTGRES_PASSWORD",
+            "secret": true
+          }
+        ],
+        "image": "postgres:16",
+        "restart": "unless-stopped"
+      },
+      "first_seen": "2026-11-13T11:00:01.978694Z",
+      "gone_at": null,
+      "id": "dsi_01M7A90ZSYNVT0H7VH11DXKCT9",
+      "key": "container:shop-db-1",
+      "kind": "container",
+      "last_seen": "2026-11-13T11:03:13.900486Z",
+      "links": [
+        {
+          "rel": "part_of",
+          "to": "stack:shop"
+        },
+        {
+          "rel": "joins",
+          "to": "network:shop_default"
+        },
+        {
+          "rel": "mounts",
+          "to": "volume:shop_pgdata"
+        }
+      ],
+      "managed": false,
+      "missed": 0,
+      "name": "shop-db-1",
+      "notes": [],
+      "probe": "engine",
+      "role": {
+        "class": "database",
+        "confidence": 90,
+        "product": "postgres",
+        "version": "16"
+      },
+      "source_id": "demo-server",
+      "source_kind": "fixture",
+      "state": "running"
+    },
+    {
+      "adopted": false,
+      "adoption": null,
+      "attrs": {
+        "engine": "postgres",
+        "version": "16"
+      },
+      "first_seen": "2026-11-13T11:00:01.978694Z",
+      "gone_at": null,
+      "id": "dsi_01M7A90ZSYNVT0H7VH11DXKCTA",
+      "key": "database:shop-db-1",
+      "kind": "database",
+      "last_seen": "2026-11-13T11:03:13.900486Z",
+      "links": [
+        {
+          "rel": "owned_by",
+          "to": "container:shop-db-1"
+        }
+      ],
+      "managed": false,
+      "missed": 0,
+      "name": "shop-db-1",
+      "notes": [
+        {
+          "code": "backup.unknown",
+          "level": "info"
+        }
+      ],
+      "probe": "",
+      "role": {
+        "class": "database",
+        "confidence": 90,
+        "product": "postgres",
+        "version": "16"
+      },
+      "source_id": "demo-server",
+      "source_kind": "fixture",
+      "state": "running"
+    },
+    {
+      "adopted": false,
+      "adoption": null,
+      "attrs": {
+        "address": "*",
+        "exposure": "unknown",
+        "port": 443,
+        "protocol": "tcp"
+      },
+      "first_seen": "2026-11-13T11:00:01.978694Z",
+      "gone_at": null,
+      "id": "dsi_01M7A90ZSYNVT0H7VH11DXKCTB",
+      "key": "listener:tcp/*:443",
+      "kind": "listener",
+      "last_seen": "2026-11-13T11:03:13.900486Z",
+      "links": [
+        {
+          "rel": "owned_by",
+          "to": "unit:nginx.service"
+        }
+      ],
+      "managed": false,
+      "missed": 0,
+      "name": "*:443",
+      "notes": [],
+      "probe": "listeners",
+      "role": null,
+      "source_id": "demo-server",
+      "source_kind": "fixture",
+      "state": "unknown"
+    },
+    {
+      "adopted": false,
+      "adoption": null,
+      "attrs": {
+        "address": "*",
+        "exposure": "unknown",
+        "port": 80,
+        "protocol": "tcp"
+      },
+      "first_seen": "2026-11-13T11:00:01.978694Z",
+      "gone_at": null,
+      "id": "dsi_01M7A90ZSYNVT0H7VH11DXKCTC",
+      "key": "listener:tcp/*:80",
+      "kind": "listener",
+      "last_seen": "2026-11-13T11:03:13.900486Z",
+      "links": [
+        {
+          "rel": "owned_by",
+          "to": "unit:nginx.service"
+        }
+      ],
+      "managed": false,
+      "missed": 0,
+      "name": "*:80",
+      "notes": [],
+      "probe": "listeners",
+      "role": null,
+      "source_id": "demo-server",
+      "source_kind": "fixture",
+      "state": "unknown"
+    },
+    {
+      "adopted": false,
+      "adoption": null,
+      "attrs": {
+        "address": "127.0.0.1",
+        "exposure": "local",
+        "port": 5432,
+        "protocol": "tcp"
+      },
+      "first_seen": "2026-11-13T11:00:01.978694Z",
+      "gone_at": null,
+      "id": "dsi_01M7A90ZSYNVT0H7VH11DXKCTD",
+      "key": "listener:tcp/127.0.0.1:5432",
+      "kind": "listener",
+      "last_seen": "2026-11-13T11:03:13.900486Z",
+      "links": [
+        {
+          "rel": "owned_by",
+          "to": "container:shop-db-1"
+        }
+      ],
+      "managed": false,
+      "missed": 0,
+      "name": "127.0.0.1:5432",
+      "notes": [],
+      "probe": "listeners",
+      "role": null,
+      "source_id": "demo-server",
+      "source_kind": "fixture",
+      "state": "unknown"
+    },
+    {
+      "adopted": false,
+      "adoption": null,
+      "attrs": {
+        "address": "127.0.0.1",
+        "exposure": "local",
+        "port": 6379,
+        "protocol": "tcp"
+      },
+      "first_seen": "2026-11-13T11:00:01.978694Z",
+      "gone_at": null,
+      "id": "dsi_01M7A90ZSYNVT0H7VH11DXKCTE",
+      "key": "listener:tcp/127.0.0.1:6379",
+      "kind": "listener",
+      "last_seen": "2026-11-13T11:03:13.900486Z",
+      "links": [
+        {
+          "rel": "owned_by",
+          "to": "container:shop-cache-1"
+        }
+      ],
+      "managed": false,
+      "missed": 0,
+      "name": "127.0.0.1:6379",
+      "notes": [],
+      "probe": "listeners",
+      "role": null,
+      "source_id": "demo-server",
+      "source_kind": "fixture",
+      "state": "unknown"
+    },
+    {
+      "adopted": false,
+      "adoption": null,
+      "attrs": {
+        "address": "127.0.0.1",
+        "exposure": "local",
+        "port": 8080,
+        "protocol": "tcp"
+      },
+      "first_seen": "2026-11-13T11:00:01.978694Z",
+      "gone_at": null,
+      "id": "dsi_01M7A90ZSYNVT0H7VH11DXKCTF",
+      "key": "listener:tcp/127.0.0.1:8080",
+      "kind": "listener",
+      "last_seen": "2026-11-13T11:03:13.900486Z",
+      "links": [
+        {
+          "rel": "owned_by",
+          "to": "container:shop-app-1"
+        }
+      ],
+      "managed": false,
+      "missed": 0,
+      "name": "127.0.0.1:8080",
+      "notes": [],
+      "probe": "listeners",
+      "role": null,
+      "source_id": "demo-server",
+      "source_kind": "fixture",
+      "state": "unknown"
+    },
+    {
+      "adopted": false,
+      "adoption": null,
+      "attrs": {
+        "driver": "bridge",
+        "subnet": "172.18.0.0/16"
+      },
+      "first_seen": "2026-11-13T11:00:01.978694Z",
+      "gone_at": null,
+      "id": "dsi_01M7A90ZSYNVT0H7VH11DXKCTG",
+      "key": "network:shop_default",
+      "kind": "network",
+      "last_seen": "2026-11-13T11:03:13.900486Z",
+      "links": [],
+      "managed": false,
+      "missed": 0,
+      "name": "shop_default",
+      "notes": [],
+      "probe": "engine",
+      "role": null,
+      "source_id": "demo-server",
+      "source_kind": "fixture",
+      "state": "unknown"
+    },
+    {
+      "adopted": false,
+      "adoption": null,
+      "attrs": {
+        "command": "/usr/local/bin/dump.sh",
+        "manager": "cron",
+        "user": "root",
+        "when": "0 3 * * *"
+      },
+      "first_seen": "2026-11-13T11:00:01.978694Z",
+      "gone_at": null,
+      "id": "dsi_01M7A90ZSYNVT0H7VH11DXKCTH",
+      "key": "schedule:cron/root/0",
+      "kind": "schedule",
+      "last_seen": "2026-11-13T11:03:13.900486Z",
+      "links": [],
+      "managed": false,
+      "missed": 0,
+      "name": "nightly dump",
+      "notes": [],
+      "probe": "schedules",
+      "role": null,
+      "source_id": "demo-server",
+      "source_kind": "fixture",
+      "state": "unknown"
+    },
+    {
+      "adopted": false,
+      "adoption": null,
+      "attrs": {
+        "names": ["shop.example.com"],
+        "proxy": "nginx",
+        "upstream": "http://127.0.0.1:8080"
+      },
+      "first_seen": "2026-11-13T11:00:01.978694Z",
+      "gone_at": null,
+      "id": "dsi_01M7A90ZSYNVT0H7VH11DXKCTJ",
+      "key": "site:nginx/shop.example.com/443",
+      "kind": "site",
+      "last_seen": "2026-11-13T11:03:13.900486Z",
+      "links": [
+        {
+          "rel": "routes_to",
+          "to": "listener:tcp/127.0.0.1:8080"
+        },
+        {
+          "rel": "routes_to",
+          "to": "container:shop-app-1"
+        },
+        {
+          "rel": "secured_by",
+          "to": "certificate:/etc/letsencrypt/live/shop.example.com/fullchain.pem"
+        }
+      ],
+      "managed": false,
+      "missed": 0,
+      "name": "shop.example.com",
+      "notes": [],
+      "probe": "sites.nginx",
+      "role": null,
+      "source_id": "demo-server",
+      "source_kind": "fixture",
+      "state": "running"
+    },
+    {
+      "adopted": false,
+      "adoption": null,
+      "attrs": {
+        "services": ["app", "cache", "db"],
+        "working_dir": "/srv/shop"
+      },
+      "first_seen": "2026-11-13T11:00:01.978694Z",
+      "gone_at": null,
+      "id": "dsi_01M7A90ZSYNVT0H7VH11DXKCTK",
+      "key": "stack:shop",
+      "kind": "stack",
+      "last_seen": "2026-11-13T11:03:13.900486Z",
+      "links": [],
+      "managed": false,
+      "missed": 0,
+      "name": "shop",
+      "notes": [],
+      "probe": "engine",
+      "role": null,
+      "source_id": "demo-server",
+      "source_kind": "fixture",
+      "state": "running"
+    },
+    {
+      "adopted": false,
+      "adoption": null,
+      "attrs": {
+        "exec": "/usr/local/bin/backup.sh",
+        "origin": "local",
+        "user": "backup"
+      },
+      "first_seen": "2026-11-13T11:00:01.978694Z",
+      "gone_at": null,
+      "id": "dsi_01M7A90ZSYNVT0H7VH11DXKCTM",
+      "key": "unit:backup.service",
+      "kind": "unit",
+      "last_seen": "2026-11-13T11:03:13.900486Z",
+      "links": [],
+      "managed": false,
+      "missed": 0,
+      "name": "backup",
+      "notes": [
+        {
+          "code": "restart.none",
+          "level": "warning"
+        },
+        {
+          "code": "found.failed",
+          "level": "warning"
+        }
+      ],
+      "probe": "units",
+      "role": null,
+      "source_id": "demo-server",
+      "source_kind": "fixture",
+      "state": "failed"
+    },
+    {
+      "adopted": false,
+      "adoption": null,
+      "attrs": {
+        "exec": "/usr/sbin/nginx -g 'daemon on; master_process on;'",
+        "origin": "package",
+        "user": "root"
+      },
+      "first_seen": "2026-11-13T11:00:01.978694Z",
+      "gone_at": null,
+      "id": "dsi_01M7A90ZSYNVT0H7VH11DXKCTN",
+      "key": "unit:nginx.service",
+      "kind": "unit",
+      "last_seen": "2026-11-13T11:03:13.900486Z",
+      "links": [],
+      "managed": false,
+      "missed": 0,
+      "name": "nginx",
+      "notes": [],
+      "probe": "units",
+      "role": {
+        "class": "proxy",
+        "confidence": 90,
+        "product": "nginx",
+        "version": null
+      },
+      "source_id": "demo-server",
+      "source_kind": "fixture",
+      "state": "running"
+    },
+    {
+      "adopted": false,
+      "adoption": null,
+      "attrs": {
+        "driver": "local",
+        "mountpoint": "/var/lib/docker/volumes/shop_pgdata/_data"
+      },
+      "first_seen": "2026-11-13T11:00:01.978694Z",
+      "gone_at": null,
+      "id": "dsi_01M7A90ZSYNVT0H7VH11DXKCTP",
+      "key": "volume:shop_pgdata",
+      "kind": "volume",
+      "last_seen": "2026-11-13T11:03:13.900486Z",
+      "links": [],
+      "managed": false,
+      "missed": 0,
+      "name": "shop_pgdata",
+      "notes": [],
+      "probe": "engine",
+      "role": null,
+      "source_id": "demo-server",
+      "source_kind": "fixture",
+      "state": "unknown"
+    }
+  ]
+}

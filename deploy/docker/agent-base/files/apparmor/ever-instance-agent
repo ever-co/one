@@ -1,0 +1,80 @@
+# The runtime binary (instance-agent spec §2, §11). Loaded in complain mode until the binary's
+# release switches it to enforce with its final paths; the systemd sandbox of the unit already
+# confines it.
+#
+# It attaches by name only, to no path. Every unit that starts the runtime names it
+# (AppArmorProfile=ever-instance-agent: the supervisor, enroll, unlock, egress, rollback), and the
+# operator's attach names it in sudoers (APPARMOR_PROFILE=). With NoNewPrivileges, systemd puts a
+# unit under its profile stacked on `unconfined` (ever-harness//&unconfined). That part mediates
+# nothing but still attaches by path at every exec, so when the harness's unit started this binary as
+# its shim, it became this profile: ever-harness//&ever-instance-agent, which allows only what both
+# allow and so took away the user namespace bwrap needs. The path bought little:
+# whoever can start the binary outside our units already runs code as that user, and the binary
+# alone gives them nothing more.
+#
+# What it starts, each by an exact path as the kernel sees it (links resolved, Ubuntu 26.04 and the
+# image's /opt/ever), with `ix`: the program stays under this profile. Under NoNewPrivileges a program
+# with no rule here is refused even in complain mode, because starting it would move to a new label
+# (egress's stand-in could not start `sleep`, exit 126). No ux/px: they change the label too.
+#   systemctl                      the supervisor starts and stops each run's ever-harness@ unit
+#                                  (launcher.rs, SystemdLauncher)
+#   claude.exe, codex.js           the supervisor's `<runtime> --version` for the compatibility check
+#                                  (adapters/process.rs version_of; claude_code.rs, codex.rs), from
+#                                  runtimes.json's /opt/ever/npm-global/bin/{claude,codex}
+#   env, node, codex (native)      codex.js is `#!/usr/bin/env node` (env starts node), and it starts
+#                                  codex's native binary
+#   tailscale                      enroll joins the tailnet: `tailscale up` (enroll.rs)
+#   env, script, dash, sudo, tmux  the operator's attach (cli.rs client_command): env runs `script` as
+#                                  the recording's user, script runs the client with /bin/sh -c, sudo -n
+#                                  -u becomes `agent` (or ever-agent under break-glass), tmux attaches
+# Not here: what the runtime starts through the launcher (git, tmux's server, the harnesses, MCP
+# servers) runs in an ever-harness@ unit under ever-harness; `sh` of the scripted adapter and the
+# direct launcher are for tests and pods only.
+#
+# attach_disconnected.path=/att/ever-instance-agent/: each unit that starts the runtime has a mount
+# namespace of its own (ProtectSystem, PrivateTmp, ReadWritePaths and the rest), and systemd's notify
+# socket, /run/systemd/notify, lies outside it. AppArmor cannot name that path from inside, and it
+# refuses the send even in complain mode, so the supervisor's READY never reached systemd. Its unit
+# then failed and started the rollback (seen on a test machine: refused only with this profile
+# and the namespace together; let through with this flag). Such a name now starts with
+# /att/ever-instance-agent/, a prefix no real path has, so it cannot pass for one. Not the plain
+# flag, which names them from `/`. Enforce will allow only /att/ever-instance-agent/systemd/notify w.
+abi <abi/4.0>,
+include <tunables/global>
+
+profile ever-instance-agent flags=(complain, attach_disconnected.path=/att/ever-instance-agent/) {
+  include <abstractions/base>
+  include <abstractions/nameservice>
+  include <abstractions/ssl_certs>
+
+  network inet stream,
+  network inet6 stream,
+  network inet dgram,
+  network inet6 dgram,
+  network unix stream,
+
+  /etc/ever-instance-agent/** r,
+  /run/ever-instance-agent/** rwk,
+  /srv/** rwk,
+  /var/lib/ever-instance-agent/** rwk,
+  /opt/ever-instance-agent/** rmix,
+  /opt/ever-mcp/** rwk,
+  /usr/local/bin/ever-instance-agent rmix,
+
+  # What it starts (see above).
+  /usr/bin/systemctl ix,
+  /opt/ever/npm-global/lib/node_modules/@anthropic-ai/claude-code/bin/claude.exe ix,
+  /opt/ever/npm-global/lib/node_modules/@openai/codex/bin/codex.js rix,
+  /usr/lib/cargo/bin/coreutils/env ix,
+  /opt/ever/node/bin/node ix,
+  /opt/ever/npm-global/lib/node_modules/@openai/codex/node_modules/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/bin/codex ix,
+  /usr/bin/tailscale ix,
+  /usr/bin/script ix,
+  /usr/bin/dash ix,
+  /usr/lib/cargo/bin/sudo ix,
+  /usr/bin/tmux ix,
+  deny /etc/shadow r,
+  deny /root/** rwx,
+
+  include if exists <local/ever-instance-agent>
+}

@@ -1,0 +1,1235 @@
+{
+  "about": "Written by the_placeholder_menu_fixture_is_what_the_validator_accepts (crates/contracts/flow/src/validate/tests.rs): for each document, the placeholders the validator accepts in each step's `with`, each trigger's `filter` and each input's `default`. EVER_FLOW_BLESS=1 rewrites it.",
+  "documents": [
+    {
+      "defaults": {
+        "app": [],
+        "count": []
+      },
+      "document": {
+        "edges": [
+          {
+            "from": "backup",
+            "to": "deploy",
+            "when": "success"
+          },
+          {
+            "from": "check",
+            "to": "hook",
+            "when": "success"
+          },
+          {
+            "from": "check",
+            "to": "undo",
+            "when": "failure"
+          },
+          {
+            "from": "deploy",
+            "to": "check",
+            "when": "success"
+          },
+          {
+            "from": "undo",
+            "to": "tell",
+            "when": "always"
+          }
+        ],
+        "inputs": {
+          "app": {
+            "required": true,
+            "type": "resource"
+          },
+          "count": {
+            "default": 2,
+            "type": "number"
+          }
+        },
+        "name": "Deploy main safely",
+        "schema": "ever-flow/v1",
+        "settings": {
+          "hosts": [
+            "hooks.example.org"
+          ]
+        },
+        "steps": {
+          "backup": {
+            "kind": "backup",
+            "on": {
+              "resource": "{{inputs.app}}"
+            },
+            "with": {
+              "scope": "databases"
+            }
+          },
+          "check": {
+            "kind": "check",
+            "with": {
+              "for": "2m",
+              "url": "{{steps.deploy.address}}"
+            }
+          },
+          "deploy": {
+            "kind": "deploy",
+            "on": {
+              "resource": "{{inputs.app}}"
+            },
+            "retry": {
+              "attempts": 2,
+              "backoff": "30s"
+            },
+            "with": {
+              "commit": "{{trigger.commit}}"
+            }
+          },
+          "hook": {
+            "kind": "http_request",
+            "with": {
+              "url": "https://hooks.example.org/deployed/{{steps.deploy.release}}"
+            }
+          },
+          "tell": {
+            "kind": "notify",
+            "with": {
+              "title": "Rolled back {{trigger.commit}} of {{workspace.name}}",
+              "to": "saver"
+            }
+          },
+          "undo": {
+            "kind": "rollback",
+            "on": {
+              "resource": "{{inputs.app}}"
+            },
+            "with": {
+              "data": true
+            }
+          }
+        },
+        "triggers": [
+          {
+            "debounce": "30s",
+            "filter": {
+              "branch": "main",
+              "resource": "{{inputs.app}}"
+            },
+            "hold": "release",
+            "kind": "push"
+          }
+        ]
+      },
+      "filters": [
+        [
+          "{{inputs.app}}",
+          "{{inputs.count}}",
+          "{{workspace.id}}",
+          "{{workspace.name}}"
+        ]
+      ],
+      "name": "base",
+      "steps": {
+        "backup": [
+          "{{inputs.app}}",
+          "{{inputs.count}}",
+          "{{trigger.branch}}",
+          "{{trigger.commit}}",
+          "{{workspace.id}}",
+          "{{workspace.name}}"
+        ],
+        "check": [
+          "{{inputs.app}}",
+          "{{inputs.count}}",
+          "{{steps.backup.backup}}",
+          "{{steps.deploy.address}}",
+          "{{steps.deploy.release}}",
+          "{{trigger.branch}}",
+          "{{trigger.commit}}",
+          "{{workspace.id}}",
+          "{{workspace.name}}"
+        ],
+        "deploy": [
+          "{{inputs.app}}",
+          "{{inputs.count}}",
+          "{{steps.backup.backup}}",
+          "{{trigger.branch}}",
+          "{{trigger.commit}}",
+          "{{workspace.id}}",
+          "{{workspace.name}}"
+        ],
+        "hook": [
+          "{{inputs.app}}",
+          "{{inputs.count}}",
+          "{{steps.backup.backup}}",
+          "{{steps.check.status}}",
+          "{{steps.deploy.address}}",
+          "{{steps.deploy.release}}",
+          "{{trigger.branch}}",
+          "{{trigger.commit}}",
+          "{{workspace.id}}",
+          "{{workspace.name}}"
+        ],
+        "tell": [
+          "{{inputs.app}}",
+          "{{inputs.count}}",
+          "{{steps.backup.backup}}",
+          "{{steps.check.status}}",
+          "{{steps.deploy.address}}",
+          "{{steps.deploy.release}}",
+          "{{trigger.branch}}",
+          "{{trigger.commit}}",
+          "{{workspace.id}}",
+          "{{workspace.name}}"
+        ],
+        "undo": [
+          "{{inputs.app}}",
+          "{{inputs.count}}",
+          "{{steps.backup.backup}}",
+          "{{steps.check.status}}",
+          "{{steps.deploy.address}}",
+          "{{steps.deploy.release}}",
+          "{{trigger.branch}}",
+          "{{trigger.commit}}",
+          "{{workspace.id}}",
+          "{{workspace.name}}"
+        ]
+      }
+    },
+    {
+      "defaults": {
+        "app": [],
+        "count": []
+      },
+      "document": {
+        "edges": [
+          {
+            "from": "backup",
+            "to": "deploy",
+            "when": "success"
+          },
+          {
+            "from": "check",
+            "to": "hook",
+            "when": "success"
+          },
+          {
+            "from": "check",
+            "to": "undo",
+            "when": "failure"
+          },
+          {
+            "from": "deploy",
+            "to": "check",
+            "when": "success"
+          },
+          {
+            "from": "undo",
+            "to": "tell",
+            "when": "always"
+          }
+        ],
+        "inputs": {
+          "app": {
+            "required": true,
+            "type": "resource"
+          },
+          "count": {
+            "default": 2,
+            "type": "number"
+          }
+        },
+        "name": "Deploy main safely",
+        "schema": "ever-flow/v1",
+        "settings": {
+          "hosts": [
+            "hooks.example.org"
+          ]
+        },
+        "steps": {
+          "backup": {
+            "kind": "backup",
+            "on": {
+              "resource": "{{inputs.app}}"
+            },
+            "with": {
+              "scope": "databases"
+            }
+          },
+          "check": {
+            "kind": "check",
+            "with": {
+              "for": "2m",
+              "url": "{{steps.deploy.address}}"
+            }
+          },
+          "deploy": {
+            "kind": "deploy",
+            "on": {
+              "resource": "{{inputs.app}}"
+            },
+            "retry": {
+              "attempts": 2,
+              "backoff": "30s"
+            },
+            "with": {
+              "commit": "{{trigger.commit}}"
+            }
+          },
+          "hook": {
+            "kind": "http_request",
+            "with": {
+              "url": "https://hooks.example.org/deployed/{{steps.deploy.release}}"
+            }
+          },
+          "tell": {
+            "kind": "notify",
+            "with": {
+              "title": "Rolled back {{trigger.commit}} of {{workspace.name}}",
+              "to": "saver"
+            }
+          },
+          "undo": {
+            "kind": "rollback",
+            "on": {
+              "resource": "{{inputs.app}}"
+            },
+            "with": {
+              "data": true
+            }
+          }
+        },
+        "triggers": [
+          {
+            "debounce": "30s",
+            "filter": {
+              "branch": "main",
+              "resource": "{{inputs.app}}"
+            },
+            "hold": "release",
+            "kind": "push"
+          },
+          {
+            "kind": "hook"
+          }
+        ]
+      },
+      "filters": [
+        [
+          "{{inputs.app}}",
+          "{{inputs.count}}",
+          "{{workspace.id}}",
+          "{{workspace.name}}"
+        ],
+        [
+          "{{inputs.app}}",
+          "{{inputs.count}}",
+          "{{workspace.id}}",
+          "{{workspace.name}}"
+        ]
+      ],
+      "name": "fields-in-common",
+      "steps": {
+        "backup": [
+          "{{inputs.app}}",
+          "{{inputs.count}}",
+          "{{workspace.id}}",
+          "{{workspace.name}}"
+        ],
+        "check": [
+          "{{inputs.app}}",
+          "{{inputs.count}}",
+          "{{steps.backup.backup}}",
+          "{{steps.deploy.address}}",
+          "{{steps.deploy.release}}",
+          "{{workspace.id}}",
+          "{{workspace.name}}"
+        ],
+        "deploy": [
+          "{{inputs.app}}",
+          "{{inputs.count}}",
+          "{{steps.backup.backup}}",
+          "{{workspace.id}}",
+          "{{workspace.name}}"
+        ],
+        "hook": [
+          "{{inputs.app}}",
+          "{{inputs.count}}",
+          "{{steps.backup.backup}}",
+          "{{steps.check.status}}",
+          "{{steps.deploy.address}}",
+          "{{steps.deploy.release}}",
+          "{{workspace.id}}",
+          "{{workspace.name}}"
+        ],
+        "tell": [
+          "{{inputs.app}}",
+          "{{inputs.count}}",
+          "{{steps.backup.backup}}",
+          "{{steps.check.status}}",
+          "{{steps.deploy.address}}",
+          "{{steps.deploy.release}}",
+          "{{workspace.id}}",
+          "{{workspace.name}}"
+        ],
+        "undo": [
+          "{{inputs.app}}",
+          "{{inputs.count}}",
+          "{{steps.backup.backup}}",
+          "{{steps.check.status}}",
+          "{{steps.deploy.address}}",
+          "{{steps.deploy.release}}",
+          "{{workspace.id}}",
+          "{{workspace.name}}"
+        ]
+      }
+    },
+    {
+      "defaults": {
+        "app": [],
+        "count": []
+      },
+      "document": {
+        "edges": [
+          {
+            "from": "backup",
+            "to": "deploy",
+            "when": "success"
+          },
+          {
+            "from": "check",
+            "to": "hook",
+            "when": "success"
+          },
+          {
+            "from": "check",
+            "to": "undo",
+            "when": "failure"
+          },
+          {
+            "from": "deploy",
+            "to": "check",
+            "when": "success"
+          },
+          {
+            "from": "undo",
+            "to": "tell",
+            "when": "always"
+          }
+        ],
+        "inputs": {
+          "app": {
+            "required": true,
+            "type": "resource"
+          },
+          "count": {
+            "default": 2,
+            "type": "number"
+          }
+        },
+        "name": "Deploy main safely",
+        "schema": "ever-flow/v1",
+        "settings": {
+          "hosts": [
+            "hooks.example.org"
+          ]
+        },
+        "steps": {
+          "backup": {
+            "kind": "backup",
+            "on": {
+              "resource": "{{inputs.app}}"
+            },
+            "with": {
+              "scope": "databases"
+            }
+          },
+          "check": {
+            "kind": "check",
+            "with": {
+              "for": "2m",
+              "url": "{{steps.deploy.address}}"
+            }
+          },
+          "deploy": {
+            "kind": "deploy",
+            "on": {
+              "resource": "{{inputs.app}}"
+            },
+            "retry": {
+              "attempts": 2,
+              "backoff": "30s"
+            },
+            "with": {
+              "commit": "{{trigger.commit}}"
+            }
+          },
+          "hook": {
+            "kind": "http_request",
+            "with": {
+              "url": "https://hooks.example.org/deployed/{{steps.deploy.release}}"
+            }
+          },
+          "tell": {
+            "kind": "notify",
+            "with": {
+              "title": "Rolled back {{trigger.commit}} of {{workspace.name}}",
+              "to": "saver"
+            }
+          },
+          "undo": {
+            "kind": "rollback",
+            "on": {
+              "resource": "{{inputs.app}}"
+            },
+            "with": {
+              "data": true
+            }
+          }
+        },
+        "triggers": [
+          {
+            "debounce": "30s",
+            "filter": {
+              "branch": "main",
+              "resource": "{{inputs.app}}"
+            },
+            "hold": "release",
+            "kind": "push"
+          },
+          {
+            "kind": "hook"
+          },
+          {
+            "kind": "teleport"
+          }
+        ]
+      },
+      "filters": [
+        [
+          "{{inputs.app}}",
+          "{{inputs.count}}",
+          "{{workspace.id}}",
+          "{{workspace.name}}"
+        ],
+        [
+          "{{inputs.app}}",
+          "{{inputs.count}}",
+          "{{workspace.id}}",
+          "{{workspace.name}}"
+        ],
+        [
+          "{{inputs.app}}",
+          "{{inputs.count}}",
+          "{{workspace.id}}",
+          "{{workspace.name}}"
+        ]
+      ],
+      "name": "unregistered-trigger",
+      "steps": {
+        "backup": [
+          "{{inputs.app}}",
+          "{{inputs.count}}",
+          "{{trigger.body}}",
+          "{{trigger.branch}}",
+          "{{trigger.commit}}",
+          "{{trigger.delivery}}",
+          "{{workspace.id}}",
+          "{{workspace.name}}"
+        ],
+        "check": [
+          "{{inputs.app}}",
+          "{{inputs.count}}",
+          "{{steps.backup.backup}}",
+          "{{steps.deploy.address}}",
+          "{{steps.deploy.release}}",
+          "{{trigger.body}}",
+          "{{trigger.branch}}",
+          "{{trigger.commit}}",
+          "{{trigger.delivery}}",
+          "{{workspace.id}}",
+          "{{workspace.name}}"
+        ],
+        "deploy": [
+          "{{inputs.app}}",
+          "{{inputs.count}}",
+          "{{steps.backup.backup}}",
+          "{{trigger.body}}",
+          "{{trigger.branch}}",
+          "{{trigger.commit}}",
+          "{{trigger.delivery}}",
+          "{{workspace.id}}",
+          "{{workspace.name}}"
+        ],
+        "hook": [
+          "{{inputs.app}}",
+          "{{inputs.count}}",
+          "{{steps.backup.backup}}",
+          "{{steps.check.status}}",
+          "{{steps.deploy.address}}",
+          "{{steps.deploy.release}}",
+          "{{trigger.body}}",
+          "{{trigger.branch}}",
+          "{{trigger.commit}}",
+          "{{trigger.delivery}}",
+          "{{workspace.id}}",
+          "{{workspace.name}}"
+        ],
+        "tell": [
+          "{{inputs.app}}",
+          "{{inputs.count}}",
+          "{{steps.backup.backup}}",
+          "{{steps.check.status}}",
+          "{{steps.deploy.address}}",
+          "{{steps.deploy.release}}",
+          "{{trigger.body}}",
+          "{{trigger.branch}}",
+          "{{trigger.commit}}",
+          "{{trigger.delivery}}",
+          "{{workspace.id}}",
+          "{{workspace.name}}"
+        ],
+        "undo": [
+          "{{inputs.app}}",
+          "{{inputs.count}}",
+          "{{steps.backup.backup}}",
+          "{{steps.check.status}}",
+          "{{steps.deploy.address}}",
+          "{{steps.deploy.release}}",
+          "{{trigger.body}}",
+          "{{trigger.branch}}",
+          "{{trigger.commit}}",
+          "{{trigger.delivery}}",
+          "{{workspace.id}}",
+          "{{workspace.name}}"
+        ]
+      }
+    },
+    {
+      "defaults": {
+        "app": [],
+        "count": []
+      },
+      "document": {
+        "edges": [
+          {
+            "from": "backup",
+            "to": "deploy",
+            "when": "success"
+          },
+          {
+            "from": "check",
+            "to": "hook",
+            "when": "success"
+          },
+          {
+            "from": "check",
+            "to": "undo",
+            "when": "failure"
+          },
+          {
+            "from": "deploy",
+            "to": "check",
+            "when": "success"
+          },
+          {
+            "from": "undo",
+            "to": "tell",
+            "when": "always"
+          }
+        ],
+        "inputs": {
+          "app": {
+            "required": true,
+            "type": "resource"
+          },
+          "count": {
+            "default": 2,
+            "type": "number"
+          }
+        },
+        "name": "Deploy main safely",
+        "schema": "ever-flow/v1",
+        "settings": {
+          "hosts": [
+            "hooks.example.org"
+          ]
+        },
+        "steps": {
+          "backup": {
+            "kind": "backup",
+            "on": {
+              "resource": "{{inputs.app}}"
+            },
+            "with": {
+              "scope": "databases"
+            }
+          },
+          "check": {
+            "kind": "check",
+            "with": {
+              "for": "2m",
+              "url": "{{steps.deploy.address}}"
+            }
+          },
+          "deploy": {
+            "kind": "deploy",
+            "on": {
+              "resource": "{{inputs.app}}"
+            },
+            "retry": {
+              "attempts": 2,
+              "backoff": "30s"
+            },
+            "with": {
+              "commit": "{{trigger.commit}}"
+            }
+          },
+          "hook": {
+            "kind": "http_request",
+            "with": {
+              "url": "https://hooks.example.org/deployed/{{steps.deploy.release}}"
+            }
+          },
+          "tell": {
+            "kind": "notify",
+            "with": {
+              "title": "Rolled back {{trigger.commit}} of {{workspace.name}}",
+              "to": "saver"
+            }
+          },
+          "undo": {
+            "kind": "rollback",
+            "on": {
+              "resource": "{{inputs.app}}"
+            },
+            "with": {
+              "data": true
+            }
+          }
+        }
+      },
+      "filters": [],
+      "name": "no-trigger",
+      "steps": {
+        "backup": [
+          "{{inputs.app}}",
+          "{{inputs.count}}",
+          "{{workspace.id}}",
+          "{{workspace.name}}"
+        ],
+        "check": [
+          "{{inputs.app}}",
+          "{{inputs.count}}",
+          "{{steps.backup.backup}}",
+          "{{steps.deploy.address}}",
+          "{{steps.deploy.release}}",
+          "{{workspace.id}}",
+          "{{workspace.name}}"
+        ],
+        "deploy": [
+          "{{inputs.app}}",
+          "{{inputs.count}}",
+          "{{steps.backup.backup}}",
+          "{{workspace.id}}",
+          "{{workspace.name}}"
+        ],
+        "hook": [
+          "{{inputs.app}}",
+          "{{inputs.count}}",
+          "{{steps.backup.backup}}",
+          "{{steps.check.status}}",
+          "{{steps.deploy.address}}",
+          "{{steps.deploy.release}}",
+          "{{workspace.id}}",
+          "{{workspace.name}}"
+        ],
+        "tell": [
+          "{{inputs.app}}",
+          "{{inputs.count}}",
+          "{{steps.backup.backup}}",
+          "{{steps.check.status}}",
+          "{{steps.deploy.address}}",
+          "{{steps.deploy.release}}",
+          "{{workspace.id}}",
+          "{{workspace.name}}"
+        ],
+        "undo": [
+          "{{inputs.app}}",
+          "{{inputs.count}}",
+          "{{steps.backup.backup}}",
+          "{{steps.check.status}}",
+          "{{steps.deploy.address}}",
+          "{{steps.deploy.release}}",
+          "{{workspace.id}}",
+          "{{workspace.name}}"
+        ]
+      }
+    },
+    {
+      "defaults": {
+        "tries": []
+      },
+      "document": {
+        "edges": [
+          {
+            "from": "backup",
+            "to": "mystery",
+            "when": "success"
+          },
+          {
+            "from": "deploy",
+            "to": "probe",
+            "when": "success"
+          },
+          {
+            "from": "mystery",
+            "to": "tell",
+            "when": "success"
+          },
+          {
+            "from": "ok",
+            "to": "backup",
+            "when": "true"
+          },
+          {
+            "from": "ok",
+            "to": "undo",
+            "when": "false"
+          },
+          {
+            "from": "probe",
+            "to": "ok",
+            "when": "always"
+          },
+          {
+            "from": "undo",
+            "to": "tell",
+            "when": "success"
+          }
+        ],
+        "inputs": {
+          "tries": {
+            "default": 3,
+            "type": "number"
+          }
+        },
+        "name": "Deploy, then back up or undo",
+        "schema": "ever-flow/v1",
+        "steps": {
+          "backup": {
+            "kind": "backup",
+            "on": {
+              "resource": "res_01J9ZQ8XW3V5T7Y2K4M6N8P0RS"
+            }
+          },
+          "deploy": {
+            "kind": "deploy",
+            "on": {
+              "resource": "res_01J9ZQ8XW3V5T7Y2K4M6N8P0RS"
+            }
+          },
+          "mystery": {
+            "kind": "teleport_step"
+          },
+          "ok": {
+            "kind": "if",
+            "with": {
+              "condition": {
+                "left": "{{steps.probe.status}}",
+                "op": "eq",
+                "right": 200
+              }
+            }
+          },
+          "probe": {
+            "kind": "check",
+            "with": {
+              "url": "https://app.example.com/health"
+            }
+          },
+          "tell": {
+            "kind": "notify",
+            "with": {
+              "title": "Done",
+              "to": "saver"
+            }
+          },
+          "undo": {
+            "kind": "rollback",
+            "on": {
+              "resource": "res_01J9ZQ8XW3V5T7Y2K4M6N8P0RS"
+            }
+          }
+        },
+        "triggers": [
+          {
+            "kind": "manual"
+          }
+        ]
+      },
+      "filters": [
+        [
+          "{{inputs.tries}}",
+          "{{workspace.id}}",
+          "{{workspace.name}}"
+        ]
+      ],
+      "name": "branches",
+      "steps": {
+        "backup": [
+          "{{inputs.tries}}",
+          "{{steps.deploy.address}}",
+          "{{steps.deploy.release}}",
+          "{{steps.probe.status}}",
+          "{{workspace.id}}",
+          "{{workspace.name}}"
+        ],
+        "deploy": [
+          "{{inputs.tries}}",
+          "{{workspace.id}}",
+          "{{workspace.name}}"
+        ],
+        "mystery": [
+          "{{inputs.tries}}",
+          "{{steps.backup.backup}}",
+          "{{steps.deploy.address}}",
+          "{{steps.deploy.release}}",
+          "{{steps.probe.status}}",
+          "{{workspace.id}}",
+          "{{workspace.name}}"
+        ],
+        "ok": [
+          "{{inputs.tries}}",
+          "{{steps.deploy.address}}",
+          "{{steps.deploy.release}}",
+          "{{steps.probe.status}}",
+          "{{workspace.id}}",
+          "{{workspace.name}}"
+        ],
+        "probe": [
+          "{{inputs.tries}}",
+          "{{steps.deploy.address}}",
+          "{{steps.deploy.release}}",
+          "{{workspace.id}}",
+          "{{workspace.name}}"
+        ],
+        "tell": [
+          "{{inputs.tries}}",
+          "{{steps.backup.backup}}",
+          "{{steps.deploy.address}}",
+          "{{steps.deploy.release}}",
+          "{{steps.probe.status}}",
+          "{{workspace.id}}",
+          "{{workspace.name}}"
+        ],
+        "undo": [
+          "{{inputs.tries}}",
+          "{{steps.deploy.address}}",
+          "{{steps.deploy.release}}",
+          "{{steps.probe.status}}",
+          "{{workspace.id}}",
+          "{{workspace.name}}"
+        ]
+      }
+    }
+  ],
+  "kinds": {
+    "steps": [
+      {
+        "branches": false,
+        "cancellable": false,
+        "carries": [],
+        "data": [],
+        "fallback": false,
+        "id": "backup",
+        "inputs": {
+          "additionalProperties": false,
+          "properties": {
+            "scope": {
+              "enum": [
+                "databases",
+                "files"
+              ]
+            }
+          },
+          "type": "object"
+        },
+        "max_timeout_s": 86400,
+        "on": "resource",
+        "on_kinds": [],
+        "outputs": [
+          {
+            "description": "",
+            "kind": "string",
+            "name": "backup"
+          }
+        ],
+        "owner": "backups",
+        "permission": "backups:run",
+        "sentence": "Back up",
+        "timeout_s": 600,
+        "title": "Back up",
+        "undo": null
+      },
+      {
+        "branches": false,
+        "cancellable": false,
+        "carries": [],
+        "data": [],
+        "fallback": false,
+        "id": "check",
+        "inputs": {
+          "additionalProperties": false,
+          "properties": {
+            "for": {
+              "type": "string"
+            },
+            "url": {
+              "format": "uri",
+              "type": "string"
+            }
+          },
+          "required": [
+            "url"
+          ],
+          "type": "object"
+        },
+        "max_timeout_s": 86400,
+        "on": null,
+        "on_kinds": [],
+        "outputs": [
+          {
+            "description": "",
+            "kind": "number",
+            "name": "status"
+          }
+        ],
+        "owner": "flow-steps-core",
+        "permission": "",
+        "sentence": "Check",
+        "timeout_s": 600,
+        "title": "Check",
+        "undo": null
+      },
+      {
+        "branches": false,
+        "cancellable": false,
+        "carries": [],
+        "data": [],
+        "fallback": false,
+        "id": "deploy",
+        "inputs": {
+          "additionalProperties": false,
+          "properties": {
+            "commit": {
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "max_timeout_s": 86400,
+        "on": "resource",
+        "on_kinds": [],
+        "outputs": [
+          {
+            "description": "",
+            "kind": "string",
+            "name": "address"
+          },
+          {
+            "description": "",
+            "kind": "string",
+            "name": "release"
+          }
+        ],
+        "owner": "deployments",
+        "permission": "deployments:deploy",
+        "sentence": "Deploy",
+        "timeout_s": 600,
+        "title": "Deploy",
+        "undo": null
+      },
+      {
+        "branches": false,
+        "cancellable": false,
+        "carries": [],
+        "data": [],
+        "fallback": false,
+        "id": "http_request",
+        "inputs": {
+          "properties": {
+            "url": {
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "max_timeout_s": 600,
+        "on": null,
+        "on_kinds": [],
+        "outputs": [],
+        "owner": "flow-steps-core",
+        "permission": "",
+        "sentence": "Call an address",
+        "timeout_s": 60,
+        "title": "Call an address",
+        "undo": null
+      },
+      {
+        "branches": true,
+        "cancellable": false,
+        "carries": [],
+        "data": [],
+        "fallback": false,
+        "id": "if",
+        "inputs": {
+          "type": "object"
+        },
+        "max_timeout_s": 86400,
+        "on": null,
+        "on_kinds": [],
+        "outputs": [],
+        "owner": "flows",
+        "permission": "",
+        "sentence": "If",
+        "timeout_s": 600,
+        "title": "If",
+        "undo": null
+      },
+      {
+        "branches": false,
+        "cancellable": false,
+        "carries": [],
+        "data": [],
+        "fallback": false,
+        "id": "notify",
+        "inputs": {
+          "additionalProperties": false,
+          "properties": {
+            "title": {
+              "type": "string"
+            },
+            "to": {
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "max_timeout_s": 86400,
+        "on": null,
+        "on_kinds": [],
+        "outputs": [],
+        "owner": "flow-steps-core",
+        "permission": "",
+        "sentence": "Notify",
+        "timeout_s": 600,
+        "title": "Notify",
+        "undo": null
+      },
+      {
+        "branches": false,
+        "cancellable": false,
+        "carries": [],
+        "data": [],
+        "fallback": false,
+        "id": "rollback",
+        "inputs": {
+          "additionalProperties": false,
+          "properties": {
+            "data": {
+              "type": "boolean"
+            }
+          },
+          "type": "object"
+        },
+        "max_timeout_s": 86400,
+        "on": "resource",
+        "on_kinds": [],
+        "outputs": [],
+        "owner": "deployments",
+        "permission": "deployments:deploy",
+        "sentence": "Roll back",
+        "timeout_s": 600,
+        "title": "Roll back",
+        "undo": null
+      }
+    ],
+    "triggers": [
+      {
+        "debounce_s": 0,
+        "event_types": [],
+        "fallback": false,
+        "fields": [
+          {
+            "description": "",
+            "kind": "object",
+            "name": "body"
+          },
+          {
+            "description": "",
+            "kind": "string",
+            "name": "delivery"
+          }
+        ],
+        "filter": {
+          "type": "object"
+        },
+        "holdable": false,
+        "id": "hook",
+        "owner": "flows",
+        "sentence": "A webhook",
+        "source": "webhook",
+        "title": "A webhook"
+      },
+      {
+        "debounce_s": 0,
+        "event_types": [],
+        "fallback": false,
+        "fields": [],
+        "filter": {
+          "type": "object"
+        },
+        "holdable": false,
+        "id": "manual",
+        "owner": "flows",
+        "sentence": "By hand",
+        "source": "manual",
+        "title": "By hand"
+      },
+      {
+        "debounce_s": 0,
+        "event_types": [
+          "source.changed"
+        ],
+        "fallback": false,
+        "fields": [
+          {
+            "description": "",
+            "kind": "string",
+            "name": "commit"
+          },
+          {
+            "description": "",
+            "kind": "string",
+            "name": "branch"
+          }
+        ],
+        "filter": {
+          "additionalProperties": false,
+          "properties": {
+            "branch": {
+              "type": "string"
+            },
+            "resource": {
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "holdable": true,
+        "id": "push",
+        "owner": "sources",
+        "sentence": "A push",
+        "source": "event",
+        "title": "A push"
+      }
+    ]
+  }
+}

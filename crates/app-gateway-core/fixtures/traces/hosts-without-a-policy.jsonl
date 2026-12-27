@@ -1,0 +1,16 @@
+{"at":1797667200000,"event":"timer"}
+{"needs":[{"store":{"op":{"policyGet":{"newer_than":0}}}}]}
+{"told":{"policy":null}}
+{"needs":[{"store":{"op":"keysGet"}}]}
+{"told":{"keys":{"keys":[],"revision":0}}}
+{"needs":["makeKey"]}
+{"told":{"key":["x1","y1"]}}
+{"needs":[{"store":{"audit":[{"action":"key.change","at":1797667200000,"request":"req_de845b6355d3f050b7168a1f","target":"SV3fPk1GG3q-hrJzjKGQh4MD-kxRTLCITT4avZkDZLU","who":"gateway"}],"op":{"keysPut":{"keys":[{"id":"SV3fPk1GG3q-hrJzjKGQh4MD-kxRTLCITT4avZkDZLU","sealed":[1],"since":1797667200000,"state":"signing","x":"x1","y":"y1"}],"was":0}}}}]}
+{"told":"done"}
+{"decision":"rest"}
+{"at":1797667200000,"event":{"request":{"fields":[],"host":"notes.example.com","method":"GET","path":"/share/a","peer":{"address":"203.0.113.7"},"query":null}}}
+{"decision":{"answer":{"body":"{\"error\":{\"code\":\"policy_refused\",\"help\":\"Try again in a moment.\",\"message\":\"The gateway does not know yet who may come in.\",\"requestId\":\"req_97edf17a5ac782916af828a3\"}}","fields":[["Content-Type","application/json"],["Cache-Control","no-store"],["X-Content-Type-Options","nosniff"],["Referrer-Policy","same-origin"],["X-Ever-Request-Id","req_97edf17a5ac782916af828a3"],["Retry-After","5"]],"status":503}}}
+{"at":1797667200000,"event":{"request":{"fields":[],"host":"apps.example.com","method":"GET","path":"/","peer":{"address":"203.0.113.7"},"query":null}}}
+{"decision":{"answer":{"body":"{\"error\":{\"code\":\"policy_refused\",\"help\":\"Try again in a moment.\",\"message\":\"The gateway does not know yet who may come in.\",\"requestId\":\"req_c9f4490bd5eae1e8df5620a4\"}}","fields":[["Content-Type","application/json"],["Cache-Control","no-store"],["X-Content-Type-Options","nosniff"],["Referrer-Policy","same-origin"],["X-Ever-Request-Id","req_c9f4490bd5eae1e8df5620a4"],["Retry-After","5"]],"status":503}}}
+{"at":1797667200000,"event":{"request":{"fields":[],"host":"x.test","method":"GET","path":"/","peer":{"address":"203.0.113.7"},"query":null}}}
+{"decision":{"answer":{"body":"{\"error\":{\"code\":\"policy_refused\",\"help\":\"Try again in a moment.\",\"message\":\"The gateway does not know yet who may come in.\",\"requestId\":\"req_1938d4ef882596ae328077c0\"}}","fields":[["Content-Type","application/json"],["Cache-Control","no-store"],["X-Content-Type-Options","nosniff"],["Referrer-Policy","same-origin"],["X-Ever-Request-Id","req_1938d4ef882596ae328077c0"],["Retry-After","5"]],"status":503}}}

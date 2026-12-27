@@ -1,0 +1,202 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://one-docs.ever.co/schemas/deploy.schema.json",
+  "title": "Ever One resource deploy policy",
+  "description": "How a resource is deployed (spec 031 / H10 decisions 5, 9, 12, 15): automatic triggers, the queue, release commands, the pre-deploy snapshot and the rollout policy. Kinds that deploy a release (app, static, stack) take it as their `deploy` field; every field is optional and has the default the description names.",
+  "$ref": "#/$defs/deploy",
+  "$defs": {
+    "deploy": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "auto": {
+          "description": "Whether a change of the source (a push, a tag, a new image) deploys the resource (decision 5; default true).",
+          "type": "boolean"
+        },
+        "queue": {
+          "description": "supersede (default): a new pipeline ends every older one that has not reached approval; all: up to 20 queue (decision 9).",
+          "enum": ["supersede", "all"]
+        },
+        "cancel_building": {
+          "description": "Whether a superseded pipeline's running build is cancelled too (decision 9; default true, false on protected environments).",
+          "type": "boolean"
+        },
+        "release_commands": {
+          "description": "One-shot commands of the new release, run before (pre) or after (post) the switch (decision 12).",
+          "type": "array",
+          "maxItems": 10,
+          "items": { "$ref": "#/$defs/deployReleaseCommand" }
+        },
+        "rollout": { "$ref": "#/$defs/deployRollout" },
+        "snapshot": { "$ref": "#/$defs/deploySnapshot" }
+      }
+    },
+    "deploySnapshot": {
+      "description": "A snapshot taken before the deployment touches the target, so a rollback can restore code and data (off by default). A deployment that asks for one and gets none fails before the target changes.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "before": {
+          "description": "Take a snapshot before each deployment (default false).",
+          "type": "boolean"
+        },
+        "volumes": {
+          "description": "Of the resource's volumes (default true).",
+          "type": "boolean"
+        },
+        "database": {
+          "description": "Of the database its connection variables name (default true).",
+          "type": "boolean"
+        }
+      }
+    },
+    "deployName": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 63,
+      "pattern": "^[a-z]([a-z0-9-]*[a-z0-9])?$"
+    },
+    "deployReleaseCommand": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "phase", "command"],
+      "properties": {
+        "name": { "$ref": "#/$defs/deployName" },
+        "phase": {
+          "description": "pre: while the old release serves, before any replica changes; post: after the switch.",
+          "enum": ["pre", "post"]
+        },
+        "when": {
+          "description": "every (default) deployment, or only the first one the resource has (first-deploy setup).",
+          "enum": ["every", "first"]
+        },
+        "process": {
+          "description": "The process whose image and configuration the command uses (default the first process).",
+          "$ref": "#/$defs/deployName"
+        },
+        "command": {
+          "description": "The command and its arguments.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 64,
+          "items": { "type": "string", "minLength": 1, "maxLength": 4096 }
+        },
+        "env": {
+          "description": "Extra variables: a plain value or a configuration expression (spec H09).",
+          "type": "object",
+          "maxProperties": 64,
+          "propertyNames": { "pattern": "^[A-Za-z_][A-Za-z0-9_]*$", "maxLength": 128 },
+          "additionalProperties": { "type": "string", "maxLength": 4096 }
+        },
+        "timeout_seconds": {
+          "description": "Default 600.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3600
+        },
+        "on_failure": {
+          "description": "fail (default) or continue; continue is for post commands only (a failing pre command always ends the deployment).",
+          "enum": ["fail", "continue"]
+        }
+      }
+    },
+    "deployRollout": {
+      "description": "The rollout policy (decision 15): the target executes the strategy, the pipeline judges the result.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "strategy": {
+          "description": "rolling (default) or recreate; a singleton process always recreates.",
+          "enum": ["rolling", "recreate"]
+        },
+        "max_surge": {
+          "description": "Default 1.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "max_unavailable": {
+          "description": "Default 0.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "min_ready_seconds": {
+          "description": "Default 0.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3600
+        },
+        "gate": {
+          "description": "A process of the release that rolls out first: the others begin their rollout once it is ready on the new release, and the rollout fails with it. Default none.",
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,40}$"
+        },
+        "timeout_seconds": {
+          "description": "Default 600 (the rollout of spec H03).",
+          "type": "integer",
+          "minimum": 10,
+          "maximum": 3600
+        },
+        "verify_seconds": {
+          "description": "How long the new release is watched after the switch (default 60; 0 skips the window).",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1800
+        },
+        "smoke": {
+          "description": "Checks that must each pass at least once in the window and never fail twice in a row.",
+          "type": "array",
+          "maxItems": 5,
+          "items": { "$ref": "#/$defs/deploySmoke" }
+        },
+        "auto_rollback": {
+          "description": "Whether a failed verification rolls back to the previous release (default true).",
+          "type": "boolean"
+        }
+      }
+    },
+    "deploySmoke": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path"],
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024,
+          "pattern": "^/[^\\s]*$"
+        },
+        "route": {
+          "description": "The route the check uses (default the resource's first route).",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 253
+        },
+        "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+        "expect_status": {
+          "description": "Default 200.",
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 599
+        },
+        "expect_body": {
+          "description": "A substring the body must contain.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "via": {
+          "description": "internal (default: from the node, to the container) or public (from the control plane, to the resource's URL).",
+          "enum": ["internal", "public"]
+        },
+        "timeout_seconds": {
+          "description": "Default 10.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10
+        }
+      }
+    }
+  }
+}

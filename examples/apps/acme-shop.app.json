@@ -1,0 +1,154 @@
+{
+  "$schema": "../../specs/021-container-apps/contracts/ever-app.schema.json",
+  "schema_version": 1,
+  "id": "acme-shop",
+  "name": "Acme Shop",
+  "description": "An example shop: a storefront, an API and an admin site served by one process, with card payments through Stripe.",
+  "repo": "acme/shop",
+  "license": "Apache-2.0",
+  "modes": ["global"],
+  "images": {
+    "server": "ghcr.io/ever-co/shop-server"
+  },
+  "processes": [
+    {
+      "name": "server",
+      "image": "server",
+      "args": ["serve", "--roles", "api,worker,webhooks,live"],
+      "ports": [{ "name": "http", "port": 8080 }, { "name": "admin", "port": 8081 }],
+      "replicas": { "dev": 1, "stage": 1, "prod": 1 },
+      "resources": {
+        "requests": { "cpu": "100m", "memory": "256Mi" },
+        "limits": { "cpu": "1", "memory": "768Mi" }
+      },
+      "env": {
+        "ACME_SHOP_BIND": "0.0.0.0:8080",
+        "ACME_SHOP_ADMIN_BIND": "0.0.0.0:8081"
+      },
+      "probes": { "port": "http" }
+    }
+  ],
+  "health": {
+    "liveness": "/healthz",
+    "readiness": "/readyz"
+  },
+  "routes": [
+    {
+      "name": "web",
+      "host": {
+        "dev": "shop-dev.example.com",
+        "stage": "shop-stage.example.com",
+        "prod": "shop.example.com"
+      },
+      "process": "server",
+      "port": "http",
+      "path": "/",
+      "public_paths": ["/hooks/stripe", "/hooks/shipping", "/hooks/mail", "/share/"]
+    },
+    {
+      "name": "live",
+      "host": {
+        "dev": "shop-dev.example.com",
+        "stage": "shop-stage.example.com",
+        "prod": "shop.example.com"
+      },
+      "process": "server",
+      "port": "http",
+      "path": "/v1/live",
+      "sse": true
+    },
+    {
+      "name": "admin",
+      "host": {
+        "dev": "shop-admin-dev.example.com",
+        "stage": "shop-admin-stage.example.com",
+        "prod": "shop-admin.example.com"
+      },
+      "process": "server",
+      "port": "admin",
+      "path": "/"
+    },
+    {
+      "name": "mcp",
+      "host": { "prod": "shop-mcp.example.com" },
+      "process": "server",
+      "port": "http",
+      "path": "/",
+      "planned": true
+    }
+  ],
+  "env": {
+    "all": {
+      "ACME_SHOP_COMPANY": "Acme Inc.",
+      "ACME_SHOP_CURRENCY": "eur",
+      "RUST_LOG": "info",
+      "ACME_SHOP_MIGRATE": "1",
+      "ACME_SHOP_FREE_SHIPPING": "nl,be"
+    },
+    "dev": {
+      "ACME_SHOP_PUBLIC_URL": "https://shop-dev.example.com",
+      "ACME_SHOP_OIDC_CLIENT_ID": "acme-shop-dev",
+      "ACME_SHOP_CHECKOUT": "fake",
+      "ACME_SHOP_DEV_LOGIN": "1",
+      "ACME_SHOP_DB_POOL": "4",
+      "ACME_SHOP_OIDC_ISSUER": "https://auth-stage.example.com"
+    },
+    "stage": {
+      "ACME_SHOP_PUBLIC_URL": "https://shop-stage.example.com",
+      "ACME_SHOP_OIDC_CLIENT_ID": "acme-shop-stage",
+      "ACME_SHOP_CHECKOUT": "fake",
+      "ACME_SHOP_DB_POOL": "4",
+      "ACME_SHOP_OIDC_ISSUER": "https://auth-stage.example.com"
+    },
+    "prod": {
+      "ACME_SHOP_PUBLIC_URL": "https://shop.example.com",
+      "ACME_SHOP_OIDC_CLIENT_ID": "acme-shop",
+      "ACME_SHOP_CHECKOUT": "fake",
+      "ACME_SHOP_DB_POOL": "10",
+      "ACME_SHOP_OIDC_ISSUER": "https://auth.example.com"
+    }
+  },
+  "secrets": {
+    "store": "openbao",
+    "path": {
+      "dev": "github/acme/shop/env/develop/secrets",
+      "stage": "github/acme/shop/env/stage/secrets",
+      "prod": "github/acme/shop/env/main/secrets"
+    },
+    "keys": [
+      "DATABASE_URL",
+      "ACME_SHOP_SECRET_KEY",
+      "ACME_SHOP_STRIPE_SECRET_KEY",
+      "ACME_SHOP_STRIPE_PUBLISHABLE_KEY",
+      "ACME_SHOP_MAIL_API_KEY",
+      "ACME_SHOP_STRIPE_WEBHOOK_SECRET",
+      "ACME_SHOP_MAIL_WEBHOOK_SECRET",
+      "ACME_SHOP_OIDC_CLIENT_SECRET",
+      "ACME_SHOP_ADMIN_TOKEN"
+    ]
+  },
+  "database": {
+    "engine": "postgres",
+    "mode": "shared-cluster",
+    "cluster": "pg",
+    "name": { "dev": "acme_shop_dev", "stage": "acme_shop_stage", "prod": "acme_shop_prod" },
+    "pooler": "session"
+  },
+  "identity": {
+    "provider": "rauthy",
+    "issuer": "https://auth.example.com",
+    "client_id": { "dev": "acme-shop-dev", "stage": "acme-shop-stage", "prod": "acme-shop-prod" },
+    "secret_key": "ACME_SHOP_OIDC_CLIENT_SECRET",
+    "redirects": [
+      { "route": "web", "path": "/auth/callback" },
+      { "route": "admin", "path": "/auth/callback" }
+    ]
+  },
+  "catalog": {
+    "title": "Acme Shop",
+    "tagline": "Everyday goods, delivered to your door.",
+    "icon": "shopping-bag",
+    "category": "shopping",
+    "status": "soon"
+  }
+}

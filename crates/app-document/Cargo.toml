@@ -1,0 +1,25 @@
+[package]
+name = "ever-one-app-document"
+description = "The App document (spec 089 / H68): its text read with the place of every value, the shared rules of the App spec joined to lines, fixes as text changes, and a JSON export to compare readers."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+# The types, rules and codes of the App spec and the comparison with a target: one source for
+# both products, pinned to one commit of `ever-co/primitives` (spec 089 decision 2).
+ever-app-spec = { workspace = true }
+ever-app-capability = { workspace = true }
+# The text is read event by event under one set of limits (spec 089 decision 3).
+ever-one-yaml = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+hex = { workspace = true }

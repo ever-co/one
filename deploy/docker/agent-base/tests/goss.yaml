@@ -1,0 +1,329 @@
+# ever-agent-base image tests IT-01…IT-17 (provisioning spec §4.5). Run by the last Packer step
+# (stage "image") and by acceptance.sh on a booted machine (stage "boot"), with the variables of
+# goss-vars.py. Any failure fails the build or the provisioning.
+
+file:
+  # IT-01
+  /etc/ever-instance-agent/image-version:
+    exists: true
+    contents: ["/^{{.Vars.image_version}}$/"]
+  # spec 016 decision 22: the claude-code adapter's sdk driver, over the verified global SDK
+  /opt/ever-cc-bridge/bridge.mjs:
+    exists: true
+    mode: "0755"
+    owner: root
+  /opt/ever-cc-bridge/node_modules/@anthropic-ai/claude-agent-sdk:
+    exists: true
+    filetype: symlink
+  # IT-03: every runtime enabled; OpenHands kept as a verified archive (the store is on /srv)
+  /etc/ever-instance-agent/runtimes.json:
+    exists: true
+    contents:
+      - '"claude-code"'
+      - '"codex"'
+      - '"openclaw"'
+      - '"openhands"'
+      - '"http://127.0.0.1:8787"'
+      - "{{.Vars.openhands_digest}}"
+  /opt/ever/images/openhands-{{.Vars.openhands_digest}}.tar.zst:
+    exists: true
+    owner: root
+    mode: "0644"
+  # The runtime's AppArmor profile names each program the runtime starts by its exact path, links
+  # resolved (files/apparmor/ever-instance-agent): each must be that file, or the runtime cannot start it.
+  /usr/bin/systemctl:
+    exists: true
+    filetype: file
+  /opt/ever/npm-global/lib/node_modules/@anthropic-ai/claude-code/bin/claude.exe:
+    exists: true
+    filetype: file
+  /opt/ever/npm-global/lib/node_modules/@openai/codex/bin/codex.js:
+    exists: true
+    filetype: file
+  /usr/lib/cargo/bin/coreutils/env:
+    exists: true
+    filetype: file
+  /opt/ever/node/bin/node:
+    exists: true
+    filetype: file
+  /opt/ever/npm-global/lib/node_modules/@openai/codex/node_modules/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/bin/codex:
+    exists: true
+    filetype: file
+  /usr/bin/tailscale:
+    exists: true
+    filetype: file
+  /usr/bin/script:
+    exists: true
+    filetype: file
+  /usr/bin/dash:
+    exists: true
+    filetype: file
+  /usr/lib/cargo/bin/sudo:
+    exists: true
+    filetype: file
+  /usr/bin/tmux:
+    exists: true
+    filetype: file
+  # IT-04: the cosign pass marker of the build
+  /var/log/ever-image/cosign-verify.ok:
+    exists: true
+    skip: {{.Vars.runtime_pending_skip}}
+  # IT-09: the operator's one sudo rule, byte for byte (instance-agent spec §11.3)
+  /etc/sudoers.d/operator:
+    exists: true
+    mode: "0440"
+    contents: ["operator ALL=(ever-agent) APPARMOR_PROFILE=ever-instance-agent NOPASSWD: /usr/local/bin/ever-instance-agent attach *"]
+  # The attach helper's tmux client runs as the server's owner (spec 016 decision 29)
+  /etc/sudoers.d/ever-agent:
+    exists: true
+    mode: "0440"
+    contents: ["ever-agent ALL=(agent) NOPASSWD: /usr/bin/tmux -S /run/ever-instance-agent/tmux/agent.sock attach-session *"]
+  /etc/systemd/system/proc-hidepid.service:
+    exists: true
+    contents: ["hidepid=2,gid="]
+  # IT-12: security pocket only, never reboot
+  /etc/apt/apt.conf.d/50unattended-upgrades:
+    exists: true
+    contents:
+      - '-security";'
+      - 'Unattended-Upgrade::Automatic-Reboot "false";'
+      - '!/-updates";/'
+  # IT-14: nothing but the image's own files in /etc/ever-instance-agent before enrollment
+  /etc/ever-instance-agent/enroll.toml:
+    exists: false
+  /etc/ever-instance-agent/enroll/enroll.toml:
+    exists: false
+  # spec 016 decision 5: the enrollment directory is root only
+  /etc/ever-instance-agent/enroll:
+    exists: true
+    filetype: directory
+    mode: "0700"
+    owner: root
+    group: root
+  /etc/ever-instance-agent/config.toml:
+    exists: false
+  # IT-17 (image stage): machine-id regenerated on first boot
+  /etc/machine-id:
+    exists: true
+    size: 0
+    skip: {{.Vars.image_only_skip}}
+
+package:
+  # IT-05
+  openssh-server:
+    installed: false
+  # IT-12
+  unattended-upgrades:
+    installed: true
+
+user:
+  # IT-09: the users of provisioning spec §4.4 / instance-agent spec §11.3
+  ever-agent:
+    exists: true
+    uid: 990
+    shell: /usr/sbin/nologin
+  ever-egress:
+    exists: true
+    uid: 991
+    shell: /usr/sbin/nologin
+  agent:
+    exists: true
+  ever-ops:
+    exists: true
+  operator:
+    exists: true
+  eval:
+    exists: true
+  ever-install:
+    exists: true
+
+service:
+  # IT-06, IT-11
+  ufw:
+    enabled: true
+  ever-nft:
+    enabled: true
+  auditd:
+    enabled: true
+    running: true
+  unbound:
+    enabled: true
+    running: true
+  apparmor:
+    enabled: true
+  # IT-16: enabled, never logged in in the image
+  tailscaled:
+    enabled: true
+  ever-instance-agent:
+    enabled: true
+
+kernel-param:
+  # IT-13
+  kernel.unprivileged_bpf_disabled:
+    value: "1"
+  kernel.kptr_restrict:
+    value: "2"
+  kernel.dmesg_restrict:
+    value: "1"
+  fs.protected_hardlinks:
+    value: "1"
+  fs.protected_symlinks:
+    value: "1"
+  kernel.yama.ptrace_scope:
+    value: "2"
+
+command:
+  # IT-02: toolchains and tools match versions.lock.toml
+  it-02-node:
+    exec: /opt/ever/node/bin/node --version
+    exit-status: 0
+    stdout: ["/^v{{.Vars.node}}$/"]
+  it-02-rustc:
+    exec: /usr/local/bin/rustc --version
+    exit-status: 0
+    stdout: ["rustc {{.Vars.rust}}"]
+  it-02-cargo:
+    exec: /usr/local/bin/cargo --version
+    exit-status: 0
+  it-02-gh:
+    exec: gh --version
+    exit-status: 0
+    stdout: ["gh version {{.Vars.gh}}"]
+  it-02-git:
+    exec: git --version
+    exit-status: 0
+  it-02-kubectl:
+    exec: kubectl version --client
+    exit-status: 0
+    stdout: ["v{{.Vars.kubectl}}"]
+  it-02-docker-rootless:
+    exec: sudo -iu agent docker --version
+    exit-status: 0
+    stdout: ["Docker version {{.Vars.docker}}"]
+  # IT-03: the runtimes at their pins
+  it-03-claude-code:
+    exec: /opt/ever/npm-global/bin/claude --version
+    exit-status: 0
+    stdout: ["{{.Vars.claude_code}}"]
+  it-03-claude-agent-sdk:
+    exec: /opt/ever/node/bin/node -p "require('/opt/ever/npm-global/lib/node_modules/@anthropic-ai/claude-agent-sdk/package.json').version"
+    exit-status: 0
+    stdout: ["/^{{.Vars.claude_agent_sdk}}$/"]
+  it-03-codex:
+    exec: /opt/ever/npm-global/bin/codex --version
+    exit-status: 0
+    stdout: ["{{.Vars.codex}}"]
+  # Its commands run in a sandbox, with the network open and closed. The same two settings the runtime
+  # gives a run; it refuses the task when this fails.
+  it-03-codex-sandbox:
+    exec: /opt/ever/image-tests/harness-sandbox.sh codex sandbox -c 'sandbox_mode="workspace-write"' -c sandbox_workspace_write.network_access=true -- true
+    exit-status: 0
+    timeout: 60000
+  it-03-codex-sandbox-offline:
+    exec: /opt/ever/image-tests/harness-sandbox.sh codex sandbox -c 'sandbox_mode="workspace-write"' -c sandbox_workspace_write.network_access=false -- true
+    exit-status: 0
+    timeout: 60000
+  it-03-openclaw:
+    exec: /opt/ever/npm-global/bin/openclaw --version
+    exit-status: 0
+    stdout: ["{{.Vars.openclaw}}"]
+  it-03-runtimes-enabled:
+    exec: python3 -c "import json; d=json.load(open('/etc/ever-instance-agent/runtimes.json'))['runtimes']; print(' '.join(sorted(k for k, v in d.items() if v['enabled'])))"
+    exit-status: 0
+    stdout: ["/^claude-code codex openclaw openhands$/"]
+  # IT-04: the runtime binary (skipped while it has no release)
+  it-04-instance-agent:
+    exec: /usr/local/bin/ever-instance-agent --version
+    exit-status: 0
+    stdout: ["{{.Vars.instance_agent}}"]
+    skip: {{.Vars.runtime_pending_skip}}
+  # IT-05: nothing listens off loopback except tailscaled's WireGuard UDP (and the DHCP clients' own
+  # sockets, :68 / :546, which accept nothing from the internet behind the provider firewall)
+  it-05-listeners:
+    exec: "ss -H -lntu | awk '{print $5}' | grep -Ev '^(127\\.0\\.0\\.[0-9]+|\\[::1\\]|\\[::ffff:127\\.0\\.0\\.1\\]):[0-9]+$' | grep -Ev ':(41641|68|546)$' | grep -v '%lo:' || true"
+    exit-status: 0
+    stdout: ["!/[0-9]/"]
+  # IT-06
+  it-06-ufw:
+    exec: ufw status verbose
+    exit-status: 0
+    stdout: ["Status: active", "deny (incoming)"]
+  it-06-nft:
+    exec: nft list table inet ever_egress
+    exit-status: 0
+    stdout: ["set allow4", "chain workload"]
+  it-06-egress-user:
+    exec: systemctl show ever-egress -p User --value
+    exit-status: 0
+    stdout: ["/^ever-egress$/"]
+  # IT-07: as agent — unknown names do not resolve, raw IPs are dropped, the registry is reachable
+  it-07-nxdomain:
+    exec: sudo -u agent getent hosts example.com
+    exit-status: 2
+  it-07-raw-ip-blocked:
+    exec: sudo -u agent curl -m 5 -sS -o /dev/null https://1.1.1.1/
+    exit-status:
+      gt: 0
+  it-07-registry-allowed:
+    exec: sudo -u agent curl -m 15 -sS -o /dev/null https://registry.npmjs.org/
+    exit-status: 0
+  # IT-08: metadata blocked for every uid but root
+  it-08-metadata-agent:
+    exec: sudo -u agent curl -m 3 -sS -o /dev/null http://169.254.169.254/
+    exit-status:
+      gt: 0
+  it-08-metadata-ever-agent:
+    exec: sudo -u ever-agent curl -m 3 -sS -o /dev/null http://169.254.169.254/
+    exit-status:
+      gt: 0
+  # IT-09: no sudo, no privileged groups; the supervisor runs as ever-agent
+  it-09-groups:
+    exec: "id -nG agent; id -nG ever-agent"
+    exit-status: 0
+    stdout: ["!/\\b(sudo|docker|adm|lxd)\\b/"]
+  it-09-sudo-agent:
+    exec: sudo -u agent sudo -n true
+    exit-status:
+      gt: 0
+  it-09-sudo-ever-agent:
+    exec: sudo -u ever-agent sudo -n true
+    exit-status:
+      gt: 0
+  it-09-supervisor-user:
+    exec: systemctl show ever-instance-agent -p User --value
+    exit-status: 0
+    stdout: ["/^ever-agent$/"]
+  # IT-10: agent cannot write the runtime or the image's config
+  it-10-readonly:
+    exec: "for d in /opt/ever /opt/ever-instance-agent /opt/ever-mcp /etc/ever-instance-agent; do sudo -u agent test -w $d && echo writable:$d; done; true"
+    exit-status: 0
+    stdout: ["!/writable:/"]
+  # IT-11
+  it-11-audit-rules:
+    exec: auditctl -l
+    exit-status: 0
+    stdout: ["-k ever-identity", "-k ever-config", "-k ever-runtime"]
+  # IT-14: only the image's files, and no secret where a build or a user could leave one
+  it-14-etc-listing:
+    exec: "ls -A /etc/ever-instance-agent | sort | tr '\\n' ' '"
+    exit-status: 0
+    stdout: ["/^egress-base.txt enroll image-version runtimes.json trust $/"]
+  it-14-gitleaks:
+    exec: "for p in /etc /root /home /usr/share/ever-agent-base /var/lib/cloud /var/log; do /opt/ever/bin/gitleaks dir \"$p\" --no-banner --redact --exit-code 1 >/dev/null 2>&1 || echo leak:$p; done; true"
+    exit-status: 0
+    stdout: ["!/leak:/"]
+    timeout: 600000
+  # IT-15 (boot stage): Playwright works offline once a release fetched its browsers
+  it-15-playwright:
+    exec: sudo -iu agent npx --offline playwright@{{.Vars.playwright}} --version
+    exit-status: 0
+    skip: {{.Vars.boot_only_skip}}
+  # IT-16
+  it-16-tailscale:
+    exec: tailscale version
+    exit-status: 0
+    stdout: ["/^{{.Vars.tailscale}}/"]
+  it-16-not-logged-in:
+    exec: test ! -e /var/lib/tailscale/tailscaled.state
+    exit-status: 0
+    skip: {{.Vars.image_only_skip}}

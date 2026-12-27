@@ -1,0 +1,14 @@
+{
+  "processes": [
+    {
+      "name": "web",
+      "image": {
+        "registry": "ghcr.io",
+        "repository": "acme/shop",
+        "digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "ports": [{ "name": "http", "port": 8080, "expose": "public" }]
+    }
+  ],
+  "routes": [{ "name": "web", "process": "web", "port": "http" }]
+}

@@ -1,0 +1,10 @@
+# Keeps the egress sets filled with the addresses of the base allowlist (egress-base.txt) until the
+# runtime's egress subcommand manages them from the signed allowlist (instance-agent spec §11.2).
+[Unit]
+Description=Ever agent egress: seed the allow sets from egress-base.txt
+After=ever-nft.service unbound.service
+Requires=ever-nft.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/ever-egress-seed

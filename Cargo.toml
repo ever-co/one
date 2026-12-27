@@ -1,0 +1,683 @@
+# =============================================================================
+#  Ever One — the hosted platform (one-app.ever.co / one-api.ever.co). Rust workspace.
+#
+#  Layout rule (constitution I — EVERYTHING IS A PLUGIN): the core is the plugin host, identity and
+#  tenancy, the event bus (outbox → hub), the job queue and the action layer. Anything a product
+#  decision could still change lives in `crates/plugins/` behind a contract.
+#
+#  Tier rule: no crate may depend UPWARD, and plugins (T4) never
+#  depend on each other — they meet through contracts (T1) and events. Same-tier edges between
+#  non-plugin crates are permitted while they stay acyclic. A fourth rule: a few pairs the tiers
+#  allow are kept apart, directly or through other crates (`KEPT_APART` in the script, each with
+#  its reason). `tools/check-crate-tiers.mjs` reads the tier comments below and the edges from
+#  `cargo metadata`, and turns all four rules into a CI failure.
+# =============================================================================
+
+[workspace]
+resolver = "3"
+members = [
+  # ── T0: foundation (third-party deps only) ─────────────────────────────────
+  "crates/core",                    # ever-one-core         ids, error, event envelope, port traits
+  "crates/test-utils",              # ever-one-test-utils   deterministic clock, fixtures
+  "crates/yaml",                    # ever-one-yaml         YAML read without recursion, one set of limits
+
+  # ── T1: contracts (T0 only) ────────────────────────────────────────────────
+  "crates/plugin-api",              # ever-one-plugin-api   Plugin, manifest, capabilities, registry
+  "crates/http-api",                # ever-one-http-api     how a plugin contributes HTTP routes and topics
+  "crates/contracts/identity-provider", # ever-one-identity-provider-api  sign-in providers + registry
+  "crates/contracts/mail",          # ever-one-mail-api     mail message, transports + registry
+  "crates/contracts/notify",        # ever-one-notify-api   notices, channel providers + registry, event catalogue
+  "crates/contracts/model-gateway", # ever-one-model-gateway-api  chat, tools, usage + provider registry
+  "crates/contracts/storage",       # ever-one-storage-api  object storage (avatars, uploads) + registry
+  "crates/contracts/runner",        # ever-one-runner-api where hosted work runs + registry
+  "crates/contracts/project-registry", # ever-one-project-registry-api  resolve a project without the projects plugin
+  "crates/contracts/vcs",           # ever-one-vcs-api      Git hosts: repos/files as the person, watch reads, push events
+  "crates/contracts/secrets",       # ever-one-secrets-api where secret values live + backends + resolver slot
+  "crates/contracts/dns",           # ever-one-dns-api      read-only DNS lookups for domain verification + resolvers
+  "crates/contracts/deploy",        # ever-one-deploy-api deploy targets, lifecycle reports, runtimes, billing gate
+  "crates/contracts/logs",          # ever-one-logs-api     the log entry + the sink slot runtimes write through
+  "crates/contracts/metrics",       # ever-one-metrics-api  metrics (spec 037 / H16): the series catalogue, minute batches, queries, the store slot, pushers, conformance
+  "crates/contracts/payments",      # ever-one-payments-api the payment provider seam: customers, subscriptions, top-ups, hints
+  "crates/contracts/billing",       # ever-one-billing-api  meters + usage events (spec 001 D18), billing gate
+  "crates/contracts/cloud",         # ever-one-cloud-api    cloud providers that create servers (managed + connected clouds)
+  "crates/contracts/webhooks",      # ever-one-webhooks-api the outgoing-webhook sender slot (Svix optional)
+  "crates/contracts/staff",         # ever-one-staff-api    "is this elevated staff with this scope?" (admin answers)
+  "crates/contracts/licences",      # ever-one-licences-api  the operated-software licence policy: SPDX classes, where each may run (spec 035 / H14)
+  "crates/contracts/database-engine", # ever-one-database-engine-api  database engine drivers: catalogue, compile, roles, rotation, ops, conformance (spec 035 / H14)
+  "crates/contracts/flags",         # ever-one-flags-api    feature flags evaluated server-side + providers
+  "crates/contracts/analytics",     # ever-one-analytics-api pseudonymous product events + sinks
+  "crates/contracts/provisioner",   # ever-one-provisioner-api the provisioner's backend seam: trait, errors, registry (spec 014)
+  "crates/contracts/platform-api",  # ever-one-platform-api  Provisioner + Inference API v1 wire contract, policy engine, OpenAPI (spec 014)
+  "crates/contracts/instance-proto", # ever-one-instance-proto the Runtime API (/v1/instance/*): frames, enrollment, meter events (spec 014)
+  "crates/contracts/workspace-export", # ever-one-workspace-export the workspace export format (tar → zstd → age): pack, verify, re-encrypt, unpack (spec 019)
+  "crates/contracts/resources",     # ever-one-resources-api the resource model (spec 022 / H01): kinds, schema validator, ids, labels, windows, slots
+  "crates/contracts/node-proto",    # ever-one-node-proto   the node protocol v1 (spec 025 / H04): link frames, command catalogue, negotiation, the NodeCommands slot
+  "crates/contracts/discovery",     # ever-one-discovery-api discovery and adoption in place (spec 080 / H59): inventory, item kinds, the probe seam, the source seam
+  "crates/contracts/account",       # ever-one-account-api  connected accounts (spec 081 / H60): providers, account item kinds, the account source, the cloud bridge, the conformance kit
+  "crates/contracts/importer",      # ever-one-importer-api importers (spec 081 / H60): an account project or a project file becomes the Git deploy flow input
+  "crates/contracts/flow",          # ever-one-flow-api      operations workflows (spec 082 / H61): the ever-flow/v1 document, canonical form, validator, step/trigger/hold/template slots
+  "crates/contracts/schedule",      # ever-one-schedule-api schedules (spec 082, H19 plan section 2): the cron grammar, time zones, the next fire, occurrence keys
+  "crates/contracts/preflight",     # ever-one-preflight-api pre-flight checks and failure explanations (spec 083 / H62): findings, the checks slot, the explainers slot
+  "crates/contracts/image-registry", # ever-one-image-registry-api image registries (spec 032 / H11): references, grants, the ImageRegistry seam, providers, conformance
+  "crates/contracts/edge",          # ever-one-edge-api     the edge (spec 027 / H06): per-node proxy state, routes, certificates, the EdgeProvider seam, a fake, conformance
+  "crates/contracts/app-gateway",   # ever-one-app-gateway-api the app gateway (spec 088 / H67): the policy document, the slots to publish apps and to install, tell and test a gateway, a fake
+  "crates/contracts/build",         # ever-one-build-api    builds (spec 032 / H11): jobs, events, the BuildExecutor seam, fingerprints, image verification, conformance
+  "crates/contracts/backup",        # ever-one-backup-api   backups (spec 036 / H15): the BackupDestination seam, sources, the BackupProofs gate, the signed manifest, events, a fake, conformance
+
+  # ── T2: primitives — the un-overridable core ───────────────────────────────
+  "crates/db",                      # ever-one-db           pool, migrations, outbox, job queue
+  "crates/auth",                    # ever-one-auth         accounts, sign-in links, identities, sessions, API keys
+  "crates/tenancy",                 # ever-one-tenancy      workspaces, memberships, roles, invitations, authorize()
+  "crates/watch",                   # ever-one-watch        Zero's decide() (spec 031) + its conformance vectors
+  "crates/runner-agent",            # ever-one-runner-agent the `ever-one runner` agent (PTY, relay, push-back)
+  "crates/registry",                # ever-one-registry     ever-workspace YAML (byte-compatible with 0 ui), read-merge
+  "crates/crypto",                  # ever-one-crypto       sealed secrets at rest, webhook HMAC, RS256 JWT
+  "crates/op-secrets",              # ever-one-op-secrets   a password into another process's session, and its output redacted (H14, H15)
+  "crates/backup-helper",           # ever-one-backup-helper a dump packed, encrypted and uploaded on the node; the `ever-backup-helper` binary and `deploy-fake`'s fake dump (spec 036 / H15)
+  "crates/oauth",                   # ever-one-oauth        generic OAuth2/OIDC client used by login-* plugins
+  "crates/realtime",                # ever-one-realtime     hub, coalescing, dispatcher, SSE
+  "crates/outbound",                # ever-one-outbound     plugin HTTP limited to declared hosts (R14)
+  "crates/s3",                      # ever-one-s3           an S3-compatible object store client without an SDK: multipart, presigned, ranged reads, copies (spec 036 / H15)
+  "crates/oci",                     # ever-one-oci          the OCI distribution API with a registry grant, and an image registry over it (spec 032 / H11)
+  "crates/audit",                   # ever-one-audit        append-only audit log, in the caller's tx
+  "crates/ledger",                  # ever-one-ledger       double-entry, hash-chained ledger, Ever Now's too (spec 001 D1)
+  "crates/programs",                # ever-one-programs     durable programs: steps, leases, retries, deadlines, wake-ups (H02)
+  "crates/k8s-apply",               # ever-one-k8s-apply    the one Kubernetes API client: server-side apply, connections, a recording fake (spec 028 / H07)
+  "crates/edge-caddy",               # ever-one-edge-caddy   the Caddy edge provider (spec 027 / H06): edge state → Caddy's JSON configuration, applied over its admin unix socket
+  "crates/app-gateway-core",         # ever-one-app-gateway-core the app gateway (spec 088 / H67): every decision as a state machine without clock, random source, async or socket; native and as WebAssembly
+  "crates/app-gateway-server",       # ever-one-app-gateway-server the app gateway in server form (spec 088 / H67): store in SQLite or PostgreSQL, sealed values, the shell around the core
+  "crates/app-gateway-link",         # ever-one-app-gateway-link One's side of the link to its app gateways (spec 088 / H67): each request proven by the gateway's control key, then handed to the contract's slot
+  "crates/k8s-render",              # ever-one-k8s-render   the one writer of Kubernetes objects: pure renders, spec 021's fleet layout (spec 028 / H07)
+  # Discovery (spec 080 / H59): what the node agent reads on a host, and how it acts on what a person adopted. One crate per family of probes; a binary composes the set.
+  "crates/probes/engine",           # ever-one-probe-engine   containers, volumes, networks, stacks, label-declared routes
+  "crates/probes/host",             # ever-one-probe-host     units, listeners and their owners, schedules, managed processes
+  "crates/probes/web",              # ever-one-probe-web      virtual hosts and upstreams of web servers and proxies, certificates
+  "crates/probes/roles",            # ever-one-probe-roles    refiners: port owners, roles by signature, databases, notes
+  "crates/discovery-scan",          # ever-one-discovery-scan the scan runner: budget, per-probe timeouts, the standard set (one feature per family), table output
+  "crates/build-detect",            # ever-one-build-detect   what a repository is and how to build it: file trees with a read budget, presets, language modules, names-only sample variables (spec 083 / H62, H11, H42); kept apart from ever-one-preflight-api (KEPT_APART)
+  "crates/build-step",              # ever-one-build-step     `ever-one build-step`: a build in its client container on a server (checkout, Dockerfile, buildctl, events) (spec 032 / H11)
+  "crates/adopted",                 # ever-one-adopted        acting on adopted things in place: containers and stacks through the engine, services through the service manager
+  "crates/formats",                 # ever-one-formats        files from elsewhere read with every key accounted for: Compose (spec 026 / H05 decision 17); H37 adds more
+  "crates/app-document",            # ever-one-app-document  the App document (spec 089 / H68): its text read with places, the shared rules joined to lines, fixes as text changes
+  # The Ever One platform API's consumer side (spec 014): what Ever Ops (and any caller) builds against.
+  "crates/platform-client",         # ever-one-platform-client     typed client, mTLS identity per consumer
+  "crates/platform-fake",           # ever-one-platform-fake       the Provisioner + Inference APIs in memory, for consumers' tests
+  "crates/platform-conformance",    # ever-one-platform-conformance one suite, run against the fake and the real service
+  "crates/provisioner-mocks",       # ever-one-provisioner-mocks   Hetzner Cloud + Proxmox VE API doubles for the backends' tests (spec 015)
+  # The agent runtime (spec 016): the machine binary and the Runtime API fakes it is proven against.
+  "crates/instance-agent",          # ever-one-instance-agent      `ever-instance-agent`: enroll, link, task loop, meter, diary, relay, adapters
+  "crates/instance-fakes",          # ever-one-instance-fakes      fake controller (Runtime API), inference gateway and bao-edge, for tests and the e2e
+
+  # ── T3: the plugin host ────────────────────────────────────────────────────
+  "crates/plugin-host",             # ever-one-plugin-host  registry, lifecycle, topological activation
+
+  # ── T4: plugins — EVERYTHING IS A PLUGIN. No sibling edges, ever. ──────────
+  "crates/plugins/hello",           # the reference plugin, kept forever
+  "crates/plugins/auth",            # sign-in: email links, identity providers, sessions, /me
+  "crates/plugins/teams",           # teams, members, invitations, roles, SSO, audit log
+  "crates/plugins/account",         # profile, sessions, linked sign-ins, API keys, deletion
+  "crates/plugins/login-github",        # sign in with GitHub
+  "crates/plugins/login-google",        # sign in with Google
+  "crates/plugins/login-linkedin",      # sign in with LinkedIn
+  "crates/plugins/login-facebook",      # sign in with Facebook
+  "crates/plugins/assistant",       # chat panel: turns in the worker, tools = actions (spec 001 D9)
+  "crates/plugins/model-openrouter", # model-gateway via OpenRouter
+  "crates/plugins/model-fake",      # scripted model for tests / offline
+  "crates/plugins/console",         # hosted console: sessions, relay, reaper
+  "crates/plugins/runner-local",    # jobs on this machine (self-host default, spec 001 D10)
+  "crates/plugins/runner-docker",   # jobs in containers (spec 001 D10)
+  "crates/plugins/runner-k8s",      # jobs as Kubernetes Jobs (hosted default, spec 001 D4)
+  "crates/plugins/runner-triggerdev", # jobs as Trigger.dev runs (spec 001 D4)
+  "crates/plugins/projects",        # ever-workspace registry, projects, data-repo watch
+  "crates/plugins/vcs-github",      # GitHub: App user tokens (sealed), repos as the person, watch webhooks
+  "crates/plugins/vcs-fake",        # in-memory Git host for tests / offline
+  "crates/plugins/storage-fs",      # object storage on local disk (self-host default)
+  "crates/plugins/storage-s3",      # object storage on S3 / R2 / MinIO / Spaces (SigV4, no SDK)
+  "crates/plugins/notifications",   # in-app inbox; notify.requested seam; the bell
+  "crates/plugins/notify-fake",     # an in-memory notification channel (opt-in): tests, offline development
+  "crates/plugins/notify-chat",     # notification channels for team chat (Slack, Mattermost, Discord, Teams, ...)
+  "crates/plugins/notify-push",     # notification channels for push services (ntfy, Gotify, Pushover, Apprise)
+  "crates/plugins/notify-paging",   # a notification channel for paging services (Events API v2)
+  "crates/plugins/mail",            # delivers mail.send jobs; log transport; dev capture
+  "crates/plugins/mail-smtp",       # SMTP transport (lettre)
+  "crates/plugins/mail-resend",     # Resend transport
+  "crates/plugins/login-ever-id",       # sign in with Ever ID (ZITADEL)
+  "crates/plugins/login-oidc",          # sign in with Rauthy
+  "crates/plugins/oidc-fake",       # in-process OpenID Connect issuer for tests / local dev (loopback only)
+  "crates/plugins/secrets",         # project/team secrets: names, selection (Git-first), export, resolver
+  "crates/plugins/secrets-ever",    # secrets envelope-encrypted in Postgres (default, spec 001 D5)
+  "crates/plugins/secrets-openbao", # secret values in OpenBao / Vault KV v2 (spec 001 D5)
+  "crates/plugins/secrets-github",  # GitHub Actions environment secrets, write-only (spec 001 D5)
+  "crates/plugins/secrets-doppler", # Doppler secrets, one service token per binding
+  "crates/plugins/secrets-aws", # AWS Secrets Manager and Parameter Store, bound and read by reference (H09)
+  "crates/plugins/secrets-gcp", # Google Cloud Secret Manager, bound and read by reference (H09)
+  "crates/plugins/secrets-azure", # Azure Key Vault, bound and read by reference (H09)
+  "crates/plugins/secrets-infisical", # Infisical, bound and read by reference (H09)
+  "crates/plugins/domains",         # bring a domain, verify by DNS, attach to projects
+  "crates/plugins/dns-doh",         # DNS over HTTPS resolver (default)
+  "crates/plugins/dns-fake",        # in-memory DNS for tests / offline
+  "crates/plugins/backup-fs",       # backup destinations: a directory on Ever One's own disk (spec 036 / H15)
+  "crates/plugins/backup-s3",       # backup destinations: any S3-compatible bucket, with presets (spec 036 / H15)
+  "crates/plugins/backups",         # backups and restore: destinations, keys, policies, runs, the backups-first gate (spec 036 / H15)
+  "crates/plugins/backup-fake",     # backup destinations: in memory, for tests / offline (spec 036 / H15)
+  "crates/plugins/dns-cloudflare",  # automatic DNS: Cloudflare zones
+  "crates/plugins/dns-digitalocean", # automatic DNS: DigitalOcean domains
+  "crates/plugins/dns-hetzner",     # automatic DNS: Hetzner DNS zones (Cloud API)
+  "crates/plugins/dns-route53",     # automatic DNS: Amazon Route 53 hosted zones
+  "crates/plugins/logs",            # stored, queryable, live logs
+  "crates/plugins/deployments",     # deployments, env pointers, promote/rollback
+  "crates/plugins/approvals",       # protected environments: approval rules, freezes (spec 044 / H23)
+  "crates/plugins/previews",        # preview environments: per-ref copies of a project (spec 033 / H12)
+  "crates/plugins/deploy-fake",     # deploy target for tests / offline
+  "crates/plugins/compute",         # runner + sandbox selection per team/project
+  "crates/plugins/tasks",           # run-to-completion work on runners: builds, logs, artifacts
+  "crates/plugins/hosting-local",   # sites served from this machine: render tasks + Host-routed proxy
+  "crates/plugins/renderer-zero",   # applies the data-repo watch: revalidate / re-bake
+  "crates/plugins/cli",             # 0 login (RFC 8628 device grant) + hosted settings
+  "crates/plugins/ever-auth",       # the framework's EverAuthAdapter for every 0: whoami + GitHub token (spec 009)
+  "crates/plugins/integrations",    # framework plugins through 0 plugin
+  "crates/plugins/surfaces",        # framework dashboard views, validated fail-closed
+  "crates/plugins/hosting",         # sites on Kubernetes at one-<project>.ever.app (spec 001 D16, D17)
+  "crates/plugins/webhooks",        # team webhooks: Standard Webhooks, retries, log (spec 001 D6)
+  "crates/plugins/billing",         # plans, usage meters, spend cap, gates (spec 001 D18, spec 004)
+  "crates/plugins/payments-fake",   # payment provider for tests, demos, self-hosting (opt-in)
+  "crates/plugins/payments-stripe", # Stripe: subscriptions, Checkout, meter events, customer credit
+  "crates/plugins/cloud-digitalocean", # DigitalOcean droplets for managed servers + connected clouds
+  "crates/plugins/webhooks-svix",   # Svix as the webhook sender (spec 001 D6 option)
+  "crates/plugins/mcp",             # actions as MCP tools over Streamable HTTP
+  "crates/plugins/admin",           # staff tools behind TOTP step-up
+  "crates/plugins/search",          # cross-entity search (Postgres FTS) for /search + the palette
+  "crates/plugins/contact",         # /contact: stored leads + notification email
+  "crates/plugins/flags-db",        # feature flags in Postgres
+  "crates/plugins/analytics-db",    # pseudonymous product analytics in Postgres
+  "crates/plugins/collaboration",   # presence: avatars + cursors per page, in memory (spec 001 D7)
+  "crates/plugins/vcs-gitlab",      # GitLab as a Git host: OAuth, push hooks, the watch
+  "crates/plugins/sso-oidc",        # a team's own OIDC identity provider: SSO, domains, step-up (R24)
+  # Ever One platform plugins (spec 014): the engine under Ever Ops.
+  "crates/plugins/provisioner",     # the Provisioner API: tenants, quotas, target policy, machines (spec 014)
+  "crates/plugins/provisioner-k8s", # Kubernetes backend: a gVisor pod per instance by default (scaffold)
+  "crates/plugins/provisioner-hetzner", # Hetzner Cloud backend (scaffold)
+  "crates/plugins/provisioner-proxmox", # Proxmox VE backend (scaffold)
+  "crates/plugins/agent-runtime",   # the agent runtime's release channel (binary: `instance-agent`)
+  "crates/plugins/inference-gateway", # the Inference API
+  # Ever One Apps (spec 021): external products hosted as apps (the example: Acme Shop).
+  "crates/plugins/apps",            # app manifests (ever-app.json), the catalogue, the render into GitOps
+  "crates/plugins/app-document",    # the App document of each push (spec 089 / H68): read, kept, the version in force
+  # The hosting program (specs 022–058): the resource model first (H01).
+  "crates/plugins/resources",       # environments as rows, resources, releases, labels (spec 022 / H01)
+  "crates/plugins/sources",         # Git connections, bindings, push routing (spec 029 / H08)
+  "crates/plugins/vcs-git",         # any Git server over HTTPS as a source (spec 029 / H08)
+  "crates/plugins/vcs-gitea",       # Gitea, Forgejo and Codeberg as a source (spec 029 / H08)
+  "crates/plugins/vcs-bitbucket",   # Bitbucket Cloud as a source (spec 029 / H08)
+  "crates/plugins/kubernetes",      # attached Kubernetes clusters: attach, validate, discover (spec 028 / H07)
+  # Discovery and adoption in place (spec 080 / H59): the platform side, and two sources.
+  "crates/plugins/discovery",       # scans, the current inventory per place and its history, adoption records (spec 080 / H59)
+  "crates/plugins/volumes",         # the volume kind, p_volumes, snapshots, moves, encryption at rest (spec 034 / H13)
+  "crates/plugins/db-fake",         # an in-memory database engine driver for tests (spec 035 / H14)
+  "crates/plugins/metrics-fake",    # an in-memory metrics store and metric export for tests (spec 037 / H16)
+  "crates/plugins/metrics-prom",    # a Prometheus-compatible metrics store and remote-write export (spec 037 / H16)
+  "crates/plugins/observe",         # metrics (the `pg` store), dashboards, alerts, uptime, events (spec 037 / H16)
+  "crates/plugins/drain-fake",      # an in-memory log drain for tests (spec 037 / H16)
+  "crates/plugins/drain-http",      # the HTTP log drain: NDJSON, gzip, Standard Webhooks signature (spec 037 / H16)
+  "crates/plugins/drain-otlp",      # the OTLP/HTTP log drain, JSON encoding (spec 037 / H16)
+  "crates/plugins/drain-syslog",    # the syslog log drain: RFC 5424 over TLS, octet counting (spec 037 / H16)
+  "crates/plugins/db-postgres",     # the PostgreSQL engine driver: its catalogue and compile (spec 035 / H14)
+  "crates/plugins/databases",       # managed databases: the database kind, p_databases, the engine catalogue (spec 035 / H14)
+  "crates/plugins/discovery-fake",  # the fixture source: named inventories and scripted scans for tests and demos (opt-in)
+  "crates/plugins/discovery-node",  # servers with the node agent as a source: inventory.scan over the link (spec 080 / H59)
+  # Connected accounts and importers (spec 081 / H60): the fake provider and importer.
+  "crates/plugins/account-fake",    # the fake account provider and importer: fixtures, scripts, a call log (opt-in)
+  "crates/plugins/accounts",        # connected accounts: connect, credentials by reference, verify, scan as a discovery source (spec 081 / H60)
+  "crates/plugins/target-node",     # servers with the node agent as workload targets: apply, observe, destroy over the link (spec 026 / H05)
+  "crates/plugins/flows",           # operations workflows: definitions with versions, kinds, templates, events, /v1/flows (spec 082 / H61)
+  "crates/plugins/flow-steps-fake", # stand-in step kinds, a fake event trigger and a scripted hold for tests and demos (opt-in, spec 082 / H61)
+  "crates/plugins/flow-steps-core", # the step kinds every installation has: check, wait, notify, http_request (spec 082 / H61)
+  "crates/plugins/preflight-fake",  # scripted pre-flight findings and failure explanations for tests (spec 083 / H62, opt-in)
+  "crates/plugins/deploy-flow",     # one-flow Git deploy: detect, plan, create, follow (spec 083 / H62)
+  # Builds and registry (spec 032 / H11).
+  "crates/plugins/registry",        # registries, their sealed credentials and permissions (spec 032 / H11)
+  "crates/plugins/builds",          # the build program, the scheduler, build history, the pipeline's builder (spec 032 / H11)
+  "crates/plugins/jobs",            # one-off runs in a resource's release image, their history, the program jobs.run (spec 040 / H19)
+  "crates/plugins/registry-fake",   # an in-memory image registry with grants and a write log, for tests and demos (opt-in)
+  "crates/plugins/registry-zot",    # the built-in image registry: zot, its grants tokens signed with the installation's token key (H11)
+  "crates/plugins/registry-oci",    # workspaces' own registries: any OCI distribution registry, reached with its own credential (H11)
+  "crates/plugins/builder-fake",    # the scripted build executor, for tests and demos (opt-in)
+  "crates/plugins/builder-node",    # builds on servers through the node agent (spec 032 / H11)
+  "crates/plugins/builder-kubernetes", # builds as pods on attached Kubernetes clusters (spec 032 / H11)
+
+  # ── T5: binaries — the composition root lives here and nowhere else ────────
+  "crates/server",                  # ever-one-server       the `ever-one` binary: serve | worker | migrate | openapi | plugins
+  "crates/node",                    # ever-one-node         the `ever-node` binary: the node agent without the platform (spec 025 / H04)
+
+  # ── T6: cross-crate integration tests ──────────────────────────────────────
+  "crates/integration-tests",       # ever-one-integration-tests  publish = false; nothing depends on it
+  "crates/compute-conformance",     # ever-one-compute-conformance  one scenario suite every workload target adapter passes (spec 024 / H03)
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.98"
+license = "Apache-2.0"
+repository = "https://github.com/ever-co/one"
+authors = ["Ever Co. LTD and contributors"]
+# The crates are not published to crates.io (spec 001, D19).
+publish = false
+
+# =============================================================================
+#  Lints. `unwrap_used = deny` and the
+#  `unbounded_channel` ban in clippy.toml are load-bearing: the first keeps panics out of request
+#  and money paths, the second protects the bounded real-time fan-out from the OOM it prevents.
+# =============================================================================
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+unreachable_pub = "warn"
+
+[workspace.lints.clippy]
+all = { level = "deny", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+unwrap_used = "deny"
+expect_used = "warn"
+print_stdout = "deny"
+print_stderr = "deny"
+todo = "warn"
+dbg_macro = "deny"
+
+# =============================================================================
+#  Dependencies. One version of each across the workspace, so its crates do not drift into
+#  different axum/sqlx/tokio generations. Licence policy: MIT or Apache-2.0 only (`cargo deny`).
+# =============================================================================
+[workspace.dependencies]
+# ── async runtime + HTTP ─────────────────────────────────────────────────────
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "signal", "time", "sync", "net"] }
+tokio-util = "0.7"
+tokio-stream = { version = "0.1", features = ["sync", "time"] }
+futures-core = "0.3"
+futures-util = "0.3"
+axum = { version = "0.8", features = ["macros", "http2", "ws"] }
+tower = "0.5"
+tower-http = { version = "0.6", features = ["trace", "compression-gzip", "compression-br", "catch-panic", "timeout", "fs", "set-header", "request-id", "util", "sensitive-headers"] }
+http = "1"
+bytes = "1"
+
+# ── serialisation / errors / time / ids ──────────────────────────────────────
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# YAML: the maintained fork of the archived `serde_yaml`, MIT OR Apache-2.0 (spec 026 plan section 3).
+serde_norway = "0.9"
+thiserror = "2"
+anyhow = "1"
+async-trait = "0.1"
+time = { version = "0.3", features = ["serde", "macros", "formatting", "parsing"] }
+# Time zones for schedules: the IANA database, built in (MIT OR Apache-2.0).
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+chrono-tz = { version = "0.10", default-features = false, features = ["std"] }
+ulid = { version = "1", features = ["serde"] }
+clap = { version = "4", features = ["derive", "env"] }
+
+# ── observability ────────────────────────────────────────────────────────────
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+# Optional OTLP trace export (`ever-one-server --features otlp`, spec 007 decision 3).
+opentelemetry = { version = "0.33", default-features = false, features = ["trace"] }
+opentelemetry_sdk = { version = "0.33", default-features = false, features = ["trace"] }
+opentelemetry-otlp = { version = "0.33", default-features = false, features = ["trace", "http-proto", "reqwest-blocking-client", "reqwest-rustls"] }
+tracing-opentelemetry = { version = "0.34", default-features = false }
+
+# ── persistence, API docs ────────────────────────────────────────────────────
+# Runtime queries only (`sqlx::query`), never the `query!` macros, so `cargo build` needs no live
+# database. `macros` is on for `sqlx::migrate!`-style embedding only; `tls-rustls` keeps one TLS
+# stack in the tree (deny.toml bans openssl).
+sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "tls-rustls", "postgres", "macros", "migrate", "time", "uuid", "json"] }
+utoipa = { version = "5", features = ["axum_extras", "time", "ulid"] }
+sha2 = "0.11"
+hex = "0.4"
+# htpasswd lines for generated values (spec 030 / H09 decision 14).
+bcrypt = "0.19"
+# The container engine's API for the node runtime (spec 026 / H05 decision 1): unix socket and
+# named pipe only, no TLS stack.
+bollard = { version = "0.21", default-features = false, features = ["pipe"] }
+base64 = "0.22"
+rand = "0.9"
+# The one outbound HTTP client (OAuth, mail providers, model gateway). rustls only: deny.toml bans
+# openssl, so `default-features = false` is load-bearing.
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-webpki-roots", "json"] }
+# Prometheus remote write's block compression (spec 037 / H16).
+snap = "1.1.2"
+# GeoIP country lookups in an operator-supplied MMDB file (spec 037 / H16 decision 21).
+maxminddb = "0.33"
+minijinja = { version = "2", default-features = false, features = ["builtins", "serde", "debug"] }
+url = "2"
+# A team SMTP URL's user and password (spec 038 / H17); already in the tree through `url`.
+percent-encoding = "2.3.2"
+psl = "2"
+# The SPDX licence and exception lists (Apache-2.0), against which a build's SBOM licences are
+# checked when no redactor is held (spec 032). No default features: the lists and expressions only,
+# no licence text detection.
+spdx = { version = "0.13", default-features = false }
+rust_decimal = { version = "1", features = ["serde-with-str"] }
+tar = "0.4"
+ruzstd = "0.9"
+# The workspace export's encryption (spec 019): age v1 to an X25519 recipient (MIT OR Apache-2.0). 0.13
+# moves to x25519-dalek 3 / curve25519-dalek 5 (RUSTSEC-2026-0620 is fixed in 5.1) and its P-256
+# recipients to p256 0.14 / crypto-bigint 0.7, out of the 0.5 line RUSTSEC-2026-0387 kept 0.12 out for.
+age = "0.13.0"
+# Web Push (spec 038 / H17): RFC 8291 message encryption (ECDH, HKDF, AES-128-GCM) and VAPID (RFC
+# 8292, ES256) on RustCrypto, MIT OR Apache-2.0. Already in the tree through the SSH crates.
+p256 = { version = "0.14", default-features = false, features = ["ecdh", "ecdsa", "pkcs8", "alloc"] }
+hkdf = "0.13"
+aes-gcm = { version = "0.11", default-features = false, features = ["aes", "alloc"] }
+toml = "0.8"
+regex = "1"
+# Image sources tracking a version range (spec 029 / H08 decision 23; MIT OR Apache-2.0).
+semver = "1"
+# Watch paths of Git sources (spec 029 / H08, gitignore-style globs; MIT OR Unlicense).
+globset = "0.4"
+# Folder walks with .gitignore rules (ever-one deploy --dir, spec 029 decision 27); MIT/Unlicense.
+ignore = "0.4"
+# Reading uploaded .zip archives (spec 029 decision 26): deflate only, through flate2.
+zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
+# The secrets redactor (spec 030 / H09 decision 27): many values, one pass (MIT OR Unlicense).
+aho-corasick = "1"
+webpki-roots = "1"
+flate2 = "1"
+crypto_box = { version = "0.9", features = ["seal"] }
+nix = { version = "0.31", default-features = false, features = ["process", "user"] }
+# The detector's open flags on Unix, `O_NOFOLLOW | O_NONBLOCK` for every Unix target (build-detect;
+# MIT OR Apache-2.0). Already in the tree.
+libc = "0.2"
+ring = "0.17"
+# Passkeys' COSE public keys (spec 044 decision 26a; Apache-2.0). Its CBOR, `ciborium`, comes along.
+coset = "0.4.2"
+# RSA key generation for `oidc-fake` (ring cannot make RSA keys). Already in the tree through
+# rustls and lettre, with these same features.
+aws-lc-rs = { version = "1.18", default-features = false, features = ["aws-lc-sys", "prebuilt-nasm"] }
+yaml-rust2 = "0.13.2"
+portable-pty = "0.9"
+# The node link's wire encoding (spec 025 / H04): MessagePack with field names (MIT).
+rmp-serde = "1"
+# SSH bootstrap (spec 025 / H04): the client (and, in tests, the server) for one session per
+# lifecycle step (Apache-2.0). `ring` for its crypto (already the tree's provider); no `rsa`
+# feature: Ed25519 and ECDSA keys only, and no RUSTSEC-2023-0071 in the tree.
+russh = { version = "0.65", default-features = false, features = ["ring", "flate2"] }
+# Private keys held in memory are wiped when dropped (MIT OR Apache-2.0).
+zeroize = "1"
+tokio-tungstenite = { version = "0.29", default-features = false, features = ["connect", "rustls-tls-webpki-roots"] }
+lettre = { version = "0.11", default-features = false, features = ["builder", "smtp-transport", "tokio1", "tokio1-rustls", "webpki-roots", "aws-lc-rs", "hostname", "pool"] }
+
+# ── the platform listener (spec 014): mTLS with a client certificate per caller ──────────────
+# rustls is already the one TLS stack (reqwest, lettre); the listener names the `ring` provider
+# explicitly because the tree carries both providers.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12", "logging"] }
+hyper = { version = "1", features = ["server", "http1", "http2"] }
+hyper-util = { version = "0.1", features = ["server", "server-auto", "server-graceful", "tokio", "http1", "http2", "service"] }
+# Bodies for the edge's admin client over a unix socket (MIT).
+http-body-util = "0.1"
+# URI SANs of caller certificates (MIT/Apache-2.0).
+x509-parser = "0.18"
+# The development CA (`ever-one platform dev-ca`), platform-fake's instance CA, tests (MIT/Apache-2.0).
+rcgen = { version = "0.14", features = ["x509-parser"] }
+# One's own ACME client for DNS-01 (spec 027 decision 8; Apache-2.0); over reqwest, on `ring`.
+instant-acme = { version = "0.8.5", default-features = false, features = ["ring"] }
+
+# ── internal crates ──────────────────────────────────────────────────────────
+ever-one-core = { path = "crates/core" }
+ever-one-test-utils = { path = "crates/test-utils" }
+ever-one-yaml = { path = "crates/yaml" }
+ever-one-plugin-api = { path = "crates/plugin-api" }
+ever-one-http-api = { path = "crates/http-api" }
+ever-one-identity-provider-api = { path = "crates/contracts/identity-provider" }
+ever-one-mail-api = { path = "crates/contracts/mail" }
+ever-one-notify-api = { path = "crates/contracts/notify" }
+ever-one-model-gateway-api = { path = "crates/contracts/model-gateway" }
+ever-one-vcs-api = { path = "crates/contracts/vcs" }
+ever-one-runner-api = { path = "crates/contracts/runner" }
+ever-one-project-registry-api = { path = "crates/contracts/project-registry" }
+ever-one-runner-agent = { path = "crates/runner-agent" }
+ever-one-storage-api = { path = "crates/contracts/storage" }
+ever-one-oauth = { path = "crates/oauth" }
+ever-one-crypto = { path = "crates/crypto" }
+ever-one-workspace-export = { path = "crates/contracts/workspace-export" }
+ever-one-registry = { path = "crates/registry" }
+ever-one-watch = { path = "crates/watch" }
+ever-one-db = { path = "crates/db" }
+ever-one-realtime = { path = "crates/realtime" }
+ever-one-outbound = { path = "crates/outbound" }
+ever-one-s3 = { path = "crates/s3" }
+ever-one-op-secrets = { path = "crates/op-secrets" }
+ever-one-backup-helper = { path = "crates/backup-helper" }
+ever-one-oci = { path = "crates/oci" }
+ever-one-audit = { path = "crates/audit" }
+ever-one-programs = { path = "crates/programs" }
+ever-one-k8s-apply = { path = "crates/k8s-apply" }
+ever-one-k8s-render = { path = "crates/k8s-render" }
+ever-one-edge-caddy = { path = "crates/edge-caddy" }
+ever-one-app-gateway-core = { path = "crates/app-gateway-core" }
+ever-one-app-gateway-link = { path = "crates/app-gateway-link" }
+ever-one-auth = { path = "crates/auth" }
+ever-one-tenancy = { path = "crates/tenancy" }
+ever-one-plugin-host = { path = "crates/plugin-host" }
+ever-one-plugin-hello = { path = "crates/plugins/hello" }
+ever-one-plugin-apps = { path = "crates/plugins/apps" }
+ever-one-plugin-app-document = { path = "crates/plugins/app-document" }
+ever-one-plugin-resources = { path = "crates/plugins/resources" }
+ever-one-plugin-sources = { path = "crates/plugins/sources" }
+ever-one-plugin-vcs-git = { path = "crates/plugins/vcs-git" }
+ever-one-plugin-vcs-gitea = { path = "crates/plugins/vcs-gitea" }
+ever-one-plugin-vcs-bitbucket = { path = "crates/plugins/vcs-bitbucket" }
+ever-one-plugin-kubernetes = { path = "crates/plugins/kubernetes" }
+ever-one-plugin-discovery = { path = "crates/plugins/discovery" }
+ever-one-plugin-volumes = { path = "crates/plugins/volumes" }
+ever-one-plugin-db-fake = { path = "crates/plugins/db-fake" }
+ever-one-plugin-metrics-fake = { path = "crates/plugins/metrics-fake" }
+ever-one-plugin-metrics-prom = { path = "crates/plugins/metrics-prom" }
+ever-one-plugin-observe = { path = "crates/plugins/observe" }
+ever-one-plugin-drain-fake = { path = "crates/plugins/drain-fake" }
+ever-one-plugin-drain-http = { path = "crates/plugins/drain-http" }
+ever-one-plugin-drain-otlp = { path = "crates/plugins/drain-otlp" }
+ever-one-plugin-drain-syslog = { path = "crates/plugins/drain-syslog" }
+ever-one-plugin-db-postgres = { path = "crates/plugins/db-postgres" }
+ever-one-plugin-databases = { path = "crates/plugins/databases" }
+ever-one-plugin-discovery-fake = { path = "crates/plugins/discovery-fake" }
+ever-one-plugin-discovery-node = { path = "crates/plugins/discovery-node" }
+ever-one-plugin-account-fake = { path = "crates/plugins/account-fake" }
+ever-one-plugin-accounts = { path = "crates/plugins/accounts" }
+ever-one-plugin-target-node = { path = "crates/plugins/target-node" }
+ever-one-plugin-flows = { path = "crates/plugins/flows" }
+ever-one-plugin-flow-steps-fake = { path = "crates/plugins/flow-steps-fake" }
+ever-one-plugin-flow-steps-core = { path = "crates/plugins/flow-steps-core" }
+ever-one-plugin-preflight-fake = { path = "crates/plugins/preflight-fake" }
+ever-one-plugin-deploy-flow = { path = "crates/plugins/deploy-flow" }
+ever-one-plugin-registry = { path = "crates/plugins/registry" }
+ever-one-plugin-builds = { path = "crates/plugins/builds" }
+ever-one-plugin-jobs = { path = "crates/plugins/jobs" }
+ever-one-plugin-registry-fake = { path = "crates/plugins/registry-fake" }
+ever-one-plugin-registry-zot = { path = "crates/plugins/registry-zot" }
+ever-one-plugin-registry-oci = { path = "crates/plugins/registry-oci" }
+ever-one-plugin-builder-fake = { path = "crates/plugins/builder-fake" }
+ever-one-plugin-builder-node = { path = "crates/plugins/builder-node" }
+ever-one-plugin-builder-kubernetes = { path = "crates/plugins/builder-kubernetes" }
+ever-one-plugin-auth = { path = "crates/plugins/auth" }
+ever-one-plugin-teams = { path = "crates/plugins/teams" }
+ever-one-plugin-account = { path = "crates/plugins/account" }
+ever-one-plugin-notifications = { path = "crates/plugins/notifications" }
+ever-one-plugin-notify-fake = { path = "crates/plugins/notify-fake" }
+ever-one-plugin-notify-chat = { path = "crates/plugins/notify-chat" }
+ever-one-plugin-notify-push = { path = "crates/plugins/notify-push" }
+ever-one-plugin-notify-paging = { path = "crates/plugins/notify-paging" }
+ever-one-plugin-storage-fs = { path = "crates/plugins/storage-fs" }
+ever-one-plugin-storage-s3 = { path = "crates/plugins/storage-s3" }
+ever-one-plugin-vcs-github = { path = "crates/plugins/vcs-github" }
+ever-one-plugin-projects = { path = "crates/plugins/projects" }
+ever-one-plugin-console = { path = "crates/plugins/console" }
+ever-one-plugin-runner-local = { path = "crates/plugins/runner-local" }
+ever-one-plugin-runner-docker = { path = "crates/plugins/runner-docker" }
+ever-one-plugin-runner-k8s = { path = "crates/plugins/runner-k8s" }
+ever-one-plugin-runner-triggerdev = { path = "crates/plugins/runner-triggerdev" }
+ever-one-plugin-vcs-fake = { path = "crates/plugins/vcs-fake" }
+ever-one-plugin-assistant = { path = "crates/plugins/assistant" }
+ever-one-plugin-model-openrouter = { path = "crates/plugins/model-openrouter" }
+ever-one-plugin-model-fake = { path = "crates/plugins/model-fake" }
+ever-one-plugin-mail = { path = "crates/plugins/mail" }
+ever-one-plugin-mail-smtp = { path = "crates/plugins/mail-smtp" }
+ever-one-plugin-mail-resend = { path = "crates/plugins/mail-resend" }
+ever-one-plugin-login-github = { path = "crates/plugins/login-github" }
+ever-one-plugin-login-google = { path = "crates/plugins/login-google" }
+ever-one-plugin-login-linkedin = { path = "crates/plugins/login-linkedin" }
+ever-one-plugin-login-facebook = { path = "crates/plugins/login-facebook" }
+ever-one-plugin-login-ever-id = { path = "crates/plugins/login-ever-id" }
+ever-one-plugin-login-oidc = { path = "crates/plugins/login-oidc" }
+ever-one-plugin-oidc-fake = { path = "crates/plugins/oidc-fake" }
+ever-one-secrets-api = { path = "crates/contracts/secrets" }
+ever-one-dns-api = { path = "crates/contracts/dns" }
+ever-one-edge-api = { path = "crates/contracts/edge" }
+ever-one-app-gateway-api = { path = "crates/contracts/app-gateway" }
+ever-one-deploy-api = { path = "crates/contracts/deploy" }
+ever-one-resources-api = { path = "crates/contracts/resources" }
+ever-one-node-proto = { path = "crates/contracts/node-proto" }
+ever-one-discovery-api = { path = "crates/contracts/discovery" }
+ever-one-account-api = { path = "crates/contracts/account" }
+ever-one-importer-api = { path = "crates/contracts/importer" }
+ever-one-flow-api = { path = "crates/contracts/flow" }
+ever-one-schedule-api = { path = "crates/contracts/schedule" }
+ever-one-preflight-api = { path = "crates/contracts/preflight" }
+ever-one-image-registry-api = { path = "crates/contracts/image-registry" }
+ever-one-build-api = { path = "crates/contracts/build" }
+ever-one-backup-api = { path = "crates/contracts/backup" }
+ever-one-probe-engine = { path = "crates/probes/engine" }
+ever-one-probe-host = { path = "crates/probes/host" }
+ever-one-probe-web = { path = "crates/probes/web" }
+ever-one-probe-roles = { path = "crates/probes/roles" }
+ever-one-discovery-scan = { path = "crates/discovery-scan" }
+ever-one-build-detect = { path = "crates/build-detect" }
+ever-one-build-step = { path = "crates/build-step" }
+ever-one-adopted = { path = "crates/adopted" }
+ever-one-formats = { path = "crates/formats" }
+ever-one-app-document = { path = "crates/app-document" }
+ever-one-logs-api = { path = "crates/contracts/logs" }
+ever-one-metrics-api = { path = "crates/contracts/metrics" }
+ever-one-payments-api = { path = "crates/contracts/payments" }
+ever-one-billing-api = { path = "crates/contracts/billing" }
+ever-one-cloud-api = { path = "crates/contracts/cloud" }
+ever-one-webhooks-api = { path = "crates/contracts/webhooks" }
+ever-one-staff-api = { path = "crates/contracts/staff" }
+ever-one-licences-api = { path = "crates/contracts/licences" }
+ever-one-database-engine-api = { path = "crates/contracts/database-engine" }
+ever-one-flags-api = { path = "crates/contracts/flags" }
+ever-one-analytics-api = { path = "crates/contracts/analytics" }
+ever-one-provisioner-api = { path = "crates/contracts/provisioner" }
+ever-one-platform-api = { path = "crates/contracts/platform-api" }
+ever-one-instance-proto = { path = "crates/contracts/instance-proto" }
+ever-one-platform-client = { path = "crates/platform-client" }
+ever-one-platform-fake = { path = "crates/platform-fake" }
+ever-one-provisioner-mocks = { path = "crates/provisioner-mocks" }
+ever-one-instance-agent = { path = "crates/instance-agent" }
+ever-one-instance-fakes = { path = "crates/instance-fakes" }
+ever-one-platform-conformance = { path = "crates/platform-conformance" }
+ever-one-compute-conformance = { path = "crates/compute-conformance" }
+ever-one-ledger = { path = "crates/ledger" }
+ever-one-plugin-secrets = { path = "crates/plugins/secrets" }
+ever-one-plugin-secrets-ever = { path = "crates/plugins/secrets-ever" }
+ever-one-plugin-secrets-openbao = { path = "crates/plugins/secrets-openbao" }
+ever-one-plugin-secrets-github = { path = "crates/plugins/secrets-github" }
+ever-one-plugin-secrets-doppler = { path = "crates/plugins/secrets-doppler" }
+ever-one-plugin-secrets-aws = { path = "crates/plugins/secrets-aws" }
+ever-one-plugin-secrets-gcp = { path = "crates/plugins/secrets-gcp" }
+ever-one-plugin-secrets-azure = { path = "crates/plugins/secrets-azure" }
+ever-one-plugin-secrets-infisical = { path = "crates/plugins/secrets-infisical" }
+ever-one-plugin-domains = { path = "crates/plugins/domains" }
+ever-one-plugin-dns-doh = { path = "crates/plugins/dns-doh" }
+ever-one-plugin-dns-fake = { path = "crates/plugins/dns-fake" }
+ever-one-plugin-backup-fs = { path = "crates/plugins/backup-fs" }
+ever-one-plugin-backup-s3 = { path = "crates/plugins/backup-s3" }
+ever-one-plugin-backups = { path = "crates/plugins/backups" }
+ever-one-plugin-backup-fake = { path = "crates/plugins/backup-fake" }
+ever-one-plugin-dns-cloudflare = { path = "crates/plugins/dns-cloudflare" }
+ever-one-plugin-dns-digitalocean = { path = "crates/plugins/dns-digitalocean" }
+ever-one-plugin-dns-hetzner = { path = "crates/plugins/dns-hetzner" }
+ever-one-plugin-dns-route53 = { path = "crates/plugins/dns-route53" }
+ever-one-plugin-logs = { path = "crates/plugins/logs" }
+ever-one-plugin-deployments = { path = "crates/plugins/deployments" }
+ever-one-plugin-approvals = { path = "crates/plugins/approvals" }
+ever-one-plugin-previews = { path = "crates/plugins/previews" }
+ever-one-plugin-deploy-fake = { path = "crates/plugins/deploy-fake" }
+ever-one-plugin-compute = { path = "crates/plugins/compute" }
+ever-one-plugin-tasks = { path = "crates/plugins/tasks" }
+ever-one-plugin-hosting-local = { path = "crates/plugins/hosting-local" }
+ever-one-plugin-renderer-zero = { path = "crates/plugins/renderer-zero" }
+ever-one-plugin-cli = { path = "crates/plugins/cli" }
+ever-one-plugin-ever-auth = { path = "crates/plugins/ever-auth" }
+ever-one-plugin-integrations = { path = "crates/plugins/integrations" }
+ever-one-plugin-surfaces = { path = "crates/plugins/surfaces" }
+ever-one-plugin-hosting = { path = "crates/plugins/hosting" }
+ever-one-plugin-webhooks = { path = "crates/plugins/webhooks" }
+ever-one-plugin-billing = { path = "crates/plugins/billing" }
+ever-one-plugin-payments-fake = { path = "crates/plugins/payments-fake" }
+ever-one-plugin-payments-stripe = { path = "crates/plugins/payments-stripe" }
+ever-one-plugin-cloud-digitalocean = { path = "crates/plugins/cloud-digitalocean" }
+ever-one-plugin-webhooks-svix = { path = "crates/plugins/webhooks-svix" }
+ever-one-plugin-mcp = { path = "crates/plugins/mcp" }
+ever-one-plugin-admin = { path = "crates/plugins/admin" }
+ever-one-plugin-search = { path = "crates/plugins/search" }
+ever-one-plugin-contact = { path = "crates/plugins/contact" }
+ever-one-plugin-flags-db = { path = "crates/plugins/flags-db" }
+ever-one-plugin-analytics-db = { path = "crates/plugins/analytics-db" }
+ever-one-plugin-collaboration = { path = "crates/plugins/collaboration" }
+ever-one-plugin-vcs-gitlab = { path = "crates/plugins/vcs-gitlab" }
+ever-one-plugin-sso-oidc = { path = "crates/plugins/sso-oidc" }
+ever-one-plugin-provisioner = { path = "crates/plugins/provisioner" }
+ever-one-plugin-provisioner-k8s = { path = "crates/plugins/provisioner-k8s" }
+ever-one-plugin-provisioner-hetzner = { path = "crates/plugins/provisioner-hetzner" }
+ever-one-plugin-provisioner-proxmox = { path = "crates/plugins/provisioner-proxmox" }
+ever-one-plugin-agent-runtime = { path = "crates/plugins/agent-runtime" }
+ever-one-plugin-inference-gateway = { path = "crates/plugins/inference-gateway" }
+
+# =============================================================================
+#  Profiles. `release` keeps `panic = "unwind"` deliberately: one panicking
+#  handler must not kill the process and drop every open SSE stream and console socket on the node.
+# =============================================================================
+
+# Our own shared crates (`ever-co/primitives`, public, Apache-2.0), which are not on crates.io. All of them
+# come from one commit of its `develop`, named by its 40 digits: a new version is a change of these lines.
+ever-app-policy = { version = "=0.2.1", git = "https://github.com/ever-co/primitives", rev = "f05f209e5d8b0af0715a1f4b5d03ff5c081ac0b1" }
+ever-app-route = { version = "=0.5.1", git = "https://github.com/ever-co/primitives", rev = "f05f209e5d8b0af0715a1f4b5d03ff5c081ac0b1" }
+ever-app-capability = { version = "=0.1.0", git = "https://github.com/ever-co/primitives", rev = "f05f209e5d8b0af0715a1f4b5d03ff5c081ac0b1" }
+ever-app-spec = { version = "=0.9.0", git = "https://github.com/ever-co/primitives", rev = "f05f209e5d8b0af0715a1f4b5d03ff5c081ac0b1" }
+ever-crypto-envelope = { version = "=0.1.0", git = "https://github.com/ever-co/primitives", rev = "f05f209e5d8b0af0715a1f4b5d03ff5c081ac0b1" }
+
+[profile.release]
+panic = "unwind"
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+
+[profile.dev]
+debug = 1
+
+# Dependencies carry no debug info in dev builds: test binaries (one per crate) shrink several-fold,
+# which keeps a full `cargo test` within a small disk; our own crates keep line tables.
+[profile.dev.package."*"]
+debug = false
+
+# A login to PostgreSQL is 4096 rounds of HMAC-SHA-256 in the client, and every plugin has a pool of
+# its own. Unoptimised that is about a third of a second each, so the end-to-end suite with a role
+# per plugin (`ONE_DB_ROLES=isolated`) spent most of its time in it.
+[profile.dev.package.sqlx-postgres]
+opt-level = 3
+
+[profile.dev.package.hmac]
+opt-level = 3
+
+[profile.dev.package.sha2]
+opt-level = 3
+
+[profile.dev.package.digest]
+opt-level = 3
+
+[profile.dev.package.block-buffer]
+opt-level = 3
+
+[profile.dev.package.hybrid-array]
+opt-level = 3

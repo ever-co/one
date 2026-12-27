@@ -1,0 +1,36 @@
+services:
+  api:
+    image: ghcr.io/example/api:1.4.2
+    environment:
+      - NODE_ENV=production
+      - MONGO_URL=mongodb://mongo:27017/app
+      - PORT=4000
+    ports:
+      - target: 4000
+        published: 4000
+        protocol: tcp
+        mode: host
+    deploy:
+      replicas: 2
+      resources:
+        limits:
+          cpus: "0.50"
+          memory: 512M
+        reservations:
+          memory: 128M
+      restart_policy:
+        condition: on-failure
+        max_attempts: 3
+    depends_on:
+      - mongo
+  mongo:
+    image: mongo:7
+    volumes:
+      - type: volume
+        source: mongo-data
+        target: /data/db
+      - type: tmpfs
+        target: /tmp
+    command: ["--wiredTigerCacheSizeGB", "0.5"]
+volumes:
+  mongo-data:

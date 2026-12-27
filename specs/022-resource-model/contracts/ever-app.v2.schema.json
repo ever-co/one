@@ -1,0 +1,803 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://one-docs.ever.co/schemas/ever-app.v2.schema.json",
+  "title": "Ever One App manifest (ever-app.json), schema version 2",
+  "description": "An app that Ever One hosts. Version 2 is a strict superset of version 1: every version 1 document is a valid version 2 document. Version 2 adds images from any registry, process groups, volumes, jobs, databases of any engine, placement hints, environment values for custom environments and catalog templates. A version 2 document imports as resources of a project (ever-one resources import); the GitOps render takes version 1 documents.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "id", "processes"],
+  "properties": {
+    "$schema": {
+      "description": "Where an editor finds this schema. Ignored by the platform.",
+      "type": "string",
+      "maxLength": 300
+    },
+    "schema_version": {
+      "description": "The manifest format version: 1 or 2.",
+      "enum": [1, 2]
+    },
+    "id": {
+      "description": "The app's stable id: the Kubernetes namespace is <id>-<env>, every object is named after it.",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]*[a-z0-9]$",
+      "minLength": 2,
+      "maxLength": 30
+    },
+    "name": {
+      "description": "The product name, as people read it. One line: no control character and no line or paragraph separator (it is written into the rendered kustomization.yaml's comment, where a line break would start a YAML key).",
+      "type": "string",
+      "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]+$",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "description": {
+      "description": "One or two sentences on what the app does. One line, as `name`.",
+      "type": "string",
+      "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]+$",
+      "minLength": 1,
+      "maxLength": 500
+    },
+    "repo": {
+      "description": "The source repository, owner/name on GitHub.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$",
+      "maxLength": 100
+    },
+    "license": {
+      "description": "The app's licence as an SPDX expression.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9.+-]+( (AND|OR|WITH) [A-Za-z0-9.+-]+)*$",
+      "maxLength": 100
+    },
+    "modes": {
+      "description": "How the app is deployed: global (one deployment per environment that serves every tenant). per_tenant is reserved and refused until its spec lands.",
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "enum": ["global", "per_tenant"]
+      }
+    },
+    "images": {
+      "description": "Image role -> repository (any OCI registry, no tag: a release resolves the environment's tag or a digest), or an object naming the repository with a pull secret (a secret reference) and how it is built. Fleet apps rendered to GitOps keep ghcr.io/ever-co/*.",
+      "type": "object",
+      "minProperties": 1,
+      "maxProperties": 20,
+      "propertyNames": {
+        "$ref": "#/$defs/name"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/image"
+      }
+    },
+    "processes": {
+      "description": "What runs: one Deployment (and, when it has ports, one Service) each.",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 10,
+      "items": {
+        "$ref": "#/$defs/process"
+      }
+    },
+    "health": {
+      "description": "The app's health endpoints, used by every process with a probe port unless the process overrides them.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["liveness", "readiness"],
+      "properties": {
+        "liveness": {
+          "$ref": "#/$defs/path"
+        },
+        "readiness": {
+          "$ref": "#/$defs/path"
+        },
+        "startup": {
+          "description": "The startup probe's path; the liveness path when absent.",
+          "$ref": "#/$defs/path"
+        }
+      }
+    },
+    "routes": {
+      "description": "Who reaches which process: one Ingress each, per environment that has a host.",
+      "type": "array",
+      "maxItems": 20,
+      "items": {
+        "$ref": "#/$defs/route"
+      }
+    },
+    "env": {
+      "description": "Non-secret configuration. Per-environment values win over `all`; next to dev, stage and prod a custom environment's name (staging is stage) carries its own values.",
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/envMap"
+      },
+      "properties": {
+        "all": {
+          "$ref": "#/$defs/envMap"
+        },
+        "dev": {
+          "$ref": "#/$defs/envMap"
+        },
+        "stage": {
+          "$ref": "#/$defs/envMap"
+        },
+        "prod": {
+          "$ref": "#/$defs/envMap"
+        }
+      },
+      "propertyNames": {
+        "pattern": "^[a-z][a-z0-9-]{0,30}$"
+      }
+    },
+    "secrets": {
+      "description": "Where the app's secrets live. Every key at the path lands in the app's Secret (External Secrets, ClusterSecretStore openbao); `keys` lists the ones the app expects.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["store", "path", "keys"],
+      "properties": {
+        "store": {
+          "const": "openbao"
+        },
+        "path": {
+          "description": "The OpenBao KV path per environment: github/<owner>/<repo>/env/<branch>/secrets, for the app's repository and the branch the environment is built from.",
+          "$ref": "#/$defs/perEnvSecretPath"
+        },
+        "keys": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 100,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/envName"
+          }
+        },
+        "refresh": {
+          "description": "How often the Secret is refreshed from OpenBao (default 1h).",
+          "type": "string",
+          "pattern": "^[1-9][0-9]*[smh]$",
+          "maxLength": 8
+        }
+      }
+    },
+    "database": {
+      "description": "The app's Postgres database.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["engine", "mode", "name"],
+      "properties": {
+        "engine": {
+          "const": "postgres"
+        },
+        "mode": {
+          "description": "shared-cluster: a database and role on the fleet's CNPG cluster. own-cluster: a CNPG cluster of the app's own (provisioned by hand in v1).",
+          "enum": ["shared-cluster", "own-cluster"]
+        },
+        "cluster": {
+          "description": "The CNPG cluster's name (shared-cluster: default pg).",
+          "$ref": "#/$defs/name"
+        },
+        "name": {
+          "description": "The database name per environment.",
+          "$ref": "#/$defs/perEnvPgName"
+        },
+        "owner": {
+          "description": "The owning role per environment (default: the database name).",
+          "$ref": "#/$defs/perEnvPgName"
+        },
+        "pooler": {
+          "description": "How the processes connect: session (pg-pooler-session, the default: advisory locks work), transaction (pg-pooler-apps) or direct (pg-rw).",
+          "enum": ["session", "transaction", "direct"]
+        },
+        "url_key": {
+          "description": "The secret key that holds the database URL (default DATABASE_URL). It must be in secrets.keys.",
+          "$ref": "#/$defs/envName"
+        }
+      }
+    },
+    "identity": {
+      "description": "The app's Rauthy (OIDC) client.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["provider", "issuer", "client_id", "redirects"],
+      "properties": {
+        "provider": {
+          "const": "rauthy"
+        },
+        "issuer": {
+          "type": "string",
+          "pattern": "^https://[a-z0-9.-]+(/[A-Za-z0-9._~/-]*)?$",
+          "maxLength": 200
+        },
+        "client_id": {
+          "$ref": "#/$defs/perEnvClientId"
+        },
+        "secret_key": {
+          "description": "The secret key that holds the client secret. It must be in secrets.keys.",
+          "$ref": "#/$defs/envName"
+        },
+        "redirects": {
+          "description": "The redirect URIs to register: a route's host (per environment) plus a path.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 10,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["route", "path"],
+            "properties": {
+              "route": {
+                "$ref": "#/$defs/name"
+              },
+              "path": {
+                "$ref": "#/$defs/path"
+              }
+            }
+          }
+        }
+      }
+    },
+    "catalog": {
+      "description": "The app's card in the platform's apps catalogue.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["title", "tagline", "icon", "category"],
+      "properties": {
+        "title": {
+          "description": "One line, as `name`.",
+          "type": "string",
+          "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]+$",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "tagline": {
+          "description": "One line, as `name`.",
+          "type": "string",
+          "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]+$",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "icon": {
+          "description": "A lucide icon name.",
+          "type": "string",
+          "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+          "maxLength": 40
+        },
+        "category": {
+          "type": "string",
+          "pattern": "^[a-z]+(-[a-z]+)*$",
+          "maxLength": 30
+        },
+        "status": {
+          "description": "What the card says: soon (default), beta or live.",
+          "enum": ["soon", "beta", "live"]
+        }
+      }
+    },
+    "volumes": {
+      "description": "Persistent volumes the processes mount (one volume resource each).",
+      "type": "array",
+      "maxItems": 20,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name"],
+        "properties": {
+          "name": {
+            "$ref": "#/$defs/name"
+          },
+          "size_mib": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 16777216
+          }
+        }
+      }
+    },
+    "jobs": {
+      "description": "Scheduled or one-off commands in one of the app's images (one job resource each).",
+      "type": "array",
+      "maxItems": 20,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "image", "command"],
+        "properties": {
+          "name": {
+            "$ref": "#/$defs/name"
+          },
+          "image": {
+            "description": "An image role from `images`.",
+            "$ref": "#/$defs/name"
+          },
+          "command": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 20,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          "schedule": {
+            "type": "string",
+            "pattern": "^[0-9*/,-]+( [0-9*/,-]+){4}$"
+          }
+        }
+      }
+    },
+    "databases": {
+      "description": "Databases of any engine the platform offers (one database resource each). Version 1's single `database` stays valid.",
+      "type": "array",
+      "maxItems": 10,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "engine"],
+        "properties": {
+          "name": {
+            "$ref": "#/$defs/name"
+          },
+          "engine": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,30}$"
+          },
+          "version": {
+            "type": "string",
+            "pattern": "^[0-9A-Za-z.-]{1,32}$"
+          },
+          "size_mib": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 16777216
+          }
+        }
+      }
+    },
+    "placement": {
+      "description": "Where the app's resources should run, as a hint (a compute target, optionally a pool).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["target"],
+      "properties": {
+        "target": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "pool": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        }
+      }
+    },
+    "kind": {
+      "description": "app (the default) or template (a catalog template with inputs).",
+      "enum": ["app", "template"]
+    },
+    "inputs": {
+      "description": "A template's inputs: what the person filling it in provides, or what is generated.",
+      "type": "array",
+      "maxItems": 40,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name"],
+        "properties": {
+          "name": {
+            "$ref": "#/$defs/envName"
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "default": {
+            "type": "string",
+            "maxLength": 4096
+          },
+          "generate": {
+            "enum": ["password", "secret", "uuid"]
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "name": {
+      "description": "A short lowercase name: process, port, route, image role or cluster.",
+      "type": "string",
+      "pattern": "^[a-z]([a-z0-9-]*[a-z0-9])?$",
+      "maxLength": 15
+    },
+    "path": {
+      "description": "An absolute URL path.",
+      "type": "string",
+      "pattern": "^/[A-Za-z0-9._~/-]*$",
+      "maxLength": 200
+    },
+    "routePath": {
+      "description": "An Ingress path prefix: letters, digits, `_`, `-` and `/` only, what ingress-nginx's strict path validation (`strict-validate-path-type`) accepts for a Prefix path.",
+      "type": "string",
+      "pattern": "^/[A-Za-z0-9_/-]*$",
+      "maxLength": 200
+    },
+    "portName": {
+      "description": "A port name, as Kubernetes requires it (IANA_SVC_NAME): at most 15 lowercase letters, digits and single hyphens, starting with a letter and not ending with a hyphen.",
+      "type": "string",
+      "pattern": "^[a-z](-?[a-z0-9])*$",
+      "maxLength": 15
+    },
+    "host": {
+      "description": "A DNS host name.",
+      "type": "string",
+      "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$",
+      "maxLength": 253
+    },
+    "envName": {
+      "description": "An environment variable name.",
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9_]*$",
+      "maxLength": 100
+    },
+    "envMap": {
+      "type": "object",
+      "maxProperties": 200,
+      "propertyNames": {
+        "$ref": "#/$defs/envName"
+      },
+      "additionalProperties": {
+        "type": "string",
+        "maxLength": 4096
+      }
+    },
+    "quantity": {
+      "description": "A Kubernetes CPU or memory quantity (100m, 1, 256Mi, 1Gi).",
+      "type": "string",
+      "pattern": "^[0-9]+(\\.[0-9]+)?(m|Ki|Mi|Gi|Ti|k|M|G|T)?$",
+      "maxLength": 20
+    },
+    "compute": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["cpu", "memory"],
+      "properties": {
+        "cpu": {
+          "$ref": "#/$defs/quantity"
+        },
+        "memory": {
+          "$ref": "#/$defs/quantity"
+        }
+      }
+    },
+    "perEnvReplicas": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["dev", "stage", "prod"],
+      "properties": {
+        "dev": {
+          "$ref": "#/$defs/replicas"
+        },
+        "stage": {
+          "$ref": "#/$defs/replicas"
+        },
+        "prod": {
+          "$ref": "#/$defs/replicas"
+        }
+      }
+    },
+    "replicas": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 20
+    },
+    "perEnvHost": {
+      "description": "A host per environment; an environment left out has no such route.",
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "dev": {
+          "$ref": "#/$defs/host"
+        },
+        "stage": {
+          "$ref": "#/$defs/host"
+        },
+        "prod": {
+          "$ref": "#/$defs/host"
+        }
+      }
+    },
+    "secretPath": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$",
+      "maxLength": 200
+    },
+    "perEnvSecretPath": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["dev", "stage", "prod"],
+      "properties": {
+        "dev": {
+          "$ref": "#/$defs/secretPath"
+        },
+        "stage": {
+          "$ref": "#/$defs/secretPath"
+        },
+        "prod": {
+          "$ref": "#/$defs/secretPath"
+        }
+      }
+    },
+    "pgName": {
+      "type": "string",
+      "pattern": "^[a-z_][a-z0-9_]*$",
+      "maxLength": 63
+    },
+    "perEnvPgName": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["dev", "stage", "prod"],
+      "properties": {
+        "dev": {
+          "$ref": "#/$defs/pgName"
+        },
+        "stage": {
+          "$ref": "#/$defs/pgName"
+        },
+        "prod": {
+          "$ref": "#/$defs/pgName"
+        }
+      }
+    },
+    "clientId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._-]+$",
+      "maxLength": 100
+    },
+    "perEnvClientId": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["dev", "stage", "prod"],
+      "properties": {
+        "dev": {
+          "$ref": "#/$defs/clientId"
+        },
+        "stage": {
+          "$ref": "#/$defs/clientId"
+        },
+        "prod": {
+          "$ref": "#/$defs/clientId"
+        }
+      }
+    },
+    "port": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "port"],
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/portName"
+        },
+        "port": {
+          "type": "integer",
+          "minimum": 1024,
+          "maximum": 65535
+        }
+      }
+    },
+    "process": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "image", "replicas", "resources"],
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/name"
+        },
+        "image": {
+          "description": "An image role from `images`.",
+          "$ref": "#/$defs/name"
+        },
+        "command": {
+          "description": "Overrides the image's ENTRYPOINT (default: the image's).",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 20,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "args": {
+          "description": "The arguments after the entrypoint.",
+          "type": "array",
+          "maxItems": 40,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "ports": {
+          "type": "array",
+          "maxItems": 5,
+          "items": {
+            "$ref": "#/$defs/port"
+          }
+        },
+        "replicas": {
+          "$ref": "#/$defs/perEnvReplicas"
+        },
+        "resources": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["requests", "limits"],
+          "properties": {
+            "requests": {
+              "$ref": "#/$defs/compute"
+            },
+            "limits": {
+              "$ref": "#/$defs/compute"
+            }
+          }
+        },
+        "env": {
+          "description": "Values pinned on this process's container. They win over the ConfigMap and the Secret.",
+          "$ref": "#/$defs/envMap"
+        },
+        "probes": {
+          "description": "The port the HTTP probes use (default: the first port) and paths overriding `health`. A process without ports has no probes.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "port": {
+              "$ref": "#/$defs/portName"
+            },
+            "liveness": {
+              "$ref": "#/$defs/path"
+            },
+            "readiness": {
+              "$ref": "#/$defs/path"
+            },
+            "startup": {
+              "$ref": "#/$defs/path"
+            }
+          }
+        },
+        "termination_grace_seconds": {
+          "description": "How long a stopping pod may drain (default 120).",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 600
+        },
+        "singleton": {
+          "description": "Never two replicas at once, not even during a release: the old replica stops before the new one starts (spec 026 / H05 decision 14).",
+          "type": "boolean"
+        },
+        "metrics": {
+          "description": "The process's own metrics in Prometheus text format, read from each replica every 30 s; names are prefixed `app_` and a replica keeps at most 200 series (spec 037 / H16 decision 16).",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["port"],
+          "properties": {
+            "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+            "path": {
+              "type": "string",
+              "pattern": "^/[!-~]*$",
+              "maxLength": 256,
+              "default": "/metrics"
+            }
+          }
+        },
+        "group": {
+          "description": "The resource this process belongs to (default: the manifest's id). Processes of one group run as one app resource.",
+          "$ref": "#/$defs/name"
+        },
+        "volumes": {
+          "description": "Volumes (top-level `volumes`) mounted into the process.",
+          "type": "array",
+          "maxItems": 10,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["volume", "path"],
+            "properties": {
+              "volume": {
+                "$ref": "#/$defs/name"
+              },
+              "path": {
+                "$ref": "#/$defs/path"
+              },
+              "read_only": {
+                "type": "boolean"
+              }
+            }
+          }
+        }
+      }
+    },
+    "route": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "host", "process", "port", "path"],
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/name"
+        },
+        "host": {
+          "$ref": "#/$defs/perEnvHost"
+        },
+        "process": {
+          "$ref": "#/$defs/name"
+        },
+        "port": {
+          "description": "A port name of the process.",
+          "$ref": "#/$defs/portName"
+        },
+        "path": {
+          "description": "The path prefix this route answers.",
+          "$ref": "#/$defs/routePath"
+        },
+        "sse": {
+          "description": "A streaming path (Server-Sent Events): proxy buffering off, HTTP/1.1, 3600 s timeouts, and the edge's cache bypass and compression off.",
+          "type": "boolean"
+        },
+        "public_paths": {
+          "description": "Path prefixes under this route that bypass an access gate in front of the app, when the operator puts one there (provider webhooks, hosted pages reached by short-lived links). They must carry their own authentication.",
+          "type": "array",
+          "maxItems": 20,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/path"
+          }
+        },
+        "body_limit": {
+          "description": "The largest request body (default 10m; SSE routes have none).",
+          "type": "string",
+          "pattern": "^[1-9][0-9]*[km]$",
+          "maxLength": 6
+        },
+        "planned": {
+          "description": "Declared but not served yet: validated, listed, never rendered.",
+          "type": "boolean"
+        }
+      }
+    },
+    "image": {
+      "type": ["string", "object"],
+      "pattern": "^[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[0-9]{1,5})?(/[a-z0-9]+([._-][a-z0-9]+)*)+$",
+      "maxLength": 200,
+      "additionalProperties": false,
+      "required": ["repository"],
+      "properties": {
+        "repository": {
+          "type": "string",
+          "pattern": "^[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[0-9]{1,5})?(/[a-z0-9]+([._-][a-z0-9]+)*)+$",
+          "maxLength": 200
+        },
+        "pull_secret": {
+          "$ref": "#/$defs/envName"
+        },
+        "build": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["strategy"],
+          "properties": {
+            "strategy": {
+              "enum": ["dockerfile", "detect", "static"]
+            },
+            "context": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._/-]{1,200}$"
+            },
+            "dockerfile": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._/-]{1,200}$"
+            }
+          }
+        }
+      }
+    }
+  }
+}

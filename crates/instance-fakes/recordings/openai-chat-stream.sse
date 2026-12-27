@@ -1,0 +1,14 @@
+data: {"id":"chatcmpl-fake01","object":"chat.completion.chunk","created":1793000000,"model":"__MODEL__","choices":[{"index":0,"delta":{"role":"assistant","content":""},"finish_reason":null}]}
+
+data: {"id":"chatcmpl-fake01","object":"chat.completion.chunk","created":1793000000,"model":"__MODEL__","choices":[{"index":0,"delta":{"content":"Looking at "},"finish_reason":null}]}
+
+data: {"id":"chatcmpl-fake01","object":"chat.completion.chunk","created":1793000000,"model":"__MODEL__","choices":[{"index":0,"delta":{"content":"the repository "},"finish_reason":null}]}
+
+data: {"id":"chatcmpl-fake01","object":"chat.completion.chunk","created":1793000000,"model":"__MODEL__","choices":[{"index":0,"delta":{"content":"now."},"finish_reason":null}]}
+
+data: {"id":"chatcmpl-fake01","object":"chat.completion.chunk","created":1793000000,"model":"__MODEL__","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}
+
+data: {"id":"chatcmpl-fake01","object":"chat.completion.chunk","created":1793000000,"model":"__MODEL__","choices":[],"usage":{"prompt_tokens":1500,"completion_tokens":40,"total_tokens":1540,"prompt_tokens_details":{"cached_tokens":1024}}}
+
+data: [DONE]
+

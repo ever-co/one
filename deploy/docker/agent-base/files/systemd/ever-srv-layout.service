@@ -1,0 +1,18 @@
+# The /srv layout of instance-agent spec §11.4 on the opened volume; seeds /srv/state/home-agent from the
+# image's skeleton on a machine's first boot. Root oneshot.
+[Unit]
+Description=Ever agent runtime: /srv layout
+Requires=srv.mount
+After=srv.mount
+# Only on the data volume: if /srv is not mounted, this unit does not start, so nothing is written
+# to the bare /srv on the root disk, which is not encrypted (srv.mount is nofail).
+RequiresMountsFor=/srv
+Before=ever-srv-binds.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/ever-srv-layout
+
+[Install]
+WantedBy=multi-user.target

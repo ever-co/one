@@ -1,0 +1,41 @@
+[
+  {
+    "method": "GET",
+    "path": "/v2/domains",
+    "query": "page=1&per_page=2",
+    "status": 200,
+    "headers": {
+      "ratelimit-limit": "5000",
+      "ratelimit-remaining": "4990"
+    },
+    "body": {
+      "domains": [
+        {
+          "name": "example.test",
+          "ttl": 1800,
+          "zone_file": "$ORIGIN example.test.\n$TTL 1800\nexample.test. IN SOA ns1.digitalocean.com. hostmaster.example.test. 1 10800 3600 604800 1800\nexample.test. 1800 IN NS ns1.digitalocean.com.\nexample.test. 1800 IN NS ns2.digitalocean.com.\nexample.test. 1800 IN NS ns3.digitalocean.com.\nexample.test. 3600 IN A 203.0.113.60\nwww.example.test. 3600 IN CNAME example.test.\n"
+        }
+      ],
+      "links": {
+        "pages": {}
+      },
+      "meta": {
+        "total": 1
+      }
+    }
+  },
+  {
+    "method": "GET",
+    "path": "/v2/domains/example.test",
+    "query": "",
+    "status": 200,
+    "headers": {},
+    "body": {
+      "domain": {
+        "name": "example.test",
+        "ttl": 1800,
+        "zone_file": "$ORIGIN example.test.\n$TTL 1800\nexample.test. IN SOA ns1.digitalocean.com. hostmaster.example.test. 1 10800 3600 604800 1800\nexample.test. 1800 IN NS ns1.digitalocean.com.\nexample.test. 1800 IN NS ns2.digitalocean.com.\nexample.test. 1800 IN NS ns3.digitalocean.com.\nexample.test. 3600 IN A 203.0.113.60\nwww.example.test. 3600 IN CNAME example.test.\n"
+      }
+    }
+  }
+]

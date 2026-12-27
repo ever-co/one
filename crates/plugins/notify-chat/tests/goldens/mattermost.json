@@ -1,0 +1,163 @@
+{
+  "digest": {
+    "body": {
+      "attachments": [
+        {
+          "color": "#d92d20",
+          "fallback": "5 notifications from Ever One\n[info] Deployment of web started\n[success] web is live\n[warning] CPU above 90 % on web\n[critical] Deployment of web failed\n[success] CPU back to normal on web",
+          "text": "**info** [Deployment of web started](https://app.example.test/projects/shop/deployments/dpl_1)\n**success** [web is live](https://app.example.test/projects/shop/deployments/dpl_1)\n**warning** [CPU above 90 % on web](https://app.example.test/projects/shop/deployments/dpl_1)\n**critical** [Deployment of web failed](https://app.example.test/projects/shop/deployments/dpl_1)\n**success** [CPU back to normal on web](https://app.example.test/projects/shop/deployments/dpl_1)",
+          "title": "5 notifications from Ever One"
+        }
+      ],
+      "text": "5 notifications from Ever One"
+    },
+    "text": "5 notifications from Ever One\n[info] Deployment of web started\n[success] web is live\n[warning] CPU above 90 % on web\n[critical] Deployment of web failed\n[success] CPU back to normal on web"
+  },
+  "notices": [
+    {
+      "body": {
+        "attachments": [
+          {
+            "color": "#2e90fa",
+            "fallback": "Deployment of web started\nThe health check of web failed three times in a row.\nProject: shop\nEnvironment: production\nView in Ever One: https://app.example.test/projects/shop/deployments/dpl_1",
+            "fields": [
+              {
+                "short": true,
+                "title": "Project",
+                "value": "shop"
+              },
+              {
+                "short": true,
+                "title": "Environment",
+                "value": "production"
+              }
+            ],
+            "footer": "Ever One · deployments · 2026-11-23 10:00 UTC",
+            "text": "The health check of web failed three times in a row.",
+            "title": "Deployment of web started",
+            "title_link": "https://app.example.test/projects/shop/deployments/dpl_1",
+            "ts": 1795428000
+          }
+        ],
+        "text": "Deployment of web started"
+      },
+      "text": "Deployment of web started\nThe health check of web failed three times in a row.\nProject: shop\nEnvironment: production\nView in Ever One: https://app.example.test/projects/shop/deployments/dpl_1"
+    },
+    {
+      "body": {
+        "attachments": [
+          {
+            "color": "#12b76a",
+            "fallback": "web is live\nThe health check of web failed three times in a row.\nProject: shop\nEnvironment: production\nView in Ever One: https://app.example.test/projects/shop/deployments/dpl_1",
+            "fields": [
+              {
+                "short": true,
+                "title": "Project",
+                "value": "shop"
+              },
+              {
+                "short": true,
+                "title": "Environment",
+                "value": "production"
+              }
+            ],
+            "footer": "Ever One · deployments · 2026-11-23 10:00 UTC",
+            "text": "The health check of web failed three times in a row.",
+            "title": "web is live",
+            "title_link": "https://app.example.test/projects/shop/deployments/dpl_1",
+            "ts": 1795428000
+          }
+        ],
+        "text": "web is live"
+      },
+      "text": "web is live\nThe health check of web failed three times in a row.\nProject: shop\nEnvironment: production\nView in Ever One: https://app.example.test/projects/shop/deployments/dpl_1"
+    },
+    {
+      "body": {
+        "attachments": [
+          {
+            "color": "#f79009",
+            "fallback": "CPU above 90 % on web\nThe health check of web failed three times in a row.\nProject: shop\nEnvironment: production\nView in Ever One: https://app.example.test/projects/shop/deployments/dpl_1",
+            "fields": [
+              {
+                "short": true,
+                "title": "Project",
+                "value": "shop"
+              },
+              {
+                "short": true,
+                "title": "Environment",
+                "value": "production"
+              }
+            ],
+            "footer": "Ever One · alerts · 2026-11-23 10:00 UTC",
+            "text": "The health check of web failed three times in a row.",
+            "title": "CPU above 90 % on web",
+            "title_link": "https://app.example.test/projects/shop/deployments/dpl_1",
+            "ts": 1795428000
+          }
+        ],
+        "text": "CPU above 90 % on web"
+      },
+      "text": "CPU above 90 % on web\nThe health check of web failed three times in a row.\nProject: shop\nEnvironment: production\nView in Ever One: https://app.example.test/projects/shop/deployments/dpl_1"
+    },
+    {
+      "body": {
+        "attachments": [
+          {
+            "color": "#d92d20",
+            "fallback": "Deployment of web failed\nThe health check of web failed three times in a row.\nProject: shop\nEnvironment: production\nView in Ever One: https://app.example.test/projects/shop/deployments/dpl_1",
+            "fields": [
+              {
+                "short": true,
+                "title": "Project",
+                "value": "shop"
+              },
+              {
+                "short": true,
+                "title": "Environment",
+                "value": "production"
+              }
+            ],
+            "footer": "Ever One · deployments · 2026-11-23 10:00 UTC",
+            "text": "The health check of web failed three times in a row.",
+            "title": "Deployment of web failed",
+            "title_link": "https://app.example.test/projects/shop/deployments/dpl_1",
+            "ts": 1795428000
+          }
+        ],
+        "text": "Deployment of web failed"
+      },
+      "text": "Deployment of web failed\nThe health check of web failed three times in a row.\nProject: shop\nEnvironment: production\nView in Ever One: https://app.example.test/projects/shop/deployments/dpl_1"
+    },
+    {
+      "body": {
+        "attachments": [
+          {
+            "color": "#12b76a",
+            "fallback": "CPU back to normal on web\nThe health check of web failed three times in a row.\nProject: shop\nEnvironment: production\nView in Ever One: https://app.example.test/projects/shop/deployments/dpl_1",
+            "fields": [
+              {
+                "short": true,
+                "title": "Project",
+                "value": "shop"
+              },
+              {
+                "short": true,
+                "title": "Environment",
+                "value": "production"
+              }
+            ],
+            "footer": "Ever One · alerts · 2026-11-23 10:00 UTC",
+            "text": "The health check of web failed three times in a row.",
+            "title": "CPU back to normal on web",
+            "title_link": "https://app.example.test/projects/shop/deployments/dpl_1",
+            "ts": 1795428000
+          }
+        ],
+        "text": "CPU back to normal on web"
+      },
+      "text": "CPU back to normal on web\nThe health check of web failed three times in a row.\nProject: shop\nEnvironment: production\nView in Ever One: https://app.example.test/projects/shop/deployments/dpl_1"
+    }
+  ]
+}

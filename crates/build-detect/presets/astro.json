@@ -1,0 +1,29 @@
+{
+  "id": "astro",
+  "name": "Astro",
+  "kind": "site",
+  "detectors": {
+    "every": [
+      {
+        "path": "package.json",
+        "match_package": "astro"
+      }
+    ]
+  },
+  "supersedes": ["vite", "html"],
+  "confidence": "strong",
+  "commands": {
+    "build": "astro build",
+    "dev": "astro dev"
+  },
+  "output_dir": "dist",
+  "end_state": "static",
+  "static": {
+    "dir": "dist",
+    "not_found": "page",
+    "immutable": ["/_astro/*"]
+  },
+  "env_prefix": "PUBLIC_",
+  "cache_dirs": ["node_modules/.astro"],
+  "min_version": "4.0.0"
+}

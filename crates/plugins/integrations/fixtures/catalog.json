@@ -1,0 +1,412 @@
+{
+  "source": "ever-co/zero packages/plugins/catalog/src",
+  "commit": "94e824c",
+  "catalog": "@ever-zero/catalog",
+  "version": "0.1.6",
+  "plugins": [
+    {
+      "package": "@ever-zero/catalog",
+      "name": "catalog",
+      "aliases": ["catalog"],
+      "group": "Catalog itself",
+      "addable": false,
+      "description": "The two Ever-curated, ranked catalogs: the Skills catalog (a ranked index of SKILL.md skills shipping only name+description — disclosure level 1) and the…",
+      "secrets": []
+    },
+    {
+      "package": "@ever-zero/core",
+      "name": "core",
+      "aliases": ["core"],
+      "group": "Framework packages",
+      "addable": false,
+      "description": "Ever core contracts: the seam interfaces (Agent / Grounding / optional Decode), the structured Output / UI-plan result shape, SourceRef, the Standard-Schema…",
+      "secrets": []
+    },
+    {
+      "package": "@ever-zero/deploy-aws",
+      "name": "aws",
+      "aliases": ["aws", "deploy-aws"],
+      "group": "Deploy targets",
+      "addable": true,
+      "description": "DeployTarget plugin for AWS: S3/CloudFront (Tier-0) + DynamoDB/ElastiCache (Tier-1) + a container pipeline (Lambda-container/ECS) baked via the shared…",
+      "secrets": ["AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY"]
+    },
+    {
+      "package": "@ever-zero/deploy-azure",
+      "name": "azure",
+      "aliases": ["azure", "deploy-azure"],
+      "group": "Deploy targets",
+      "addable": true,
+      "description": "DeployTarget plugin for Azure: Blob/Front Door (Tier-0) + Azure Cache (Tier-1) + a container pipeline (Functions container/Container Apps) baked via the…",
+      "secrets": ["AZURE_CREDENTIALS"]
+    },
+    {
+      "package": "@ever-zero/deploy-cloudflare",
+      "name": "cloudflare",
+      "aliases": ["cloudflare", "deploy-cloudflare"],
+      "group": "Deploy targets",
+      "addable": true,
+      "description": "DeployTarget plugin for Cloudflare Workers: Static Assets (Tier-0) + Workers KV (Tier-1 + semantic cache), via the Nitro v3 cloudflare preset",
+      "secrets": ["CF_API_TOKEN", "CF_ZONE_ANALYTICS_TOKEN"]
+    },
+    {
+      "package": "@ever-zero/deploy-digitalocean",
+      "name": "digitalocean",
+      "aliases": ["digitalocean", "deploy-digitalocean"],
+      "group": "Deploy targets",
+      "addable": true,
+      "description": "DeployTarget plugin for DigitalOcean: Spaces/CDN (Tier-0) + Managed Redis/disk (Tier-1) + a container pipeline (App Platform/Droplet) baked via the shared…",
+      "secrets": ["DIGITALOCEAN_ACCESS_TOKEN"]
+    },
+    {
+      "package": "@ever-zero/deploy-kubernetes",
+      "name": "k8s",
+      "aliases": ["k8s", "kubernetes", "deploy-kubernetes"],
+      "group": "Deploy targets",
+      "addable": true,
+      "description": "BYO-Kubernetes DeployTarget plugin: a container pipeline as a Deployment behind an Ingress/CDN + in-cluster PVC-backed Redis (Tier-1/cache), baked via the…",
+      "secrets": ["KUBECONFIG"]
+    },
+    {
+      "package": "@ever-zero/deploy-node",
+      "name": "node",
+      "aliases": ["node", "deploy-node"],
+      "group": "Deploy targets",
+      "addable": true,
+      "description": "DeployTarget plugin for a standalone Node server via Nitro (node-server preset)",
+      "secrets": []
+    },
+    {
+      "package": "@ever-zero/deploy-vercel",
+      "name": "vercel",
+      "aliases": ["vercel", "deploy-vercel"],
+      "group": "Deploy targets",
+      "addable": true,
+      "description": "DeployTarget plugin for Vercel: Build Output API + Fluid Compute + ISR/data-cache, via the Nitro vercel preset",
+      "secrets": ["VERCEL_TOKEN"]
+    },
+    {
+      "package": "@ever-zero/git-generic",
+      "name": "git",
+      "aliases": ["git", "git-generic"],
+      "group": "Git providers",
+      "addable": true,
+      "description": "GitProvider plugin for ANY git remote — the universal floor",
+      "secrets": []
+    },
+    {
+      "package": "@ever-zero/git-github",
+      "name": "github",
+      "aliases": ["github", "git-github"],
+      "group": "Git providers",
+      "addable": true,
+      "description": "GitProvider plugin for GitHub: isomorphic-git (universal data plane) + Octokit (capability-flagged control plane)",
+      "secrets": ["GITHUB_TOKEN", "GITHUB_WEBHOOK_SECRET"]
+    },
+    {
+      "package": "@ever-zero/git-gitlab",
+      "name": "gitlab",
+      "aliases": ["gitlab", "git-gitlab"],
+      "group": "Git providers",
+      "addable": true,
+      "description": "GitProvider plugin for GitLab: isomorphic-git (universal data plane) + Gitbeaker (MR-as-PR control plane)",
+      "secrets": ["GITLAB_TOKEN"]
+    },
+    {
+      "package": "@ever-zero/kernel",
+      "name": "kernel",
+      "aliases": ["kernel"],
+      "group": "Framework packages",
+      "addable": false,
+      "description": "The Ever plugin kernel: loads plugins, runs the typed lifecycle, resolves config, hands out capabilities via a typed registry",
+      "secrets": []
+    },
+    {
+      "package": "@ever-zero/kit-html",
+      "name": "html",
+      "aliases": ["html", "kit-html"],
+      "group": "Render kits",
+      "addable": true,
+      "description": "The default Ever render kit: a json-render-style IR + Zod catalog (defineCatalog + catalog.prompt() guardrail + streamable JSON IR), the inert-HTML renderer…",
+      "secrets": []
+    },
+    {
+      "package": "@ever-zero/llms-txt",
+      "name": "llms",
+      "aliases": ["llms", "llms-txt"],
+      "group": "Output / site plugins",
+      "addable": true,
+      "description": "Ever protocol plugin: the static /llms.txt + /llms-full.txt discovery index — 'Markdown for agents that read, MCP for agents that act'",
+      "secrets": []
+    },
+    {
+      "package": "@ever-zero/plugin",
+      "name": "plugin",
+      "aliases": ["plugin"],
+      "group": "Framework packages",
+      "addable": false,
+      "description": "Base interfaces and helpers every Ever plugin builds on (the EverPlugin contract, providers/contributions, phantom-typed capability tokens, definePlugin)",
+      "secrets": []
+    },
+    {
+      "package": "@ever-zero/plugin-opengap",
+      "name": "opengap",
+      "aliases": ["opengap", "plugin-opengap"],
+      "group": "Compatibility plugin",
+      "addable": true,
+      "description": "OPT-IN compatibility plugin: recognize + run agents authored to the EXTERNAL OpenGap open standard…",
+      "secrets": []
+    },
+    {
+      "package": "@ever-zero/plugin-sandbox-agentos",
+      "name": "agentos",
+      "aliases": ["agentos", "sandbox-agentos", "plugin-sandbox-agentos"],
+      "group": "Server sandbox providers",
+      "addable": true,
+      "description": "AgentOS server-sandbox backend for Ever: a SandboxProvider over the AgentOS in-process VM kernel (rivet-dev/agentos, Apache-2.0 — virtual…",
+      "secrets": []
+    },
+    {
+      "package": "@ever-zero/plugin-sandbox-vercel",
+      "name": "sandbox-vercel",
+      "aliases": ["sandbox-vercel", "vercel-sandbox", "plugin-sandbox-vercel"],
+      "group": "Server sandbox providers",
+      "addable": true,
+      "description": "Server-sandbox execution host: wraps `@vercel/sandbox` (an ephemeral Firecracker microVM) behind the @ever-zero/core ServerSandbox seam (token…",
+      "secrets": ["VERCEL_TOKEN", "VERCEL_TEAM_ID", "VERCEL_PROJECT_ID"]
+    },
+    {
+      "package": "@ever-zero/plugin-self-building",
+      "name": "self-building",
+      "aliases": ["self-building", "plugin-self-building"],
+      "group": "Output / site plugins",
+      "addable": true,
+      "description": "The offline demand-driven route-SYNTHESIS pipeline: genesis (seed -> initial route manifest) -> rollup (.ever/demand/ ledger) -> cluster -> grounding-check ->…",
+      "secrets": []
+    },
+    {
+      "package": "@ever-zero/plugin-ui",
+      "name": "ui",
+      "aliases": ["ui", "plugin-ui"],
+      "group": "Output / site plugins",
+      "addable": true,
+      "description": "The 0 ui dashboard — Ever's open-source, Git-backed control surface for teams and projects",
+      "secrets": ["GITHUB_TOKEN"]
+    },
+    {
+      "package": "@ever-zero/proto-graphql",
+      "name": "graphql",
+      "aliases": ["graphql", "proto-graphql"],
+      "group": "Protocol plugins",
+      "addable": true,
+      "description": "GraphQL projection for Ever: lowers the one Standard-Schema data definition to Pothos objectTypes + resolvers and serves them at /graphql via graphql-yoga",
+      "secrets": []
+    },
+    {
+      "package": "@ever-zero/proto-mcp",
+      "name": "mcp",
+      "aliases": ["mcp", "proto-mcp"],
+      "group": "Protocol plugins",
+      "addable": true,
+      "description": "MCP server protocol projection for Ever: exposes the one Standard-Schema data definition as MCP tools/resources/prompts (read-first, day-0)",
+      "secrets": []
+    },
+    {
+      "package": "@ever-zero/proto-mcp-apps",
+      "name": "mcp-apps",
+      "aliases": ["mcp-apps", "proto-mcp-apps"],
+      "group": "Protocol plugins",
+      "addable": true,
+      "description": "Ever protocol plugin: the FOURTH projection of an Ever UI plan — lowers the SAME typed plan to an MCP Apps `ui://` resource (text/html;profile=mcp-app…",
+      "secrets": []
+    },
+    {
+      "package": "@ever-zero/proto-rest",
+      "name": "rest",
+      "aliases": ["rest", "proto-rest"],
+      "group": "Protocol plugins",
+      "addable": true,
+      "description": "Ever protocol plugin: REST + OpenAPI at /api (h3 + zod-openapi-style schema)",
+      "secrets": []
+    },
+    {
+      "package": "@ever-zero/provider-ai-anthropic",
+      "name": "anthropic",
+      "aliases": ["anthropic", "ai-anthropic", "provider-ai-anthropic"],
+      "group": "Render-tier / model-agent providers",
+      "addable": true,
+      "description": "Opt-in direct-SDK AgentProvider plugin for a direct Anthropic billing relationship (gateway-bypass)",
+      "secrets": ["ANTHROPIC_API_KEY"]
+    },
+    {
+      "package": "@ever-zero/provider-ai-local",
+      "name": "local",
+      "aliases": ["local", "ai-local", "provider-ai-local"],
+      "group": "Render-tier / model-agent providers",
+      "addable": true,
+      "description": "OSS-default AgentProvider plugin: local OpenAI-compatible inference (Ollama / llama.cpp / LM Studio)",
+      "secrets": []
+    },
+    {
+      "package": "@ever-zero/provider-ai-openrouter",
+      "name": "openrouter",
+      "aliases": ["openrouter", "ai-openrouter", "provider-ai-openrouter"],
+      "group": "Render-tier / model-agent providers",
+      "addable": true,
+      "description": "Opt-in AgentProvider plugin for the OpenRouter neutral gateway",
+      "secrets": ["OPENROUTER_API_KEY"]
+    },
+    {
+      "package": "@ever-zero/provider-ai-sdk",
+      "name": "ai-sdk",
+      "aliases": ["ai-sdk", "provider-ai-sdk"],
+      "group": "Render-tier / model-agent providers",
+      "addable": true,
+      "description": "Default AgentProvider plugin, backed by the Vercel AI SDK v6 (+ AI Gateway, hosted-first)",
+      "secrets": ["AI_GATEWAY_API_KEY"]
+    },
+    {
+      "package": "@ever-zero/provider-claude-code",
+      "name": "claude",
+      "aliases": ["claude", "claude-code", "provider-claude-code"],
+      "group": "Render-tier / model-agent providers",
+      "addable": true,
+      "description": "AgentProvider plugin that shells a locally-installed Claude Code CLI (`claude`) in non-interactive print mode",
+      "secrets": []
+    },
+    {
+      "package": "@ever-zero/provider-codex",
+      "name": "codex",
+      "aliases": ["codex", "provider-codex"],
+      "group": "Render-tier / model-agent providers",
+      "addable": true,
+      "description": "AgentProvider plugin that shells a locally-installed Codex CLI (`codex exec`) in non-interactive mode",
+      "secrets": []
+    },
+    {
+      "package": "@ever-zero/render-mobile",
+      "name": "mobile",
+      "aliases": ["mobile", "capacitor", "render-mobile"],
+      "group": "Render targets",
+      "addable": true,
+      "description": "OPT-IN mobile output renderer for Ever's `output: mobile`",
+      "secrets": []
+    },
+    {
+      "package": "@ever-zero/render-react",
+      "name": "rsc",
+      "aliases": ["rsc", "react", "render-react"],
+      "group": "Render targets",
+      "addable": true,
+      "description": "OPT-IN React renderer for Ever's `output: app` sub-mode `rsc`",
+      "secrets": []
+    },
+    {
+      "package": "@ever-zero/runtime",
+      "name": "runtime",
+      "aliases": ["runtime"],
+      "group": "Framework packages",
+      "addable": false,
+      "description": "The Ever request lifecycle: route, ground, cache, and render at the cheapest tier; promotion + the two-layer cache",
+      "secrets": []
+    },
+    {
+      "package": "@ever-zero/source-contentful",
+      "name": "contentful",
+      "aliases": ["contentful", "source-contentful"],
+      "group": "Data sources",
+      "addable": true,
+      "description": "Contentful headless-CMS DataSource: import external entries into the data repo as facts (Markdown+front-matter / YAML / JSON, [[links]]) and re-sync a single…",
+      "secrets": ["CONTENTFUL_TOKEN"]
+    },
+    {
+      "package": "@ever-zero/source-keystatic",
+      "name": "keystatic",
+      "aliases": ["keystatic", "source-keystatic"],
+      "group": "Data sources",
+      "addable": true,
+      "description": "Git-native Keystatic DataSource for spec 008: advertises 'query' ONLY (reads repo-native Keystatic collections), no import step — facts already live in the repo",
+      "secrets": []
+    },
+    {
+      "package": "@ever-zero/source-postgres",
+      "name": "postgres",
+      "aliases": ["postgres", "source-postgres"],
+      "group": "Data sources",
+      "addable": true,
+      "description": "Ever DataSource adapter: a SQL data source that runs a live read at render time and returns branded, provenanced rows to grounding — query-only, never committed",
+      "secrets": ["DATABASE_URL"]
+    },
+    {
+      "package": "@ever-zero/source-s3",
+      "name": "s3",
+      "aliases": ["s3", "source-s3"],
+      "group": "Data sources",
+      "addable": true,
+      "description": "Object-store DataSource for the source layer: import bucket objects into the data repo as asset files, and offload assets back to the store — facts only…",
+      "secrets": ["S3_CREDS"]
+    },
+    {
+      "package": "@ever-zero/source-typesense",
+      "name": "typesense",
+      "aliases": ["typesense", "source-typesense"],
+      "group": "Data sources",
+      "addable": true,
+      "description": "Search/vector DataSource for the source layer: a live `query` over a Typesense collection returning grounded, provenance-bearing, Untrusted<> rows — never…",
+      "secrets": ["TYPESENSE_KEY"]
+    },
+    {
+      "package": "@ever-zero/traffic-prerender",
+      "name": "traffic",
+      "aliases": ["traffic", "traffic-prerender"],
+      "group": "Traffic-aware pre-rendering",
+      "addable": true,
+      "description": "Ever traffic-aware pre-rendering — the thin wiring/policy layer OVER the already-shipped @ever-zero/runtime engine: the richer head-bounding policy (coverage → cap…",
+      "secrets": []
+    }
+  ],
+  "skills": [
+    {
+      "name": "query-postgres",
+      "family": "data-source",
+      "rank": "default",
+      "description": "Query a Postgres database safely from a render: build parameterized read-only SQL from a natural-language need, run it through the wired data source, and…",
+      "when": "Default for any Postgres-backed site — taught at migration (§24.1)"
+    },
+    {
+      "name": "understand-schema",
+      "family": "data-source",
+      "rank": "default",
+      "description": "Discover and summarize a relational schema (tables, columns, foreign keys, enums) so the render Agent grounds its queries in the real shape of the data before…",
+      "when": "Default for any Postgres-backed site — taught at migration (§24.1)"
+    },
+    {
+      "name": "posthog-setup",
+      "family": "integration",
+      "rank": "recommended",
+      "description": "The AI setup wizard for PostHog analytics: wire the project key, install the snippet via the projection, and configure the events an Ever site emits — the…",
+      "when": "Recommended — the AI setup wizard the analytics-posthog plugin wraps (§63)"
+    },
+    {
+      "name": "sentry-agent",
+      "family": "integration",
+      "rank": "recommended",
+      "description": "Sentry's official agent skill: connect a Sentry project, surface issues and traces as tool results, and follow the vendor recipe for error monitoring on a…",
+      "when": "Recommended — Sentry's official agent skill (§63)"
+    },
+    {
+      "name": "i18n-content",
+      "family": "SEO",
+      "rank": "optional",
+      "description": "Author and reconcile multi-locale content: detect missing translations, keep locale variants in sync with the canonical content, and shape localized copy for…",
+      "when": "Pick for content-heavy or multi-locale sites"
+    },
+    {
+      "name": "seo-audit",
+      "family": "content",
+      "rank": "optional",
+      "description": "Audit a route for on-page SEO: titles, meta descriptions, headings, canonical URLs, structured data, and internal links — reporting gaps as data the render…",
+      "when": "Pick for content-heavy or multi-locale sites"
+    }
+  ]
+}

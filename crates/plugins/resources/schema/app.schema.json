@@ -1,0 +1,424 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://one-docs.ever.co/schemas/kinds/app.schema.json",
+  "title": "Ever One resource kind app",
+  "description": "Long-running processes from images, with ports, routes, volumes and environment. Images may be tags; a release resolves them to digests. Secret values never appear: secrets names secrets, refs names other resources' outputs.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "image": { "$ref": "#/$defs/image" },
+    "pull_secret": { "$ref": "#/$defs/secretName" },
+    "processes": { "type": "array", "maxItems": 32, "items": { "$ref": "#/$defs/process" } },
+    "routes": { "type": "array", "maxItems": 64, "items": { "$ref": "#/$defs/route" } },
+    "volumes": { "type": "array", "maxItems": 32, "items": { "$ref": "#/$defs/volume" } },
+    "env": { "$ref": "#/$defs/env" },
+    "secrets": { "$ref": "#/$defs/secrets" },
+    "refs": { "$ref": "#/$defs/refs" },
+    "depends_on": {
+      "type": "array",
+      "maxItems": 64,
+      "uniqueItems": true,
+      "items": { "$ref": "#/$defs/name" }
+    },
+    "jobs": {
+      "description": "Commands run from one of the processes, on a schedule or when asked (spec 040 / H19 decisions 2 and 3).",
+      "type": "array",
+      "maxItems": 50,
+      "items": { "$ref": "#/$defs/job" }
+    },
+    "manifest": {
+      "description": "Where the resource came from: an imported App manifest's id, its process group and the parts of the document the resource's own fields do not hold (written by resources import, read by resources export).",
+      "type": "object"
+    }
+  },
+  "$defs": {
+    "name": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,40}$" },
+    "job": {
+      "description": "A command run from a process of this resource: its image, variables, secrets and mounts, in a container of its own (spec 040 / H19 decision 3). Give `command` or `shell`.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name"],
+      "properties": {
+        "name": { "$ref": "#/$defs/name" },
+        "process": { "description": "The process it runs from (default: the first).", "$ref": "#/$defs/name" },
+        "command": { "type": "array", "minItems": 1, "maxItems": 64, "items": { "type": "string", "maxLength": 4096 } },
+        "shell": {
+          "description": "A script for an image without an exec-form entry point, run as `<interpreter> -c <script>`.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["script"],
+          "properties": {
+            "interpreter": { "enum": ["sh", "bash"] },
+            "script": { "type": "string", "minLength": 1, "maxLength": 16384 }
+          }
+        },
+        "args": { "type": "array", "maxItems": 256, "items": { "type": "string", "maxLength": 4096 } },
+        "env": { "description": "Variables set or replaced for the job only.", "$ref": "#/$defs/env" },
+        "mounts": {
+          "description": "The process's volumes the job mounts, by name (default: all of them).",
+          "type": "array",
+          "maxItems": 32,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/name" }
+        },
+        "schedule": {
+          "description": "Five cron fields (minute, hour, day of month, month, day of week) or a macro such as `@daily`; absent: the job runs only when asked.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "timezone": { "description": "The IANA zone the schedule is read in (default UTC).", "type": "string", "minLength": 1, "maxLength": 64 },
+        "concurrency": { "description": "What an occurrence does while a run still goes.", "enum": ["forbid", "allow", "replace"] },
+        "starting_deadline_s": { "description": "How late an occurrence may start before it is missed (300).", "type": "integer", "minimum": 0, "maximum": 86400 },
+        "active_deadline_s": { "description": "How long a run may take (3600).", "type": "integer", "minimum": 1, "maximum": 86400 },
+        "retries": { "description": "Further attempts after a failed one (0).", "type": "integer", "minimum": 0, "maximum": 10 },
+        "backoff": {
+          "description": "The wait before each further attempt: `base_s` × 2ⁿ, at most `max_s` (10 and 600).",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "base_s": { "type": "integer", "minimum": 1, "maximum": 86400 },
+            "max_s": { "type": "integer", "minimum": 1, "maximum": 86400 }
+          }
+        },
+        "cpu_millis": { "description": "Its limit (default: the process's).", "type": "integer", "minimum": 0, "maximum": 1024000 },
+        "memory_mib": { "description": "Its limit (default: the process's).", "type": "integer", "minimum": 0, "maximum": 4194304 },
+        "keep": {
+          "description": "The run history kept: the last `runs` runs or `days` days, whichever keeps more (100 and 30); failed runs 90 days.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "runs": { "type": "integer", "minimum": 1, "maximum": 10000 },
+            "days": { "type": "integer", "minimum": 1, "maximum": 3650 }
+          }
+        },
+        "notify_on_success": { "description": "A succeeded run sends `job.succeeded` too.", "type": "boolean" },
+        "mode": {
+          "description": "`container` (the default): each run in a container of its own. `exec`: inside a ready replica of the process, sharing its files, memory, mounts and limits (no `cpu_millis`, `memory_mib` or `mounts` then); a run with no replica ready fails to start.",
+          "enum": ["container", "exec"]
+        },
+        "max_consecutive_failures": {
+          "description": "After this many failed runs in a row the job is suspended (`job.disabled`); 0 never suspends it.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000
+        }
+      }
+    },
+    "image": {
+      "type": "string",
+      "minLength": 3,
+      "maxLength": 300,
+      "pattern": "^[a-z0-9][a-z0-9.:-]*(/[a-z0-9._-]+)+(:[A-Za-z0-9._-]{1,128}|@sha256:[0-9a-f]{64})?$"
+    },
+    "secretName": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,127}$" },
+    "envName": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,127}$" },
+    "env": {
+      "type": "object",
+      "maxProperties": 256,
+      "propertyNames": { "$ref": "#/$defs/envName" },
+      "additionalProperties": { "type": "string", "maxLength": 4096 }
+    },
+    "secrets": {
+      "type": "object",
+      "maxProperties": 256,
+      "propertyNames": { "$ref": "#/$defs/envName" },
+      "additionalProperties": { "$ref": "#/$defs/secretName" }
+    },
+    "refs": {
+      "type": "object",
+      "maxProperties": 256,
+      "propertyNames": { "$ref": "#/$defs/envName" },
+      "additionalProperties": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9-]{0,40}[.][a-z][a-z0-9_]{0,40}$"
+      }
+    },
+    "port": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "port"],
+      "properties": {
+        "name": { "$ref": "#/$defs/name" },
+        "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+        "protocol": { "enum": ["tcp", "udp"] },
+        "expose": { "enum": ["public", "internal", "none"] }
+      }
+    },
+    "path": { "type": "string", "pattern": "^/[A-Za-z0-9/_.~-]*$", "maxLength": 512 },
+    "process": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name"],
+      "properties": {
+        "name": { "$ref": "#/$defs/name" },
+        "image": { "$ref": "#/$defs/image" },
+        "command": {
+          "type": "array",
+          "maxItems": 64,
+          "items": { "type": "string", "maxLength": 4096 }
+        },
+        "args": {
+          "type": "array",
+          "maxItems": 256,
+          "items": { "type": "string", "maxLength": 4096 }
+        },
+        "ports": { "type": "array", "maxItems": 32, "items": { "$ref": "#/$defs/port" } },
+        "replicas": { "type": "integer", "minimum": 0, "maximum": 1000 },
+        "cpu_millis": { "type": "integer", "minimum": 0, "maximum": 1024000 },
+        "memory_mib": { "type": "integer", "minimum": 0, "maximum": 4194304 },
+        "env": { "$ref": "#/$defs/env" },
+        "secrets": { "$ref": "#/$defs/secrets" },
+        "refs": { "$ref": "#/$defs/refs" },
+        "probes": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "port": { "$ref": "#/$defs/name" },
+            "liveness": { "$ref": "#/$defs/path" },
+            "readiness": { "$ref": "#/$defs/path" },
+            "startup": { "$ref": "#/$defs/path" }
+          }
+        },
+        "mounts": {
+          "type": "array",
+          "maxItems": 32,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["volume", "path"],
+            "properties": {
+              "volume": { "$ref": "#/$defs/name" },
+              "path": { "$ref": "#/$defs/path" },
+              "read_only": { "type": "boolean" },
+              "sub_path": {
+                "description": "A directory inside a named or bind volume to mount instead of its root: relative, without `..` (spec 034 / H13 decision 1).",
+                "type": "string", "minLength": 1, "maxLength": 4096
+              },
+              "uid": { "description": "The owner the mounted directory gets at its first attach (spec 034).", "type": "integer", "minimum": 0, "maximum": 4294967295 },
+              "gid": { "description": "The group the mounted directory gets at its first attach.", "type": "integer", "minimum": 0, "maximum": 4294967295 },
+              "mode": { "description": "The mode the mounted directory gets at its first attach, at most 0o7777 (4095).", "type": "integer", "minimum": 0, "maximum": 4095 }
+            }
+          }
+        },
+        "restart": { "enum": ["always", "on-failure", "never"] },
+        "termination_grace_seconds": { "type": "integer", "minimum": 0, "maximum": 3600 },
+        "singleton": {
+          "description": "Never two replicas at once, not even during a release: the target stops the old replica before the new one starts (spec 026 / H05 decision 14).",
+          "type": "boolean"
+        },
+        "metrics": {
+          "description": "The process's own metrics in Prometheus text format, read from each replica every 30 s; names are prefixed `app_` and a replica keeps at most 200 series (spec 037 / H16 decision 16).",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["port"],
+          "properties": {
+            "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+            "path": { "type": "string", "pattern": "^/[!-~]*$", "maxLength": 256, "default": "/metrics" }
+          }
+        },
+        "depends_on": {
+          "description": "Processes of this resource that must be up first: `started` (one replica runs) or `healthy` (one replica is ready) (spec 026 / H05 decision 17).",
+          "type": "object",
+          "maxProperties": 32,
+          "propertyNames": { "$ref": "#/$defs/name" },
+          "additionalProperties": { "enum": ["started", "healthy"] }
+        },
+        "user": { "type": "string", "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,63}$" },
+        "gpu": {
+          "description": "GPUs passed through (spec 026 / H05): `all` or a count; the target needs the `gpu` capability.",
+          "oneOf": [{ "const": "all" }, { "type": "integer", "minimum": 1 }]
+        },
+        "runtime": {
+          "description": "What the process asks of its container (spec 026 / H05 decision 11a). A privileged container, host devices and capabilities outside the allow-list need a target that allows privilege (a workspace's own server, audited).",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "cap_add": { "type": "array", "items": { "type": "string", "pattern": "^[A-Z_]+$" } },
+            "sysctls": {
+              "type": "object",
+              "propertyNames": { "pattern": "^(net[.]|kernel[.]shm|kernel[.]msg|kernel[.]sem|fs[.]mqueue[.]|kernel[.]domainname)" },
+              "additionalProperties": { "type": "string" }
+            },
+            "devices": {
+              "type": "array",
+              "items": { "type": "string", "pattern": "^/dev/[^:]+(:/dev/[^:]+(:[rwm]+)?)?$" }
+            },
+            "shm_mib": { "type": "integer", "minimum": 1 },
+            "tmpfs": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["path", "size_mib"],
+                "properties": { "path": { "type": "string", "pattern": "^/" }, "size_mib": { "type": "integer", "minimum": 1 } }
+              }
+            },
+            "init": { "type": "boolean" },
+            "stop_signal": { "type": "string", "pattern": "^SIG[A-Z0-9+]+$" },
+            "hostname": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9.-]{0,62}$" },
+            "extra_hosts": {
+              "type": "array",
+              "items": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9.-]*:[0-9A-Fa-f:.]+$" }
+            },
+            "ulimits": {
+              "type": "object",
+              "propertyNames": {
+                "enum": ["core", "cpu", "fsize", "locks", "memlock", "msgqueue", "nice", "nofile", "nproc", "stack"]
+              },
+              "additionalProperties": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["soft", "hard"],
+                "properties": { "soft": { "type": "integer" }, "hard": { "type": "integer" } }
+              }
+            },
+            "read_only_root": { "type": "boolean" },
+            "privileged": { "type": "boolean" }
+          }
+        }
+      }
+    },
+    "route": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "process", "port"],
+      "properties": {
+        "name": { "$ref": "#/$defs/name" },
+        "process": { "$ref": "#/$defs/name" },
+        "port": { "$ref": "#/$defs/name" },
+        "hosts": {
+          "type": "array",
+          "maxItems": 32,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?([.][a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$"
+          }
+        },
+        "path": { "$ref": "#/$defs/path" },
+        "sse": { "type": "boolean" },
+        "body_limit": { "type": "integer", "minimum": 1, "maximum": 10737418240 },
+        "auth": {
+          "oneOf": [
+            { "enum": ["none", "basic", "platform"] },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["basic"],
+              "properties": {
+                "basic": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["users_secret_ref"],
+                  "properties": {
+                    "users_secret_ref": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": ["name"],
+                      "properties": { "name": { "$ref": "#/$defs/secretName" } }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["platform"],
+              "properties": {
+                "platform": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "roles": { "type": "array", "maxItems": 16, "items": { "type": "string", "minLength": 1, "maxLength": 64 } }
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "public_paths": { "type": "array", "maxItems": 64, "items": { "$ref": "#/$defs/path" } },
+        "strip_prefix": { "type": "boolean" },
+        "add_prefix": { "$ref": "#/$defs/path" },
+        "protocol": { "enum": ["http", "h2c", "grpc"] },
+        "access_log": { "enum": ["full", "sampled", "off"] },
+        "websocket": { "type": "boolean" },
+        "timeouts": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "read": { "type": "integer", "minimum": 1, "maximum": 86400 },
+            "write": { "type": "integer", "minimum": 1, "maximum": 86400 },
+            "idle": { "type": "integer", "minimum": 1, "maximum": 86400 }
+          }
+        },
+        "compression": { "type": "boolean" },
+        "headers": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "request_set": { "type": "object", "maxProperties": 32, "additionalProperties": { "type": "string", "maxLength": 4096 } },
+            "response_set": { "type": "object", "maxProperties": 32, "additionalProperties": { "type": "string", "maxLength": 4096 } },
+            "response_remove": { "type": "array", "maxItems": 32, "items": { "type": "string", "maxLength": 128 } }
+          }
+        },
+        "redirects": {
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["from_path", "to"],
+            "properties": {
+              "from_path": { "$ref": "#/$defs/path" },
+              "to": { "type": "string", "minLength": 1, "maxLength": 2048 },
+              "status": { "enum": [301, 302, 307, 308] }
+            }
+          }
+        },
+        "ip_allow": { "type": "array", "maxItems": 64, "items": { "type": "string", "maxLength": 64 } },
+        "rate_limit": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["requests_per_minute"],
+          "properties": {
+            "requests_per_minute": { "type": "integer", "minimum": 1, "maximum": 1000000 },
+            "burst": { "type": "integer", "minimum": 0, "maximum": 1000000 },
+            "key": { "type": "string", "pattern": "^(ip|header:[A-Za-z0-9!#$%&'*+.^_`|~-]{1,128})$" }
+          }
+        },
+        "error_pages": {
+          "description": "The pages (HTML) the edge answers 502, 503 and 504 with instead of its own; a code without one gets the installation's default (spec H06 decision 7a).",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "502": { "type": "string", "minLength": 1, "maxLength": 65536 },
+            "503": { "type": "string", "minLength": 1, "maxLength": 65536 },
+            "504": { "type": "string", "minLength": 1, "maxLength": 65536 }
+          }
+        }
+      }
+    },
+    "volume": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name"],
+      "properties": {
+        "name": { "$ref": "#/$defs/name" },
+        "kind": {
+          "description": "`named` (the default: a `volume` resource or the app's own), `bind` (a host path on a workspace's own server, needing `volumes:bind`) or `tmpfs` (spec 034 / H13 decision 1).",
+          "enum": ["named", "bind", "tmpfs"]
+        },
+        "resource": { "$ref": "#/$defs/name" },
+        "size_mib": { "type": "integer", "minimum": 1, "maximum": 16777216 },
+        "host_path": {
+          "description": "Bind: the absolute host path, outside the places decision 12 denies.",
+          "type": "string", "pattern": "^/", "maxLength": 4096
+        },
+        "read_only": { "description": "Bind: every mount of it is read-only.", "type": "boolean" },
+        "medium": { "description": "Tmpfs: `memory` (the default, counted against the process's memory) or `disk` (scratch removed with the container).", "enum": ["memory", "disk"] }
+      }
+    }
+  }
+}

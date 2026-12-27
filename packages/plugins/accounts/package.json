@@ -1,0 +1,46 @@
+{
+  "name": "@ever-one/plugin-accounts",
+  "version": "0.1.0",
+  "description": "Connected accounts (spec 081 / H60): connect an account at a cloud provider or another platform, see what it holds on the Found page, adopt its servers and import its projects.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./src/index.tsx",
+      "default": "./src/index.tsx"
+    }
+  },
+  "files": [
+    "src",
+    "dist/NOTICE",
+    "dist/CREDITS.md"
+  ],
+  "publishConfig": {
+    "access": "restricted"
+  },
+  "scripts": {
+    "prepack": "node ../../../tools/pack-notices.mjs",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@ever-one/plugin-sdk": "workspace:*",
+    "@ever-one/ui": "workspace:*",
+    "lucide-solid": "^1.96.0"
+  },
+  "peerDependencies": {
+    "solid-js": "^1.9.0"
+  },
+  "devDependencies": {
+    "@solidjs/router": "^1.0.3",
+    "@solidjs/testing-library": "^0.8.10",
+    "@types/node": "^26.6.12",
+    "axe-core": "^4.14.1",
+    "happy-dom": "^21.0.4",
+    "jsdom": "^30.1.3",
+    "solid-js": "^1.9.21",
+    "typescript": "5.9.3",
+    "vite-plugin-solid": "^2.11.17",
+    "vitest": "^4.1.12"
+  }
+}

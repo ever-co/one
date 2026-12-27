@@ -1,0 +1,33 @@
+[package]
+name = "ever-one-plugin-builder-kubernetes"
+description = "Builds on attached Kubernetes clusters (spec 032 / H11 decision 6): the `kubernetes` build executor, one pod per build in `ever-builds` with rootless BuildKit beside the build step, on the clusters a workspace attached and marked for builds."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ever-one-core = { workspace = true }
+ever-one-plugin-api = { workspace = true }
+ever-one-build-api = { workspace = true }
+ever-one-deploy-api = { workspace = true }
+# The attached clusters' clients (the `kubernetes` plugin fills the slot).
+ever-one-k8s-apply = { workspace = true }
+async-trait = { workspace = true }
+reqwest = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+time = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+base64 = { workspace = true }
+ever-one-k8s-apply = { workspace = true, features = ["testing"] }
+ever-one-image-registry-api = { workspace = true }
+tokio = { workspace = true, features = ["rt", "macros"] }

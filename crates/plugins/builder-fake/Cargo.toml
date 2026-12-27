@@ -1,0 +1,35 @@
+[package]
+name = "ever-one-plugin-builder-fake"
+description = "The scripted build executor (spec 032 / H11): builds that log, push and finish in memory, with scripted durations and failures, for tests, demos and the end-to-end suite. Opt-in."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# The switches only tests may use (the server's end-to-end suite turns it on as a dev-dependency):
+# a leaking build (`EVER_FAKE_LEAK`), which prints the credential its job holds, and a start
+# whose answer is lost (`EVER_FAKE_START_LOST`). Off in every build of the server itself, so a
+# build argument alone never makes a demo print a credential a real host leased.
+testing = []
+
+[dependencies]
+ever-one-core = { workspace = true }
+ever-one-plugin-api = { workspace = true }
+ever-one-http-api = { workspace = true }
+ever-one-build-api = { workspace = true }
+ever-one-image-registry-api = { workspace = true }
+async-trait = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+time = { workspace = true }
+tokio = { workspace = true, features = ["time"] }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt", "macros"] }

@@ -1,0 +1,43 @@
+[package]
+name = "ever-one-plugin-inference-gateway"
+description = "The inference gateway (spec 014, spec 017; inference-gateway spec): the Inference control API and the instance data plane: per-instance tokens, budgets and caps, usage at cost per model provider, kill switches."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ever-one-core = { workspace = true }
+ever-one-plugin-api = { workspace = true }
+ever-one-http-api = { workspace = true }
+ever-one-db = { workspace = true }
+ever-one-audit = { workspace = true }
+ever-one-platform-api = { workspace = true, features = ["axum"] }
+ever-one-instance-proto = { workspace = true }
+ever-one-provisioner-api = { workspace = true }
+ever-one-outbound = { workspace = true }
+async-trait = { workspace = true }
+axum = { workspace = true }
+base64 = { workspace = true }
+futures-util = { workspace = true }
+hex = { workspace = true }
+rand = { workspace = true }
+reqwest = { workspace = true, features = ["stream"] }
+ring = { workspace = true }
+sha2 = { workspace = true }
+rust_decimal = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sqlx = { workspace = true, features = ["rust_decimal"] }
+time = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt", "rt-multi-thread", "macros", "net"] }

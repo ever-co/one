@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# The /srv layout of instance-agent spec §11.4 on the opened data volume (owners and modes), and the
+# first-boot seed of /srv/state/home-agent from the image's /home/agent skeleton (rootless Docker's user
+# unit). Root oneshot (ever-srv-layout.service), after srv.mount.
+set -euo pipefail
+[[ "$(findmnt -n -o SOURCE /srv || true)" == /dev/mapper/srv ]] || { echo "/srv is not the data volume" >&2; exit 1; }
+d() { install -d -m "$1" -o "${2%%:*}" -g "${2##*:}" "$3"; }
+d 0755 ever-agent:ever-agent /srv/agent
+d 0755 ever-agent:ever-agent /srv/agent/releases
+d 0755 ever-agent:ever-agent /srv/agent/runtime
+d 0755 root:root /srv/state
+d 0700 ever-agent:ever-agent /srv/state/ia
+d 0700 ever-agent:ever-agent /srv/state/ia-diary
+d 0700 ever-agent:ever-agent /srv/state/ia-transcripts
+d 0700 ever-agent:ever-agent /srv/state/ia-recordings
+d 0750 agent:agent /srv/state/cache
+d 0750 agent:agent /srv/state/tmp
+d 0750 agent:agent /srv/workspace
+d 0750 agent:agent /srv/work
+d 0755 ever-agent:ever-agent /srv/memory
+if [[ ! -e /srv/state/home-agent/.ever-seeded ]]; then
+  d 0700 agent:agent /srv/state/home-agent
+  cp -a /usr/share/ever-agent-base/home-agent-skel/. /srv/state/home-agent/
+  chown -R agent:agent /srv/state/home-agent
+  touch /srv/state/home-agent/.ever-seeded
+fi

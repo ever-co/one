@@ -1,0 +1,179 @@
+{
+  "digest": {
+    "body": {
+      "allowed_mentions": {
+        "parse": []
+      },
+      "embeds": [
+        {
+          "color": 14232864,
+          "description": "**info** [Deployment of web started](https://app.example.test/projects/shop/deployments/dpl_1)\n**success** [web is live](https://app.example.test/projects/shop/deployments/dpl_1)\n**warning** [CPU above 90 % on web](https://app.example.test/projects/shop/deployments/dpl_1)\n**critical** [Deployment of web failed](https://app.example.test/projects/shop/deployments/dpl_1)\n**success** [CPU back to normal on web](https://app.example.test/projects/shop/deployments/dpl_1)",
+          "title": "5 notifications from Ever One"
+        }
+      ]
+    },
+    "text": "5 notifications from Ever One\n[info] Deployment of web started\n[success] web is live\n[warning] CPU above 90 % on web\n[critical] Deployment of web failed\n[success] CPU back to normal on web"
+  },
+  "notices": [
+    {
+      "body": {
+        "allowed_mentions": {
+          "parse": []
+        },
+        "embeds": [
+          {
+            "color": 3051770,
+            "description": "The health check of web failed three times in a row.",
+            "fields": [
+              {
+                "inline": true,
+                "name": "Project",
+                "value": "shop"
+              },
+              {
+                "inline": true,
+                "name": "Environment",
+                "value": "production"
+              }
+            ],
+            "footer": {
+              "text": "Ever One · deployments"
+            },
+            "timestamp": "2026-11-23T10:00:00Z",
+            "title": "Deployment of web started",
+            "url": "https://app.example.test/projects/shop/deployments/dpl_1"
+          }
+        ]
+      },
+      "text": "Deployment of web started\nThe health check of web failed three times in a row.\nProject: shop\nEnvironment: production\nView in Ever One: https://app.example.test/projects/shop/deployments/dpl_1"
+    },
+    {
+      "body": {
+        "allowed_mentions": {
+          "parse": []
+        },
+        "embeds": [
+          {
+            "color": 1226602,
+            "description": "The health check of web failed three times in a row.",
+            "fields": [
+              {
+                "inline": true,
+                "name": "Project",
+                "value": "shop"
+              },
+              {
+                "inline": true,
+                "name": "Environment",
+                "value": "production"
+              }
+            ],
+            "footer": {
+              "text": "Ever One · deployments"
+            },
+            "timestamp": "2026-11-23T10:00:00Z",
+            "title": "web is live",
+            "url": "https://app.example.test/projects/shop/deployments/dpl_1"
+          }
+        ]
+      },
+      "text": "web is live\nThe health check of web failed three times in a row.\nProject: shop\nEnvironment: production\nView in Ever One: https://app.example.test/projects/shop/deployments/dpl_1"
+    },
+    {
+      "body": {
+        "allowed_mentions": {
+          "parse": []
+        },
+        "embeds": [
+          {
+            "color": 16224265,
+            "description": "The health check of web failed three times in a row.",
+            "fields": [
+              {
+                "inline": true,
+                "name": "Project",
+                "value": "shop"
+              },
+              {
+                "inline": true,
+                "name": "Environment",
+                "value": "production"
+              }
+            ],
+            "footer": {
+              "text": "Ever One · alerts"
+            },
+            "timestamp": "2026-11-23T10:00:00Z",
+            "title": "CPU above 90 % on web",
+            "url": "https://app.example.test/projects/shop/deployments/dpl_1"
+          }
+        ]
+      },
+      "text": "CPU above 90 % on web\nThe health check of web failed three times in a row.\nProject: shop\nEnvironment: production\nView in Ever One: https://app.example.test/projects/shop/deployments/dpl_1"
+    },
+    {
+      "body": {
+        "allowed_mentions": {
+          "parse": []
+        },
+        "embeds": [
+          {
+            "color": 14232864,
+            "description": "The health check of web failed three times in a row.",
+            "fields": [
+              {
+                "inline": true,
+                "name": "Project",
+                "value": "shop"
+              },
+              {
+                "inline": true,
+                "name": "Environment",
+                "value": "production"
+              }
+            ],
+            "footer": {
+              "text": "Ever One · deployments"
+            },
+            "timestamp": "2026-11-23T10:00:00Z",
+            "title": "Deployment of web failed",
+            "url": "https://app.example.test/projects/shop/deployments/dpl_1"
+          }
+        ]
+      },
+      "text": "Deployment of web failed\nThe health check of web failed three times in a row.\nProject: shop\nEnvironment: production\nView in Ever One: https://app.example.test/projects/shop/deployments/dpl_1"
+    },
+    {
+      "body": {
+        "allowed_mentions": {
+          "parse": []
+        },
+        "embeds": [
+          {
+            "color": 1226602,
+            "description": "The health check of web failed three times in a row.",
+            "fields": [
+              {
+                "inline": true,
+                "name": "Project",
+                "value": "shop"
+              },
+              {
+                "inline": true,
+                "name": "Environment",
+                "value": "production"
+              }
+            ],
+            "footer": {
+              "text": "Ever One · alerts"
+            },
+            "timestamp": "2026-11-23T10:00:00Z",
+            "title": "CPU back to normal on web",
+            "url": "https://app.example.test/projects/shop/deployments/dpl_1"
+          }
+        ]
+      },
+      "text": "CPU back to normal on web\nThe health check of web failed three times in a row.\nProject: shop\nEnvironment: production\nView in Ever One: https://app.example.test/projects/shop/deployments/dpl_1"
+    }
+  ]
+}

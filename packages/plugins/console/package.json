@@ -1,0 +1,41 @@
+{
+  "name": "@ever-one/plugin-console",
+  "version": "0.1.0",
+  "description": "The hosted console: a live terminal running the 0 TUI in the project repository.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./src/index.tsx",
+      "default": "./src/index.tsx"
+    }
+  },
+  "files": [
+    "src",
+    "dist/NOTICE",
+    "dist/CREDITS.md"
+  ],
+  "publishConfig": {
+    "access": "restricted"
+  },
+  "scripts": {
+    "prepack": "node ../../../tools/pack-notices.mjs",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@ever-one/plugin-sdk": "workspace:*",
+    "@ever-one/ui": "workspace:*",
+    "@xterm/addon-fit": "^0.11.0",
+    "@xterm/addon-search": "^0.16.0",
+    "@xterm/xterm": "^6.0.0",
+    "lucide-solid": "^1.96.0"
+  },
+  "peerDependencies": {
+    "solid-js": "^1.9.0"
+  },
+  "devDependencies": {
+    "solid-js": "^1.9.21",
+    "typescript": "5.9.3"
+  }
+}

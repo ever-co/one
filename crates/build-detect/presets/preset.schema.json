@@ -1,0 +1,210 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://one-docs.ever.co/schemas/framework-preset.json",
+  "title": "Framework preset",
+  "description": "A framework preset (spec 063 / H42 decision 18): how a framework is recognised in a repository (decision 19) and how it is built, served and cached. Built-in presets are the other files of this directory.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "name", "kind", "detectors", "end_state"],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100
+    },
+    "kind": {
+      "enum": ["site", "app"]
+    },
+    "detectors": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "every": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/detector"
+          },
+          "maxItems": 20
+        },
+        "some": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/detector"
+          },
+          "maxItems": 20
+        }
+      }
+    },
+    "supersedes": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/id"
+      },
+      "uniqueItems": true
+    },
+    "confidence": {
+      "enum": ["strong", "weak"]
+    },
+    "commands": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "install": {
+          "type": "string",
+          "minLength": 1
+        },
+        "build": {
+          "type": "string",
+          "minLength": 1
+        },
+        "dev": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "output_dir": {
+      "$ref": "#/$defs/relative_path"
+    },
+    "end_state": {
+      "enum": ["build-output", "server", "static"]
+    },
+    "adapter": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name"],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "inject": {
+          "type": "boolean"
+        }
+      }
+    },
+    "server": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "type": "string",
+          "minLength": 1
+        },
+        "port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "health": {
+          "type": "string",
+          "pattern": "^/"
+        },
+        "base_image": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "static": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "dir": {
+          "$ref": "#/$defs/relative_path"
+        },
+        "not_found": {
+          "enum": ["spa", "page"]
+        },
+        "immutable": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^/"
+          }
+        },
+        "trailing_slash": {
+          "type": "boolean"
+        }
+      }
+    },
+    "lift_assets": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["dir", "url_prefix"],
+        "properties": {
+          "dir": {
+            "$ref": "#/$defs/relative_path"
+          },
+          "url_prefix": {
+            "type": "string",
+            "pattern": "^/"
+          },
+          "immutable": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    "env_prefix": {
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9_]*_$"
+    },
+    "generated_env": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+      }
+    },
+    "cache_dirs": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/relative_path"
+      }
+    },
+    "min_version": {
+      "type": "string",
+      "pattern": "^[0-9]+(\\.[0-9]+){0,2}$"
+    }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"
+    },
+    "relative_path": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._-][A-Za-z0-9._/-]*$",
+      "maxLength": 200
+    },
+    "detector": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path"],
+      "properties": {
+        "path": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._*-][A-Za-z0-9._*/-]*$",
+          "maxLength": 200
+        },
+        "match_package": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 214
+        },
+        "match_content": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        }
+      }
+    }
+  }
+}

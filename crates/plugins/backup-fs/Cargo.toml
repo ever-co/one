@@ -1,0 +1,25 @@
+[package]
+name = "ever-one-plugin-backup-fs"
+description = "The backup destination provider `fs`: backup objects in a directory on One's own disk (spec 036 / H15; the self-host default)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ever-one-plugin-api = { workspace = true }
+ever-one-backup-api = { workspace = true }
+async-trait = { workspace = true }
+bytes = { workspace = true }
+futures-util = { workspace = true }
+tokio = { workspace = true, features = ["fs", "io-util", "rt"] }
+ulid = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt"] }

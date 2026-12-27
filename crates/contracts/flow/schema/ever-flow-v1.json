@@ -1,0 +1,255 @@
+{
+  "$defs": {
+    "duration": {
+      "pattern": "^[0-9]{1,9}[smhd]$",
+      "type": "string"
+    },
+    "edge": {
+      "additionalProperties": false,
+      "properties": {
+        "from": {
+          "type": "string"
+        },
+        "to": {
+          "type": "string"
+        },
+        "when": {
+          "enum": [
+            "success",
+            "failure",
+            "always",
+            "true",
+            "false"
+          ]
+        }
+      },
+      "required": [
+        "from",
+        "to",
+        "when"
+      ],
+      "type": "object"
+    },
+    "input": {
+      "additionalProperties": false,
+      "properties": {
+        "default": {},
+        "description": {
+          "type": "string"
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "type": {
+          "enum": [
+            "string",
+            "number",
+            "boolean",
+            "enum",
+            "resource",
+            "environment",
+            "node",
+            "project"
+          ]
+        },
+        "values": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "type": "object"
+    },
+    "settings": {
+      "additionalProperties": false,
+      "properties": {
+        "concurrency": {
+          "enum": [
+            "queue",
+            "one_at_a_time",
+            "skip_while_running"
+          ]
+        },
+        "hosts": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "timeout": {
+          "$ref": "#/$defs/duration"
+        }
+      },
+      "type": "object"
+    },
+    "step": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "pattern": "^[a-z][a-z0-9_]{0,39}$",
+          "type": "string"
+        },
+        "layout": {
+          "additionalProperties": false,
+          "properties": {
+            "x": {
+              "type": "integer"
+            },
+            "y": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "x",
+            "y"
+          ],
+          "type": "object"
+        },
+        "name": {
+          "type": "string"
+        },
+        "on": {
+          "$ref": "#/$defs/target"
+        },
+        "retry": {
+          "additionalProperties": false,
+          "properties": {
+            "attempts": {
+              "maximum": 5,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "backoff": {
+              "$ref": "#/$defs/duration"
+            }
+          },
+          "required": [
+            "attempts"
+          ],
+          "type": "object"
+        },
+        "timeout": {
+          "$ref": "#/$defs/duration"
+        },
+        "with": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "type": "object"
+    },
+    "target": {
+      "additionalProperties": false,
+      "maxProperties": 1,
+      "minProperties": 1,
+      "properties": {
+        "environment": {
+          "type": "string"
+        },
+        "node": {
+          "type": "string"
+        },
+        "project": {
+          "type": "string"
+        },
+        "resource": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "trigger": {
+      "additionalProperties": false,
+      "properties": {
+        "debounce": {
+          "$ref": "#/$defs/duration"
+        },
+        "filter": {
+          "type": "object"
+        },
+        "hold": {
+          "enum": [
+            "release",
+            "drop"
+          ]
+        },
+        "kind": {
+          "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)*$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "An Ever One workflow: triggers, steps keyed by id, and edges between steps. Unknown fields are refused; integers only; keys are printable ASCII of at most 64 bytes.",
+  "properties": {
+    "description": {
+      "maxLength": 2000,
+      "type": "string"
+    },
+    "edges": {
+      "items": {
+        "$ref": "#/$defs/edge"
+      },
+      "maxItems": 200,
+      "type": "array"
+    },
+    "inputs": {
+      "additionalProperties": {
+        "$ref": "#/$defs/input"
+      },
+      "maxProperties": 30,
+      "propertyNames": {
+        "pattern": "^[a-z][a-z0-9_]{0,39}$"
+      },
+      "type": "object"
+    },
+    "name": {
+      "maxLength": 120,
+      "minLength": 1,
+      "type": "string"
+    },
+    "schema": {
+      "const": "ever-flow/v1"
+    },
+    "settings": {
+      "$ref": "#/$defs/settings"
+    },
+    "steps": {
+      "additionalProperties": {
+        "$ref": "#/$defs/step"
+      },
+      "maxProperties": 50,
+      "minProperties": 1,
+      "propertyNames": {
+        "pattern": "^[a-z][a-z0-9_]{0,39}$"
+      },
+      "type": "object"
+    },
+    "triggers": {
+      "items": {
+        "$ref": "#/$defs/trigger"
+      },
+      "maxItems": 10,
+      "type": "array"
+    }
+  },
+  "required": [
+    "schema",
+    "name",
+    "steps"
+  ],
+  "title": "ever-flow/v1",
+  "type": "object"
+}

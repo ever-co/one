@@ -1,0 +1,68 @@
+{
+  "processes": [
+    {
+      "name": "web",
+      "image": {
+        "registry": "registry.example.com:5000",
+        "repository": "acme/shop",
+        "digest": "sha256:2222222222222222222222222222222222222222222222222222222222222222"
+      },
+      "command": ["node"],
+      "args": ["server.js", "--port", "8080"],
+      "env": [
+        { "name": "MODE", "value": "production" },
+        { "name": "TOKEN", "secret_ref": { "name": "SHOP_TOKEN" } },
+        { "name": "DATABASE_URL", "resource_ref": { "resource": "db", "output": "url" } }
+      ],
+      "ports": [
+        { "name": "http", "port": 8080, "protocol": "tcp", "expose": "public" },
+        { "name": "metrics", "port": 9090, "expose": "internal" },
+        { "name": "dns", "port": 5353, "protocol": "udp", "expose": "none" }
+      ],
+      "probes": {
+        "startup": { "kind": "tcp", "port": "http", "period_seconds": 2, "failure_threshold": 30 },
+        "liveness": { "kind": "exec", "command": ["/bin/check"] },
+        "readiness": { "kind": "http", "port": "http", "path": "/healthz", "timeout_seconds": 2 }
+      },
+      "resources": { "cpu_millis": 500, "memory_mib": 512, "ephemeral_mib": 1024 },
+      "replicas": 3,
+      "restart": "on-failure",
+      "mounts": [{ "volume": "data", "path": "/data", "read_only": true }],
+      "user": "1000:1000",
+      "termination_grace_seconds": 45
+    },
+    {
+      "name": "worker",
+      "image": {
+        "registry": "ghcr.io",
+        "repository": "acme/shop-worker",
+        "digest": "sha256:3333333333333333333333333333333333333333333333333333333333333333"
+      },
+      "command": ["node", "worker.js"],
+      "restart": "never"
+    }
+  ],
+  "routes": [
+    {
+      "name": "web",
+      "hosts": ["shop.example.com", "www.shop.example.com"],
+      "path": "/",
+      "process": "web",
+      "port": "http",
+      "sse": true,
+      "body_limit": 10485760,
+      "auth": "platform"
+    }
+  ],
+  "volumes": [{ "name": "data", "resource": "shop-data", "size_mib": 2048 }],
+  "jobs": [
+    {
+      "name": "nightly",
+      "process": "worker",
+      "command": ["node", "nightly.js"],
+      "schedule": "0 3 * * *"
+    },
+    { "name": "migrate", "process": "web", "command": ["node", "migrate.js"] }
+  ],
+  "depends_on": ["db", "cache"]
+}

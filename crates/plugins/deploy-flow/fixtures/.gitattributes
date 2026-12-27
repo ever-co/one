@@ -1,0 +1,2 @@
+# The hostile fixture keeps its bytes as written (CRLF line ends, bytes that are not UTF-8).
+repos/hostile/** -text

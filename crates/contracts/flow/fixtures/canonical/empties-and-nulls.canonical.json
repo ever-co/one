@@ -1,0 +1,1 @@
+{"edges":[{"from":"one","to":"two","when":"always"}],"name":"Empty parts read as absent","schema":"ever-flow/v1","steps":{"one":{"kind":"http_request","retry":{"attempts":1,"backoff":"30s"},"with":{"empty":{},"headers":{"x-b":"1"},"list":[null,1,{}],"url":"https://hooks.example.org/x"}},"two":{"kind":"wait"}}}

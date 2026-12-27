@@ -1,0 +1,31 @@
+[package]
+name = "ever-one-plugin-contact"
+description = "Contact requests (Enterprise sales): stored leads and a notification email."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ever-one-crypto = { workspace = true }
+ever-one-core = { workspace = true }
+ever-one-plugin-api = { workspace = true }
+ever-one-http-api = { workspace = true }
+ever-one-db = { workspace = true }
+ever-one-audit = { workspace = true }
+ever-one-tenancy = { workspace = true }
+ever-one-mail-api = { workspace = true }
+ever-one-staff-api = { workspace = true }
+async-trait = { workspace = true }
+axum = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sqlx = { workspace = true }
+time = { workspace = true }
+ulid = { workspace = true }

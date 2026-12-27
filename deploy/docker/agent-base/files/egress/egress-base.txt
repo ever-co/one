@@ -1,0 +1,22 @@
+# The base allowlist (provisioning spec §6.3: sets github, registries, time). Exact names, no
+# wildcards. Changes are image changes (PR + rebuild). The agent- and client-specific sets arrive signed
+# from the controller (config.update.egress_allow).
+github.com
+api.github.com
+codeload.github.com
+objects.githubusercontent.com
+raw.githubusercontent.com
+release-assets.githubusercontent.com
+ghcr.io
+pkg-containers.githubusercontent.com
+registry.npmjs.org
+registry.yarnpkg.com
+pypi.org
+files.pythonhosted.org
+crates.io
+index.crates.io
+static.crates.io
+static.rust-lang.org
+mise.jdx.dev
+nodejs.org
+time.cloudflare.com

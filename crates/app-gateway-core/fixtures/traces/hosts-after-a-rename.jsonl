@@ -1,0 +1,14 @@
+{"at":1797667200000,"event":"timer"}
+{"needs":[{"store":{"op":{"policyGet":{"newer_than":0}}}}]}
+{"told":{"policy":null}}
+{"needs":[{"store":{"op":"keysGet"}}]}
+{"told":{"keys":{"keys":[],"revision":0}}}
+{"needs":["makeKey"]}
+{"told":{"key":["x1","y1"]}}
+{"needs":[{"store":{"audit":[{"action":"key.change","at":1797667200000,"request":"req_de845b6355d3f050b7168a1f","target":"SV3fPk1GG3q-hrJzjKGQh4MD-kxRTLCITT4avZkDZLU","who":"gateway"}],"op":{"keysPut":{"keys":[{"id":"SV3fPk1GG3q-hrJzjKGQh4MD-kxRTLCITT4avZkDZLU","sealed":[1],"since":1797667200000,"state":"signing","x":"x1","y":"y1"}],"was":0}}}}]}
+{"told":"done"}
+{"decision":"rest"}
+{"at":1797667200000,"event":{"request":{"fields":[],"host":"notes.example.com","method":"POST","path":"/a/%7eb","peer":{"address":"203.0.113.7"},"query":"c=d"}}}
+{"decision":{"answer":{"body":"","fields":[["Content-Type","text/plain; charset=utf-8"],["Cache-Control","no-store"],["X-Content-Type-Options","nosniff"],["Referrer-Policy","same-origin"],["X-Ever-Request-Id","req_97edf17a5ac782916af828a3"],["Location","https://papers.example.com/a/~b?c=d"]],"status":308}}}
+{"at":1797667200000,"event":{"request":{"fields":[],"host":"old.example.com","method":"GET","path":"/","peer":{"address":"203.0.113.7"},"query":null}}}
+{"decision":{"answer":{"body":"{\"error\":{\"code\":\"app_gone\",\"help\":\"Ask the person who gave you the address.\",\"message\":\"This app was removed.\",\"requestId\":\"req_c9f4490bd5eae1e8df5620a4\"}}","fields":[["Content-Type","application/json"],["Cache-Control","no-store"],["X-Content-Type-Options","nosniff"],["Referrer-Policy","same-origin"],["X-Ever-Request-Id","req_c9f4490bd5eae1e8df5620a4"]],"status":410}}}

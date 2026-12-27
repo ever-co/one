@@ -1,0 +1,53 @@
+# The harness side of a run (instance-agent spec §2.4): `harness-shim` in ever-harness@.service and
+# everything it starts, as uid `agent`. systemd puts the unit under it (AppArmorProfile=), stacked on
+# `unconfined` because of NoNewPrivileges (ever-harness//&unconfined), a part that mediates nothing.
+# Neither this profile nor the runtime's attaches to a path, so the shim, which is the runtime's
+# binary, takes no second profile.
+# Beyond the runtime's rules it may make a user namespace: the harness sandboxes the agent's commands
+# with bwrap. attach_disconnected: bwrap writes its uid map through a /proc it opened before it entered
+# its new mount namespace; AppArmor cannot name that path from there and, without the flag, refuses it
+# even in complain mode. The runtime's profile has neither: the runtime holds the machine's credentials and
+# supervises everything else. Loaded in complain mode, as the runtime's profile, until a release
+# switches both to enforce with the rules the machine test has shown them to need.
+abi <abi/4.0>,
+include <tunables/global>
+
+profile ever-harness flags=(complain, attach_disconnected) {
+  include <abstractions/base>
+  include <abstractions/nameservice>
+  include <abstractions/ssl_certs>
+
+  network inet stream,
+  network inet6 stream,
+  network inet dgram,
+  network inet6 dgram,
+  network unix stream,
+
+  # bwrap: a user namespace of its own, and the id maps it writes for it.
+  userns,
+  owner @{PROC}/@{pid}/{uid_map,gid_map,setgroups} rw,
+
+  # The shim, the harnesses, bwrap and the agent's commands stay under this profile.
+  /opt/ever-instance-agent/** rmix,
+  /usr/local/bin/** rmix,
+  /opt/ever/** rmix,
+  /opt/ever-cc-bridge/** rmix,
+  /usr/bin/** rmix,
+  /usr/lib/** rmix,
+
+  # What the unit lets it write (ReadWritePaths=, PrivateTmp=); memory stays read-only (IA §6.6).
+  /run/ever-instance-agent/runs/** rwk,
+  /run/ever-instance-agent/tmux/** rwk,
+  /srv/workspace/** rwkmix,
+  /srv/work/** rwkmix,
+  /srv/state/cache/** rwk,
+  /srv/state/tmp/** rwk,
+  /srv/memory/** r,
+  owner /home/agent/** rwkmix,
+  owner /tmp/** rwk,
+
+  deny /etc/shadow r,
+  deny /root/** rwx,
+
+  include if exists <local/ever-harness>
+}

@@ -1,0 +1,8 @@
+# Names only root's services resolve (apt, tailscaled); never in the workload's allow sets
+# (provisioning spec §6.3 set `os`, instance-agent spec §11.2 set `tailscale`).
+archive.ubuntu.com
+security.ubuntu.com
+mirror.hetzner.com
+controlplane.tailscale.com
+login.tailscale.com
+log.tailscale.com

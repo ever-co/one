@@ -1,0 +1,44 @@
+{
+  "name": "@ever-one/plugin-sdk",
+  "version": "0.1.0",
+  "description": "Everything an Ever One frontend plugin imports: the contract, the API client, live topics, session.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    }
+  },
+  "files": [
+    "src",
+    "dist/NOTICE",
+    "dist/CREDITS.md"
+  ],
+  "publishConfig": {
+    "access": "restricted"
+  },
+  "scripts": {
+    "prepack": "node ../../../tools/pack-notices.mjs",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@ever-one/api-client": "workspace:*",
+    "@ever-one/plugin-host": "workspace:*",
+    "@ever-one/realtime": "workspace:*",
+    "@ever-one/session": "workspace:*",
+    "@tanstack/solid-query": "^5.108.11",
+    "@solidjs/router": "^1.0.3"
+  },
+  "peerDependencies": {
+    "solid-js": "^1.9.0"
+  },
+  "devDependencies": {
+    "happy-dom": "^21.0.4",
+    "solid-js": "^1.9.21",
+    "typescript": "5.9.3",
+    "vite-plugin-solid": "^2.11.17",
+    "vitest": "^4.1.12"
+  }
+}

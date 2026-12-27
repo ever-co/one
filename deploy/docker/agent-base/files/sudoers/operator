@@ -1,0 +1,1 @@
+operator ALL=(ever-agent) APPARMOR_PROFILE=ever-instance-agent NOPASSWD: /usr/local/bin/ever-instance-agent attach *

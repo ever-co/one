@@ -1,0 +1,31 @@
+[package]
+name = "ever-one-compute-conformance"
+description = "The compute conformance suite (spec 024 / H03): one set of scenarios every workload target adapter passes."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+ever-one-core = { workspace = true }
+ever-one-deploy-api = { workspace = true }
+async-trait = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true }
+ulid = { workspace = true }
+
+[features]
+# The Kubernetes adapter on a real cluster (tests/kubernetes.rs; needs KUBE_SANDBOX_ENV).
+kube-sandbox = []
+
+[dev-dependencies]
+ever-one-plugin-kubernetes = { workspace = true, features = ["testing"] }
+ever-one-plugin-deploy-fake = { workspace = true }
+ever-one-plugin-target-node = { workspace = true, features = ["testing"] }
+tokio = { workspace = true, features = ["test-util"] }

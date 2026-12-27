@@ -1,0 +1,12 @@
+# Enrollment material delivered after boot (the Proxmox guest agent's file-write, a :rejoin delivery):
+# the condition of ever-agent-enroll.service is only checked when something starts it (spec 016
+# decision 5). The directory is 0700 root; systemd watches it as root.
+[Unit]
+Description=Ever agent runtime: enrollment material delivered
+
+[Path]
+PathExists=/etc/ever-instance-agent/enroll/enroll.toml
+Unit=ever-agent-enroll.service
+
+[Install]
+WantedBy=multi-user.target

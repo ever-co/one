@@ -1,0 +1,62 @@
+# The fake engine's catalogue (tests only). Two majors, one past its end of life, and a flavour
+# with an extension, so the catalogue rules of spec 035 decisions 4-5 have something to refuse.
+engine = "fake"
+label = "Fake database (tests)"
+licence = "MIT"
+default_version = "2"
+port = 5999
+defaults = { cpu_millis = 500, memory_mib = 256, storage_gib = 1 }
+
+[[flavours]]
+id = "standard"
+extensions = ["plain"]
+
+[[flavours]]
+id = "vector"
+extensions = ["plain", "vector"]
+
+# Decision 9's matrix: a service-restricted flavour (refused on Ever-managed capacity, offering
+# `standard`) and a network-copyleft one (only from its upstream image).
+[[flavours]]
+id = "sspl"
+licence = "SSPL-1.0"
+alternative = "standard"
+
+[[flavours]]
+id = "agpl"
+licence = "AGPL-3.0-only"
+
+[[images]]
+flavour = "standard"
+major = "1"
+version = "1.4"
+image = "registry.ever.test/fake-db@sha256:1111111111111111111111111111111111111111111111111111111111111111"
+eol = "2025-01-01"
+
+[[images]]
+flavour = "standard"
+major = "2"
+version = "2.1"
+image = "registry.ever.test/fake-db@sha256:2222222222222222222222222222222222222222222222222222222222222222"
+eol = "2099-01-01"
+
+[[images]]
+flavour = "vector"
+major = "2"
+version = "2.1"
+image = "registry.ever.test/fake-db-vector@sha256:3333333333333333333333333333333333333333333333333333333333333333"
+eol = "2099-01-01"
+
+[[images]]
+flavour = "sspl"
+major = "2"
+version = "2.1"
+image = "registry.ever.test/fake-db-sspl@sha256:6666666666666666666666666666666666666666666666666666666666666666"
+eol = "2099-01-01"
+
+[[images]]
+flavour = "agpl"
+major = "2"
+version = "2.1"
+image = "registry.ever.test/fake-db-agpl@sha256:7777777777777777777777777777777777777777777777777777777777777777"
+eol = "2099-01-01"

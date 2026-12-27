@@ -1,0 +1,31 @@
+[package]
+name = "ever-one-plugin-builder-node"
+description = "Builds on servers (spec 032 / H11 decision 6): the `node` build executor, which runs a build on a node's agent over its link (`build.run`, `build.events`, `build.cancel`, `build.prune`) and offers the workspace's nodes that can build to the scheduler."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ever-one-core = { workspace = true }
+ever-one-plugin-api = { workspace = true }
+ever-one-build-api = { workspace = true }
+ever-one-deploy-api = { workspace = true }
+# The `build.job` ask a node sends for its build's job (H04 decision 12).
+ever-one-node-proto = { workspace = true }
+async-trait = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tracing = { workspace = true }
+ulid = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt", "macros"] }
+ever-one-image-registry-api = { workspace = true }
+time = { workspace = true }

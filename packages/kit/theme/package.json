@@ -1,0 +1,36 @@
+{
+  "name": "@ever-one/theme",
+  "version": "0.1.0",
+  "description": "Theme runtime: light by default, dark via prefers-color-scheme or an explicit choice, no flash.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    },
+    "./init.js": "./src/init.js"
+  },
+  "files": [
+    "src",
+    "dist/NOTICE",
+    "dist/CREDITS.md"
+  ],
+  "publishConfig": {
+    "access": "restricted"
+  },
+  "scripts": {
+    "prepack": "node ../../../tools/pack-notices.mjs",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "peerDependencies": {
+    "solid-js": "^1.9.0"
+  },
+  "devDependencies": {
+    "solid-js": "^1.9.21",
+    "typescript": "5.9.3",
+    "vitest": "^4.1.12",
+    "happy-dom": "^21.0.4"
+  }
+}

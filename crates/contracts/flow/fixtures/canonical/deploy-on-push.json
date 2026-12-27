@@ -1,0 +1,35 @@
+{
+  "schema": "ever-flow/v1",
+  "name": "Deploy main safely",
+  "description": "Back up, deploy, check; roll back code and data and tell me if the check fails.",
+  "inputs": {
+    "app": { "type": "resource", "required": true, "description": "The app to deploy." }
+  },
+  "settings": { "concurrency": "queue", "timeout": "2h", "hosts": ["hooks.example.org"] },
+  "triggers": [
+    { "kind": "push", "filter": { "resource": "{{inputs.app}}", "branch": "main" }, "debounce": "30s", "hold": "release" }
+  ],
+  "steps": {
+    "backup": { "kind": "backup", "on": { "resource": "{{inputs.app}}" }, "with": { "scope": "databases" } },
+    "deploy": {
+      "kind": "deploy",
+      "on": { "resource": "{{inputs.app}}" },
+      "with": { "commit": "{{trigger.commit}}" },
+      "timeout": "20m",
+      "retry": { "attempts": 2, "backoff": "30s" }
+    },
+    "check": { "kind": "check", "with": { "http": { "url": "{{steps.deploy.address}}", "expect": "2xx" }, "for": "2m" } },
+    "undo": { "kind": "rollback", "on": { "resource": "{{inputs.app}}" }, "with": { "data": true } },
+    "tell": {
+      "kind": "notify",
+      "with": { "to": "saver", "title": "Rolled back {{trigger.commit_short}}" },
+      "layout": { "x": 480, "y": 360 }
+    }
+  },
+  "edges": [
+    { "from": "undo", "to": "tell", "when": "always" },
+    { "from": "check", "to": "undo", "when": "failure" },
+    { "from": "deploy", "to": "check", "when": "success" },
+    { "from": "backup", "to": "deploy", "when": "success" }
+  ]
+}

@@ -1,0 +1,49 @@
+[
+  {
+    "event": "started",
+    "session": "01a170e0-0000-7000-8000-000000000001"
+  },
+  {
+    "event": "turn_started",
+    "turn": 1
+  },
+  {
+    "event": "tool_call",
+    "name": "mcp__ever__get_task",
+    "summary": ""
+  },
+  {
+    "event": "tool_result",
+    "name": "mcp__ever__get_task",
+    "ok": true
+  },
+  {
+    "event": "tool_call",
+    "name": "mcp__ever__task_done",
+    "summary": ""
+  },
+  {
+    "event": "tool_result",
+    "name": "mcp__ever__task_done",
+    "ok": true
+  },
+  {
+    "event": "assistant_text",
+    "chars": 20
+  },
+  {
+    "event": "usage",
+    "model": "",
+    "input": 2700,
+    "output": 90,
+    "cache_read": 0,
+    "cache_write": 0
+  },
+  {
+    "event": "turn_ended",
+    "turn": 1
+  },
+  {
+    "event": "idle"
+  }
+]

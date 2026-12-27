@@ -1,0 +1,24 @@
+# Opens the LUKS data volume with the `volume` key from the secrets edge (instance-agent spec §2.2,
+# provisioning spec §8.1-§8.2); first boot: luksFormat + mkfs.ext4. Root oneshot; the supervisor never
+# holds the key.
+[Unit]
+Description=Ever agent runtime: unlock /srv
+After=ever-agent-enroll.service tailscaled.service
+ConditionPathExists=/run/ever-instance-agent/tls/cert.pem
+ConditionPathExists=/usr/local/bin/ever-instance-agent
+Before=srv.mount
+# After the policy is loaded: the profile this unit names attaches to no path, so the unit fails
+# to start without it (apparmor/ever-instance-agent).
+After=apparmor.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/bin/ever-instance-agent unlock
+# The runtime's AppArmor profile, by name: it attaches to no path, so without this line the runtime
+# would run unconfined (apparmor/ever-instance-agent).
+AppArmorProfile=ever-instance-agent
+TimeoutStartSec=600
+
+[Install]
+WantedBy=multi-user.target

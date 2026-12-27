@@ -1,0 +1,83 @@
+{
+  "builder": "detect",
+  "builders": [
+    "detect"
+  ],
+  "evidence": [
+    {
+      "decided": "package manager yarn (the lock file is never read)",
+      "file": "yarn.lock",
+      "part": "build"
+    },
+    {
+      "decided": "port 3000: the language's default",
+      "file": "",
+      "part": "port"
+    },
+    {
+      "decided": "database postgres: dependency pg",
+      "file": "package.json",
+      "part": "database"
+    },
+    {
+      "decided": "express: depends on `express`",
+      "file": "package.json",
+      "part": "kind"
+    }
+  ],
+  "findings": [],
+  "framework": "express",
+  "kind": "app",
+  "monorepo": false,
+  "next_actions": [
+    "ready"
+  ],
+  "plan": {
+    "framework": "express",
+    "install": "yarn install --frozen-lockfile",
+    "language": "node",
+    "package_manager": "yarn",
+    "port": 3000,
+    "start": "yarn start",
+    "versions": {
+      "node": "18.19.0"
+    }
+  },
+  "port": 3000,
+  "preset": {
+    "chosen": "express",
+    "evidence": [
+      {
+        "decided": "express: depends on `express`",
+        "file": "package.json",
+        "part": "kind"
+      }
+    ]
+  },
+  "read": {
+    "bytes": 178,
+    "files": 2,
+    "ms": 0,
+    "truncated": false
+  },
+  "root": "",
+  "roots": [
+    {
+      "framework": "express",
+      "language": "node",
+      "path": "",
+      "runnable": true
+    }
+  ],
+  "roots_truncated": false,
+  "variables": [],
+  "wants": [
+    {
+      "because": [
+        "dependency pg"
+      ],
+      "engine": "postgres",
+      "kind": "database"
+    }
+  ]
+}

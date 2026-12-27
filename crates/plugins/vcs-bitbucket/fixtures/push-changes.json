@@ -1,0 +1,71 @@
+{
+  "actor": { "nickname": "ada", "display_name": "Ada Lovelace", "account_id": "557058:1" },
+  "repository": {
+    "type": "repository",
+    "uuid": "{7d1b7a3e-1f6a-4c55-9c3e-5c3f0c2b1a11}",
+    "name": "shop",
+    "full_name": "acme/shop",
+    "is_private": true,
+    "workspace": { "slug": "acme" }
+  },
+  "push": {
+    "changes": [
+      {
+        "old": {
+          "type": "branch",
+          "name": "main",
+          "target": { "type": "commit", "hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" }
+        },
+        "new": {
+          "type": "branch",
+          "name": "main",
+          "target": {
+            "type": "commit",
+            "hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "message": "fix: the cart [skip ci]\n"
+          }
+        },
+        "created": false,
+        "closed": false,
+        "forced": false,
+        "truncated": false,
+        "commits": [
+          {
+            "hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "message": "fix: the cart [skip ci]\n"
+          }
+        ]
+      },
+      {
+        "old": null,
+        "new": {
+          "type": "tag",
+          "name": "v1.2.0",
+          "target": {
+            "type": "commit",
+            "hash": "cccccccccccccccccccccccccccccccccccccccc",
+            "message": "release 1.2.0\n"
+          }
+        },
+        "created": true,
+        "closed": false,
+        "forced": false,
+        "truncated": false,
+        "commits": []
+      },
+      {
+        "old": {
+          "type": "branch",
+          "name": "old",
+          "target": { "type": "commit", "hash": "dddddddddddddddddddddddddddddddddddddddd" }
+        },
+        "new": null,
+        "created": false,
+        "closed": true,
+        "forced": false,
+        "truncated": false,
+        "commits": []
+      }
+    ]
+  }
+}

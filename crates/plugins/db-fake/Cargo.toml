@@ -1,0 +1,20 @@
+[package]
+name = "ever-one-plugin-db-fake"
+description = "The fake database engine as a plugin: registers the contract's in-memory engine when enabled (spec 035 / H14)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ever-one-database-engine-api = { workspace = true, features = ["testing"] }
+ever-one-plugin-api = { workspace = true }
+ever-one-http-api = { workspace = true }
+async-trait = { workspace = true }
+serde_json = { workspace = true }

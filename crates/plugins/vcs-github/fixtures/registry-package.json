@@ -1,0 +1,35 @@
+{
+  "action": "published",
+  "registry_package": {
+    "id": 555,
+    "name": "api",
+    "package_type": "CONTAINER",
+    "owner": {
+      "login": "acme"
+    },
+    "package_version": {
+      "id": 999,
+      "version": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "container_metadata": {
+        "tag": {
+          "name": "1.4.0",
+          "digest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+        }
+      }
+    }
+  },
+  "repository": {
+    "id": 1296269,
+    "name": "shop",
+    "full_name": "acme/shop",
+    "private": true,
+    "owner": {
+      "login": "acme",
+      "id": 9919
+    },
+    "default_branch": "main"
+  },
+  "installation": {
+    "id": 42
+  }
+}

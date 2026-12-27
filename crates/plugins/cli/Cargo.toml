@@ -1,0 +1,32 @@
+[package]
+name = "ever-one-plugin-cli"
+description = "The 0 CLI against Ever One: RFC 8628 device-grant login and hosted settings (Zero 034)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ever-one-core = { workspace = true }
+ever-one-plugin-api = { workspace = true }
+ever-one-http-api = { workspace = true }
+ever-one-db = { workspace = true }
+ever-one-auth = { workspace = true }
+ever-one-audit = { workspace = true }
+ever-one-tenancy = { workspace = true }
+ever-one-project-registry-api = { workspace = true }
+ever-one-secrets-api = { workspace = true }
+async-trait = { workspace = true }
+axum = { workspace = true }
+rand = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sqlx = { workspace = true }
+time = { workspace = true }
+tracing = { workspace = true }

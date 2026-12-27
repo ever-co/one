@@ -1,0 +1,307 @@
+//! The loop around the core (decision 5): it carries an event to the core and answers what the core needs,
+//! from the store, the vault and the caller, until the core has decided. It reads nothing of a request
+//! itself, and decides nothing.
+
+use std::sync::{Mutex, MutexGuard, PoisonError};
+
+use ever_one_app_gateway_core::{
+    AnswerRules, Answered, Core, Decision, Event, Fields, KeyTable, Millis, Need, Part, Refusals,
+    Reply, Settings, Step, StoreOp, Trouble,
+};
+use ever_one_crypto::es256::{Es256PublicKey, Es256Signer};
+use ring::rand::{SecureRandom as _, SystemRandom};
+use serde_json::{Map, Value};
+
+use crate::link::{ControlKey, LinkError};
+use crate::store::{Store, StoreError};
+use crate::vault::Vault;
+
+/// The core runs a rule again at most 8 times. After this many rounds every need is answered
+/// [`Answered::Away`], which never opens a door.
+const ROUNDS: u8 = 9;
+/// After these the event ends without a decision.
+const MOST_ROUNDS: u8 = 2 * ROUNDS;
+
+/// What only the caller has.
+pub trait Outside: Send {
+    /// The body of the request, at most `limit` bytes; `None` when it is longer.
+    fn body(&mut self, limit: usize) -> impl Future<Output = Option<Vec<u8>>> + Send;
+    /// The parts of an offered document that can be had, by their digests.
+    fn parts(&mut self, digests: &[String]) -> impl Future<Output = Vec<Part>> + Send;
+}
+
+/// Nothing from outside: for the timer, and for a request without a body.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Nothing;
+
+impl Outside for Nothing {
+    fn body(&mut self, _limit: usize) -> impl Future<Output = Option<Vec<u8>>> + Send {
+        std::future::ready(Some(Vec::new()))
+    }
+
+    fn parts(&mut self, _digests: &[String]) -> impl Future<Output = Vec<Part>> + Send {
+        std::future::ready(Vec::new())
+    }
+}
+
+/// Why an event ended without a decision. The program answers it as a store that is away.
+#[derive(Debug, PartialEq, Eq, thiserror::Error)]
+pub enum ShellError {
+    /// No random numbers: no session value, code or id could be made.
+    #[error("this computer gives no random numbers")]
+    Random,
+    /// The core kept asking.
+    #[error("the core asked more than {MOST_ROUNDS} rounds")]
+    Rounds,
+}
+
+/// One copy of the program: its core, and what answers the core.
+pub struct Shell {
+    core: Mutex<Core>,
+    store: Store,
+    vault: Vault,
+    /// The keys as the store had them when a signature last needed one.
+    keys: tokio::sync::Mutex<KeyTable>,
+    random: SystemRandom,
+    /// The last decision about a policy document, as the report names it (S2 section 5, rule 7).
+    last_policy: Mutex<Option<Value>>,
+}
+
+impl std::fmt::Debug for Shell {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        out.debug_struct("Shell").finish_non_exhaustive()
+    }
+}
+
+impl Shell {
+    /// A copy of the program over this store, with these sealing keys.
+    #[must_use]
+    pub fn new(settings: Settings, store: Store, vault: Vault) -> Self {
+        Self {
+            core: Mutex::new(Core::new(settings)),
+            store,
+            vault,
+            keys: tokio::sync::Mutex::new(KeyTable::default()),
+            random: SystemRandom::new(),
+            last_policy: Mutex::new(None),
+        }
+    }
+
+    /// Carries one event to its decision.
+    ///
+    /// # Errors
+    /// [`ShellError`]: no decision could be had. Nothing was opened then.
+    pub async fn event(
+        &self,
+        event: Event,
+        now: Millis,
+        outside: &mut impl Outside,
+    ) -> Result<Decision, ShellError> {
+        let mut random = [0_u8; 64];
+        self.random
+            .fill(&mut random)
+            .map_err(|_| ShellError::Random)?;
+        let (mut flow, mut step) = self.core().start(event, now, random);
+        let mut rounds: u8 = 0;
+        loop {
+            let needs = match step {
+                Step::Done(decision) => {
+                    self.note(&decision);
+                    return Ok(*decision);
+                }
+                Step::Need(needs) => needs,
+            };
+            rounds = rounds.saturating_add(1);
+            if rounds > MOST_ROUNDS {
+                tracing::error!(rounds, "the core asks without end");
+                return Err(ShellError::Rounds);
+            }
+            let mut answers = Vec::with_capacity(needs.len());
+            for need in &needs {
+                let answer = if rounds > ROUNDS {
+                    Answered::Away
+                } else {
+                    self.need(need, outside).await
+                };
+                answers.push(answer);
+            }
+            step = self.core().resume(&mut flow, answers);
+        }
+    }
+
+    /// The fields of the app's answer as the browser gets them (S2 section 2, step 11).
+    #[must_use]
+    pub fn answer(&self, rules: &AnswerRules, fields: &Fields) -> Fields {
+        self.core().answer(rules, fields)
+    }
+
+    /// What the browser gets when the app gave no answer.
+    #[must_use]
+    pub fn trouble(&self, rules: &AnswerRules, what: Trouble) -> Reply {
+        self.core().trouble(rules, what)
+    }
+
+    /// Takes what has ended out of the store. Returns how many rows went.
+    ///
+    /// # Errors
+    /// [`StoreError`]: the store is away.
+    pub async fn sweep(&self, now: Millis) -> Result<u64, StoreError> {
+        self.store.sweep(now).await
+    }
+
+    /// Copies the store to `to` while it serves ([`Store::copy`]).
+    ///
+    /// # Errors
+    /// [`StoreError`]: the copy cannot be made.
+    pub async fn copy(&self, to: &std::path::Path) -> Result<(), StoreError> {
+        self.store.copy(to).await
+    }
+
+    /// Seals again what a sealing key that is no longer the newest sealed. Returns how many values.
+    ///
+    /// # Errors
+    /// [`StoreError`]: the store is away, or the keys were changed meanwhile.
+    pub async fn seal_again(&self) -> Result<u64, StoreError> {
+        self.store.seal_again(&self.vault).await
+    }
+
+    /// The gateway's control key and what signs with it (decision 27, L3): the one in the store, or a new one
+    /// that the store keeps. Of two copies that make one at once, the store keeps the first, and both sign
+    /// with it.
+    ///
+    /// # Errors
+    /// [`LinkError`]: the store is away, or the key cannot be made or opened.
+    pub async fn control(&self, now: Millis) -> Result<(ControlKey, Es256Signer), LinkError> {
+        let key = if let Some(key) = self.store.control_key().await? {
+            key
+        } else {
+            let made = self.vault.make_control_key(now)?;
+            let kept = self.store.keep_control_key(&made).await?;
+            if kept.id == made.id {
+                tracing::info!(key = %kept.id, "a control key was made");
+            }
+            kept
+        };
+        let signer = self.vault.control_signer(&key)?;
+        Ok((key, signer))
+    }
+
+    /// The version of the policy in force; `None` without one.
+    ///
+    /// # Errors
+    /// [`StoreError`]: the store is away.
+    pub async fn policy_version(&self) -> Result<Option<u64>, StoreError> {
+        self.store.policy_version().await
+    }
+
+    /// What was refused since the last policy that was taken.
+    ///
+    /// # Errors
+    /// [`StoreError::Slow`]: the store did not answer.
+    pub async fn refusals(&self) -> Result<Option<Refusals>, StoreError> {
+        match self.store.step(&StoreOp::PolicyRefusals, &[]).await {
+            Answered::Refusals(refusals) => Ok(refusals),
+            _ => Err(StoreError::Slow),
+        }
+    }
+
+    /// The next report, numbered by the store ([`Store::report`]).
+    ///
+    /// # Errors
+    /// [`StoreError`]: the store is away.
+    pub async fn report(
+        &self,
+        at: Millis,
+        make: &(dyn Fn(u64) -> String + Sync),
+    ) -> Result<(u64, String), StoreError> {
+        self.store.report(at, make).await
+    }
+
+    /// The last decision about a policy document: taken, refused, or one in the store that this copy cannot
+    /// read (with both versions). From the link as from the timer.
+    #[must_use]
+    pub fn last_policy(&self) -> Option<Value> {
+        self.last_policy
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    fn note(&self, decision: &Decision) {
+        let about_policy = matches!(
+            decision,
+            Decision::PolicyTaken { .. }
+                | Decision::PolicyRefused { .. }
+                | Decision::PolicyUnreadable { .. }
+        );
+        if about_policy && let Ok(value) = serde_json::to_value(decision) {
+            *self
+                .last_policy
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner) = Some(value);
+        }
+    }
+
+    /// The core is used for a moment only, never across a wait.
+    fn core(&self) -> MutexGuard<'_, Core> {
+        self.core.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    async fn need(&self, need: &Need, outside: &mut impl Outside) -> Answered {
+        match need {
+            Need::Store { op, audit } => self.store.step(op, audit).await,
+            Need::Sign { key, text } => self.sign(key, text.as_bytes()).await,
+            Need::MakeKey => match self.vault.make_key() {
+                Ok((x, y, sealed)) => Answered::Key { x, y, sealed },
+                Err(error) => {
+                    tracing::warn!(%error, "no new key");
+                    Answered::Away
+                }
+            },
+            Need::Verify {
+                key,
+                signature,
+                text,
+            } => Answered::Verified(verifies(key, &signature.0, &text.0)),
+            Need::Parts { digests } => Answered::Parts(outside.parts(digests).await),
+            Need::Body { limit } => Answered::Body(outside.body(*limit).await),
+        }
+    }
+
+    /// Signs with the key of this id. The store is asked again when the id is not known here yet.
+    async fn sign(&self, id: &str, text: &[u8]) -> Answered {
+        let mut keys = self.keys.lock().await;
+        if !keys.keys.iter().any(|key| key.id == id) {
+            match self.store.step(&StoreOp::KeysGet, &[]).await {
+                Answered::Keys(table) => *keys = table,
+                _ => return Answered::Away,
+            }
+        }
+        let Some(key) = keys.keys.iter().find(|key| key.id == id) else {
+            tracing::warn!(
+                key = id,
+                "a signature with a key that the store does not have"
+            );
+            return Answered::Away;
+        };
+        let signer = match self.vault.signer(key) {
+            Ok(signer) => signer,
+            Err(error) => {
+                tracing::warn!(%error, key = id, "the key does not open");
+                return Answered::Away;
+            }
+        };
+        if let Ok(signature) = signer.sign(text) {
+            Answered::Signature(signature.to_vec())
+        } else {
+            tracing::warn!(key = id, "no signature");
+            Answered::Away
+        }
+    }
+}
+
+/// Whether `signature` is one of this public key over `text`. A key that cannot be read signed nothing.
+fn verifies(key: &Map<String, Value>, signature: &[u8], text: &[u8]) -> bool {
+    let key = Es256PublicKey::from_jwk(&Value::Object(key.clone()));
+    key.is_some_and(|key| key.verifies(text, signature))
+}

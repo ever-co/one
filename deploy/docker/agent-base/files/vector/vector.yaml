@@ -1,0 +1,34 @@
+# Log shipping to Ever One's Loki over the tailnet (instance-agent spec §2.5; provisioning spec §4.6 for the
+# audit log). The endpoint and the instance labels come from the enrollment response: the runtime writes
+# them to /etc/default/vector. Customer and provider names never become labels.
+data_dir: /var/lib/vector
+
+sources:
+  journald:
+    type: journald
+    exclude_units: [vector.service]
+  audit:
+    type: file
+    include: [/var/log/audit/audit.log]
+
+transforms:
+  redact:
+    type: remap
+    inputs: [journald, audit]
+    source: |
+      .message = redact(string!(.message), filters: ["us_social_security_number", r'(?i)(etie_|etlp_|ghs_|ghp_|sk-[a-z0-9-]{10,})[A-Za-z0-9_\-]+'])
+
+sinks:
+  loki:
+    type: loki
+    inputs: [redact]
+    endpoint: "${LOKI_ENDPOINT:-http://127.0.0.1:3100}"
+    encoding:
+      codec: json
+    labels:
+      instance_id: "${EVER_INSTANCE_ID:-unenrolled}"
+      tenant: "${EVER_TENANT:-unenrolled}"
+      env: "${EVER_ENV:-unenrolled}"
+      source: "{{ source_type }}"
+    healthcheck:
+      enabled: false

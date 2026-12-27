@@ -1,0 +1,21 @@
+[package]
+name = "ever-one-probe-roles"
+description = "Discovery refiners (spec 080 / H59): who owns which port, what each thing is for (a signature table), databases found through what runs them, and the notes a person should read first."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ever-one-discovery-api = { workspace = true }
+async-trait = { workspace = true }
+serde_json = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt", "macros"] }

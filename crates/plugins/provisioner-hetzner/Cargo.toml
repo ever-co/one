@@ -1,0 +1,33 @@
+[package]
+name = "ever-one-plugin-provisioner-hetzner"
+description = "Hetzner Cloud provisioner backend (provisioning spec §3.5; spec 015): servers, LUKS data volumes, firewalls, placement groups, /pricing."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ever-one-outbound = { workspace = true }
+ever-one-plugin-api = { workspace = true }
+ever-one-provisioner-api = { workspace = true }
+async-trait = { workspace = true }
+base64 = { workspace = true }
+reqwest = { workspace = true }
+ring = { workspace = true }
+rust_decimal = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+time = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+ever-one-provisioner-mocks = { workspace = true }
+reqwest = { workspace = true }
+tokio = { workspace = true, features = ["rt", "macros"] }

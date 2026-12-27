@@ -1,0 +1,73 @@
+{
+  "builder": "detect",
+  "builders": [
+    "detect"
+  ],
+  "evidence": [
+    {
+      "decided": "kind app: a go manifest",
+      "file": "go.mod",
+      "part": "kind"
+    },
+    {
+      "decided": "start: the Procfile's web process",
+      "file": "Procfile",
+      "part": "build"
+    },
+    {
+      "decided": "port 8080: the language's default",
+      "file": "",
+      "part": "port"
+    },
+    {
+      "decided": "database postgres: dependency github.com/jackc/pgx/v5",
+      "file": "go.mod",
+      "part": "database"
+    }
+  ],
+  "findings": [],
+  "framework": null,
+  "kind": "app",
+  "monorepo": false,
+  "next_actions": [
+    "ready"
+  ],
+  "plan": {
+    "build": "go build -o bin/app .",
+    "install": "go mod download",
+    "language": "go",
+    "package_manager": "go",
+    "port": 8080,
+    "start": "./bin/app --listen :8080",
+    "versions": {
+      "go": "1.22"
+    }
+  },
+  "port": 8080,
+  "preset": {},
+  "read": {
+    "bytes": 109,
+    "files": 2,
+    "ms": 0,
+    "truncated": false
+  },
+  "root": "",
+  "roots": [
+    {
+      "language": "go",
+      "path": "",
+      "runnable": true
+    }
+  ],
+  "roots_truncated": false,
+  "variables": [],
+  "wants": [
+    {
+      "because": [
+        "dependency github.com/jackc/pgx/v5"
+      ],
+      "engine": "postgres",
+      "kind": "database"
+    }
+  ]
+}

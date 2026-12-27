@@ -1,0 +1,21 @@
+[package]
+name = "ever-one-schedule-api"
+description = "Schedules: the cron grammar, IANA time zones, the next fire of a schedule and occurrence keys."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+chrono = { workspace = true }
+chrono-tz = { workspace = true }
+time = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }

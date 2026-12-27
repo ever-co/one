@@ -1,0 +1,67 @@
+[
+  {
+    "method": "GET",
+    "path": "/v2/reserved_ips",
+    "query": "page=1&per_page=2",
+    "status": 200,
+    "headers": {
+      "ratelimit-limit": "5000",
+      "ratelimit-remaining": "4990"
+    },
+    "body": {
+      "reserved_ips": [
+        {
+          "ip": "203.0.113.50",
+          "region": {
+            "name": "Frankfurt 1",
+            "slug": "fra1"
+          },
+          "droplet": {
+            "id": 3164441,
+            "name": "web-1"
+          },
+          "locked": false,
+          "project_id": "p-1"
+        },
+        {
+          "ip": "203.0.113.51",
+          "region": {
+            "name": "Frankfurt 1",
+            "slug": "fra1"
+          },
+          "droplet": null,
+          "locked": false,
+          "project_id": "p-1"
+        }
+      ],
+      "links": {
+        "pages": {}
+      },
+      "meta": {
+        "total": 2
+      }
+    }
+  },
+  {
+    "method": "GET",
+    "path": "/v2/reserved_ips/203.0.113.50",
+    "query": "",
+    "status": 200,
+    "headers": {},
+    "body": {
+      "reserved_ip": {
+        "ip": "203.0.113.50",
+        "region": {
+          "name": "Frankfurt 1",
+          "slug": "fra1"
+        },
+        "droplet": {
+          "id": 3164441,
+          "name": "web-1"
+        },
+        "locked": false,
+        "project_id": "p-1"
+      }
+    }
+  }
+]

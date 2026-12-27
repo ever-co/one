@@ -1,0 +1,23 @@
+[package]
+name = "ever-one-s3"
+description = "An S3-compatible object store client without an SDK (SigV4 from ever-one-crypto): multipart and presigned uploads, ranged reads, listing, copies (spec 036 / H15 decision 3)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ever-one-crypto = { workspace = true }
+bytes = { workspace = true }
+reqwest = { workspace = true }
+time = { workspace = true }
+tokio = { workspace = true, features = ["rt"] }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt", "macros"] }

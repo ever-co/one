@@ -1,0 +1,109 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://one-docs.ever.co/schemas/build.schema.json",
+  "title": "Ever One resource build settings",
+  "description": "How a resource that builds from its source is built (spec 032 / H11 decisions 7 and 23). Kinds that build (app, static, stack) take it as their `build` field; every field is optional and has the default the description names.",
+  "$ref": "#/$defs/build",
+  "$defs": {
+    "build": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "strategy": {
+          "description": "How the image is made: dockerfile (default) builds the repository's Dockerfile; detect reads the repository and writes a Dockerfile for it; static builds the site's files and serves them with ever-one static; stack builds every service of a Compose file that has a build context, each as its own image, and pulls the others; buildpacks runs the Cloud Native Buildpacks lifecycle in a builder image, which publishes the image itself.",
+          "enum": ["dockerfile", "detect", "static", "stack", "buildpacks"]
+        },
+        "builder": {
+          "description": "buildpacks: the Cloud Native Buildpacks builder image, pinned by digest (name@sha256:...). Default One's Paketo builder (paketobuildpacks/builder-jammy-base, pinned).",
+          "type": "string",
+          "maxLength": 512,
+          "pattern": "^[a-z0-9]([a-z0-9._-]*[a-z0-9])?(:[0-9]{1,5})?(/[a-z0-9]+([._-][a-z0-9]+)*)+@sha256:[a-f0-9]{64}$"
+        },
+        "compose_file": {
+          "description": "stack: the Compose file, relative to the source's root directory (default the first of compose.yaml, compose.yml, docker-compose.yaml, docker-compose.yml there).",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "pattern": "^[A-Za-z0-9._/-]+$"
+        },
+        "output_dir": {
+          "description": "static: the directory the build leaves its files in, relative to the source's root directory (default the detected one: dist, build, out, public, or the files as they are).",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "pattern": "^[A-Za-z0-9._/-]+$"
+        },
+        "spa": {
+          "description": "static: a path that does not exist answers index.html, for a single-page app (default as the framework is detected; otherwise 404.html).",
+          "type": "boolean"
+        },
+        "ssh": {
+          "description": "SSH agent forwarding into the build: never offered, so only false. A Dockerfile reaches a private Git host through a build secret instead.",
+          "const": false
+        },
+        "install_command": {
+          "description": "detect and static: the install command, in place of the detected one.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000,
+          "pattern": "^[^\u0000-\u001f]+$"
+        },
+        "build_command": {
+          "description": "detect and static: the build command, in place of the detected one.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000,
+          "pattern": "^[^\u0000-\u001f]+$"
+        },
+        "start_command": {
+          "description": "detect: the start command, in place of the detected one.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000,
+          "pattern": "^[^\u0000-\u001f]+$"
+        },
+        "dockerfile_path": {
+          "description": "The Dockerfile, relative to the source's root directory (default Dockerfile).",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "context": {
+          "description": "The build context, relative to the source's root directory (default the root directory itself).",
+          "type": "string",
+          "maxLength": 1024
+        },
+        "target": {
+          "description": "The Dockerfile stage to build (default the last one).",
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"
+        },
+        "build_args": {
+          "description": "Plain build arguments (names and values; secrets come from variables of phase build).",
+          "type": "object",
+          "maxProperties": 100,
+          "propertyNames": { "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,127}$" },
+          "additionalProperties": { "type": "string", "maxLength": 4096 }
+        },
+        "secrets_mode": {
+          "description": "mount (default): build secrets are mounted where the Dockerfile asks for them; rewrite: every RUN gets them as environment variables.",
+          "enum": ["mount", "rewrite"]
+        },
+        "timeout_minutes": {
+          "description": "How long the build may run before it is stopped (default 30, at most 120).",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 120
+        },
+        "platforms": {
+          "description": "The platforms to build (default the architectures of the resource's placement, else linux/amd64).",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 2,
+          "uniqueItems": true,
+          "items": { "enum": ["linux/amd64", "linux/arm64"] }
+        }
+      }
+    }
+  }
+}

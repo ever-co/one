@@ -1,0 +1,17 @@
+[package]
+name = "ever-one-yaml"
+description = "YAML read without recursion, under one set of limits: depth, nodes, bytes, documents and aliases."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+thiserror = { workspace = true }
+yaml-rust2 = { workspace = true }

@@ -1,0 +1,602 @@
+[package]
+name = "ever-one-server"
+description = "The `ever-one` binary — the composition root: serve | worker | migrate | openapi | plugins."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "ever-one"
+path = "src/main.rs"
+
+[features]
+default = [
+  "agent-discovery",
+  "agent-adopted",
+  "plugin-hello",
+  "plugin-auth",
+  "plugin-teams",
+  "plugin-approvals",
+  "plugin-previews",
+  "plugin-volumes",
+  "plugin-databases",
+  "plugin-db-fake",
+  "plugin-db-postgres",
+  "plugin-account",
+  "plugin-mail",
+  "plugin-notifications",
+  "plugin-notify-fake",
+  "plugin-notify-chat",
+  "plugin-notify-push",
+  "plugin-notify-paging",
+  "plugin-storage-fs",
+  "plugin-storage-s3",
+  "plugin-assistant",
+  "plugin-vcs-github",
+  "plugin-projects",
+  "plugin-console",
+  "plugin-runner-local",
+  "plugin-runner-docker",
+  "plugin-runner-k8s",
+  "plugin-runner-triggerdev",
+  "plugin-vcs-fake",
+  "plugin-model-openrouter",
+  "plugin-model-fake",
+  "plugin-mail-smtp",
+  "plugin-mail-resend",
+  "plugin-login-github",
+  "plugin-login-google",
+  "plugin-login-linkedin",
+  "plugin-login-facebook",
+  "plugin-login-ever-id",
+  "plugin-login-oidc",
+  "plugin-oidc-fake",
+  "plugin-secrets",
+  "plugin-secrets-ever",
+  "plugin-secrets-openbao",
+  "plugin-secrets-github",
+  "plugin-secrets-doppler",
+  "plugin-secrets-aws",
+  "plugin-secrets-gcp",
+  "plugin-secrets-azure",
+  "plugin-secrets-infisical",
+  "plugin-domains",
+  "plugin-dns-doh",
+  "plugin-dns-fake",
+  "plugin-backup-fs",
+  "plugin-backup-s3",
+  "plugin-backups",
+  "plugin-backup-fake",
+  "plugin-drain-fake",
+  "plugin-drain-http",
+  "plugin-drain-otlp",
+  "plugin-drain-syslog",
+  "plugin-dns-cloudflare",
+  "plugin-dns-digitalocean",
+  "plugin-dns-hetzner",
+  "plugin-dns-route53",
+  "plugin-logs",
+  "plugin-observe",
+  "plugin-metrics-prom",
+  "plugin-deployments",
+  "plugin-deploy-fake",
+  "plugin-compute",
+  "plugin-tasks",
+  "plugin-hosting-local",
+  "plugin-renderer-zero",
+  "plugin-cli",
+  "plugin-ever-auth",
+  "plugin-integrations",
+  "plugin-surfaces",
+  "plugin-hosting",
+  "plugin-webhooks",
+  "plugin-billing",
+  "plugin-payments-fake",
+  "plugin-payments-stripe",
+  "plugin-cloud-digitalocean",
+  "plugin-webhooks-svix",
+  "plugin-mcp",
+  "plugin-admin",
+  "plugin-search",
+  "plugin-contact",
+  "plugin-flags-db",
+  "plugin-analytics-db",
+  "plugin-collaboration",
+  "plugin-vcs-gitlab",
+  "plugin-sso-oidc",
+  "plugin-provisioner",
+  "plugin-provisioner-k8s",
+  "plugin-provisioner-hetzner",
+  "plugin-provisioner-proxmox",
+  "plugin-agent-runtime",
+  "plugin-inference-gateway",
+  "plugin-apps",
+  "plugin-app-document",
+  "plugin-resources",
+  "plugin-sources",
+  "plugin-kubernetes",
+  "plugin-discovery",
+  "plugin-discovery-fake",
+  "plugin-discovery-node",
+  "plugin-account-fake",
+  "plugin-accounts",
+  "plugin-target-node",
+  "plugin-flows",
+  "plugin-flow-steps-fake",
+  "plugin-flow-steps-core",
+  "plugin-preflight-fake",
+  "plugin-deploy-flow",
+  "plugin-registry",
+  "plugin-builds",
+  "plugin-jobs",
+  "plugin-registry-fake",
+  "plugin-registry-zot",
+  "plugin-registry-oci",
+  "plugin-builder-fake",
+  "plugin-builder-node",
+  "plugin-builder-kubernetes",
+  "plugin-vcs-git",
+  "plugin-vcs-gitea",
+  "plugin-vcs-bitbucket",
+]
+# Every plugin is a cargo feature: removing it removes its code, routes, migrations and topics.
+# The probe families `ever-one connect` scans a node with (spec 080 / H59).
+agent-discovery = ["dep:ever-one-discovery-scan"]
+# `ever-one connect` operates what a person adopted, in place: `adopted.*` (spec 080 / H59).
+agent-adopted = ["dep:ever-one-adopted", "dep:ever-one-discovery-scan"]
+plugin-hello = ["dep:ever-one-plugin-hello"]
+plugin-auth = ["dep:ever-one-plugin-auth"]
+plugin-teams = ["dep:ever-one-plugin-teams"]
+plugin-approvals = ["dep:ever-one-plugin-approvals"]
+plugin-previews = ["dep:ever-one-plugin-previews"]
+plugin-volumes = ["dep:ever-one-plugin-volumes"]
+plugin-databases = ["dep:ever-one-plugin-databases"]
+plugin-db-fake = ["dep:ever-one-plugin-db-fake"]
+plugin-db-postgres = ["dep:ever-one-plugin-db-postgres"]
+plugin-account = ["dep:ever-one-plugin-account"]
+plugin-mail = ["dep:ever-one-plugin-mail"]
+plugin-notifications = ["dep:ever-one-plugin-notifications"]
+plugin-notify-fake = ["dep:ever-one-plugin-notify-fake"]
+plugin-notify-chat = ["dep:ever-one-plugin-notify-chat"]
+plugin-notify-push = ["dep:ever-one-plugin-notify-push"]
+plugin-notify-paging = ["dep:ever-one-plugin-notify-paging"]
+plugin-storage-fs = ["dep:ever-one-plugin-storage-fs"]
+plugin-storage-s3 = ["dep:ever-one-plugin-storage-s3"]
+plugin-assistant = ["dep:ever-one-plugin-assistant"]
+plugin-vcs-github = ["dep:ever-one-plugin-vcs-github"]
+plugin-projects = ["dep:ever-one-plugin-projects"]
+plugin-console = ["dep:ever-one-plugin-console"]
+plugin-runner-local = ["dep:ever-one-plugin-runner-local"]
+plugin-runner-docker = ["dep:ever-one-plugin-runner-docker"]
+plugin-runner-k8s = ["dep:ever-one-plugin-runner-k8s"]
+plugin-runner-triggerdev = ["dep:ever-one-plugin-runner-triggerdev"]
+# Registers only with {"vcs-fake":{"enabled":true}} or ONE_VCS_FAKE=1 — inert otherwise.
+plugin-vcs-fake = ["dep:ever-one-plugin-vcs-fake"]
+plugin-model-openrouter = ["dep:ever-one-plugin-model-openrouter"]
+# Registers only with {"model-fake":{"enabled":true}} or ONE_MODEL_FAKE=1 — inert otherwise.
+plugin-model-fake = ["dep:ever-one-plugin-model-fake"]
+plugin-mail-smtp = ["dep:ever-one-plugin-mail-smtp"]
+plugin-mail-resend = ["dep:ever-one-plugin-mail-resend"]
+plugin-login-github = ["dep:ever-one-plugin-login-github"]
+plugin-login-google = ["dep:ever-one-plugin-login-google"]
+plugin-login-linkedin = ["dep:ever-one-plugin-login-linkedin"]
+plugin-login-facebook = ["dep:ever-one-plugin-login-facebook"]
+plugin-login-ever-id = ["dep:ever-one-plugin-login-ever-id"]
+plugin-login-oidc = ["dep:ever-one-plugin-login-oidc"]
+# The fake OpenID Connect issuer (spec 011 D16) for e2e tests and `just dev`. In the default set
+# as the other fakes are, so `cargo test` builds it; it registers only with
+# {"oidc-fake":{"enabled":true}} or ONE_OIDC_FAKE=1, and refuses to start off a loopback URL.
+plugin-oidc-fake = ["dep:ever-one-plugin-oidc-fake"]
+plugin-secrets = ["dep:ever-one-plugin-secrets"]
+plugin-secrets-ever = ["dep:ever-one-plugin-secrets-ever"]
+plugin-secrets-openbao = ["dep:ever-one-plugin-secrets-openbao"]
+plugin-secrets-github = ["dep:ever-one-plugin-secrets-github"]
+plugin-secrets-doppler = ["dep:ever-one-plugin-secrets-doppler"]
+plugin-secrets-aws = ["dep:ever-one-plugin-secrets-aws"]
+plugin-secrets-gcp = ["dep:ever-one-plugin-secrets-gcp"]
+plugin-secrets-azure = ["dep:ever-one-plugin-secrets-azure"]
+plugin-secrets-infisical = ["dep:ever-one-plugin-secrets-infisical"]
+plugin-domains = ["dep:ever-one-plugin-domains"]
+plugin-dns-doh = ["dep:ever-one-plugin-dns-doh"]
+plugin-dns-fake = ["dep:ever-one-plugin-dns-fake"]
+plugin-backup-fs = ["dep:ever-one-plugin-backup-fs"]
+plugin-backup-s3 = ["dep:ever-one-plugin-backup-s3"]
+plugin-backups = ["dep:ever-one-plugin-backups"]
+plugin-backup-fake = ["dep:ever-one-plugin-backup-fake"]
+plugin-drain-fake = ["dep:ever-one-plugin-drain-fake"]
+plugin-drain-http = ["dep:ever-one-plugin-drain-http"]
+plugin-drain-otlp = ["dep:ever-one-plugin-drain-otlp"]
+plugin-drain-syslog = ["dep:ever-one-plugin-drain-syslog"]
+plugin-dns-cloudflare = ["dep:ever-one-plugin-dns-cloudflare"]
+plugin-dns-digitalocean = ["dep:ever-one-plugin-dns-digitalocean"]
+plugin-dns-hetzner = ["dep:ever-one-plugin-dns-hetzner"]
+plugin-dns-route53 = ["dep:ever-one-plugin-dns-route53"]
+plugin-logs = ["dep:ever-one-plugin-logs"]
+plugin-observe = ["dep:ever-one-plugin-observe"]
+plugin-metrics-prom = ["dep:ever-one-plugin-metrics-prom"]
+plugin-deployments = ["dep:ever-one-plugin-deployments"]
+plugin-deploy-fake = ["dep:ever-one-plugin-deploy-fake"]
+plugin-compute = ["dep:ever-one-plugin-compute"]
+plugin-tasks = ["dep:ever-one-plugin-tasks"]
+plugin-hosting-local = ["dep:ever-one-plugin-hosting-local"]
+plugin-renderer-zero = ["dep:ever-one-plugin-renderer-zero"]
+plugin-cli = ["dep:ever-one-plugin-cli"]
+# The framework's EverAuthAdapter (spec 009). Off: both routes are 404 and jobs get no EVER_AUTH_*.
+plugin-ever-auth = ["dep:ever-one-plugin-ever-auth"]
+plugin-integrations = ["dep:ever-one-plugin-integrations"]
+plugin-surfaces = ["dep:ever-one-plugin-surfaces"]
+plugin-hosting = ["dep:ever-one-plugin-hosting"]
+plugin-webhooks = ["dep:ever-one-plugin-webhooks"]
+plugin-billing = ["dep:ever-one-plugin-billing"]
+plugin-payments-fake = ["dep:ever-one-plugin-payments-fake"]
+plugin-payments-stripe = ["dep:ever-one-plugin-payments-stripe"]
+plugin-cloud-digitalocean = ["dep:ever-one-plugin-cloud-digitalocean"]
+plugin-webhooks-svix = ["dep:ever-one-plugin-webhooks-svix"]
+plugin-mcp = ["dep:ever-one-plugin-mcp"]
+plugin-admin = ["dep:ever-one-plugin-admin"]
+plugin-search = ["dep:ever-one-plugin-search"]
+plugin-contact = ["dep:ever-one-plugin-contact"]
+plugin-flags-db = ["dep:ever-one-plugin-flags-db"]
+plugin-analytics-db = ["dep:ever-one-plugin-analytics-db"]
+plugin-collaboration = ["dep:ever-one-plugin-collaboration"]
+plugin-vcs-gitlab = ["dep:ever-one-plugin-vcs-gitlab"]
+plugin-sso-oidc = ["dep:ever-one-plugin-sso-oidc"]
+# Ever One platform plugins (spec 014). The three backends register only with {"<id>":{"enabled":true}};
+# the provisioner, agent-runtime and inference-gateway serve only on the platform listener.
+plugin-provisioner = ["dep:ever-one-plugin-provisioner"]
+plugin-provisioner-k8s = ["dep:ever-one-plugin-provisioner-k8s"]
+plugin-provisioner-hetzner = ["dep:ever-one-plugin-provisioner-hetzner"]
+plugin-provisioner-proxmox = ["dep:ever-one-plugin-provisioner-proxmox"]
+plugin-agent-runtime = ["dep:ever-one-plugin-agent-runtime"]
+plugin-inference-gateway = ["dep:ever-one-plugin-inference-gateway"]
+# Ever One Apps (spec 021): app manifests, the catalogue (`/v1/apps`) and `ever-one apps`.
+plugin-apps = ["dep:ever-one-plugin-apps"]
+# The App document (spec 089 / H68): each push's document read and kept, the version in force.
+plugin-app-document = ["dep:ever-one-plugin-app-document"]
+# The resource model (spec 022 / H01): environments, resources, releases under `/v1/resources`.
+plugin-resources = ["dep:ever-one-plugin-resources"]
+# Sources (spec 029 / H08): Git connections, bindings and push routing under `/v1/sources`.
+plugin-sources = ["dep:ever-one-plugin-sources"]
+plugin-kubernetes = ["dep:ever-one-plugin-kubernetes"]
+# Discovery and adoption in place (spec 080 / H59): scans, the inventory per place, adoption records
+# under `/v1/discovery`; servers with the agent as a source. The fixture source registers only with
+# {"discovery-fake":{"enabled":true}} or ONE_DISCOVERY_FAKE=1 — inert otherwise.
+plugin-discovery = ["dep:ever-one-plugin-discovery"]
+plugin-discovery-fake = ["dep:ever-one-plugin-discovery-fake"]
+plugin-discovery-node = ["dep:ever-one-plugin-discovery-node"]
+# Connected accounts and importers (spec 081 / H60): the fake provider and importer register only with
+# {"account-fake":{"enabled":true}} or ONE_ACCOUNT_FAKE=1 — inert otherwise.
+plugin-account-fake = ["dep:ever-one-plugin-account-fake"]
+# Connected accounts (spec 081 / H60): connections under `/v1/accounts`, credentials in a secrets
+# backend by reference (setting `credential_backend`, default `ever`), scans as a discovery source.
+plugin-accounts = ["dep:ever-one-plugin-accounts"]
+# Servers with the node agent as workload targets (spec 026 / H05): the `node` adapter.
+plugin-target-node = ["dep:ever-one-plugin-target-node"]
+# Operations workflows (spec 082 / H61): definitions with versions, kinds and templates under
+# `/v1/flows`. The stand-in kinds register only with {"flow-steps-fake":{"enabled":true}} or
+# ONE_FLOW_FAKE=1 — inert otherwise.
+plugin-flows = ["dep:ever-one-plugin-flows"]
+plugin-flow-steps-fake = ["dep:ever-one-plugin-flow-steps-fake"]
+# The step kinds every installation has: check, wait, notify (the inbox) and http_request.
+plugin-flow-steps-core = ["dep:ever-one-plugin-flow-steps-core"]
+# Spec 083 / H62: scripted pre-flight findings and explanations. Registers only with
+# {"preflight-fake":{"enabled":true}} or ONE_PREFLIGHT_FAKE=1 — inert otherwise.
+plugin-preflight-fake = ["dep:ever-one-plugin-preflight-fake"]
+# Spec 083 / H62: detect, plan and create a deploy from a Git repository.
+plugin-deploy-flow = ["dep:ever-one-plugin-deploy-flow"]
+# Builds and registry (spec 032 / H11): a workspace's image registries under `/v1/registry`. The
+# fake registry and the fake builder register only with {"registry-fake":{"enabled":true}} /
+# ONE_REGISTRY_FAKE=1 and {"builder-fake":{"enabled":true}} / ONE_BUILDER_FAKE=1 — inert otherwise.
+plugin-registry = ["dep:ever-one-plugin-registry"]
+# The build program, the scheduler and build history under `/v1/builds`; the deployment pipeline's builder.
+plugin-builds = ["dep:ever-one-plugin-builds"]
+plugin-jobs = ["dep:ever-one-plugin-jobs"]
+plugin-registry-fake = ["dep:ever-one-plugin-registry-fake"]
+# The built-in registry (decision 27): the `builtin` provider, zot reached at its `url`; grants are
+# tokens minted with the `registry` plugin's token key. Inert without the built-in registry's row.
+plugin-registry-zot = ["dep:ever-one-plugin-registry-zot"]
+# Workspaces' own registries (decision 28): the `oci` provider, any OCI distribution registry
+# reached with its own credential over public addresses (`allow_private` for on-premises).
+plugin-registry-oci = ["dep:ever-one-plugin-registry-oci"]
+plugin-builder-fake = ["dep:ever-one-plugin-builder-fake"]
+# Builds on servers through the node agent (spec 032 / H11): offers builders only once
+# ONE_BUILDER_IMAGE names the builder image by digest.
+plugin-builder-node = ["dep:ever-one-plugin-builder-node"]
+# Builds as pods on attached Kubernetes clusters marked for builds (spec 032 / H11): offers builders
+# only once ONE_BUILDER_IMAGE names the builder image by digest.
+plugin-builder-kubernetes = ["dep:ever-one-plugin-builder-kubernetes"]
+# More Git hosts for sources (spec 029 / H08): any Git server over HTTPS; Gitea, Forgejo, Codeberg;
+# Bitbucket Cloud.
+plugin-vcs-git = ["dep:ever-one-plugin-vcs-git"]
+plugin-vcs-gitea = ["dep:ever-one-plugin-vcs-gitea"]
+plugin-vcs-bitbucket = ["dep:ever-one-plugin-vcs-bitbucket"]
+# R144: the credential-gated live tests (`src/live.rs`) against Stripe's test mode, OpenRouter, a
+# GitHub App test installation and a Kubernetes cluster. Test-only: it adds nothing to the binary,
+# and without it `cargo test` neither builds nor runs them. With it, each test still needs
+# ONE_LIVE=1 and its own variables, and skips (naming what is missing) without them.
+live = [
+    "plugin-assistant",
+    "plugin-model-openrouter",
+    "plugin-billing",
+    "plugin-payments-stripe",
+    "plugin-vcs-github",
+    "ever-one-plugin-vcs-github/live-tests",
+    "plugin-projects",
+    "plugin-runner-k8s",
+]
+# NFR-008: export traces over OTLP/HTTP when OTEL_EXPORTER_OTLP_ENDPOINT is set (spec 007).
+# Off by default: the default build has no OpenTelemetry dependency.
+otlp = [
+    "dep:opentelemetry",
+    "dep:opentelemetry_sdk",
+    "dep:opentelemetry-otlp",
+    "dep:tracing-opentelemetry",
+]
+
+[dependencies]
+reqwest = { workspace = true, features = ["stream"] }
+# `build eject`'s folder without the files it writes (a detector `FileTree`); the e2e's own
+# runner (the never-ready reaper test).
+async-trait = { workspace = true }
+ever-one-core = { workspace = true }
+ever-one-plugin-api = { workspace = true }
+# The worker's cron schedules (spec 040 decision 6).
+ever-one-schedule-api = { workspace = true }
+ever-one-http-api = { workspace = true }
+ever-one-db = { workspace = true }
+ever-one-realtime = { workspace = true }
+ulid = { workspace = true }
+ever-one-audit = { workspace = true }
+ever-one-programs = { workspace = true }
+ever-one-plugin-host = { workspace = true }
+ever-one-auth = { workspace = true }
+ever-one-tenancy = { workspace = true }
+ever-one-identity-provider-api = { workspace = true }
+ever-one-mail-api = { workspace = true }
+ever-one-notify-api = { workspace = true }
+ever-one-plugin-hello = { workspace = true, optional = true }
+ever-one-plugin-auth = { workspace = true, optional = true }
+ever-one-plugin-teams = { workspace = true, optional = true }
+ever-one-plugin-approvals = { workspace = true, optional = true }
+ever-one-plugin-previews = { workspace = true, optional = true }
+ever-one-plugin-volumes = { workspace = true, optional = true }
+ever-one-plugin-databases = { workspace = true, optional = true }
+ever-one-plugin-db-fake = { workspace = true, optional = true }
+ever-one-plugin-db-postgres = { workspace = true, optional = true }
+ever-one-plugin-account = { workspace = true, optional = true }
+ever-one-plugin-mail = { workspace = true, optional = true }
+ever-one-plugin-notifications = { workspace = true, optional = true }
+ever-one-plugin-notify-fake = { workspace = true, optional = true }
+ever-one-plugin-notify-chat = { workspace = true, optional = true }
+ever-one-plugin-notify-push = { workspace = true, optional = true }
+ever-one-plugin-notify-paging = { workspace = true, optional = true }
+ever-one-plugin-storage-fs = { workspace = true, optional = true }
+ever-one-plugin-storage-s3 = { workspace = true, optional = true }
+ever-one-storage-api = { workspace = true }
+ever-one-plugin-assistant = { workspace = true, optional = true }
+ever-one-plugin-vcs-github = { workspace = true, optional = true }
+ever-one-plugin-projects = { workspace = true, optional = true }
+ever-one-plugin-console = { workspace = true, optional = true }
+ever-one-plugin-runner-local = { workspace = true, optional = true }
+ever-one-plugin-runner-docker = { workspace = true, optional = true }
+ever-one-plugin-runner-k8s = { workspace = true, optional = true }
+ever-one-plugin-runner-triggerdev = { workspace = true, optional = true }
+ever-one-runner-api = { workspace = true }
+ever-one-project-registry-api = { workspace = true }
+ever-one-runner-agent = { workspace = true }
+ever-one-discovery-scan = { workspace = true, optional = true }
+ever-one-adopted = { workspace = true, optional = true }
+ever-one-plugin-vcs-fake = { workspace = true, optional = true }
+ever-one-plugin-model-openrouter = { workspace = true, optional = true }
+ever-one-plugin-model-fake = { workspace = true, optional = true }
+ever-one-model-gateway-api = { workspace = true }
+ever-one-vcs-api = { workspace = true }
+ever-one-crypto = { workspace = true }
+ever-one-plugin-mail-smtp = { workspace = true, optional = true }
+ever-one-plugin-mail-resend = { workspace = true, optional = true }
+ever-one-plugin-login-github = { workspace = true, optional = true }
+ever-one-plugin-login-google = { workspace = true, optional = true }
+ever-one-plugin-login-linkedin = { workspace = true, optional = true }
+ever-one-plugin-login-facebook = { workspace = true, optional = true }
+ever-one-plugin-login-ever-id = { workspace = true, optional = true }
+ever-one-plugin-login-oidc = { workspace = true, optional = true }
+ever-one-plugin-oidc-fake = { workspace = true, optional = true }
+ever-one-plugin-secrets = { workspace = true, optional = true }
+ever-one-plugin-secrets-ever = { workspace = true, optional = true }
+ever-one-plugin-secrets-openbao = { workspace = true, optional = true }
+ever-one-plugin-secrets-github = { workspace = true, optional = true }
+ever-one-plugin-secrets-doppler = { workspace = true, optional = true }
+ever-one-plugin-secrets-aws = { workspace = true, optional = true }
+ever-one-plugin-secrets-gcp = { workspace = true, optional = true }
+ever-one-plugin-secrets-azure = { workspace = true, optional = true }
+ever-one-plugin-secrets-infisical = { workspace = true, optional = true }
+ever-one-plugin-domains = { workspace = true, optional = true }
+ever-one-plugin-dns-doh = { workspace = true, optional = true }
+ever-one-plugin-dns-fake = { workspace = true, optional = true }
+ever-one-plugin-backup-fs = { workspace = true, optional = true }
+ever-one-plugin-backup-s3 = { workspace = true, optional = true }
+ever-one-plugin-backups = { workspace = true, optional = true }
+ever-one-plugin-backup-fake = { workspace = true, optional = true }
+ever-one-plugin-drain-fake = { workspace = true, optional = true }
+ever-one-plugin-drain-http = { workspace = true, optional = true }
+ever-one-plugin-drain-otlp = { workspace = true, optional = true }
+ever-one-plugin-drain-syslog = { workspace = true, optional = true }
+ever-one-plugin-dns-cloudflare = { workspace = true, optional = true }
+ever-one-plugin-dns-digitalocean = { workspace = true, optional = true }
+ever-one-plugin-dns-hetzner = { workspace = true, optional = true }
+ever-one-plugin-dns-route53 = { workspace = true, optional = true }
+ever-one-plugin-logs = { workspace = true, optional = true }
+ever-one-plugin-observe = { workspace = true, optional = true }
+ever-one-plugin-metrics-prom = { workspace = true, optional = true }
+ever-one-metrics-api = { workspace = true }
+ever-one-plugin-deployments = { workspace = true, optional = true }
+ever-one-plugin-deploy-fake = { workspace = true, optional = true }
+ever-one-plugin-compute = { workspace = true, optional = true }
+ever-one-plugin-tasks = { workspace = true, optional = true }
+ever-one-plugin-hosting-local = { workspace = true, optional = true }
+ever-one-plugin-renderer-zero = { workspace = true, optional = true }
+ever-one-plugin-cli = { workspace = true, optional = true }
+ever-one-plugin-ever-auth = { workspace = true, optional = true }
+ever-one-plugin-integrations = { workspace = true, optional = true }
+ever-one-plugin-surfaces = { workspace = true, optional = true }
+ever-one-plugin-hosting = { workspace = true, optional = true }
+ever-one-plugin-webhooks = { workspace = true, optional = true }
+ever-one-plugin-billing = { workspace = true, optional = true }
+ever-one-plugin-payments-fake = { workspace = true, optional = true }
+ever-one-plugin-payments-stripe = { workspace = true, optional = true }
+ever-one-plugin-cloud-digitalocean = { workspace = true, optional = true }
+ever-one-cloud-api = { workspace = true }
+ever-one-plugin-webhooks-svix = { workspace = true, optional = true }
+ever-one-plugin-mcp = { workspace = true, optional = true }
+ever-one-plugin-admin = { workspace = true, optional = true }
+ever-one-plugin-search = { workspace = true, optional = true }
+ever-one-plugin-contact = { workspace = true, optional = true }
+ever-one-plugin-flags-db = { workspace = true, optional = true }
+ever-one-plugin-analytics-db = { workspace = true, optional = true }
+ever-one-plugin-collaboration = { workspace = true, optional = true }
+ever-one-plugin-vcs-gitlab = { workspace = true, optional = true }
+ever-one-plugin-sso-oidc = { workspace = true, optional = true }
+ever-one-plugin-provisioner = { workspace = true, optional = true }
+ever-one-plugin-provisioner-k8s = { workspace = true, optional = true }
+ever-one-plugin-provisioner-hetzner = { workspace = true, optional = true }
+ever-one-plugin-provisioner-proxmox = { workspace = true, optional = true }
+ever-one-plugin-agent-runtime = { workspace = true, optional = true }
+ever-one-plugin-inference-gateway = { workspace = true, optional = true }
+ever-one-plugin-apps = { workspace = true, optional = true }
+ever-one-plugin-app-document = { workspace = true, optional = true }
+ever-one-plugin-kubernetes = { workspace = true, optional = true }
+ever-one-plugin-discovery = { workspace = true, optional = true }
+ever-one-plugin-discovery-fake = { workspace = true, optional = true }
+ever-one-plugin-discovery-node = { workspace = true, optional = true }
+ever-one-plugin-account-fake = { workspace = true, optional = true }
+ever-one-plugin-accounts = { workspace = true, optional = true }
+ever-one-plugin-target-node = { workspace = true, optional = true }
+ever-one-plugin-flows = { workspace = true, optional = true }
+ever-one-plugin-flow-steps-fake = { workspace = true, optional = true }
+ever-one-plugin-flow-steps-core = { workspace = true, optional = true }
+ever-one-plugin-preflight-fake = { workspace = true, optional = true }
+ever-one-plugin-deploy-flow = { workspace = true, optional = true }
+ever-one-plugin-registry = { workspace = true, optional = true }
+ever-one-plugin-builds = { workspace = true, optional = true }
+ever-one-plugin-jobs = { workspace = true, optional = true }
+ever-one-plugin-registry-fake = { workspace = true, optional = true }
+ever-one-plugin-registry-zot = { workspace = true, optional = true }
+ever-one-plugin-registry-oci = { workspace = true, optional = true }
+ever-one-plugin-builder-fake = { workspace = true, optional = true }
+ever-one-plugin-builder-node = { workspace = true, optional = true }
+ever-one-plugin-builder-kubernetes = { workspace = true, optional = true }
+# The attached clusters' clients slot (spec 032 / H11), composed here.
+ever-one-k8s-apply = { workspace = true }
+ever-one-plugin-resources = { workspace = true, optional = true }
+ever-one-plugin-sources = { workspace = true, optional = true }
+ever-one-plugin-vcs-git = { workspace = true, optional = true }
+ever-one-plugin-vcs-gitea = { workspace = true, optional = true }
+ever-one-plugin-vcs-bitbucket = { workspace = true, optional = true }
+ever-one-provisioner-api = { workspace = true }
+ever-one-platform-api = { workspace = true, features = ["axum"] }
+ever-one-platform-client = { workspace = true }
+ever-one-instance-proto = { workspace = true }
+# The platform listener (spec 014): mTLS with caller certificates; `platform dev-ca`.
+rustls = { workspace = true }
+tokio-rustls = { workspace = true }
+hyper = { workspace = true }
+hyper-util = { workspace = true }
+x509-parser = { workspace = true }
+rcgen = { workspace = true }
+ever-one-staff-api = { workspace = true }
+ever-one-flags-api = { workspace = true }
+ever-one-analytics-api = { workspace = true }
+ever-one-webhooks-api = { workspace = true }
+ever-one-payments-api = { workspace = true }
+ever-one-billing-api = { workspace = true }
+ever-one-ledger = { workspace = true }
+ever-one-secrets-api = { workspace = true }
+ever-one-dns-api = { workspace = true }
+ever-one-deploy-api = { workspace = true }
+ever-one-node-proto = { workspace = true }
+ever-one-discovery-api = { workspace = true }
+ever-one-account-api = { workspace = true }
+ever-one-importer-api = { workspace = true }
+ever-one-flow-api = { workspace = true }
+ever-one-preflight-api = { workspace = true }
+ever-one-image-registry-api = { workspace = true }
+ever-one-edge-api = { workspace = true }
+ever-one-backup-api = { workspace = true }
+ever-one-build-detect = { workspace = true }
+ever-one-build-step = { workspace = true }
+ever-one-build-api = { workspace = true }
+ever-one-resources-api = { workspace = true }
+ever-one-database-engine-api = { workspace = true }
+ever-one-logs-api = { workspace = true }
+anyhow = { workspace = true }
+axum = { workspace = true }
+clap = { workspace = true }
+http = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sqlx = { workspace = true }
+tokio = { workspace = true, features = ["fs"] }
+tokio-util = { workspace = true }
+# `ever-one deploy --dir` (spec 029 decision 27): the folder walk, the archive, its compression.
+ignore = { workspace = true }
+tar = { workspace = true }
+ruzstd = { workspace = true }
+# `ever-one import project FILE` (spec 081): a project file, as the platform takes it.
+base64 = { workspace = true }
+tower = { workspace = true }
+tower-http = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+opentelemetry = { workspace = true, optional = true }
+opentelemetry_sdk = { workspace = true, optional = true }
+opentelemetry-otlp = { workspace = true, optional = true }
+tracing-opentelemetry = { workspace = true, optional = true }
+utoipa = { workspace = true }
+time = { workspace = true }
+# `ever-one loadtest` (spec 007): WebSocket and SSE clients for the presence and fan-out scenarios.
+tokio-tungstenite = { workspace = true }
+futures-util = { workspace = true }
+url = { workspace = true }
+
+[dev-dependencies]
+ever-one-provisioner-mocks = { workspace = true }
+# Spec 044 / H23 A-H23-16: a software passkey for the second-factor end-to-end test.
+ever-one-crypto = { workspace = true, features = ["soft-authenticator"] }
+# Spec 028 / H07: the recording stand-in for the Kubernetes API the hosting end-to-end test applies to.
+ever-one-k8s-apply = { workspace = true, features = ["testing"] }
+# Spec 029 / H08: the stand-in GitLab API the sources end-to-end test binds through.
+ever-one-plugin-vcs-gitlab = { workspace = true, features = ["standin"] }
+ever-one-plugin-vcs-git = { workspace = true, features = ["standin"] }
+ever-one-plugin-vcs-gitea = { workspace = true, features = ["standin"] }
+ever-one-plugin-vcs-bitbucket = { workspace = true, features = ["standin"] }
+# Spec 019: exports made and checked with the one format crate.
+ever-one-workspace-export = { workspace = true }
+# Spec 017: the Instance CA, the fake model provider and the relay in front of the real gateway.
+ever-one-instance-fakes = { workspace = true }
+ever-one-instance-agent = { workspace = true }
+rust_decimal = { workspace = true }
+ever-one-platform-conformance = { workspace = true }
+tower = { workspace = true, features = ["util"] }
+http-body-util = "0.1"
+# Spec 025 / H04: the link e2e writes a reserved frame by hand.
+rmp-serde = { workspace = true }
+# Spec 025 / H04: the bootstrap e2e's SSH host and the keys a person uploads.
+ever-one-plugin-compute = { workspace = true, features = ["standin"] }
+# Spec 081 / H60: the adoption e2e stops an adoption after each step, as if the process died.
+ever-one-plugin-accounts = { workspace = true, features = ["testing"] }
+# Spec 032 / H11: the redaction e2e's leaking builds and a start whose answer is lost.
+ever-one-plugin-builder-fake = { workspace = true, features = ["testing"] }
+russh = { workspace = true }
+# The fake ACME directory's digests (spec 027).
+sha2 = { workspace = true }
+ring = { workspace = true }
+ulid = { workspace = true }
+# Spec 032 / H11: the token server's test key (`ring` cannot make RSA keys).
+aws-lc-rs = { workspace = true }

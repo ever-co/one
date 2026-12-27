@@ -1,0 +1,18 @@
+## ever-agent-base auditd rules (provisioning spec §4.6); Vector ships the audit log.
+-w /etc/passwd -p wa -k ever-identity
+-w /etc/shadow -p wa -k ever-identity
+-w /etc/group -p wa -k ever-identity
+-w /etc/sudoers -p wa -k ever-identity
+-w /etc/sudoers.d -p wa -k ever-identity
+-w /etc/ever-instance-agent -p wa -k ever-config
+-w /etc/nftables.conf -p wa -k ever-config
+-w /etc/nftables.d -p wa -k ever-config
+-w /etc/unbound -p wa -k ever-config
+-w /var/lib/tailscale -p wa -k ever-config
+-w /opt/ever -p wa -k ever-runtime
+-w /opt/ever-instance-agent -p wa -k ever-runtime
+-w /opt/ever-mcp -p wa -k ever-runtime
+-a always,exit -F arch=b64 -S init_module,finit_module,delete_module -k ever-modules
+-a always,exit -F arch=b64 -S mount,umount2 -k ever-mount
+-a always,exit -F arch=b64 -S execve -F perm=x -F auid>=1000 -F auid!=unset -F euid=0 -k ever-setuid
+-a always,exit -F arch=b64 -S clock_settime,adjtimex -k ever-time

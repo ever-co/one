@@ -1,0 +1,46 @@
+{
+  "account": {
+    "id": "fake-churn",
+    "name": "Churning fake account"
+  },
+  "objects": [
+    {
+      "kind": "cloud.server",
+      "native_id": "c-1",
+      "name": "churn-1",
+      "state": "running",
+      "facts": {
+        "region": "fra1",
+        "size": "s-1vcpu-1gb",
+        "vcpus": 1,
+        "memory_mib": 1024,
+        "ipv4": "203.0.113.21",
+        "status": "active"
+      }
+    },
+    {
+      "kind": "cloud.server",
+      "native_id": "c-2",
+      "name": "churn-2",
+      "state": "running",
+      "facts": {
+        "region": "fra1",
+        "size": "s-1vcpu-1gb",
+        "vcpus": 1,
+        "memory_mib": 1024,
+        "ipv4": "203.0.113.22",
+        "status": "active"
+      }
+    },
+    {
+      "kind": "cloud.volume",
+      "native_id": "cv-1",
+      "name": "churn-data",
+      "facts": {
+        "region": "fra1",
+        "size_gb": 10,
+        "attached": false
+      }
+    }
+  ]
+}

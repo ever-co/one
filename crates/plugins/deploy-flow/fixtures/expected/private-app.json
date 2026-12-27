@@ -1,0 +1,67 @@
+{
+  "builder": "detect",
+  "builders": [
+    "detect"
+  ],
+  "evidence": [
+    {
+      "decided": "package manager npm (the lock file is never read)",
+      "file": "package-lock.json",
+      "part": "build"
+    },
+    {
+      "decided": "port 3000: the language's default",
+      "file": "",
+      "part": "port"
+    },
+    {
+      "decided": "express: depends on `express`",
+      "file": "package.json",
+      "part": "kind"
+    }
+  ],
+  "findings": [],
+  "framework": "express",
+  "kind": "app",
+  "monorepo": false,
+  "next_actions": [
+    "ready"
+  ],
+  "plan": {
+    "framework": "express",
+    "install": "npm ci",
+    "language": "node",
+    "package_manager": "npm",
+    "port": 3000,
+    "start": "npm start"
+  },
+  "port": 3000,
+  "preset": {
+    "chosen": "express",
+    "evidence": [
+      {
+        "decided": "express: depends on `express`",
+        "file": "package.json",
+        "part": "kind"
+      }
+    ]
+  },
+  "read": {
+    "bytes": 126,
+    "files": 1,
+    "ms": 0,
+    "truncated": false
+  },
+  "root": "",
+  "roots": [
+    {
+      "framework": "express",
+      "language": "node",
+      "path": "",
+      "runnable": true
+    }
+  ],
+  "roots_truncated": false,
+  "variables": [],
+  "wants": []
+}

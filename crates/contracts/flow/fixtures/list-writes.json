@@ -1,0 +1,218 @@
+{
+  "about": "Written by the_list_writes_fixture_is_what_the_validator_answers (crates/contracts/flow/src/validate/tests.rs): documents as the console's list writes them back, each with the validator's problems (code and path). EVER_FLOW_BLESS=1 rewrites it.",
+  "cases": [
+    {
+      "document": {
+        "edges": [
+          {
+            "from": "ask",
+            "to": "tell",
+            "when": "success"
+          }
+        ],
+        "inputs": {
+          "app": {
+            "required": true,
+            "type": "resource"
+          }
+        },
+        "name": "Written by the list",
+        "schema": "ever-flow/v1",
+        "steps": {
+          "ask": {
+            "kind": "if"
+          },
+          "tell": {
+            "kind": "notify"
+          }
+        }
+      },
+      "name": "a_step_line_holding_an_if",
+      "problems": [
+        {
+          "code": "edge.when",
+          "path": "/edges/0/when"
+        }
+      ]
+    },
+    {
+      "document": {
+        "edges": [
+          {
+            "from": "ask",
+            "to": "yes",
+            "when": "true"
+          }
+        ],
+        "inputs": {
+          "app": {
+            "required": true,
+            "type": "resource"
+          }
+        },
+        "name": "Written by the list",
+        "schema": "ever-flow/v1",
+        "steps": {
+          "ask": {
+            "kind": "check",
+            "with": {
+              "url": "https://example.com/health"
+            }
+          },
+          "yes": {
+            "kind": "notify"
+          }
+        }
+      },
+      "name": "an_if_line_holding_a_plain_kind",
+      "problems": [
+        {
+          "code": "edge.when",
+          "path": "/edges/0/when"
+        }
+      ]
+    },
+    {
+      "document": {
+        "inputs": {
+          "app": {
+            "required": true,
+            "type": "resource"
+          }
+        },
+        "name": "Written by the list",
+        "schema": "ever-flow/v1",
+        "steps": {
+          "save": {
+            "kind": "notify",
+            "on": {
+              "resource": "{{inputs.app}}"
+            },
+            "with": {
+              "scope": "databases"
+            }
+          }
+        }
+      },
+      "name": "a_kind_changed_keeping_on_and_with",
+      "problems": [
+        {
+          "code": "on.kind",
+          "path": "/steps/save/on"
+        },
+        {
+          "code": "with.schema",
+          "path": "/steps/save/with"
+        }
+      ]
+    },
+    {
+      "document": {
+        "inputs": {
+          "app": {
+            "required": true,
+            "type": "resource"
+          }
+        },
+        "name": "Written by the list",
+        "schema": "ever-flow/v1",
+        "steps": {
+          "save": {
+            "kind": "notify"
+          }
+        }
+      },
+      "name": "a_kind_changed",
+      "problems": []
+    },
+    {
+      "document": {
+        "inputs": {
+          "app": {
+            "required": true,
+            "type": "resource"
+          }
+        },
+        "name": "Written by the list",
+        "schema": "ever-flow/v1",
+        "steps": {
+          "save": {
+            "kind": "backup",
+            "on": {
+              "resource": "{{inputs.app}}"
+            },
+            "with": {
+              "scope": "databases"
+            }
+          }
+        }
+      },
+      "name": "a_kind_kept",
+      "problems": []
+    },
+    {
+      "document": {
+        "inputs": {
+          "app": {
+            "required": true,
+            "type": "resource"
+          }
+        },
+        "name": "Written by the list",
+        "schema": "ever-flow/v1",
+        "steps": {
+          "deploy": {
+            "kind": "http_request",
+            "timeout": "20m"
+          }
+        }
+      },
+      "name": "a_kind_changed_keeping_its_timeout",
+      "problems": [
+        {
+          "code": "limits.timeout",
+          "path": "/steps/deploy/timeout"
+        }
+      ]
+    },
+    {
+      "document": {
+        "inputs": {
+          "app": {
+            "required": true,
+            "type": "resource"
+          }
+        },
+        "name": "Written by the list",
+        "schema": "ever-flow/v1",
+        "steps": {
+          "deploy": {
+            "kind": "http_request"
+          }
+        }
+      },
+      "name": "a_kind_changed_dropping_its_timeout",
+      "problems": []
+    },
+    {
+      "document": {
+        "inputs": {
+          "app": {
+            "required": true,
+            "type": "resource"
+          }
+        },
+        "name": "Written by the list",
+        "schema": "ever-flow/v1",
+        "steps": {
+          "deploy": {
+            "kind": "http_request",
+            "timeout": "10m"
+          }
+        }
+      },
+      "name": "a_kind_changed_keeping_a_timeout_that_fits",
+      "problems": []
+    }
+  ]
+}

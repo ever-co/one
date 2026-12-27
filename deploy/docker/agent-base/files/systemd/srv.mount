@@ -1,0 +1,18 @@
+# /srv = the LUKS2 data volume opened by ever-srv-unlock (provisioning spec §8.1); not in /etc/crypttab.
+[Unit]
+Description=Agent data volume (/srv)
+Requires=ever-srv-unlock.service
+After=ever-srv-unlock.service
+
+[Mount]
+What=/dev/mapper/srv
+Where=/srv
+Type=ext4
+# nofail: not ordered before local-fs.target. /srv opens only after enrollment and the network, long
+# after local-fs.target; ordered before it, the mount closed an ordering cycle (local-fs.target,
+# sysinit.target, ever-srv-unlock) that systemd broke at boot by dropping jobs, apparmor.service and
+# local-fs.target among them. Every unit that uses /srv sets RequiresMountsFor=/srv instead.
+Options=nodev,nosuid,noatime,nofail
+
+[Install]
+WantedBy=multi-user.target

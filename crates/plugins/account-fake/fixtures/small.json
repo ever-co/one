@@ -1,0 +1,92 @@
+{
+  "account": { "id": "fake-small", "name": "Small fake account" },
+  "objects": [
+    {
+      "kind": "cloud.server", "native_id": "101", "name": "web-1", "state": "running",
+      "facts": {
+        "region": "fra1", "size": "s-2vcpu-4gb", "vcpus": 2, "memory_mib": 4096, "disk_gb": 80,
+        "arch": "x86_64", "image": "ubuntu-24-04", "ipv4": "203.0.113.10", "private_ipv4": "10.10.0.2",
+        "status": "active", "created_at": "2026-01-10T09:00:00Z",
+        "monthly_estimate": 2400, "estimate_basis": "provider_list"
+      },
+      "links": [
+        { "rel": "mounts", "kind": "cloud.volume", "native_id": "vol-1" },
+        { "rel": "secured_by", "kind": "cloud.firewall", "native_id": "fw-1" }
+      ],
+      "tags": ["env=prod", "web"]
+    },
+    {
+      "kind": "cloud.volume", "native_id": "vol-1", "name": "data-1",
+      "facts": { "region": "fra1", "size_gb": 100, "filesystem": "ext4", "attached": true }
+    },
+    {
+      "kind": "cloud.address", "native_id": "203.0.113.50", "name": "203.0.113.50",
+      "facts": { "ip": "203.0.113.50", "family": "ipv4", "region": "fra1", "assigned": true },
+      "links": [{ "rel": "routes_to", "kind": "cloud.server", "native_id": "101" }]
+    },
+    {
+      "kind": "cloud.firewall", "native_id": "fw-1", "name": "web-fw",
+      "facts": {
+        "inbound": [{ "port": "443", "protocol": "tcp", "sources": 1 }, { "port": "22", "protocol": "tcp", "sources": 1 }],
+        "outbound_rules": 1, "applies_to_count": 1
+      }
+    },
+    {
+      "kind": "cloud.balancer", "native_id": "lb-1", "name": "web-lb", "state": "running",
+      "facts": {
+        "region": "fra1", "ip": "203.0.113.60",
+        "forwarding": [{ "entry": "https:443", "target": "http:80" }],
+        "health_path": "/health", "targets_count": 1
+      },
+      "links": [{ "rel": "routes_to", "kind": "cloud.server", "native_id": "101" }]
+    },
+    {
+      "kind": "cloud.database", "native_id": "db-1", "name": "orders-db", "state": "running",
+      "facts": {
+        "engine": "pg", "version": "16", "size": "db-s-1vcpu-1gb", "nodes": 1, "region": "fra1",
+        "status": "online", "standby": false
+      }
+    },
+    {
+      "kind": "cloud.bucket", "native_id": "assets", "name": "assets",
+      "facts": { "region": "fra1", "created_at": "2026-02-01T10:00:00Z", "versioning": false, "public": false }
+    },
+    {
+      "kind": "cloud.cluster", "native_id": "k8s-1", "name": "prod-cluster", "state": "running",
+      "facts": {
+        "version": "1.31", "region": "fra1", "pools": [{ "count": 3, "size": "s-2vcpu-4gb" }],
+        "api_host": "https://k8s-1.example.test", "ha": true
+      }
+    },
+    {
+      "kind": "dns.zone", "native_id": "example.test", "name": "example.test",
+      "facts": { "name": "example.test", "records": 12, "name_servers": ["ns1.example.net", "ns2.example.net"], "ttl": 1800 }
+    },
+    {
+      "kind": "app.project", "native_id": "prj-1", "name": "shop", "state": "running",
+      "facts": {
+        "repository": "github.com:acme/shop", "branch": "main", "root": "/", "framework": "nextjs",
+        "build": "npm run build", "start": "npm start", "output_dir": ".next", "runtime": "node 22",
+        "variables": [{ "name": "DATABASE_URL", "secret_like": true }, { "name": "NEXT_PUBLIC_SITE", "secret_like": false }],
+        "domains": ["shop.example.test"],
+        "last_deploy": { "state": "ready", "at": "2026-11-01T12:00:00Z", "commit": "abc1234" }
+      }
+    }
+  ],
+  "details": {
+    "app.project:prj-1": {
+      "name": "shop", "repository": "github.com:acme/shop", "branch": "main", "root": "/",
+      "framework": "nextjs", "build": "npm run build", "start": "npm start", "output_dir": ".next",
+      "runtime": "node 22",
+      "variables": [
+        { "name": "DATABASE_URL", "secret_like": true },
+        { "name": "NEXT_PUBLIC_SITE", "secret_like": false, "default": "https://shop.example.test" }
+      ],
+      "domains": ["shop.example.test"],
+      "features": ["scheduled_functions"]
+    }
+  },
+  "values": {
+    "app.project:prj-1": { "DATABASE_URL": "postgres://shop:small-fixture-value@db.example.test/shop" }
+  }
+}

@@ -1,0 +1,357 @@
+{
+  "digest": {
+    "body": {
+      "attachments": [
+        {
+          "blocks": [
+            {
+              "text": {
+                "emoji": false,
+                "text": "5 notifications from Ever One",
+                "type": "plain_text"
+              },
+              "type": "header"
+            },
+            {
+              "text": {
+                "text": "*info* <https://app.example.test/projects/shop/deployments/dpl_1|Deployment of web started>\n*success* <https://app.example.test/projects/shop/deployments/dpl_1|web is live>\n*warning* <https://app.example.test/projects/shop/deployments/dpl_1|CPU above 90 % on web>\n*critical* <https://app.example.test/projects/shop/deployments/dpl_1|Deployment of web failed>\n*success* <https://app.example.test/projects/shop/deployments/dpl_1|CPU back to normal on web>",
+                "type": "mrkdwn"
+              },
+              "type": "section"
+            }
+          ],
+          "color": "#d92d20"
+        }
+      ],
+      "text": "5 notifications from Ever One"
+    },
+    "text": "5 notifications from Ever One\n[info] Deployment of web started\n[success] web is live\n[warning] CPU above 90 % on web\n[critical] Deployment of web failed\n[success] CPU back to normal on web"
+  },
+  "notices": [
+    {
+      "body": {
+        "attachments": [
+          {
+            "blocks": [
+              {
+                "text": {
+                  "emoji": false,
+                  "text": "Deployment of web started",
+                  "type": "plain_text"
+                },
+                "type": "header"
+              },
+              {
+                "text": {
+                  "text": "The health check of web failed three times in a row.",
+                  "type": "mrkdwn"
+                },
+                "type": "section"
+              },
+              {
+                "fields": [
+                  {
+                    "text": "*Project*\nshop",
+                    "type": "mrkdwn"
+                  },
+                  {
+                    "text": "*Environment*\nproduction",
+                    "type": "mrkdwn"
+                  }
+                ],
+                "type": "section"
+              },
+              {
+                "elements": [
+                  {
+                    "text": "Ever One · deployments · 2026-11-23 10:00 UTC",
+                    "type": "mrkdwn"
+                  }
+                ],
+                "type": "context"
+              },
+              {
+                "elements": [
+                  {
+                    "action_id": "link_0",
+                    "text": {
+                      "emoji": false,
+                      "text": "View in Ever One",
+                      "type": "plain_text"
+                    },
+                    "type": "button",
+                    "url": "https://app.example.test/projects/shop/deployments/dpl_1"
+                  }
+                ],
+                "type": "actions"
+              }
+            ],
+            "color": "#2e90fa"
+          }
+        ],
+        "text": "Deployment of web started"
+      },
+      "text": "Deployment of web started\nThe health check of web failed three times in a row.\nProject: shop\nEnvironment: production\nView in Ever One: https://app.example.test/projects/shop/deployments/dpl_1"
+    },
+    {
+      "body": {
+        "attachments": [
+          {
+            "blocks": [
+              {
+                "text": {
+                  "emoji": false,
+                  "text": "web is live",
+                  "type": "plain_text"
+                },
+                "type": "header"
+              },
+              {
+                "text": {
+                  "text": "The health check of web failed three times in a row.",
+                  "type": "mrkdwn"
+                },
+                "type": "section"
+              },
+              {
+                "fields": [
+                  {
+                    "text": "*Project*\nshop",
+                    "type": "mrkdwn"
+                  },
+                  {
+                    "text": "*Environment*\nproduction",
+                    "type": "mrkdwn"
+                  }
+                ],
+                "type": "section"
+              },
+              {
+                "elements": [
+                  {
+                    "text": "Ever One · deployments · 2026-11-23 10:00 UTC",
+                    "type": "mrkdwn"
+                  }
+                ],
+                "type": "context"
+              },
+              {
+                "elements": [
+                  {
+                    "action_id": "link_0",
+                    "text": {
+                      "emoji": false,
+                      "text": "View in Ever One",
+                      "type": "plain_text"
+                    },
+                    "type": "button",
+                    "url": "https://app.example.test/projects/shop/deployments/dpl_1"
+                  }
+                ],
+                "type": "actions"
+              }
+            ],
+            "color": "#12b76a"
+          }
+        ],
+        "text": "web is live"
+      },
+      "text": "web is live\nThe health check of web failed three times in a row.\nProject: shop\nEnvironment: production\nView in Ever One: https://app.example.test/projects/shop/deployments/dpl_1"
+    },
+    {
+      "body": {
+        "attachments": [
+          {
+            "blocks": [
+              {
+                "text": {
+                  "emoji": false,
+                  "text": "CPU above 90 % on web",
+                  "type": "plain_text"
+                },
+                "type": "header"
+              },
+              {
+                "text": {
+                  "text": "The health check of web failed three times in a row.",
+                  "type": "mrkdwn"
+                },
+                "type": "section"
+              },
+              {
+                "fields": [
+                  {
+                    "text": "*Project*\nshop",
+                    "type": "mrkdwn"
+                  },
+                  {
+                    "text": "*Environment*\nproduction",
+                    "type": "mrkdwn"
+                  }
+                ],
+                "type": "section"
+              },
+              {
+                "elements": [
+                  {
+                    "text": "Ever One · alerts · 2026-11-23 10:00 UTC",
+                    "type": "mrkdwn"
+                  }
+                ],
+                "type": "context"
+              },
+              {
+                "elements": [
+                  {
+                    "action_id": "link_0",
+                    "text": {
+                      "emoji": false,
+                      "text": "View in Ever One",
+                      "type": "plain_text"
+                    },
+                    "type": "button",
+                    "url": "https://app.example.test/projects/shop/deployments/dpl_1"
+                  }
+                ],
+                "type": "actions"
+              }
+            ],
+            "color": "#f79009"
+          }
+        ],
+        "text": "CPU above 90 % on web"
+      },
+      "text": "CPU above 90 % on web\nThe health check of web failed three times in a row.\nProject: shop\nEnvironment: production\nView in Ever One: https://app.example.test/projects/shop/deployments/dpl_1"
+    },
+    {
+      "body": {
+        "attachments": [
+          {
+            "blocks": [
+              {
+                "text": {
+                  "emoji": false,
+                  "text": "Deployment of web failed",
+                  "type": "plain_text"
+                },
+                "type": "header"
+              },
+              {
+                "text": {
+                  "text": "The health check of web failed three times in a row.",
+                  "type": "mrkdwn"
+                },
+                "type": "section"
+              },
+              {
+                "fields": [
+                  {
+                    "text": "*Project*\nshop",
+                    "type": "mrkdwn"
+                  },
+                  {
+                    "text": "*Environment*\nproduction",
+                    "type": "mrkdwn"
+                  }
+                ],
+                "type": "section"
+              },
+              {
+                "elements": [
+                  {
+                    "text": "Ever One · deployments · 2026-11-23 10:00 UTC",
+                    "type": "mrkdwn"
+                  }
+                ],
+                "type": "context"
+              },
+              {
+                "elements": [
+                  {
+                    "action_id": "link_0",
+                    "text": {
+                      "emoji": false,
+                      "text": "View in Ever One",
+                      "type": "plain_text"
+                    },
+                    "type": "button",
+                    "url": "https://app.example.test/projects/shop/deployments/dpl_1"
+                  }
+                ],
+                "type": "actions"
+              }
+            ],
+            "color": "#d92d20"
+          }
+        ],
+        "text": "Deployment of web failed"
+      },
+      "text": "Deployment of web failed\nThe health check of web failed three times in a row.\nProject: shop\nEnvironment: production\nView in Ever One: https://app.example.test/projects/shop/deployments/dpl_1"
+    },
+    {
+      "body": {
+        "attachments": [
+          {
+            "blocks": [
+              {
+                "text": {
+                  "emoji": false,
+                  "text": "CPU back to normal on web",
+                  "type": "plain_text"
+                },
+                "type": "header"
+              },
+              {
+                "text": {
+                  "text": "The health check of web failed three times in a row.",
+                  "type": "mrkdwn"
+                },
+                "type": "section"
+              },
+              {
+                "fields": [
+                  {
+                    "text": "*Project*\nshop",
+                    "type": "mrkdwn"
+                  },
+                  {
+                    "text": "*Environment*\nproduction",
+                    "type": "mrkdwn"
+                  }
+                ],
+                "type": "section"
+              },
+              {
+                "elements": [
+                  {
+                    "text": "Ever One · alerts · 2026-11-23 10:00 UTC",
+                    "type": "mrkdwn"
+                  }
+                ],
+                "type": "context"
+              },
+              {
+                "elements": [
+                  {
+                    "action_id": "link_0",
+                    "text": {
+                      "emoji": false,
+                      "text": "View in Ever One",
+                      "type": "plain_text"
+                    },
+                    "type": "button",
+                    "url": "https://app.example.test/projects/shop/deployments/dpl_1"
+                  }
+                ],
+                "type": "actions"
+              }
+            ],
+            "color": "#12b76a"
+          }
+        ],
+        "text": "CPU back to normal on web"
+      },
+      "text": "CPU back to normal on web\nThe health check of web failed three times in a row.\nProject: shop\nEnvironment: production\nView in Ever One: https://app.example.test/projects/shop/deployments/dpl_1"
+    }
+  ]
+}

@@ -1,0 +1,11 @@
+{"type": "event", "event": "chat", "payload": {"runId": "run-fixture", "sessionKey": "agent:main:task:t1", "seq": 0, "state": "status", "phase": "starting_model"}}
+{"type": "event", "event": "agent", "payload": {"runId": "run-fixture", "seq": 1, "stream": "lifecycle", "ts": 1793000000100, "data": {"phase": "start", "startedAt": 1793000000000}}}
+{"type": "event", "event": "agent", "payload": {"runId": "run-fixture", "seq": 2, "stream": "assistant", "ts": 1793000000200, "data": {"text": "Checking the repository.", "delta": "Checking the repository."}}}
+{"type": "event", "event": "chat", "payload": {"runId": "run-fixture", "sessionKey": "agent:main:task:t1", "seq": 3, "state": "delta", "deltaText": "Checking the repository."}}
+{"type": "event", "event": "agent", "payload": {"runId": "run-fixture", "seq": 4, "stream": "tool", "ts": 1793000000400, "data": {"phase": "start", "name": "exec", "toolCallId": "call_1", "args": {"command": "git status --short"}}}}
+{"type": "event", "event": "agent", "payload": {"runId": "run-fixture", "seq": 5, "stream": "tool", "ts": 1793000000500, "data": {"phase": "result", "name": "exec", "toolCallId": "call_1", "isError": false, "result": {"content": [{"type": "text", "text": ""}]}}}}
+{"type": "event", "event": "agent", "payload": {"runId": "run-fixture", "seq": 6, "stream": "tool", "ts": 1793000000600, "data": {"phase": "start", "name": "write", "toolCallId": "call_2", "args": {"path": "NOTES.md", "content": "# Notes\n\nclamp added.\n"}}}}
+{"type": "event", "event": "agent", "payload": {"runId": "run-fixture", "seq": 7, "stream": "tool", "ts": 1793000000700, "data": {"phase": "result", "name": "write", "toolCallId": "call_2", "isError": false, "result": {"content": [{"type": "text", "text": "Wrote NOTES.md"}]}}}}
+{"type": "event", "event": "agent", "payload": {"runId": "run-fixture", "seq": 8, "stream": "assistant", "ts": 1793000000800, "data": {"text": "Checking the repository. Done: notes written.", "delta": " Done: notes written."}}}
+{"type": "event", "event": "agent", "payload": {"runId": "run-fixture", "seq": 9, "stream": "lifecycle", "ts": 1793000000900, "data": {"phase": "end", "endedAt": 1793000000900}}}
+{"type": "event", "event": "chat", "payload": {"runId": "run-fixture", "sessionKey": "agent:main:task:t1", "seq": 10, "state": "final", "stopReason": "stop"}}

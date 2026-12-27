@@ -1,0 +1,50 @@
+[package]
+name = "ever-one-plugin-builds"
+description = "Builds (spec 032 / H11): the build program from a resource's source to image digests, the scheduler that places builds on builders (never on the API process or the fleet), build history, and the builder behind the deployment pipeline's build step."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+# Machine time on Ever-managed builders (decision 34) and the start gate.
+ever-one-billing-api = { workspace = true }
+ever-one-core = { workspace = true }
+ever-one-plugin-api = { workspace = true }
+ever-one-http-api = { workspace = true }
+ever-one-db = { workspace = true }
+ever-one-audit = { workspace = true }
+ever-one-tenancy = { workspace = true }
+ever-one-programs = { workspace = true }
+ever-one-build-api = { workspace = true }
+ever-one-build-detect = { workspace = true }
+ever-one-image-registry-api = { workspace = true }
+ever-one-resources-api = { workspace = true }
+ever-one-deploy-api = { workspace = true }
+ever-one-vcs-api = { workspace = true }
+ever-one-logs-api = { workspace = true }
+ever-one-project-registry-api = { workspace = true }
+ever-one-secrets-api = { workspace = true }
+async-trait = { workspace = true }
+axum = { workspace = true }
+base64 = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+spdx = { workspace = true }
+sqlx = { workspace = true }
+time = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+utoipa = { workspace = true }
+
+[dev-dependencies]
+# `testing`: whose matcher builds the process's gate counted (`redact::admitted`).
+ever-one-secrets-api = { workspace = true, features = ["testing"] }
+tokio = { workspace = true, features = ["rt", "macros"] }

@@ -1,0 +1,257 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Ever app gateway: its own actions",
+    "version": "1",
+    "description": "What an administrator does at the gateway itself, on its home host (spec 088, decision 66). Each action takes the home session of a person who signed in within a day and proved it again just now, never a token. A change also needs a page of the same host: an `Origin` of the home and the form token of the session (decision 79). Errors are those of S2 section 6: `{\"error\": {\"code\", \"message\", \"requestId\", \"help\"}}`."
+  },
+  "servers": [
+    {
+      "url": "https://{home}/.ever/admin/v1",
+      "variables": { "home": { "default": "apps.example.com" } }
+    }
+  ],
+  "security": [{ "homeSession": [], "formToken": [] }],
+  "paths": {
+    "/policy": {
+      "get": {
+        "operationId": "showPolicy",
+        "summary": "What waits for a yes, what was opened, what was changed here, and whether documents are refused.",
+        "security": [{ "homeSession": [] }],
+        "responses": {
+          "200": {
+            "description": "The local state of the policy.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Shown" } }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Refused" }
+        }
+      }
+    },
+    "/policy/accept": {
+      "post": {
+        "operationId": "acceptOpenings",
+        "summary": "A yes to exactly these waiting entries. When something else waits by now, nothing is opened.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["accept"],
+                "properties": {
+                  "accept": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": { "$ref": "#/components/schemas/Widening" }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "$ref": "#/components/responses/Changed" },
+          "default": { "$ref": "#/components/responses/Refused" }
+        }
+      }
+    },
+    "/policy/confirm": {
+      "post": {
+        "operationId": "setConfirm",
+        "summary": "Whether what a document opens waits for a yes. Whoever switches it off names everything that waits, and opens it.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["on"],
+                "properties": {
+                  "on": { "type": "boolean" },
+                  "accept": {
+                    "type": "array",
+                    "items": { "$ref": "#/components/schemas/Widening" },
+                    "description": "Empty when `on` is true; else every entry that waits, each once."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "$ref": "#/components/responses/Changed" },
+          "default": { "$ref": "#/components/responses/Refused" }
+        }
+      }
+    },
+    "/people/remove": {
+      "post": {
+        "operationId": "removePerson",
+        "summary": "Takes a person out at this gateway, whatever the documents say, until an administrator gives them back. Nobody removes themself.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["person"],
+                "properties": { "person": { "type": "string", "minLength": 1, "maxLength": 128 } }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "$ref": "#/components/responses/Changed" },
+          "default": { "$ref": "#/components/responses/Refused" }
+        }
+      }
+    },
+    "/apps/close": {
+      "post": {
+        "operationId": "closeApp",
+        "summary": "Closes an app of the document at this gateway, whatever the documents say, until an administrator opens it again.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["app", "environment"],
+                "properties": { "app": { "type": "string" }, "environment": { "type": "string" } }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "$ref": "#/components/responses/Changed" },
+          "default": { "$ref": "#/components/responses/Refused" }
+        }
+      }
+    },
+    "/keys/withdraw": {
+      "post": {
+        "operationId": "withdrawKey",
+        "summary": "Takes a signing key out of use at once (decision 59). Apps stop trusting it when they read the key set again, at most ten minutes later.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["id"],
+                "properties": {
+                  "id": { "type": "string", "description": "The key's `kid` in the key set." }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The key is withdrawn.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["withdrawn"],
+                  "properties": { "withdrawn": { "type": "string" } }
+                }
+              }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Refused" }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "homeSession": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "__Host-ever_home",
+        "description": "The home session, with a sign-in within a day and a fresh proof."
+      },
+      "formToken": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-Ever-Form-Token",
+        "description": "The form token of this session; only a page of the home can know it."
+      }
+    },
+    "schemas": {
+      "Widening": {
+        "type": "object",
+        "description": "Something a document opens, with its new value, as `GET /policy` shows it under `waiting[].what`."
+      },
+      "Shown": {
+        "type": "object",
+        "required": [
+          "version",
+          "confirm",
+          "waiting",
+          "opened",
+          "heldHosts",
+          "changes",
+          "changesUnknown"
+        ],
+        "properties": {
+          "version": { "type": "integer" },
+          "confirm": { "type": "boolean" },
+          "waiting": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "what": { "$ref": "#/components/schemas/Widening" },
+                "since": { "type": "integer" },
+                "until": { "type": "integer" }
+              }
+            }
+          },
+          "opened": { "type": "array", "items": { "type": "object" } },
+          "heldHosts": { "type": "array", "items": { "type": "object" } },
+          "changes": { "type": "array", "items": { "type": "object" } },
+          "changesUnknown": { "type": "boolean" },
+          "refused": { "type": ["object", "null"] }
+        }
+      },
+      "Error": {
+        "type": "object",
+        "required": ["error"],
+        "properties": {
+          "error": {
+            "type": "object",
+            "required": ["code", "message", "requestId", "help"],
+            "properties": {
+              "code": {
+                "type": "string",
+                "description": "A code of S2 section 6, such as `sign_in_required`, `no_access`, `origin_refused`, `bad_request`, `changed_meanwhile`, `gateway_unavailable`."
+              },
+              "message": { "type": "string" },
+              "requestId": { "type": "string" },
+              "help": { "type": "string" }
+            }
+          }
+        }
+      }
+    },
+    "responses": {
+      "Changed": {
+        "description": "The change is in force at this gateway, and written in the audit.",
+        "content": { "application/json": { "schema": { "type": "object" } } }
+      },
+      "Refused": {
+        "description": "A refusal of S2 section 6.",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+      }
+    }
+  }
+}

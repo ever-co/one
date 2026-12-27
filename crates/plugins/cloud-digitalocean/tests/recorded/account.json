@@ -1,0 +1,23 @@
+[
+  {
+    "method": "GET",
+    "path": "/v2/account",
+    "query": "",
+    "status": 200,
+    "headers": {},
+    "body": {
+      "account": {
+        "uuid": "b6fr89dbf6d9156cace5f3c78dc9851d957381ef",
+        "email": "ops@example.test",
+        "email_verified": true,
+        "status": "active",
+        "droplet_limit": 25,
+        "floating_ip_limit": 5,
+        "team": {
+          "uuid": "5df3e3004a17e242b7c20ca6c9fc25b701a47ece",
+          "name": "Acme Ops"
+        }
+      }
+    }
+  }
+]

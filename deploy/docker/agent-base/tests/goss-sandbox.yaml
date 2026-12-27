@@ -1,0 +1,147 @@
+# ever-agent-base image tests for the **sandbox profile** (spec 020 decision 4; instance-agent spec
+# §11.7): the OCI image of gVisor pods. The VM set (goss.yaml) checks what the sandbox drops — ufw,
+# nftables, unbound, auditd, AppArmor, sysctls, systemd units, the operator users — so this file checks
+# the IT tests that still apply plus the profile's own rules: one uid, nothing setuid, no sudo, no SSH,
+# only the runtimes that run without rootless Docker. Run by the last build step and by the OCI
+# acceptance job, with the variables of goss-vars.py.
+
+file:
+  # IT-01
+  /etc/ever-instance-agent/image-version:
+    exists: true
+    contents: ["/^{{.Vars.image_version}}$/"]
+  # spec 016 decision 22: the claude-code adapter's sdk driver, over the verified global SDK
+  /opt/ever-cc-bridge/bridge.mjs:
+    exists: true
+    mode: "0755"
+    owner: root
+  /opt/ever-cc-bridge/node_modules/@anthropic-ai/claude-agent-sdk:
+    exists: true
+    filetype: symlink
+  # IT-03 (sandbox): claude-code and codex only; OpenClaw and OpenHands need rootless Docker (vm only)
+  /etc/ever-instance-agent/runtimes.json:
+    exists: true
+    contents:
+      - '"claude-code"'
+      - '"codex"'
+      - '"profile": "sandbox"'
+      - "!/openclaw/"
+      - "!/openhands/"
+  /opt/ever/npm-global/bin/openclaw:
+    exists: false
+  # IT-04: the cosign pass marker of a released binary (a pending or local build has none)
+  /var/log/ever-image/cosign-verify.ok:
+    exists: true
+    skip: {{.Vars.runtime_pending_skip}}
+  # IT-14: the enrollment token and the trust anchors arrive as the pod's Secrets, never in the image
+  /etc/ever-instance-agent/enroll.toml:
+    exists: false
+  /etc/ever-instance-agent/config.toml:
+    exists: false
+  # IT-17 (image stage): machine-id empty
+  /etc/machine-id:
+    exists: true
+    size: 0
+    skip: {{.Vars.image_only_skip}}
+
+package:
+  # IT-05: no SSH server; no sudo in a one-uid pod
+  openssh-server:
+    installed: false
+  sudo:
+    installed: false
+
+user:
+  # IA §11.7: one uid for every process of the pod; its home is on the PVC
+  ever-agent:
+    exists: true
+    uid: 990
+    home: /srv/state/home-agent
+  agent:
+    exists: false
+  operator:
+    exists: false
+  ever-ops:
+    exists: false
+  ubuntu:
+    exists: false
+
+command:
+  # IT-02 (sandbox): the toolchains and tools of the lock
+  it-02-node:
+    exec: /opt/ever/node/bin/node --version
+    exit-status: 0
+    stdout: ["/^v{{.Vars.node}}$/"]
+  it-02-rustc:
+    exec: /usr/local/bin/rustc --version
+    exit-status: 0
+    stdout: ["rustc {{.Vars.rust}}"]
+  it-02-gh:
+    exec: gh --version
+    exit-status: 0
+    stdout: ["gh version {{.Vars.gh}}"]
+  it-02-kubectl:
+    exec: kubectl version --client
+    exit-status: 0
+    stdout: ["v{{.Vars.kubectl}}"]
+  it-02-no-docker:
+    exec: "command -v docker || true"
+    exit-status: 0
+    stdout: ["!/docker/"]
+  # IT-03 (sandbox)
+  it-03-claude-code:
+    exec: /opt/ever/npm-global/bin/claude --version
+    exit-status: 0
+    stdout: ["{{.Vars.claude_code}}"]
+  it-03-claude-agent-sdk:
+    exec: /opt/ever/node/bin/node -p "require('/opt/ever/npm-global/lib/node_modules/@anthropic-ai/claude-agent-sdk/package.json').version"
+    exit-status: 0
+    stdout: ["/^{{.Vars.claude_agent_sdk}}$/"]
+  it-03-codex:
+    exec: /opt/ever/npm-global/bin/codex --version
+    exit-status: 0
+    stdout: ["{{.Vars.codex}}"]
+  it-03-runtimes-enabled:
+    exec: python3 -c "import json; d=json.load(open('/etc/ever-instance-agent/runtimes.json'))['runtimes']; print(' '.join(sorted(k for k, v in d.items() if v['enabled'])))"
+    exit-status: 0
+    stdout: ["/^claude-code codex$/"]
+  # IT-04: the runtime binary answers (released, or the local development build)
+  it-04-instance-agent:
+    exec: /usr/local/bin/ever-instance-agent --version
+    exit-status: 0
+    stdout: ["ever-instance-agent"]
+    skip: {{.Vars.runtime_absent_skip}}
+  # IA §11.7: nothing setuid or setgid anywhere on the image's filesystem
+  sandbox-no-setuid:
+    exec: "find / -xdev -type f -perm /6000 2>/dev/null | head -n 5"
+    exit-status: 0
+    stdout: ["!/./"]
+  # IT-10: the pod's uid cannot write the runtime or the image's config (the root filesystem is also
+  # mounted read-only in the pod)
+  it-10-readonly:
+    exec: "for d in /opt/ever /opt/ever-instance-agent /opt/ever-mcp /etc/ever-instance-agent /usr/local/bin; do setpriv --reuid=990 --regid=990 --clear-groups test -w $d && echo writable:$d; done; true"
+    exit-status: 0
+    stdout: ["!/writable:/"]
+  # IT-14: only the image's files, and no secret where a build could leave one
+  it-14-etc-listing:
+    exec: "ls -A /etc/ever-instance-agent | sort | tr '\\n' ' '"
+    exit-status: 0
+    stdout: ["/^egress-base.txt image-version runtimes.json trust $/"]
+  it-14-trust-empty:
+    exec: "ls -A /etc/ever-instance-agent/trust | wc -l"
+    exit-status: 0
+    stdout: ["/^0$/"]
+  # The pod runs as 990: a directory it cannot read is one it cannot leak from (root runs this at build time).
+  it-14-gitleaks:
+    exec: "for p in /etc /root /usr/share/ever-agent-base /var/log; do [ -r \"$p\" ] || continue; /opt/ever/bin/gitleaks dir \"$p\" --no-banner --redact --exit-code 1 >/dev/null 2>&1 || echo leak:$p; done; true"
+    exit-status: 0
+    stdout: ["!/leak:/"]
+    timeout: 600000
+  # IT-16: the tailscale binary for the runtime's userspace tailscaled; never logged in
+  it-16-tailscale:
+    exec: tailscale version
+    exit-status: 0
+    stdout: ["/^{{.Vars.tailscale}}/"]
+  it-16-not-logged-in:
+    exec: test ! -e /var/lib/tailscale/tailscaled.state
+    exit-status: 0

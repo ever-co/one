@@ -1,0 +1,33 @@
+[package]
+name = "ever-one-plugin-flow-steps-fake"
+description = "Stand-in workflow kinds (spec 082 / H61): fallback step kinds deploy, rollback, backup, restore, restart and run_command that record their effects by idempotency key, a fake.event trigger and a scripted hold, for tests and demos until the owning plugins register theirs; deploy, rollback and restart also act at a fake workload target when one is registered. Opt-in."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ever-one-core = { workspace = true }
+ever-one-plugin-api = { workspace = true }
+ever-one-http-api = { workspace = true }
+ever-one-db = { workspace = true }
+ever-one-tenancy = { workspace = true }
+ever-one-flow-api = { workspace = true }
+ever-one-deploy-api = { workspace = true }
+async-trait = { workspace = true }
+axum = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+time = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+ever-one-flow-api = { workspace = true, features = ["testing"] }
+tokio = { workspace = true, features = ["rt", "macros"] }
+ulid = { workspace = true }

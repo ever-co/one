@@ -1,0 +1,21 @@
+[package]
+name = "ever-one-probe-engine"
+description = "Discovery probes for a container engine (spec 080 / H59): containers, volumes and networks through the engine's API socket, Compose stacks and label-declared routes."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ever-one-discovery-api = { workspace = true }
+async-trait = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true, features = ["net", "io-util", "time"] }
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt", "macros", "test-util"] }

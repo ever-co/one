@@ -1,0 +1,106 @@
+{
+  "account": {
+    "id": "fake-paged",
+    "name": "Paged fake account"
+  },
+  "objects": [
+    {
+      "kind": "cloud.server",
+      "native_id": "p-1",
+      "name": "paged-1",
+      "state": "running",
+      "facts": {
+        "region": "fra1",
+        "size": "s-1vcpu-1gb",
+        "vcpus": 1,
+        "memory_mib": 1024,
+        "ipv4": "203.0.113.21",
+        "status": "active"
+      }
+    },
+    {
+      "kind": "cloud.server",
+      "native_id": "p-2",
+      "name": "paged-2",
+      "state": "running",
+      "facts": {
+        "region": "fra1",
+        "size": "s-1vcpu-1gb",
+        "vcpus": 1,
+        "memory_mib": 1024,
+        "ipv4": "203.0.113.22",
+        "status": "active"
+      }
+    },
+    {
+      "kind": "cloud.server",
+      "native_id": "p-3",
+      "name": "paged-3",
+      "state": "running",
+      "facts": {
+        "region": "fra1",
+        "size": "s-1vcpu-1gb",
+        "vcpus": 1,
+        "memory_mib": 1024,
+        "ipv4": "203.0.113.23",
+        "status": "active"
+      }
+    },
+    {
+      "kind": "cloud.server",
+      "native_id": "p-4",
+      "name": "paged-4",
+      "state": "running",
+      "facts": {
+        "region": "fra1",
+        "size": "s-1vcpu-1gb",
+        "vcpus": 1,
+        "memory_mib": 1024,
+        "ipv4": "203.0.113.24",
+        "status": "active"
+      }
+    },
+    {
+      "kind": "cloud.server",
+      "native_id": "p-5",
+      "name": "paged-5",
+      "state": "running",
+      "facts": {
+        "region": "fra1",
+        "size": "s-1vcpu-1gb",
+        "vcpus": 1,
+        "memory_mib": 1024,
+        "ipv4": "203.0.113.25",
+        "status": "active"
+      }
+    },
+    {
+      "kind": "cloud.server",
+      "native_id": "p-6",
+      "name": "paged-6",
+      "state": "running",
+      "facts": {
+        "region": "fra1",
+        "size": "s-1vcpu-1gb",
+        "vcpus": 1,
+        "memory_mib": 1024,
+        "ipv4": "203.0.113.26",
+        "status": "active"
+      }
+    },
+    {
+      "kind": "cloud.server",
+      "native_id": "p-7",
+      "name": "paged-7",
+      "state": "running",
+      "facts": {
+        "region": "fra1",
+        "size": "s-1vcpu-1gb",
+        "vcpus": 1,
+        "memory_mib": 1024,
+        "ipv4": "203.0.113.27",
+        "status": "active"
+      }
+    }
+  ]
+}

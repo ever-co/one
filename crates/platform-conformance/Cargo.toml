@@ -1,0 +1,30 @@
+[package]
+name = "ever-one-platform-conformance"
+description = "The Ever One platform API conformance suite (spec 014): one suite, run against platform-fake and against the real service."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ever-one-platform-api = { workspace = true }
+ever-one-platform-client = { workspace = true }
+ever-one-workspace-export = { workspace = true }
+reqwest = { workspace = true }
+rcgen = { workspace = true }
+rust_decimal = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+time = { workspace = true }
+tokio = { workspace = true }
+ulid = { workspace = true }
+
+[dev-dependencies]
+ever-one-platform-fake = { workspace = true }
+tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }

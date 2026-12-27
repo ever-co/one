@@ -1,0 +1,1 @@
+{ "name": "hostile", "scripts": { "start": "node x.js" }, }

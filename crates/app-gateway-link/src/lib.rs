@@ -1,0 +1,533 @@
+//! One's side of the link to its app gateways (spec 088, plan section 3, decisions L1 to L6).
+//!
+//! A gateway asks One over `/v1/app-gateway/link/*`: `GET policy?after=`, `GET parts/{digest}` and
+//! `POST report`. [`LinkApi::router`] proves every request before anything else reads it, then hands it
+//! to the contract's slot [`GatewayControls`], which the `app-gateway` plugin fills, nesting this router
+//! under its own routes:
+//!
+//! - the field `ever-link` is read strictly, the `Host` is the audience's, and the time lies within the
+//!   window, 60 seconds back and 10 ahead: the head alone, before anything else;
+//! - the installation gave One this control key for this gateway;
+//! - the text the gateway signed is made again from the request as it came (the method, the target with
+//!   its query) and the body's hash that the field carries (form 2), and checked with that key;
+//! - a nonce is taken once per gateway within 70 seconds, at most [`NONCES_PER_GATEWAY`] in that time;
+//! - only then is the body read, within [`BODY_WAIT`]: none for a question, at most [`BODY_MOST`] for a
+//!   report, and it must have the hash that was signed;
+//! - a report's number counts once ([`Reported::Seen`]).
+//!
+//! Every check that fails answers the same plain 401. Only One's log says which one failed (L4), and it
+//! never writes a value of the request; once the key is found, it names the gateway.
+//!
+//! The question for a newer policy is held at most [`LINK_HOLD_S`], the number the gateways wait for
+//! with a margin (L5).
+
+use std::collections::{HashMap, VecDeque};
+use std::fmt;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use axum::Router;
+use axum::body::Bytes;
+use axum::extract::{OriginalUri, Path, Request, State};
+use axum::http::request::Parts;
+use axum::http::{HeaderMap, StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use ever_one_app_gateway_api::{GatewayControl, GatewayControls, Reported};
+use ever_one_app_gateway_core::{
+    LINK_FIELD, LINK_HOLD_S, LINK_NONCES_KEPT_S, LinkField, LinkRequest, link_body, link_fresh,
+};
+use ever_one_core::OneError;
+use ever_one_crypto::es256::Es256PublicKey;
+use serde_json::Value;
+
+/// The most bytes of a report's body. A question for a policy or a part has none: a body there is
+/// refused ([`Refused::Body`]).
+pub const BODY_MOST: usize = 1024 * 1024;
+/// How long the body of a proven request may take to come: a report is small, and a sender that stalls
+/// keeps neither a task nor a buffer of One's longer than this.
+pub const BODY_WAIT: Duration = Duration::from_secs(20);
+/// The most nonces of one gateway within [`LINK_NONCES_KEPT_S`]. A gateway asks for its policy at most
+/// once a second, fetches at most 64 parts of a document and reports once a minute: some 200 requests in
+/// that time. Past this bound it is refused until its oldest nonces end, so that no key makes One's
+/// memory grow.
+pub const NONCES_PER_GATEWAY: usize = 1024;
+
+/// Why a request of a gateway is refused. Only One's log names it (L4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Refused {
+    /// No field `ever-link`, or one not in its form.
+    Field,
+    /// The `Host` is not the audience's.
+    Host,
+    /// The time lies outside the window.
+    Time,
+    /// A value would make the signed text ambiguous.
+    Text,
+    /// The installation gave One no such key for this gateway.
+    Key,
+    /// The signature is not the key's over the request as it came.
+    Signature,
+    /// The nonce was taken within the window.
+    Nonce,
+    /// The gateway has [`NONCES_PER_GATEWAY`] nonces within the window already.
+    Nonces,
+    /// A question with a body, a report longer than [`BODY_MOST`], a body that did not come within
+    /// [`BODY_WAIT`] or has another hash than the signed one, or a report that cannot be read or names
+    /// another gateway.
+    Body,
+    /// The report's number was taken before.
+    Number,
+}
+
+impl Refused {
+    /// The word that One's log writes.
+    #[must_use]
+    pub const fn word(self) -> &'static str {
+        match self {
+            Self::Field => "field",
+            Self::Host => "host",
+            Self::Time => "time",
+            Self::Text => "text",
+            Self::Key => "key",
+            Self::Signature => "signature",
+            Self::Nonce => "nonce",
+            Self::Nonces => "nonces",
+            Self::Body => "body",
+            Self::Number => "number",
+        }
+    }
+}
+
+/// The nonces each gateway used within [`LINK_NONCES_KEPT_S`] (L2). Only a proven request adds one, so
+/// only a gateway whose key One knows has an entry, of at most [`NONCES_PER_GATEWAY`].
+#[derive(Debug, Default)]
+pub struct Nonces {
+    by_gateway: Mutex<HashMap<String, VecDeque<(u64, String)>>>,
+}
+
+impl Nonces {
+    /// Takes `nonce` of `gateway` at `now`, in seconds.
+    ///
+    /// # Errors
+    /// [`Refused::Nonce`] for one taken within the window; [`Refused::Nonces`] when the gateway has
+    /// [`NONCES_PER_GATEWAY`] within it.
+    pub fn take(&self, gateway: &str, nonce: &str, now: u64) -> Result<(), Refused> {
+        let mut by_gateway = self
+            .by_gateway
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let taken = by_gateway.entry(gateway.to_owned()).or_default();
+        while taken
+            .front()
+            .is_some_and(|(at, _)| at.saturating_add(LINK_NONCES_KEPT_S) < now)
+        {
+            taken.pop_front();
+        }
+        if taken.iter().any(|(_, seen)| seen == nonce) {
+            return Err(Refused::Nonce);
+        }
+        if taken.len() >= NONCES_PER_GATEWAY {
+            return Err(Refused::Nonces);
+        }
+        taken.push_back((now, nonce.to_owned()));
+        Ok(())
+    }
+}
+
+/// A clock: seconds since 1970.
+pub type Clock = Arc<dyn Fn() -> u64 + Send + Sync>;
+
+/// One's side of the link.
+#[derive(Clone)]
+pub struct LinkApi {
+    controls: GatewayControls,
+    body_wait: Duration,
+    audience: String,
+    /// The `Host` fields of the audience, in small letters: its host, and with the default port written.
+    hosts: Vec<String>,
+    hold: Duration,
+    clock: Clock,
+    nonces: Arc<Nonces>,
+}
+
+impl fmt::Debug for LinkApi {
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        out.debug_struct("LinkApi")
+            .field("audience", &self.audience)
+            .field("hold", &self.hold)
+            .finish_non_exhaustive()
+    }
+}
+
+impl LinkApi {
+    /// The link of One at `audience`, its origin as the gateways were installed with it (such as
+    /// `https://one.example.com`), answered by `controls`. `None` when `audience` is no origin. It is
+    /// written the way a node's agent writes it for its gateway (the host in small letters, a default
+    /// port left out), so `https://One.example.com:443` signs as `https://one.example.com`.
+    #[must_use]
+    pub fn new(controls: GatewayControls, audience: &str) -> Option<Self> {
+        let (audience, hosts) = origin_of(audience)?;
+        Some(Self {
+            controls,
+            body_wait: BODY_WAIT,
+            audience,
+            hosts,
+            hold: Duration::from_secs(LINK_HOLD_S),
+            clock: Arc::new(system_seconds),
+            nonces: Arc::default(),
+        })
+    }
+
+    /// How long a question for a newer policy is held: [`LINK_HOLD_S`], the gateways' own number (L5).
+    #[must_use]
+    pub const fn hold(&self) -> Duration {
+        self.hold
+    }
+
+    /// The same with another hold, for a test that cannot wait [`LINK_HOLD_S`].
+    #[must_use]
+    pub fn with_hold(mut self, hold: Duration) -> Self {
+        self.hold = hold;
+        self
+    }
+
+    /// The same with another wait for a body, for a test that cannot wait [`BODY_WAIT`].
+    #[must_use]
+    pub const fn with_body_wait(mut self, wait: Duration) -> Self {
+        self.body_wait = wait;
+        self
+    }
+
+    /// The same with another clock.
+    #[must_use]
+    pub fn with_clock(mut self, clock: Clock) -> Self {
+        self.clock = clock;
+        self
+    }
+
+    /// The routes, to nest at `/v1/app-gateway/link`: the gateway signs the whole target, so a request
+    /// is proven by the path it came on, not the one left after nesting.
+    pub fn router(self) -> Router {
+        Router::new()
+            .route("/policy", get(policy))
+            .route("/parts/{digest}", get(part))
+            .route("/report", post(report))
+            .with_state(Arc::new(self))
+    }
+
+    /// The checks of L1 and L2, in this order: the field, the host and the time, which need the head
+    /// only; the key, which needs the store; the text with the body's hash that the field carries, the
+    /// signature and the nonce; last the body, at most `most` bytes (0 for a question) within
+    /// [`BODY_WAIT`], with the hash that was signed. So One reads no byte of a body before the gateway's
+    /// key has signed the request, and a request taken once is not read again. Nothing of the request
+    /// counts before all of them hold.
+    async fn prove(&self, request: Request, most: usize) -> Result<Proven, StatusCode> {
+        let control = self.controls.get().map_err(|error| away(&error))?;
+        let uri = request
+            .extensions()
+            .get::<OriginalUri>()
+            .map_or_else(|| request.uri().clone(), |original| original.0.clone());
+        let target = uri.path_and_query().map_or_else(
+            || uri.path().to_owned(),
+            |target| target.as_str().to_owned(),
+        );
+        let (head, body) = request.into_parts();
+        let now = (self.clock)();
+        let field = field_of(&head.headers).ok_or_else(|| refuse(Refused::Field, None))?;
+        let host = host_of(&head);
+        if !host.is_some_and(|host| self.hosts.iter().any(|one| one.eq_ignore_ascii_case(host))) {
+            return Err(refuse(Refused::Host, None));
+        }
+        if !link_fresh(field.time, now) {
+            return Err(refuse(Refused::Time, None));
+        }
+        let jwk = control.key(&field.gateway, &field.key).await;
+        let jwk = jwk.map_err(|error| away(&error))?;
+        let key = jwk
+            .and_then(|jwk| Es256PublicKey::from_jwk(&Value::Object(jwk)))
+            .filter(|key| key.thumbprint() == field.key)
+            .ok_or_else(|| refuse(Refused::Key, None))?;
+        // From here the gateway is one that One gave this key: the log may name it.
+        let gateway = Some(field.gateway.as_str());
+        let signed = LinkRequest {
+            gateway: &field.gateway,
+            key: &field.key,
+            audience: &self.audience,
+            method: head.method.as_str(),
+            target: &target,
+            time: field.time,
+            nonce: &field.nonce,
+            body: &field.body,
+        };
+        let text = signed
+            .text()
+            .ok_or_else(|| refuse(Refused::Text, gateway))?;
+        if !key.verifies(text.as_bytes(), &field.signature) {
+            return Err(refuse(Refused::Signature, gateway));
+        }
+        self.nonces
+            .take(&field.gateway, &field.nonce, now)
+            .map_err(|reason| refuse(reason, gateway))?;
+        // The gateway signed this request: now its body is read, and it must be the one it signed.
+        let read = tokio::time::timeout(self.body_wait, axum::body::to_bytes(body, most)).await;
+        let body = read
+            .ok()
+            .and_then(Result::ok)
+            .filter(|body| link_body(body) == field.body)
+            .ok_or_else(|| refuse(Refused::Body, gateway))?;
+        Ok(Proven {
+            gateway: field.gateway,
+            target,
+            body,
+            control,
+        })
+    }
+}
+
+/// A request that holds: its gateway, its target as it came, its body, and what answers it.
+struct Proven {
+    gateway: String,
+    target: String,
+    body: Bytes,
+    control: Arc<dyn GatewayControl>,
+}
+
+async fn policy(State(api): State<Arc<LinkApi>>, request: Request) -> Response {
+    let proven = match api.prove(request, 0).await {
+        Ok(proven) => proven,
+        Err(status) => return status.into_response(),
+    };
+    let Some(after) = after_of(&proven.target) else {
+        return StatusCode::BAD_REQUEST.into_response();
+    };
+    let newer = proven.control.newer(&proven.gateway, after, api.hold);
+    match tokio::time::timeout(api.hold, newer).await {
+        Ok(Ok(Some(offer))) => (StatusCode::OK, axum::Json(offer)).into_response(),
+        // Nothing newer while the question was held; the gateway asks again.
+        Ok(Ok(None)) | Err(_) => StatusCode::NO_CONTENT.into_response(),
+        Ok(Err(error)) => away(&error).into_response(),
+    }
+}
+
+async fn part(
+    State(api): State<Arc<LinkApi>>,
+    Path(digest): Path<String>,
+    request: Request,
+) -> Response {
+    let proven = match api.prove(request, 0).await {
+        Ok(proven) => proven,
+        Err(status) => return status.into_response(),
+    };
+    if !is_digest(&digest) {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    match proven.control.part(&proven.gateway, &digest).await {
+        Ok(Some(bytes)) => {
+            let kind = [(header::CONTENT_TYPE, "application/octet-stream")];
+            (StatusCode::OK, kind, bytes).into_response()
+        }
+        Ok(None) => StatusCode::NOT_FOUND.into_response(),
+        Err(error) => away(&error).into_response(),
+    }
+}
+
+async fn report(State(api): State<Arc<LinkApi>>, request: Request) -> Response {
+    let proven = match api.prove(request, BODY_MOST).await {
+        Ok(proven) => proven,
+        Err(status) => return status.into_response(),
+    };
+    let gateway = Some(proven.gateway.as_str());
+    let Ok(report) = serde_json::from_slice::<Value>(&proven.body) else {
+        return refuse(Refused::Body, gateway).into_response();
+    };
+    let number = report.get("number").and_then(Value::as_u64);
+    let named = report.get("gateway").and_then(Value::as_str);
+    let Some(number) = number.filter(|_| named == gateway) else {
+        return refuse(Refused::Body, gateway).into_response();
+    };
+    match proven
+        .control
+        .report(&proven.gateway, number, &report)
+        .await
+    {
+        Ok(Reported::Taken) => StatusCode::NO_CONTENT.into_response(),
+        Ok(Reported::Seen) => refuse(Refused::Number, gateway).into_response(),
+        Err(error) => away(&error).into_response(),
+    }
+}
+
+/// The plain 401 of every failed check (L4). The log names the check and no value of the request;
+/// once the key is found, it also names the gateway, whose id One gave it, so that an operator sees
+/// which gateway has a wrong clock or key.
+fn refuse(reason: Refused, gateway: Option<&str>) -> StatusCode {
+    tracing::info!(
+        reason = reason.word(),
+        gateway,
+        "a request of a gateway is refused"
+    );
+    StatusCode::UNAUTHORIZED
+}
+
+/// What answers is away, or there is no `app-gateway` plugin: the gateway asks again later.
+fn away(error: &OneError) -> StatusCode {
+    tracing::warn!(%error, "the link cannot answer a gateway now");
+    StatusCode::SERVICE_UNAVAILABLE
+}
+
+fn field_of(headers: &HeaderMap) -> Option<LinkField> {
+    let mut fields = headers.get_all(LINK_FIELD).iter();
+    let field = fields.next()?;
+    if fields.next().is_some() {
+        return None;
+    }
+    LinkField::read(field.to_str().ok()?)
+}
+
+fn host_of(head: &Parts) -> Option<&str> {
+    let host = head.headers.get(header::HOST);
+    match host {
+        Some(host) => host.to_str().ok(),
+        None => head.uri.authority().map(axum::http::uri::Authority::as_str),
+    }
+}
+
+/// The version after which a newer document is asked for: the query is `after=` and digits, nothing else.
+fn after_of(target: &str) -> Option<u64> {
+    let (_, query) = target.split_once('?')?;
+    let after = query.strip_prefix("after=")?;
+    if after.is_empty() || !after.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    after.parse().ok()
+}
+
+/// The form of a part's digest in the documents: `sha256:` and 64 small hexadecimal digits.
+fn is_digest(digest: &str) -> bool {
+    let Some(hex) = digest.strip_prefix("sha256:") else {
+        return false;
+    };
+    let digit = |byte: u8| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte);
+    hex.len() == 64 && hex.bytes().all(digit)
+}
+
+/// An origin as the gateways sign it, and the `Host` fields that name it: `https://` or `http://` and a
+/// host with no path, query, fragment or user. The origin is `url`'s ASCII serialization, the one a node's
+/// agent writes: the host in small letters and a default port left out. A `Host` may name that port.
+fn origin_of(audience: &str) -> Option<(String, Vec<String>)> {
+    let url = url::Url::parse(audience).ok()?;
+    let plain = matches!(url.scheme(), "https" | "http")
+        && url.username().is_empty()
+        && url.password().is_none()
+        && url.path() == "/"
+        && url.query().is_none()
+        && url.fragment().is_none();
+    if !plain {
+        return None;
+    }
+    let origin = url.origin().ascii_serialization();
+    let host = origin.split_once("://")?.1.to_owned();
+    let with_port = match url.port() {
+        Some(_) => None,
+        None => Some(format!("{host}:{}", url.port_or_known_default()?)),
+    };
+    let hosts = std::iter::once(host).chain(with_port).collect();
+    Some((origin, hosts))
+}
+
+fn system_seconds() -> u64 {
+    let since = SystemTime::now().duration_since(UNIX_EPOCH);
+    since.map_or(0, |since| since.as_secs())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_query_is_after_and_digits_only() {
+        assert_eq!(after_of("/v1/app-gateway/link/policy?after=412"), Some(412));
+        assert_eq!(after_of("/v1/app-gateway/link/policy?after=0"), Some(0));
+        for not_one in [
+            "/v1/app-gateway/link/policy",
+            "/v1/app-gateway/link/policy?after=",
+            "/v1/app-gateway/link/policy?after=-1",
+            "/v1/app-gateway/link/policy?after=1&after=2",
+            "/v1/app-gateway/link/policy?before=1",
+            "/v1/app-gateway/link/policy?after=99999999999999999999",
+        ] {
+            assert_eq!(after_of(not_one), None, "{not_one}");
+        }
+    }
+
+    #[test]
+    fn a_digest_has_the_documents_form() {
+        assert!(is_digest(&format!("sha256:{}", "0a".repeat(32))));
+        for not_one in [
+            format!("sha256:{}", "0A".repeat(32)),
+            format!("sha256:{}", "0a".repeat(31)),
+            format!("sha512:{}", "0a".repeat(32)),
+            "sha256:..".to_owned(),
+        ] {
+            assert!(!is_digest(&not_one), "{not_one}");
+        }
+    }
+
+    #[test]
+    fn the_audience_is_an_origin_written_as_the_agent_writes_it() {
+        let one = |origin: &str, hosts: &[&str]| {
+            Some((
+                origin.to_owned(),
+                hosts.iter().map(|host| (*host).to_owned()).collect(),
+            ))
+        };
+        let same = one(
+            "https://one.example.com",
+            &["one.example.com", "one.example.com:443"],
+        );
+        for written in [
+            "https://one.example.com",
+            "https://one.example.com/",
+            "https://One.Example.COM",
+            "https://one.example.com:443",
+        ] {
+            assert_eq!(origin_of(written), same, "{written}");
+        }
+        assert_eq!(
+            origin_of("http://127.0.0.1:8080"),
+            one("http://127.0.0.1:8080", &["127.0.0.1:8080"])
+        );
+        for not_one in [
+            "one.example.com",
+            "https://",
+            "https://one.example.com/v1",
+            "https://one.example.com/?a=1",
+            "https://one.example.com/#a",
+            "https://ada@one.example.com",
+            "ftp://one.example.com",
+        ] {
+            assert_eq!(origin_of(not_one), None, "{not_one}");
+        }
+    }
+
+    #[test]
+    fn every_reason_has_its_own_word() {
+        let words = [
+            Refused::Field,
+            Refused::Host,
+            Refused::Time,
+            Refused::Text,
+            Refused::Key,
+            Refused::Signature,
+            Refused::Nonce,
+            Refused::Nonces,
+            Refused::Body,
+            Refused::Number,
+        ]
+        .map(Refused::word);
+        let mut unique = words.to_vec();
+        unique.sort_unstable();
+        unique.dedup();
+        assert_eq!(unique.len(), words.len(), "{words:?}");
+    }
+}

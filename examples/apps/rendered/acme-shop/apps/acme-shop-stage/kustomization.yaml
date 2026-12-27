@@ -1,0 +1,13 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+# Acme Shop (acme/shop) - stage. Namespace acme-shop-stage, hosts shop-stage.example.com, shop-admin-stage.example.com, branch stage -> :stage.
+# Rendered by `ever-one apps render` from the app manifest (Ever One spec 021): change the
+# manifest and render again instead of editing these files.
+resources:
+  - cm-acme-shop-config.json
+  - externalsecret-acme-shop-env.json
+  - deploy-server.json
+  - svc-server.json
+  - ing-web.json
+  - ing-live.json
+  - ing-admin.json

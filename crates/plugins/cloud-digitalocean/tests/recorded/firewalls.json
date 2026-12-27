@@ -1,0 +1,119 @@
+[
+  {
+    "method": "GET",
+    "path": "/v2/firewalls",
+    "query": "page=1&per_page=2",
+    "status": 200,
+    "headers": {
+      "ratelimit-limit": "5000",
+      "ratelimit-remaining": "4990"
+    },
+    "body": {
+      "firewalls": [
+        {
+          "id": "bb4b2611-3d72-467b-8602-280330ecd65c",
+          "name": "web-fw",
+          "status": "succeeded",
+          "inbound_rules": [
+            {
+              "protocol": "tcp",
+              "ports": "443",
+              "sources": {
+                "addresses": [
+                  "0.0.0.0/0",
+                  "::/0"
+                ]
+              }
+            },
+            {
+              "protocol": "tcp",
+              "ports": "22",
+              "sources": {
+                "addresses": [
+                  "198.51.100.4/32"
+                ]
+              }
+            }
+          ],
+          "outbound_rules": [
+            {
+              "protocol": "tcp",
+              "ports": "all",
+              "destinations": {
+                "addresses": [
+                  "0.0.0.0/0"
+                ]
+              }
+            }
+          ],
+          "droplet_ids": [
+            3164441,
+            3164442
+          ],
+          "tags": [],
+          "created_at": "2026-03-01T10:00:00Z",
+          "pending_changes": []
+        }
+      ],
+      "links": {
+        "pages": {}
+      },
+      "meta": {
+        "total": 1
+      }
+    }
+  },
+  {
+    "method": "GET",
+    "path": "/v2/firewalls/bb4b2611-3d72-467b-8602-280330ecd65c",
+    "query": "",
+    "status": 200,
+    "headers": {},
+    "body": {
+      "firewall": {
+        "id": "bb4b2611-3d72-467b-8602-280330ecd65c",
+        "name": "web-fw",
+        "status": "succeeded",
+        "inbound_rules": [
+          {
+            "protocol": "tcp",
+            "ports": "443",
+            "sources": {
+              "addresses": [
+                "0.0.0.0/0",
+                "::/0"
+              ]
+            }
+          },
+          {
+            "protocol": "tcp",
+            "ports": "22",
+            "sources": {
+              "addresses": [
+                "198.51.100.4/32"
+              ]
+            }
+          }
+        ],
+        "outbound_rules": [
+          {
+            "protocol": "tcp",
+            "ports": "all",
+            "destinations": {
+              "addresses": [
+                "0.0.0.0/0"
+              ]
+            }
+          }
+        ],
+        "droplet_ids": [
+          3164441,
+          3164442
+        ],
+        "tags": [],
+        "created_at": "2026-03-01T10:00:00Z",
+        "pending_changes": []
+      }
+    }
+  }
+]

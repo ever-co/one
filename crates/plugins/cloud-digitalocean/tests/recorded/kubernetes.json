@@ -1,0 +1,87 @@
+[
+  {
+    "method": "GET",
+    "path": "/v2/kubernetes/clusters",
+    "query": "page=1&per_page=2",
+    "status": 200,
+    "headers": {
+      "ratelimit-limit": "5000",
+      "ratelimit-remaining": "4990"
+    },
+    "body": {
+      "kubernetes_clusters": [
+        {
+          "id": "bd5f5959-5e1e-4205-a714-a914373942af",
+          "name": "prod-k8s",
+          "region": "fra1",
+          "version": "1.31.1-do.0",
+          "cluster_subnet": "10.244.0.0/16",
+          "service_subnet": "10.245.0.0/16",
+          "ipv4": "203.0.113.70",
+          "endpoint": "https://bd5f5959-5e1e-4205-a714-a914373942af.k8s.ondigitalocean.com",
+          "tags": [
+            "k8s"
+          ],
+          "node_pools": [
+            {
+              "id": "np-1",
+              "name": "pool-1",
+              "size": "s-2vcpu-4gb",
+              "count": 3,
+              "nodes": []
+            }
+          ],
+          "status": {
+            "state": "running",
+            "message": ""
+          },
+          "ha": true,
+          "created_at": "2026-03-01T10:00:00Z"
+        }
+      ],
+      "links": {
+        "pages": {}
+      },
+      "meta": {
+        "total": 1
+      }
+    }
+  },
+  {
+    "method": "GET",
+    "path": "/v2/kubernetes/clusters/bd5f5959-5e1e-4205-a714-a914373942af",
+    "query": "",
+    "status": 200,
+    "headers": {},
+    "body": {
+      "kubernetes_cluster": {
+        "id": "bd5f5959-5e1e-4205-a714-a914373942af",
+        "name": "prod-k8s",
+        "region": "fra1",
+        "version": "1.31.1-do.0",
+        "cluster_subnet": "10.244.0.0/16",
+        "service_subnet": "10.245.0.0/16",
+        "ipv4": "203.0.113.70",
+        "endpoint": "https://bd5f5959-5e1e-4205-a714-a914373942af.k8s.ondigitalocean.com",
+        "tags": [
+          "k8s"
+        ],
+        "node_pools": [
+          {
+            "id": "np-1",
+            "name": "pool-1",
+            "size": "s-2vcpu-4gb",
+            "count": 3,
+            "nodes": []
+          }
+        ],
+        "status": {
+          "state": "running",
+          "message": ""
+        },
+        "ha": true,
+        "created_at": "2026-03-01T10:00:00Z"
+      }
+    }
+  }
+]

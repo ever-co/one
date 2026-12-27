@@ -1,0 +1,16 @@
+{
+  "schema": "ever-flow/v1",
+  "name": "Edges in code point order",
+  "description": "Edge ends are text the validator judges later: U+FF61 sorts before U+1F680 by code point (and by UTF-8 bytes), after it by UTF-16 code units.",
+  "steps": { "a": { "kind": "wait", "with": { "for": "1m" }, "timeout": "00m" } },
+  "edges": [
+    { "from": "🚀", "to": "a", "when": "success" },
+    { "from": "｡", "to": "a", "when": "success" },
+    { "from": "a", "to": "b", "when": "true" },
+    { "from": "a", "to": "b", "when": "always" },
+    { "from": "a", "to": "b", "when": "false" },
+    { "from": "a", "to": "b", "when": "failure" },
+    { "from": "a", "to": "B", "when": "success" },
+    { "from": "a", "to": "_", "when": "success" }
+  ]
+}

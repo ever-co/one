@@ -1,0 +1,61 @@
+{
+  "account": {
+    "id": "fake-sentinel",
+    "name": "Sentinel fake account"
+  },
+  "objects": [
+    {
+      "kind": "cloud.database",
+      "native_id": "db-s",
+      "name": "sentinel-db",
+      "state": "running",
+      "facts": {
+        "engine": "pg",
+        "version": "16",
+        "region": "fra1",
+        "nodes": 1,
+        "status": "online",
+        "connection": "postgres://doadmin:SENTINEL-H60-DB-PASSWORD-7f3a@db-s.example.test:25060/defaultdb",
+        "password": "SENTINEL-H60-DB-PASSWORD-7f3a"
+      }
+    },
+    {
+      "kind": "app.project",
+      "native_id": "prj-s",
+      "name": "sentinel-app",
+      "facts": {
+        "repository": "fake:fake-org/h60-import-sentinel",
+        "branch": "main",
+        "framework": "nextjs",
+        "variables": [
+          {
+            "name": "API_SECRET",
+            "secret_like": true
+          }
+        ],
+        "domains": []
+      }
+    }
+  ],
+  "details": {
+    "app.project:prj-s": {
+      "name": "sentinel-app",
+      "repository": "fake:fake-org/h60-import-sentinel",
+      "branch": "main",
+      "framework": "nextjs",
+      "variables": [
+        {
+          "name": "API_SECRET",
+          "secret_like": true
+        }
+      ],
+      "domains": [],
+      "features": []
+    }
+  },
+  "values": {
+    "app.project:prj-s": {
+      "API_SECRET": "SENTINEL-H60-VALUE-7f3a"
+    }
+  }
+}

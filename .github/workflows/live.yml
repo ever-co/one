@@ -1,0 +1,241 @@
+name: live
+
+# The credential-gated live tier (rule R144, `crates/server/src/live.rs`): Stripe's test mode,
+# OpenRouter, a GitHub App test installation and a test cluster, against the real services. Nightly,
+# and on demand; never on pull requests (ci.yml only checks that the tier builds). One job per
+# provider: each skips, with a notice naming what is missing, until its secrets and variables exist.
+# Credentials are Actions secrets, scoped to the two steps that need them (the check and the test);
+# identifiers are Actions variables. GitHub masks the secrets, and the tests never print them or a
+# token minted from them.
+on:
+  schedule:
+    - cron: "41 3 * * *"
+  workflow_dispatch:
+
+# One run at a time: runs share the Stripe test account and the GitHub test repository.
+concurrency:
+  group: live
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  ONE_LIVE: "1"
+
+jobs:
+  openrouter:
+    runs-on: ${{ vars.RUNNER_LINUX_X64_16 || vars.RUNNER_LINUX_X64_8 || 'ubuntu-latest' }}
+    timeout-minutes: 45
+    services:
+      postgres:
+        # By digest, as in ci.yml's unit-plugins; refresh: `docker buildx imagetools inspect postgres:17-alpine`.
+        image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+        env:
+          POSTGRES_USER: one
+          POSTGRES_PASSWORD: one
+          POSTGRES_DB: one
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U one -d one" --health-interval 5s --health-timeout 3s
+          --health-retries 20
+    env:
+      DATABASE_URL: postgres://one:one@localhost:5432/one
+      ONE_ASSISTANT_MODEL: ${{ vars.ONE_ASSISTANT_MODEL }}
+    steps:
+      - name: credentials
+        id: armed
+        env:
+          ONE_OPENROUTER_API_KEY: ${{ secrets.ONE_OPENROUTER_API_KEY }}
+        run: |
+          missing=""
+          for v in ONE_OPENROUTER_API_KEY; do [ -n "${!v}" ] || missing="$missing $v"; done
+          if [ -n "$missing" ]; then
+            echo "::notice title=live openrouter skipped::missing$missing"
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.armed.outputs.run == 'true'
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master, 2026-10
+        if: steps.armed.outputs.run == 'true'
+        with:
+          toolchain: "1.98"
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        if: steps.armed.outputs.run == 'true'
+        with:
+          shared-key: live
+      - name: openrouter_turn_is_answered_and_billed_at_cost_live
+        if: steps.armed.outputs.run == 'true'
+        env:
+          ONE_OPENROUTER_API_KEY: ${{ secrets.ONE_OPENROUTER_API_KEY }}
+        run: |
+          # An empty optional variable would reach the plugin as a value: unset it instead.
+          [ -n "$ONE_ASSISTANT_MODEL" ] || unset ONE_ASSISTANT_MODEL
+          cargo test -p ever-one-server --features live --bin ever-one live::openrouter -- --nocapture
+
+  stripe:
+    runs-on: ${{ vars.RUNNER_LINUX_X64_16 || vars.RUNNER_LINUX_X64_8 || 'ubuntu-latest' }}
+    timeout-minutes: 60
+    services:
+      postgres:
+        # By digest, as in ci.yml's unit-plugins; refresh: `docker buildx imagetools inspect postgres:17-alpine`.
+        image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+        env:
+          POSTGRES_USER: one
+          POSTGRES_PASSWORD: one
+          POSTGRES_DB: one
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U one -d one" --health-interval 5s --health-timeout 3s
+          --health-retries 20
+    env:
+      DATABASE_URL: postgres://one:one@localhost:5432/one
+      STRIPE_PRICE_PRO: ${{ vars.STRIPE_PRICE_PRO }}
+      STRIPE_PRICE_ENTERPRISE: ${{ vars.STRIPE_PRICE_ENTERPRISE }}
+      STRIPE_PRICE_METER_CONTROL_PLANE: ${{ vars.STRIPE_PRICE_METER_CONTROL_PLANE }}
+    steps:
+      - name: credentials
+        id: armed
+        env:
+          STRIPE_SECRET_KEY: ${{ secrets.STRIPE_SECRET_KEY }}
+          STRIPE_WEBHOOK_SECRET: ${{ secrets.STRIPE_WEBHOOK_SECRET }}
+        run: |
+          missing=""
+          for v in STRIPE_SECRET_KEY STRIPE_WEBHOOK_SECRET STRIPE_PRICE_PRO STRIPE_PRICE_METER_CONTROL_PLANE; do
+            [ -n "${!v}" ] || missing="$missing $v"
+          done
+          if [ -n "$missing" ]; then
+            echo "::notice title=live stripe skipped::missing$missing"
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.armed.outputs.run == 'true'
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master, 2026-10
+        if: steps.armed.outputs.run == 'true'
+        with:
+          toolchain: "1.98"
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        if: steps.armed.outputs.run == 'true'
+        with:
+          shared-key: live
+      - name: stripe_test_mode_runs_us7_live
+        if: steps.armed.outputs.run == 'true'
+        env:
+          # Test mode only: the tests refuse any key that is not `sk_test_…`.
+          STRIPE_SECRET_KEY: ${{ secrets.STRIPE_SECRET_KEY }}
+          STRIPE_WEBHOOK_SECRET: ${{ secrets.STRIPE_WEBHOOK_SECRET }}
+        run: cargo test -p ever-one-server --features live --bin ever-one live::stripe -- --nocapture
+
+  github:
+    runs-on: ${{ vars.RUNNER_LINUX_X64_16 || vars.RUNNER_LINUX_X64_8 || 'ubuntu-latest' }}
+    timeout-minutes: 45
+    services:
+      postgres:
+        # By digest, as in ci.yml's unit-plugins; refresh: `docker buildx imagetools inspect postgres:17-alpine`.
+        image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+        env:
+          POSTGRES_USER: one
+          POSTGRES_PASSWORD: one
+          POSTGRES_DB: one
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U one -d one" --health-interval 5s --health-timeout 3s
+          --health-retries 20
+    env:
+      DATABASE_URL: postgres://one:one@localhost:5432/one
+      # Actions names cannot start with GITHUB_: these are the names the plugin reads anyway.
+      ONE_GITHUB_APP_ID: ${{ vars.ONE_GITHUB_APP_ID }}
+      ONE_LIVE_GITHUB_INSTALLATION_ID: ${{ vars.ONE_LIVE_GITHUB_INSTALLATION_ID }}
+      ONE_LIVE_GITHUB_REPO: ${{ vars.ONE_LIVE_GITHUB_REPO }}
+      ONE_LIVE_GITHUB_BRANCH: ${{ vars.ONE_LIVE_GITHUB_BRANCH }}
+    steps:
+      - name: credentials
+        id: armed
+        env:
+          ONE_GITHUB_APP_PRIVATE_KEY: ${{ secrets.ONE_GITHUB_APP_PRIVATE_KEY }}
+        run: |
+          missing=""
+          for v in ONE_GITHUB_APP_ID ONE_GITHUB_APP_PRIVATE_KEY ONE_LIVE_GITHUB_INSTALLATION_ID ONE_LIVE_GITHUB_REPO; do
+            [ -n "${!v}" ] || missing="$missing $v"
+          done
+          if [ -n "$missing" ]; then
+            echo "::notice title=live github skipped::missing$missing"
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.armed.outputs.run == 'true'
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master, 2026-10
+        if: steps.armed.outputs.run == 'true'
+        with:
+          toolchain: "1.98"
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        if: steps.armed.outputs.run == 'true'
+        with:
+          shared-key: live
+      - name: github_app_push_reaches_the_watch_live
+        if: steps.armed.outputs.run == 'true'
+        env:
+          ONE_GITHUB_APP_PRIVATE_KEY: ${{ secrets.ONE_GITHUB_APP_PRIVATE_KEY }}
+          ONE_GITHUB_WEBHOOK_SECRET: ${{ secrets.ONE_GITHUB_WEBHOOK_SECRET }}
+        run: cargo test -p ever-one-server --features live --bin ever-one live::github -- --nocapture
+
+  k8s:
+    runs-on: ${{ vars.RUNNER_LINUX_X64_16 || vars.RUNNER_LINUX_X64_8 || 'ubuntu-latest' }}
+    timeout-minutes: 45
+    env:
+      ONE_LIVE_K8S_NAMESPACE: ${{ vars.ONE_LIVE_K8S_NAMESPACE }}
+      ONE_LIVE_K8S_IMAGE: ${{ vars.ONE_LIVE_K8S_IMAGE }}
+      ONE_LIVE_K8S_SERVICE_ACCOUNT: ${{ vars.ONE_LIVE_K8S_SERVICE_ACCOUNT }}
+    steps:
+      - name: credentials
+        id: armed
+        env:
+          ONE_LIVE_K8S_API_SERVER: ${{ secrets.ONE_LIVE_K8S_API_SERVER }}
+          ONE_K8S_TOKEN: ${{ secrets.ONE_K8S_TOKEN }}
+        run: |
+          missing=""
+          for v in ONE_LIVE_K8S_API_SERVER ONE_K8S_TOKEN ONE_LIVE_K8S_NAMESPACE; do
+            [ -n "${!v}" ] || missing="$missing $v"
+          done
+          if [ -n "$missing" ]; then
+            echo "::notice title=live k8s skipped::missing$missing"
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.armed.outputs.run == 'true'
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master, 2026-10
+        if: steps.armed.outputs.run == 'true'
+        with:
+          toolchain: "1.98"
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        if: steps.armed.outputs.run == 'true'
+        with:
+          shared-key: live
+      - name: runner_k8s_runs_a_job_and_cleans_up_live
+        if: steps.armed.outputs.run == 'true'
+        env:
+          ONE_LIVE_K8S_API_SERVER: ${{ secrets.ONE_LIVE_K8S_API_SERVER }}
+          ONE_K8S_TOKEN: ${{ secrets.ONE_K8S_TOKEN }}
+          # Optional: the cluster's own CA (PEM), for an API server the public roots do not cover.
+          ONE_K8S_CA_CERT: ${{ secrets.ONE_K8S_CA_CERT }}
+        run: |
+          # An empty optional variable would reach the plugin as a value: unset it instead.
+          [ -n "$ONE_K8S_CA_CERT" ] || unset ONE_K8S_CA_CERT
+          cargo test -p ever-one-server --features live --bin ever-one live::runner_k8s -- --nocapture

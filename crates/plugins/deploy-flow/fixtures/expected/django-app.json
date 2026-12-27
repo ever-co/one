@@ -1,0 +1,125 @@
+{
+  "builder": "detect",
+  "builders": [
+    "detect"
+  ],
+  "evidence": [
+    {
+      "decided": "port 8000: the framework's default",
+      "file": "",
+      "part": "port"
+    },
+    {
+      "decided": "variable names: 4",
+      "file": ".env.example",
+      "part": "variables"
+    },
+    {
+      "decided": "database postgres: dependency psycopg2-binary",
+      "file": "requirements.txt",
+      "part": "database"
+    },
+    {
+      "decided": "database postgres: variable DATABASE_URL",
+      "file": ".env.example",
+      "part": "database"
+    },
+    {
+      "decided": "django: exists",
+      "file": "manage.py",
+      "part": "kind"
+    },
+    {
+      "decided": "django: depends on `django`",
+      "file": "requirements.txt",
+      "part": "kind"
+    }
+  ],
+  "findings": [],
+  "framework": "django",
+  "kind": "app",
+  "monorepo": false,
+  "next_actions": [
+    "set_variable"
+  ],
+  "plan": {
+    "framework": "django",
+    "install": "pip install -r requirements.txt",
+    "language": "python",
+    "package_manager": "pip",
+    "port": 8000,
+    "start": "gunicorn mysite.wsgi --bind 0.0.0.0:8000"
+  },
+  "port": 8000,
+  "preset": {
+    "chosen": "django",
+    "evidence": [
+      {
+        "decided": "django: exists",
+        "file": "manage.py",
+        "part": "kind"
+      },
+      {
+        "decided": "django: depends on `django`",
+        "file": "requirements.txt",
+        "part": "kind"
+      }
+    ]
+  },
+  "read": {
+    "bytes": 125,
+    "files": 2,
+    "ms": 0,
+    "truncated": false
+  },
+  "root": "",
+  "roots": [
+    {
+      "language": "python",
+      "path": "",
+      "runnable": true
+    }
+  ],
+  "roots_truncated": false,
+  "variables": [
+    {
+      "has_default": false,
+      "name": "SECRET_KEY",
+      "required": true,
+      "secret_like": true,
+      "source": "sample"
+    },
+    {
+      "has_default": true,
+      "name": "DEBUG",
+      "required": false,
+      "secret_like": false,
+      "source": "sample"
+    },
+    {
+      "has_default": false,
+      "name": "DATABASE_URL",
+      "provided_by": "database",
+      "required": true,
+      "secret_like": false,
+      "source": "sample"
+    },
+    {
+      "has_default": true,
+      "name": "ALLOWED_HOSTS",
+      "required": false,
+      "secret_like": false,
+      "source": "sample"
+    }
+  ],
+  "wants": [
+    {
+      "because": [
+        "dependency psycopg2-binary",
+        "variable DATABASE_URL"
+      ],
+      "engine": "postgres",
+      "kind": "database"
+    }
+  ]
+}

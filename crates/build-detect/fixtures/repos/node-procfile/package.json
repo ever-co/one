@@ -1,0 +1,8 @@
+{
+  "name": "proc-node",
+  "version": "1.0.0",
+  "scripts": {},
+  "dependencies": {
+    "express": "^4.19.2"
+  }
+}

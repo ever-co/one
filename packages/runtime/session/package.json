@@ -1,0 +1,36 @@
+{
+  "name": "@ever-one/session",
+  "version": "0.1.0",
+  "description": "The signed-in account, the active workspace and the project scope, as reactive state.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    }
+  },
+  "files": [
+    "src",
+    "dist/NOTICE",
+    "dist/CREDITS.md"
+  ],
+  "publishConfig": {
+    "access": "restricted"
+  },
+  "scripts": {
+    "prepack": "node ../../../tools/pack-notices.mjs",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@ever-one/api-client": "workspace:*",
+    "@ever-one/realtime": "workspace:*"
+  },
+  "peerDependencies": {
+    "solid-js": "^1.9.0"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3",
+    "solid-js": "^1.9.21"
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "actor": { "nickname": "ada" },
+  "repository": {
+    "uuid": "{7d1b7a3e-1f6a-4c55-9c3e-5c3f0c2b1a11}",
+    "full_name": "acme/shop",
+    "name": "shop"
+  },
+  "pullrequest": {
+    "id": 7,
+    "title": "Cart",
+    "state": "OPEN",
+    "draft": false,
+    "author": { "nickname": "ada", "display_name": "Ada Lovelace", "account_id": "557058:1" },
+    "source": {
+      "branch": { "name": "feature/cart" },
+      "commit": { "hash": "c0ffee123456" },
+      "repository": { "uuid": "{7d1b7a3e-1f6a-4c55-9c3e-5c3f0c2b1a11}", "full_name": "acme/shop" }
+    },
+    "destination": {
+      "branch": { "name": "main" },
+      "commit": { "hash": "aaaaaaaaaaaa" },
+      "repository": { "uuid": "{7d1b7a3e-1f6a-4c55-9c3e-5c3f0c2b1a11}", "full_name": "acme/shop" }
+    }
+  }
+}

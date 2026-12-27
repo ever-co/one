@@ -1,0 +1,17 @@
+[package]
+name = "ever-one-licences-api"
+description = "The operated-software licence policy: SPDX expressions, licence classes, where a class may run (spec 035 / H14 decisions 8-9, shared with H22)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+serde = { workspace = true }
+thiserror = { workspace = true }

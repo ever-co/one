@@ -1,0 +1,42 @@
+[package]
+name = "ever-one-plugin-hosting-local"
+description = "Sites served from this machine: render builds as runner tasks, a Host-routed reverse proxy."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ever-one-core = { workspace = true }
+ever-one-plugin-api = { workspace = true }
+ever-one-http-api = { workspace = true }
+ever-one-db = { workspace = true }
+ever-one-deploy-api = { workspace = true }
+ever-one-logs-api = { workspace = true }
+ever-one-runner-api = { workspace = true }
+ever-one-secrets-api = { workspace = true }
+ever-one-storage-api = { workspace = true }
+ever-one-project-registry-api = { workspace = true }
+async-trait = { workspace = true }
+axum = { workspace = true }
+flate2 = { workspace = true }
+futures-util = { workspace = true }
+hex = { workspace = true }
+rand = { workspace = true }
+reqwest = { workspace = true, features = ["stream"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sqlx = { workspace = true }
+tar = { workspace = true }
+time = { workspace = true }
+tokio = { workspace = true, features = ["process", "net", "io-util", "sync", "time", "fs"] }
+tracing = { workspace = true }
+
+[dev-dependencies]
+ulid = { workspace = true }

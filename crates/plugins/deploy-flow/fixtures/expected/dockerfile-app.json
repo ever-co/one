@@ -1,0 +1,71 @@
+{
+  "builder": "dockerfile",
+  "builders": [
+    "dockerfile",
+    "detect"
+  ],
+  "evidence": [
+    {
+      "decided": "builder dockerfile",
+      "file": "Dockerfile",
+      "part": "kind"
+    },
+    {
+      "decided": "package manager npm (the lock file is never read)",
+      "file": "package-lock.json",
+      "part": "build"
+    },
+    {
+      "decided": "port 8080: its first EXPOSE",
+      "file": "Dockerfile",
+      "part": "port"
+    },
+    {
+      "decided": "express: depends on `express`",
+      "file": "package.json",
+      "part": "kind"
+    }
+  ],
+  "findings": [],
+  "framework": "express",
+  "kind": "app",
+  "monorepo": false,
+  "next_actions": [
+    "ready"
+  ],
+  "plan": {
+    "framework": "express",
+    "language": "node",
+    "package_manager": "npm",
+    "port": 8080
+  },
+  "port": 8080,
+  "preset": {
+    "chosen": "express",
+    "evidence": [
+      {
+        "decided": "express: depends on `express`",
+        "file": "package.json",
+        "part": "kind"
+      }
+    ]
+  },
+  "read": {
+    "bytes": 232,
+    "files": 2,
+    "ms": 0,
+    "truncated": false
+  },
+  "root": "",
+  "roots": [
+    {
+      "framework": "express",
+      "language": "node",
+      "path": "",
+      "runnable": true
+    }
+  ],
+  "roots_truncated": false,
+  "variables": [],
+  "wants": []
+}

@@ -1,0 +1,56 @@
+[package]
+name = "ever-one-plugin-accounts"
+description = "Connected accounts (spec 081 / H60): connect an account at a cloud provider or another platform (verified before it is saved, its credential kept in a secrets backend by reference), verify it, scan it as a discovery source within the provider's rate limits, and disconnect it."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# Lets the server's e2e stop an adoption after one of its steps, as if the process died there
+# (`crash::arm`). Never in a build that ships.
+testing = []
+
+[dependencies]
+ever-one-core = { workspace = true }
+ever-one-plugin-api = { workspace = true }
+ever-one-http-api = { workspace = true }
+ever-one-db = { workspace = true }
+ever-one-audit = { workspace = true }
+ever-one-auth = { workspace = true }
+ever-one-tenancy = { workspace = true }
+ever-one-account-api = { workspace = true }
+ever-one-discovery-api = { workspace = true }
+ever-one-secrets-api = { workspace = true }
+ever-one-resources-api = { workspace = true }
+# Adopting a server: the watch is a program, and it asks the target directory whether
+# the server's agent is linked.
+ever-one-programs = { workspace = true }
+ever-one-deploy-api = { workspace = true }
+# Imports: the importers' contract; a project file arrives in base64 and is kept only as
+# its SHA-256 (hex), and a plan's hash is one too.
+ever-one-importer-api = { workspace = true }
+base64 = { workspace = true }
+hex = { workspace = true }
+sha2 = { workspace = true }
+async-trait = { workspace = true }
+futures-util = { workspace = true }
+axum = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sqlx = { workspace = true }
+time = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+utoipa = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt", "macros"] }
+# The adoption watch's crash tests run on the programs harness.
+ever-one-programs = { workspace = true, features = ["harness"] }

@@ -1,0 +1,231 @@
+/*
+ * Ever One design tokens — the Ever Works platform's values (specs/001-platform/design.md),
+ * collapsed into ONE semantic layer: light on :root, dark under .dark. Components use the semantic
+ * name (bg-card) and never a light/dark pair (bg-card dark:bg-card-dark).
+ *
+ * Import AFTER `@import "tailwindcss";` in the app stylesheet.
+ */
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --radius: 0.625rem;
+
+  --background: #ffffff;
+  --foreground: #0f172a;
+  --surface: #fafafa;
+  --surface-secondary: #f1f5f9;
+  --surface-tertiary: #e2e8f0;
+  --card: #ffffff;
+  --card-foreground: #0f172a;
+  --card-hover: #f8fafc;
+  --popover: #ffffff;
+  --popover-foreground: #0f172a;
+  --muted: #f1f5f9;
+  --muted-foreground: #475569;
+  --subtle-foreground: #94a3b8;
+  --border: #e2e8f0;
+  --border-strong: #cbd5e1;
+  --input: #e2e8f0;
+  --ring: rgb(37 99 235 / 0.3);
+
+  --primary: #2563eb;
+  --primary-hover: #3b82f6;
+  --primary-foreground: #ffffff;
+
+  --action: #000000;
+  --action-hover: #1a1a1a;
+  --action-foreground: #ffffff;
+
+  --secondary: #f1f5f9;
+  --secondary-foreground: #0f172a;
+  --accent: #f1f5f9;
+  --accent-foreground: #0f172a;
+
+  --success: #05df72;
+  --warning: #f59e0b;
+  /* #dc2626, not Ever Works' #ef4444: white on it, and it as error text on white, both reach
+     WCAG AA (4.5:1); #ef4444 gave 3.76:1 (spec 007 decision 4). */
+  --destructive: #dc2626;
+  --destructive-foreground: #ffffff;
+  --info: #3b82f6;
+
+  --brand-purple: #6209bb;
+  --brand-indigo: #382686;
+  --accent-indigo: #6763ee;
+  --auth-bg: #11102d;
+
+  --chart-1: oklch(0.646 0.222 41.116);
+  --chart-2: oklch(0.6 0.118 184.704);
+  --chart-3: oklch(0.398 0.07 227.392);
+  --chart-4: oklch(0.828 0.189 84.429);
+  --chart-5: oklch(0.769 0.188 70.08);
+
+  --sidebar: #fafafa;
+  --sidebar-foreground: #0f172a;
+  --sidebar-border: #e2e8f0;
+
+  --scrollbar-thumb: rgb(148 163 184 / 0.4);
+  --progress: #3b82f6;
+
+  --font-sans:
+    -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: "SFMono-Regular", "SF Mono", Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+  color-scheme: light;
+}
+
+.dark {
+  --background: #0a0a0a;
+  --foreground: #e2e8f0;
+  --surface: #0a0a0a;
+  --surface-secondary: #ffffff08;
+  --surface-tertiary: #334155;
+  --card: #ffffff08;
+  --card-foreground: #e2e8f0;
+  --card-hover: #ffffff17;
+  --popover: #0f1419;
+  --popover-foreground: #e2e8f0;
+  --muted: #ffffff0d;
+  --muted-foreground: #9ca3af;
+  --subtle-foreground: #6b7280;
+  --border: #ffffff17;
+  --border-strong: #ffffff17;
+  --input: #ffffff17;
+  --ring: rgb(255 255 255 / 0.2);
+
+  --primary: #60a5fa;
+  --primary-hover: #93c5fd;
+  --primary-foreground: #0a0a0a;
+
+  --action: #ededed;
+  --action-hover: #ededede6;
+  --action-foreground: #000000;
+
+  --secondary: #ffffff0d;
+  --secondary-foreground: #e2e8f0;
+  --accent: #ffffff0d;
+  --accent-foreground: #e2e8f0;
+
+  /* On near-black the lighter red reads as text (5.4:1), and its buttons take dark text. */
+  --destructive: #ef4444;
+  --destructive-foreground: #0a0a0a;
+
+  --chart-1: oklch(0.488 0.243 264.376);
+  --chart-2: oklch(0.696 0.17 162.48);
+  --chart-3: oklch(0.769 0.188 70.08);
+  --chart-4: oklch(0.627 0.265 303.9);
+  --chart-5: oklch(0.645 0.246 16.439);
+
+  --sidebar: #0a0a0a;
+  --sidebar-foreground: #e2e8f0;
+  --sidebar-border: #ffffff17;
+
+  --scrollbar-thumb: rgb(71 85 105 / 0.4);
+  --progress: #60a5fa;
+  color-scheme: dark;
+}
+
+@theme inline {
+  --font-sans: var(--font-sans);
+  --font-mono: var(--font-mono);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --radius-2xl: calc(var(--radius) + 8px);
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-surface: var(--surface);
+  --color-surface-secondary: var(--surface-secondary);
+  --color-surface-tertiary: var(--surface-tertiary);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-card-hover: var(--card-hover);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-subtle-foreground: var(--subtle-foreground);
+  --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-action: var(--action);
+  --color-action-hover: var(--action-hover);
+  --color-action-foreground: var(--action-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-info: var(--info);
+  --color-brand-purple: var(--brand-purple);
+  --color-brand-indigo: var(--brand-indigo);
+  --color-accent-indigo: var(--accent-indigo);
+  --color-auth-bg: var(--auth-bg);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+}
+
+@layer base {
+  * {
+    border-color: var(--border);
+    outline-color: var(--ring);
+  }
+  html {
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+  body {
+    background: var(--surface);
+    color: var(--foreground);
+  }
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: var(--scrollbar-thumb);
+    border-radius: 9999px;
+  }
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--scrollbar-thumb) transparent;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms;
+      transition-duration: 0.01ms;
+    }
+  }
+}
+
+/* The Ever figure of the logo turns once in 9 s, like on every Ever site, and only when the person
+ * allows motion: the blanket rule above would spin it at full speed
+ * (docs/brand/_ever-logo-lockup.md). */
+@utility ever-turn {
+  @media (prefers-reduced-motion: no-preference) {
+    animation: ever-turn 9s linear infinite;
+  }
+}
+@keyframes ever-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}

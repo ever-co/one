@@ -1,0 +1,42 @@
+[package]
+name = "ever-one-plugin-teams"
+description = "Teams, members, invitations, custom roles, SSO and the audit log."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ever-one-crypto = { workspace = true }
+ever-one-billing-api = { workspace = true }
+ever-one-core = { workspace = true }
+ever-one-plugin-api = { workspace = true }
+ever-one-http-api = { workspace = true }
+ever-one-db = { workspace = true }
+ever-one-auth = { workspace = true }
+ever-one-tenancy = { workspace = true }
+ever-one-audit = { workspace = true }
+ever-one-identity-provider-api = { workspace = true }
+ever-one-mail-api = { workspace = true }
+ever-one-outbound = { workspace = true }
+ever-one-resources-api = { workspace = true }
+ever-one-staff-api = { workspace = true }
+ever-one-storage-api = { workspace = true }
+async-trait = { workspace = true }
+axum = { workspace = true }
+futures-util = { workspace = true }
+ruzstd = { workspace = true }
+tokio = { workspace = true, features = ["fs", "io-util"] }
+ulid = { workspace = true }
+reqwest = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sqlx = { workspace = true }
+time = { workspace = true }
+url = { workspace = true }

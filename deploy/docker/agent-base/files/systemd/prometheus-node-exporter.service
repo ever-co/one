@@ -1,0 +1,17 @@
+# node-exporter (provisioning spec §4.3): loopback in the image; the enroll step adds the tailnet address
+# to /etc/default/ever-node-exporter, where tag:monitoring scrapes it.
+[Unit]
+Description=Prometheus node exporter
+After=network-online.target
+
+[Service]
+User=node-exporter
+EnvironmentFile=/etc/default/ever-node-exporter
+ExecStart=/usr/local/bin/node_exporter $LISTEN_ARGS --collector.systemd
+Restart=always
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+
+[Install]
+WantedBy=multi-user.target

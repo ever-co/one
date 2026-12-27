@@ -1,0 +1,24 @@
+[package]
+name = "ever-one-importer-api"
+description = "Importers (spec 081 / H60): an account's project or a project file becomes the input of the Git deploy flow, with findings (variables that need values, domains to move, features with no equivalent). Importers are pure; the Importers slot finds one for an item or a file."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# The golden runner: an importer's plan for a fixture compared with a stored plan.
+testing = []
+
+[dependencies]
+ever-one-account-api = { workspace = true }
+globset = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }

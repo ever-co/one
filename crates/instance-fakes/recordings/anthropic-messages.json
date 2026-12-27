@@ -1,0 +1,20 @@
+{
+  "id": "msg_fake02",
+  "type": "message",
+  "role": "assistant",
+  "model": "__MODEL__",
+  "content": [
+    {
+      "type": "text",
+      "text": "Looking at the repository now."
+    }
+  ],
+  "stop_reason": "end_turn",
+  "stop_sequence": null,
+  "usage": {
+    "input_tokens": 1200,
+    "cache_creation_input_tokens": 300,
+    "cache_read_input_tokens": 4800,
+    "output_tokens": 42
+  }
+}

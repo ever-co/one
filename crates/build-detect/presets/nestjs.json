@@ -1,0 +1,24 @@
+{
+  "id": "nestjs",
+  "name": "NestJS",
+  "kind": "app",
+  "detectors": {
+    "every": [
+      {
+        "path": "package.json",
+        "match_package": "@nestjs/core"
+      }
+    ]
+  },
+  "supersedes": ["express"],
+  "confidence": "strong",
+  "commands": {
+    "build": "nest build"
+  },
+  "output_dir": "dist",
+  "end_state": "server",
+  "server": {
+    "command": "node dist/main",
+    "port": 3000
+  }
+}

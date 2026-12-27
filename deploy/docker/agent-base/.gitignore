@@ -1,0 +1,4 @@
+packer-manifest.json
+packer-manifest.sigstore.json
+crash.log
+output-qcow2/

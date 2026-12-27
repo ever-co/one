@@ -1,0 +1,65 @@
+# Self-host, the whole thing: `docker compose up`.
+#
+# Constitution VIII: the app plus Postgres, and nothing else required.
+#
+#   docker compose up                  Postgres only — for a laptop running the binary natively
+#                                      (`just stack`), which is how development happens.
+#   docker compose --profile app up    Postgres + ever-one (serve --with-worker) on :8080.
+#   docker compose --profile s3 up -d  an S3-compatible store on :59000 (bucket `one`) for
+#                                      `storage-s3` and its conformance run
+#                                      (ONE_TEST_S3_ENDPOINT=http://localhost:59000).
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-one}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-one}
+      POSTGRES_DB: ${POSTGRES_DB:-one}
+    # Published on this machine only: the default password is for local use.
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-55441}:5432"
+    volumes:
+      - one-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-one} -d ${POSTGRES_DB:-one}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  one:
+    profiles: [app]
+    image: ${ONE_IMAGE:-ever-one:local}
+    build:
+      context: .
+      dockerfile: deploy/docker/one/Dockerfile
+    command: ["serve", "--with-worker"]
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-one}:${POSTGRES_PASSWORD:-one}@postgres:5432/${POSTGRES_DB:-one}
+      ONE_BIND: 0.0.0.0:8080
+      ONE_PUBLIC_URL: ${ONE_PUBLIC_URL:-http://localhost:8080}
+      # A local trial: development behaviour on a localhost public URL, published on this machine
+      # only. To serve other people, set ONE_PUBLIC_URL to their address, ONE_SEAL_KEYS
+      # (`ever-one keygen`), ONE_TRUSTED_PROXIES (the proxy's addresses, or `none` with nothing in
+      # front) with ONE_CLIENT_IP_HEADER (the header that proxy writes), and ONE_DEV=0, and publish
+      # the port beyond 127.0.0.1 (or put a proxy in front).
+      ONE_DEV: ${ONE_DEV:-1}
+      ONE_WEB_DIR: /app/web
+      RUST_LOG: ${RUST_LOG:-info,ever_one=debug}
+    ports:
+      - "127.0.0.1:${ONE_PORT:-8080}:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  s3:
+    profiles: [s3]
+    # An S3-compatible store for `storage-s3` and its conformance run (MinIO publishes no public
+    # images). Bucket `one`; credentials are accepted as given.
+    image: adobe/s3mock:latest
+    environment:
+      COM_ADOBE_TESTING_S3MOCK_STORE_INITIAL_BUCKETS: one
+    ports:
+      - "127.0.0.1:${S3_PORT:-59000}:9090"
+
+volumes:
+  one-pgdata:

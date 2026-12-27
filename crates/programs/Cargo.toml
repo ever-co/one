@@ -1,0 +1,47 @@
+[package]
+name = "ever-one-programs"
+description = "Durable programs (spec 023, H02): state machines in Postgres with leases, steps, retries, deadlines and wake-ups."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# `ProgramHarness` (fake clock, crash injection, a database of its own) for this crate's tests and
+# for every crate whose programs run on the engine. Never on in the product binary. `auth` only for
+# its migrations: tenancy's tables reference `one_accounts`, and `audit::record` reads tenancy's
+# `one_support_grants`, so the harness applies the server's sets in the server's order.
+harness = ["dep:ever-one-test-utils", "dep:ever-one-auth"]
+
+[dependencies]
+ever-one-core = { workspace = true }
+ever-one-plugin-api = { workspace = true }
+ever-one-db = { workspace = true }
+ever-one-audit = { workspace = true }
+ever-one-http-api = { workspace = true }
+ever-one-outbound = { workspace = true }
+reqwest = { workspace = true }
+ever-one-resources-api = { workspace = true }
+ever-one-staff-api = { workspace = true }
+ever-one-tenancy = { workspace = true }
+axum = { workspace = true }
+utoipa = { workspace = true }
+ever-one-test-utils = { workspace = true, optional = true }
+ever-one-auth = { workspace = true, optional = true }
+async-trait = { workspace = true }
+futures-util = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sqlx = { workspace = true }
+thiserror = { workspace = true }
+time = { workspace = true }
+tokio = { workspace = true }
+tokio-util = { workspace = true }
+tracing = { workspace = true }
+ulid = { workspace = true }

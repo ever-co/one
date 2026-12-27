@@ -1,0 +1,39 @@
+{
+  "id": "sveltekit",
+  "name": "SvelteKit",
+  "kind": "app",
+  "detectors": {
+    "every": [
+      {
+        "path": "package.json",
+        "match_package": "@sveltejs/kit"
+      }
+    ]
+  },
+  "supersedes": ["vite"],
+  "confidence": "strong",
+  "commands": {
+    "build": "vite build",
+    "dev": "vite dev"
+  },
+  "output_dir": "build",
+  "end_state": "server",
+  "adapter": {
+    "name": "@sveltejs/adapter-node",
+    "inject": false
+  },
+  "server": {
+    "command": "node build",
+    "port": 3000
+  },
+  "lift_assets": [
+    {
+      "dir": "build/client/_app/immutable",
+      "url_prefix": "/_app/immutable",
+      "immutable": true
+    }
+  ],
+  "env_prefix": "PUBLIC_",
+  "cache_dirs": [".svelte-kit"],
+  "min_version": "2.0.0"
+}

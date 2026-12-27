@@ -1,0 +1,41 @@
+[
+  {
+    "event": "turn_started",
+    "turn": 1
+  },
+  {
+    "event": "assistant_text",
+    "chars": 24
+  },
+  {
+    "event": "tool_call",
+    "name": "exec",
+    "summary": "git status --short"
+  },
+  {
+    "event": "tool_result",
+    "name": "exec",
+    "ok": true
+  },
+  {
+    "event": "tool_call",
+    "name": "write",
+    "summary": "NOTES.md"
+  },
+  {
+    "event": "tool_result",
+    "name": "write",
+    "ok": true
+  },
+  {
+    "event": "assistant_text",
+    "chars": 21
+  },
+  {
+    "event": "turn_ended",
+    "turn": 1
+  },
+  {
+    "event": "idle"
+  }
+]

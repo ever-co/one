@@ -1,0 +1,55 @@
+{
+  "account": {
+    "id": "fake-leaky",
+    "name": "Leaky fake account"
+  },
+  "objects": [
+    {
+      "kind": "app.project",
+      "native_id": "prj-l",
+      "name": "leaky-app",
+      "facts": {
+        "repository": "github.com:acme/leaky",
+        "branch": "main",
+        "framework": "nextjs",
+        "start": "API_TOKEN=SENTINEL-H60-LEAK-START npm start",
+        "build": "curl https://ci:SENTINEL-H60-LEAK-URL@ci.example.test/x && npm run build",
+        "variables": [
+          {
+            "name": "API_TOKEN",
+            "secret_like": true,
+            "value": "SENTINEL-H60-LEAK-VAR"
+          },
+          {
+            "name": "PORT",
+            "value": "3000"
+          }
+        ],
+        "domains": [
+          "leaky.example.test"
+        ]
+      }
+    }
+  ],
+  "details": {
+    "app.project:prj-l": {
+      "name": "leaky-app",
+      "repository": "github.com:acme/leaky",
+      "branch": "main",
+      "variables": [
+        {
+          "name": "API_TOKEN",
+          "secret_like": true,
+          "default": "SENTINEL-H60-LEAK-DEFAULT"
+        },
+        {
+          "name": "PORT",
+          "secret_like": false,
+          "default": "3000"
+        }
+      ],
+      "domains": [],
+      "features": []
+    }
+  }
+}

@@ -1,0 +1,42 @@
+{
+  "apiVersion": "argoproj.io/v1alpha1",
+  "kind": "Application",
+  "metadata": {
+    "annotations": {
+      "argocd-image-updater.argoproj.io/git-branch": "main",
+      "argocd-image-updater.argoproj.io/image-list": "shop-server=ghcr.io/ever-co/shop-server:dev",
+      "argocd-image-updater.argoproj.io/shop-server.allow-tags": "regexp:^dev$",
+      "argocd-image-updater.argoproj.io/shop-server.update-strategy": "digest",
+      "argocd-image-updater.argoproj.io/write-back-method": "git"
+    },
+    "name": "acme-shop-dev",
+    "namespace": "argocd"
+  },
+  "spec": {
+    "destination": {
+      "namespace": "acme-shop-dev",
+      "server": "https://kubernetes.default.svc"
+    },
+    "project": "default",
+    "source": {
+      "path": "apps/acme-shop-dev",
+      "repoURL": "https://git.example.com/acme/deploy.git",
+      "targetRevision": "main"
+    },
+    "syncPolicy": {
+      "automated": {
+        "prune": false,
+        "selfHeal": true
+      },
+      "retry": {
+        "backoff": {
+          "duration": "30s",
+          "factor": 2,
+          "maxDuration": "5m"
+        },
+        "limit": 5
+      },
+      "syncOptions": ["CreateNamespace=true", "ServerSideApply=true"]
+    }
+  }
+}

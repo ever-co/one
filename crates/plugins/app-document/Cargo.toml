@@ -1,0 +1,27 @@
+[package]
+name = "ever-one-plugin-app-document"
+description = "The App document of each push (spec 089 / H68): read at the commit, kept, the version in force decides the release."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ever-one-core = { workspace = true }
+ever-one-plugin-api = { workspace = true }
+ever-one-db = { workspace = true }
+ever-one-yaml = { workspace = true }
+ever-one-app-document = { workspace = true }
+ever-one-vcs-api = { workspace = true }
+ever-one-deploy-api = { workspace = true }
+ever-one-notify-api = { workspace = true }
+async-trait = { workspace = true }
+serde_json = { workspace = true }
+sqlx = { workspace = true }
+tracing = { workspace = true }

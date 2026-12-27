@@ -1,0 +1,25 @@
+[package]
+name = "ever-one-app-gateway-api"
+description = "The app gateway contract (spec 088 / H67): the policy document a gateway decides from, and the slots through which apps are published, gateways installed, told and tested, and services added."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ever-one-core = { workspace = true }
+ever-app-spec = { workspace = true }
+async-trait = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+time = { workspace = true, features = ["serde", "formatting", "parsing"] }
+
+[dev-dependencies]
+ever-app-policy = { workspace = true }
+tokio = { workspace = true, features = ["macros", "rt"] }

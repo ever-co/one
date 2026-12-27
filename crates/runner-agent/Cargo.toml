@@ -1,0 +1,93 @@
+[package]
+name = "ever-one-runner-agent"
+description = "The ever-one runner agent: checkout, the 0 TUI in a PTY, the relay link, push-back as the person."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+# A local-mode build's image, named by the engine's id (spec 032 / H11 decision 29).
+ever-one-image-registry-api = { workspace = true }
+ever-one-runner-api = { workspace = true }
+ever-one-node-proto = { workspace = true }
+# `probe.run`: an uptime check's run inside the workspace's own network (spec 037 / H16).
+ever-one-outbound = { workspace = true }
+ever-one-schedule-api = { workspace = true }
+time = { workspace = true }
+# Builds on the node (spec 032 / H11): the `build.*` commands' payloads and events.
+ever-one-build-api = { workspace = true }
+ever-one-discovery-api = { workspace = true }
+ever-one-adopted = { workspace = true }
+# The node's edge (spec 027 / H06): the contract and the Caddy applier.
+ever-one-edge-api = { workspace = true }
+ever-one-edge-caddy = { workspace = true }
+async-trait = { workspace = true }
+base64 = { workspace = true }
+bollard = { workspace = true }
+# The node identity (spec 025 / H04 decisions 8, 14): the key and its proofs, the CSR.
+ring = { workspace = true }
+rcgen = { workspace = true }
+futures-util = { workspace = true }
+portable-pty = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+maxminddb = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+tokio = { workspace = true, features = ["process", "fs", "sync", "rt", "time", "macros", "io-util", "net"] }
+tokio-tungstenite = { workspace = true }
+tokio-util = { workspace = true, features = ["io"] }
+# The `platform` gate's socket (spec 027 / H06 decision 4a): the proxy's forward-auth, HTTP/1.1.
+hyper = { workspace = true, features = ["server", "http1"] }
+hyper-util = { workspace = true, features = ["tokio"] }
+http-body-util = { workspace = true }
+bytes = { workspace = true }
+yaml-rust2 = { workspace = true }
+ulid = { workspace = true }
+url = { workspace = true }
+reqwest = { workspace = true }
+tar = { workspace = true }
+# The series catalogue: an app's own series' names and labels (spec 037 / H16 decision 16).
+ever-one-metrics-api = { workspace = true }
+flate2 = { workspace = true }
+# Volume archives (spec 034 / H13 decisions 25, 30): tar → zstd → age, a SHA-256 per file.
+age = { workspace = true }
+hex = { workspace = true }
+ruzstd = { workspace = true }
+sha2 = { workspace = true }
+
+# `fs`: free space per mount; `net`: the host's addresses (node facts, spec 025 / H04).
+[target.'cfg(target_os = "linux")'.dependencies]
+# The node's app gateway (spec 088): the link's path, field and wait.
+ever-one-app-gateway-core = { workspace = true }
+# The node's sealing key, wiped once it is written (spec 088).
+zeroize = { workspace = true }
+nix = { workspace = true, features = ["fs", "net"] }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }
+# The app gateway's side of the link, asking over the agent's socket (spec 088), and One's
+# own side of it behind the relay.
+hyper = { workspace = true, features = ["client"] }
+ever-one-app-gateway-api = { workspace = true }
+ever-one-app-gateway-link = { workspace = true }
+ever-one-crypto = { workspace = true }
+axum = { workspace = true }
+# The edge sandbox's layer-4 TLS client (spec 027 / H06 decision 16).
+rustls = { workspace = true }
+tokio-rustls = { workspace = true }
+# Warnings a test reads (the certificate pair's missing file).
+tracing-subscriber = { workspace = true }
+# The scan cache against the real engine probe and scan runner.
+ever-one-discovery-scan = { workspace = true }
+ever-one-probe-engine = { workspace = true }
+# A build job in the `build` module's tests (spec 032 / H11).
+ever-one-core = { workspace = true }
+ever-one-image-registry-api = { workspace = true }

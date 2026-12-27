@@ -1,0 +1,53 @@
+[package]
+name = "ever-one-plugin-domains"
+description = "Bring a domain, verify it with a DNS record (Zero 052), attach it to projects."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ever-one-core = { workspace = true }
+ever-one-plugin-api = { workspace = true }
+ever-one-http-api = { workspace = true }
+ever-one-db = { workspace = true }
+ever-one-audit = { workspace = true }
+ever-one-tenancy = { workspace = true }
+ever-one-dns-api = { workspace = true }
+ever-one-project-registry-api = { workspace = true }
+ever-one-resources-api = { workspace = true }
+ever-one-edge-api = { workspace = true }
+# The pre-flight check `domain.verifiable` (spec 083 / H62).
+ever-one-preflight-api = { workspace = true }
+ever-one-crypto = { workspace = true }
+async-trait = { workspace = true }
+axum = { workspace = true }
+hex = { workspace = true }
+psl = { workspace = true }
+rand = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+sqlx = { workspace = true }
+time = { workspace = true }
+tracing = { workspace = true }
+ulid = { workspace = true }
+x509-parser = { workspace = true }
+# An uploaded certificate's key is checked against its certificate (decision 9).
+rcgen = { workspace = true }
+# DNS-01 issued by One (decision 8).
+instant-acme = { workspace = true }
+reqwest = { workspace = true }
+http = { workspace = true }
+bytes = { workspace = true }
+http-body-util = { workspace = true }
+
+[dev-dependencies]
+# The check's units run it through the pre-flight slot, which is async.
+tokio = { workspace = true }

@@ -1,0 +1,16 @@
+{
+  "id": "express",
+  "name": "Express",
+  "kind": "app",
+  "detectors": {
+    "every": [
+      {
+        "path": "package.json",
+        "match_package": "express"
+      }
+    ]
+  },
+  "confidence": "strong",
+  "end_state": "server",
+  "server": {}
+}

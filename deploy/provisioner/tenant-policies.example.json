@@ -1,0 +1,35 @@
+[
+  {
+    "caller": "ever-ops",
+    "tenant_id": "provider-1",
+    "quota": {
+      "max_machines": 20,
+      "max_running": 16,
+      "max_vcpu": 80,
+      "max_concurrent_provisioning": 3,
+      "direct_ssh": true
+    },
+    "policy": {
+      "allowed_backends": ["hetzner", "proxmox"],
+      "default_backend": "hetzner",
+      "residency": ["eu", "eu-de", "homelab"]
+    },
+    "clients": {
+      "client-internal": {
+        "allowed_targets": ["proxmox-1"],
+        "default_target": "proxmox-1",
+        "residency": ["homelab"]
+      }
+    }
+  },
+  {
+    "caller": "ever-ops",
+    "tenant_id": "provider-2",
+    "quota": { "max_machines": 10 },
+    "policy": {
+      "allowed_backends": ["hetzner"],
+      "default_backend": "hetzner",
+      "residency": ["eu"]
+    }
+  }
+]

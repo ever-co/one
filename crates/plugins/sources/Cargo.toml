@@ -1,0 +1,60 @@
+[package]
+name = "ever-one-plugin-sources"
+description = "Sources (spec 029 / H08): workspace connections to Git hosts, the binding index, routing of pushes and tags, watch paths, skip markers."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ever-one-core = { workspace = true }
+ever-one-plugin-api = { workspace = true }
+ever-one-http-api = { workspace = true }
+ever-one-db = { workspace = true }
+ever-one-audit = { workspace = true }
+ever-one-auth = { workspace = true }
+ever-one-programs = { workspace = true }
+ever-one-tenancy = { workspace = true }
+ever-one-crypto = { workspace = true }
+ever-one-vcs-api = { workspace = true }
+ever-one-resources-api = { workspace = true }
+ever-one-deploy-api = { workspace = true }
+ever-one-storage-api = { workspace = true }
+ever-one-image-registry-api = { workspace = true }
+ever-one-outbound = { workspace = true }
+ever-one-preflight-api = { workspace = true }
+ever-one-flow-api = { workspace = true }
+ever-one-yaml = { workspace = true }
+# The Compose reader that deploys an inline document checks it before it is saved.
+ever-one-formats = { workspace = true }
+async-trait = { workspace = true }
+axum = { workspace = true, features = ["multipart"] }
+flate2 = { workspace = true }
+futures-util = { workspace = true }
+globset = { workspace = true }
+hex = { workspace = true }
+regex = { workspace = true }
+semver = { workspace = true }
+ruzstd = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+sqlx = { workspace = true }
+tar = { workspace = true }
+time = { workspace = true }
+tokio = { workspace = true, features = ["fs", "io-util"] }
+tracing = { workspace = true }
+ulid = { workspace = true }
+url = { workspace = true }
+utoipa = { workspace = true }
+zip = { workspace = true }
+
+[dev-dependencies]
+ever-one-secrets-api = { workspace = true }
+rand = { workspace = true }

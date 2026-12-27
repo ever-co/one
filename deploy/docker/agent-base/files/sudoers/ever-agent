@@ -1,0 +1,4 @@
+# The attach helper (run as ever-agent through the operator rule, or by ever-ops) starts the tmux
+# client as the server's owner, so the server can never run a command as the operator (spec 016
+# decision 29, as amended).
+ever-agent ALL=(agent) NOPASSWD: /usr/bin/tmux -S /run/ever-instance-agent/tmux/agent.sock attach-session *

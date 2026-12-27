@@ -1,0 +1,11 @@
+#cloud-config
+# The qcow2 build VM's own first boot (spec 020 decision 3): the build user Packer logs in as, with a
+# per-build password the workflow generates. 90-cleanup locks this user and ever-image-firstboot deletes
+# it on every machine's first boot.
+ssh_pwauth: true
+users:
+  - name: ubuntu
+    sudo: "ALL=(ALL) NOPASSWD:ALL"
+    shell: /bin/bash
+    lock_passwd: false
+    plain_text_passwd: "${password}"

@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a security issue privately
+    url: https://github.com/ever-co/one/blob/develop/SECURITY.md
+    about: Read the security policy before disclosing a vulnerability.

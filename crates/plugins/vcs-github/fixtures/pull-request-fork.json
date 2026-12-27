@@ -1,0 +1,59 @@
+{
+  "action": "synchronize",
+  "number": 8,
+  "pull_request": {
+    "number": 8,
+    "state": "open",
+    "title": "Cart: free shipping",
+    "draft": false,
+    "merged": false,
+    "user": {
+      "login": "mallory"
+    },
+    "author_association": "CONTRIBUTOR",
+    "labels": [],
+    "head": {
+      "ref": "main",
+      "sha": "aa2b3c4d5e6f708192a3b4c5d6e7f80910a1b2c3",
+      "repo": {
+        "id": 7777777,
+        "name": "shop",
+        "full_name": "mallory/shop",
+        "private": false,
+        "owner": {
+          "login": "mallory",
+          "id": 31337
+        }
+      }
+    },
+    "base": {
+      "ref": "main",
+      "sha": "0d1a26e67d8f5eaf1f6ba5c57fc3c7d91ac0fd1c",
+      "repo": {
+        "id": 1296269,
+        "name": "shop",
+        "full_name": "acme/shop",
+        "private": true,
+        "owner": {
+          "login": "acme",
+          "id": 9919
+        },
+        "default_branch": "main"
+      }
+    }
+  },
+  "repository": {
+    "id": 1296269,
+    "name": "shop",
+    "full_name": "acme/shop",
+    "private": true,
+    "owner": {
+      "login": "acme",
+      "id": 9919
+    },
+    "default_branch": "main"
+  },
+  "installation": {
+    "id": 42
+  }
+}

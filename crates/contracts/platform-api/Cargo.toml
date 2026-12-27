@@ -1,0 +1,32 @@
+[package]
+name = "ever-one-platform-api"
+description = "The Ever One platform API contract (spec 014): Provisioner API v1 and Inference control API v1 wire types, tenants / quotas / target policy, the problem set, caller identity, the target-policy engine and the OpenAPI documents."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# Server-side helpers (problem responses, extractors) for the service and the fake. Callers
+# (the client crate, Ever Ops) do not need axum.
+axum = ["dep:axum"]
+
+[dependencies]
+axum = { workspace = true, optional = true }
+hex = { workspace = true }
+rust_decimal = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+time = { workspace = true }
+ulid = { workspace = true }
+utoipa = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt", "macros"] }

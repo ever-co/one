@@ -1,0 +1,28 @@
+[package]
+name = "ever-one-oci"
+description = "The OCI distribution API spoken with a registry grant, and an image registry over it (spec 032 / H11): what `registry-zot` and `registry-oci` share."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ever-one-image-registry-api = { workspace = true }
+async-trait = { workspace = true }
+reqwest = { workspace = true, features = ["stream"] }
+serde_json = { workspace = true }
+time = { workspace = true }
+
+[dev-dependencies]
+axum = { workspace = true }
+ever-one-crypto = { workspace = true }
+aws-lc-rs = { workspace = true }
+base64 = { workspace = true }
+rcgen = { workspace = true }
+tokio = { workspace = true }

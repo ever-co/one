@@ -1,0 +1,91 @@
+{
+  "builder": "static",
+  "builders": [
+    "static"
+  ],
+  "evidence": [
+    {
+      "decided": "package manager pnpm (the lock file is never read)",
+      "file": "pnpm-lock.yaml",
+      "part": "build"
+    },
+    {
+      "decided": "port 8080: the static server",
+      "file": "",
+      "part": "port"
+    },
+    {
+      "decided": "variable names: 1",
+      "file": ".env.example",
+      "part": "variables"
+    },
+    {
+      "decided": "html set aside: vite supersedes it",
+      "file": "index.html",
+      "part": "kind"
+    },
+    {
+      "decided": "vite: depends on `vite`",
+      "file": "package.json",
+      "part": "kind"
+    }
+  ],
+  "findings": [],
+  "framework": "vite",
+  "kind": "static",
+  "monorepo": false,
+  "next_actions": [
+    "ready"
+  ],
+  "plan": {
+    "build": "pnpm run build",
+    "framework": "vite",
+    "install": "pnpm install --frozen-lockfile",
+    "language": "node",
+    "package_manager": "pnpm",
+    "port": 8080,
+    "static_output": "dist"
+  },
+  "port": 8080,
+  "preset": {
+    "chosen": "vite",
+    "evidence": [
+      {
+        "decided": "html set aside: vite supersedes it",
+        "file": "index.html",
+        "part": "kind"
+      },
+      {
+        "decided": "vite: depends on `vite`",
+        "file": "package.json",
+        "part": "kind"
+      }
+    ]
+  },
+  "read": {
+    "bytes": 354,
+    "files": 2,
+    "ms": 0,
+    "truncated": false
+  },
+  "root": "",
+  "roots": [
+    {
+      "framework": "vite",
+      "language": "node",
+      "path": "",
+      "runnable": true
+    }
+  ],
+  "roots_truncated": false,
+  "variables": [
+    {
+      "has_default": true,
+      "name": "VITE_API_URL",
+      "required": false,
+      "secret_like": false,
+      "source": "sample"
+    }
+  ],
+  "wants": []
+}

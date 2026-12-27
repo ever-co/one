@@ -1,0 +1,65 @@
+{
+  "builder": "static",
+  "builders": [
+    "static"
+  ],
+  "evidence": [
+    {
+      "decided": "kind static: an index.html and no build",
+      "file": "index.html",
+      "part": "kind"
+    },
+    {
+      "decided": "port 8080: the static server",
+      "file": "",
+      "part": "port"
+    },
+    {
+      "decided": "html: exists",
+      "file": "index.html",
+      "part": "kind"
+    }
+  ],
+  "findings": [],
+  "framework": null,
+  "kind": "static",
+  "monorepo": false,
+  "next_actions": [
+    "ready"
+  ],
+  "plan": {
+    "language": "static",
+    "port": 8080,
+    "static_output": "."
+  },
+  "port": 8080,
+  "preset": {
+    "evidence": [
+      {
+        "decided": "html: exists",
+        "file": "index.html",
+        "part": "kind"
+      }
+    ],
+    "offered": [
+      "html"
+    ]
+  },
+  "read": {
+    "bytes": 0,
+    "files": 0,
+    "ms": 0,
+    "truncated": false
+  },
+  "root": "",
+  "roots": [
+    {
+      "language": "static",
+      "path": "",
+      "runnable": true
+    }
+  ],
+  "roots_truncated": false,
+  "variables": [],
+  "wants": []
+}

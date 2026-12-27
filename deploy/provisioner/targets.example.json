@@ -1,0 +1,104 @@
+{
+  "provisioner": {
+    "env": "prod",
+    "callers": {
+      "ever-ops": {
+        "required_labels": ["engagement"],
+        "runtime_api_public_url": "https://ops-instance.ever.co"
+      },
+      "ever-one-ops": {}
+    },
+    "platform_targets": [
+      {
+        "target_id": "hetzner-eu",
+        "backend": "hetzner",
+        "display_name": "Hetzner Cloud EU",
+        "locations": ["fsn1", "nbg1", "hel1"],
+        "regions": ["eu-central"],
+        "residency_codes": ["eu", "eu-de"],
+        "cost_model": { "kind": "provider_pricing" },
+        "config": {
+          "token_env": "ONE_HETZNER_TOKEN",
+          "project_server_limit": 50
+        }
+      },
+      {
+        "target_id": "hetzner-us",
+        "backend": "hetzner",
+        "display_name": "Hetzner Cloud US",
+        "locations": ["ash", "hil"],
+        "regions": ["us-east", "us-west"],
+        "residency_codes": ["us"],
+        "cost_model": { "kind": "provider_pricing" },
+        "config": {
+          "token_env": "ONE_HETZNER_TOKEN",
+          "project_server_limit": 50
+        }
+      },
+      {
+        "target_id": "proxmox-1",
+        "backend": "proxmox",
+        "display_name": "On-premises (Proxmox)",
+        "locations": ["homelab"],
+        "regions": ["homelab"],
+        "residency_codes": ["homelab"],
+        "admits": ["ever-ops/provider-1"],
+        "limits": { "max_machines": 6, "max_running": 6 },
+        "cost_model": {
+          "kind": "rate_card",
+          "rate_card": {
+            "eur_per_vcpu_hour": "0.001",
+            "eur_per_gb_ram_hour": "0.0002",
+            "eur_per_gb_disk_month": "0.02",
+            "eur_per_ipv4_month": "0"
+          }
+        },
+        "config": {
+          "api_url": "https://pve.example.invalid:8006/api2/json",
+          "token_id_env": "ONE_PROXMOX_TOKEN_ID",
+          "token_secret_env": "ONE_PROXMOX_TOKEN_SECRET",
+          "tls_fingerprint_env": "ONE_PROXMOX_TLS_FINGERPRINT",
+          "pool": "agents",
+          "vmid_range": "7000-7999",
+          "templates_vmid_range": "6900-6999",
+          "storage": "local-lvm",
+          "sdn_zone": "agents",
+          "vnet": "agnt0",
+          "security_group": "agents",
+          "max_concurrent_vms": 6
+        }
+      }
+    ],
+    "default_policy": {
+      "allowed_backends": ["hetzner", "proxmox"],
+      "default_backend": "hetzner"
+    },
+    "static_policy_file": "/etc/ever-one/tenant-policies.json",
+    "archive": {
+      "stores": [
+        {
+          "name": "hetzner-fsn1",
+          "residency_codes": ["eu", "eu-de", "eu-strict", "us"],
+          "endpoint": "https://fsn1.your-objectstorage.com",
+          "region": "fsn1",
+          "bucket": "archive-fsn1",
+          "access_key_env": "ONE_ARCHIVE_ACCESS_KEY",
+          "secret_key_env": "ONE_ARCHIVE_SECRET_KEY",
+          "path_style": false
+        },
+        {
+          "name": "onprem-minio",
+          "residency_codes": ["homelab"],
+          "endpoint": "https://minio.example.invalid",
+          "region": "us-east-1",
+          "bucket": "archive-onprem",
+          "access_key_env": "ONE_ARCHIVE_ONPREM_ACCESS_KEY",
+          "secret_key_env": "ONE_ARCHIVE_ONPREM_SECRET_KEY"
+        }
+      ],
+      "retention_grace_days": 7
+    }
+  },
+  "provisioner-hetzner": { "enabled": true },
+  "provisioner-proxmox": { "enabled": true }
+}

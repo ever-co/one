@@ -1,0 +1,166 @@
+# PostgreSQL's catalogue (spec 035 / H14 decisions 4-5 and 25, plan §4). Every image is upstream's
+# own, pinned by the digest of its multi-platform index; a new patch is a new digest, by PR (the weekly
+# `databases.catalog_check` raises a staff event when upstream ships one). `version` is the
+# PostgreSQL release in the image (its `PG_VERSION`). The end of life of a major is the PostgreSQL
+# project's: five years after its first release, in the November minor of that year.
+# Read from each image's configuration.
+engine = "postgres"
+label = "PostgreSQL"
+licence = "PostgreSQL"
+default_version = "18"
+port = 5432
+defaults = { cpu_millis = 1000, memory_mib = 1024, storage_gib = 10 }
+
+# The core distribution's own extensions (contrib), in every flavour.
+[[flavours]]
+id = "standard"
+extensions = [
+  "btree_gin", "btree_gist", "citext", "cube", "dblink", "earthdistance", "fuzzystrmatch",
+  "hstore", "intarray", "isn", "lo", "ltree", "pg_buffercache", "pg_stat_statements",
+  "pg_trgm", "pgcrypto", "pgrowlocks", "pgstattuple", "postgres_fdw", "seg", "tablefunc",
+  "tcn", "tsm_system_rows", "tsm_system_time", "unaccent", "uuid-ossp",
+]
+
+# PostGIS is GPL-2.0-or-later: the flavour is copyleft (runs anywhere, decision 9). Its upstream
+# image is built for amd64 only.
+[[flavours]]
+id = "postgis"
+licence = "GPL-2.0-or-later"
+extensions = [
+  "btree_gin", "btree_gist", "citext", "cube", "dblink", "earthdistance", "fuzzystrmatch",
+  "hstore", "intarray", "isn", "lo", "ltree", "pg_buffercache", "pg_stat_statements",
+  "pg_trgm", "pgcrypto", "pgrowlocks", "pgstattuple", "postgres_fdw", "seg", "tablefunc",
+  "tcn", "tsm_system_rows", "tsm_system_time", "unaccent", "uuid-ossp",
+  "address_standardizer", "address_standardizer_data_us", "postgis", "postgis_raster",
+  "postgis_sfcgal", "postgis_tiger_geocoder", "postgis_topology",
+]
+
+# pgvector is under the PostgreSQL licence, as the engine is.
+[[flavours]]
+id = "vector"
+extensions = [
+  "btree_gin", "btree_gist", "citext", "cube", "dblink", "earthdistance", "fuzzystrmatch",
+  "hstore", "intarray", "isn", "lo", "ltree", "pg_buffercache", "pg_stat_statements",
+  "pg_trgm", "pgcrypto", "pgrowlocks", "pgstattuple", "postgres_fdw", "seg", "tablefunc",
+  "tcn", "tsm_system_rows", "tsm_system_time", "unaccent", "uuid-ossp",
+  "vector",
+]
+
+# TimescaleDB's Apache-2.0 edition (the `-oss` images): the community edition's licence would make
+# it service-restricted. It needs `timescaledb` preloaded (the driver's postgresql.conf does).
+# Upstream builds it for PostgreSQL 16 and later.
+[[flavours]]
+id = "timescale"
+licence = "Apache-2.0"
+extensions = [
+  "btree_gin", "btree_gist", "citext", "cube", "dblink", "earthdistance", "fuzzystrmatch",
+  "hstore", "intarray", "isn", "lo", "ltree", "pg_buffercache", "pg_stat_statements",
+  "pg_trgm", "pgcrypto", "pgrowlocks", "pgstattuple", "postgres_fdw", "seg", "tablefunc",
+  "tcn", "tsm_system_rows", "tsm_system_time", "unaccent", "uuid-ossp",
+  "timescaledb",
+]
+
+[[images]]
+flavour = "standard"
+major = "15"
+version = "15.20"
+image = "docker.io/library/postgres@sha256:8cf673eb99f8b9042c9078ee4ca0e775428c77097e9d999bfc9ba4b4347f5733"
+eol = "2027-11-11"
+
+[[images]]
+flavour = "standard"
+major = "16"
+version = "16.16"
+image = "docker.io/library/postgres@sha256:3950ad7c3148ca2175ef1b6c36c9efbf78957ae8fbe8b3a5d7c35af50500382f"
+eol = "2028-11-09"
+
+[[images]]
+flavour = "standard"
+major = "17"
+version = "17.12"
+image = "docker.io/library/postgres@sha256:223efeb196329b55b3b9a13db144956411dbc18e727e59f681c3e0aede6475cf"
+eol = "2029-11-08"
+
+[[images]]
+flavour = "standard"
+major = "18"
+version = "18.7"
+image = "docker.io/library/postgres@sha256:eb63372c1e05c755f55fa30cbd07aecc443676fc6c0fa90b9002d01537841e1a"
+eol = "2030-11-14"
+
+[[images]]
+flavour = "postgis"
+major = "15"
+version = "15.20"
+image = "docker.io/postgis/postgis@sha256:443853579c377f9f0b4d0666acce7129b6dc2328c837efaeba6999c6a42c91d0"
+eol = "2027-11-11"
+
+[[images]]
+flavour = "postgis"
+major = "16"
+version = "16.16"
+image = "docker.io/postgis/postgis@sha256:7b7aecc8cb6c3852b7658eb2735fcac9843e25e7fb17c5e26338c7df32a24a25"
+eol = "2028-11-09"
+
+[[images]]
+flavour = "postgis"
+major = "17"
+version = "17.12"
+image = "docker.io/postgis/postgis@sha256:d09654ba11d2a091e220e561c32b17ad00b0858045bc29741e7bcedcd9c4ee60"
+eol = "2029-11-08"
+
+[[images]]
+flavour = "postgis"
+major = "18"
+version = "18.7"
+image = "docker.io/postgis/postgis@sha256:32d4f36c5ac6f109f99f0292d5cabb2a224e066f300046078fa71a9660e3c5bd"
+eol = "2030-11-14"
+
+[[images]]
+flavour = "vector"
+major = "15"
+version = "15.20"
+image = "docker.io/pgvector/pgvector@sha256:e0b617fffc06dd37323ee99873c7a8683f19f1dce34633670262b0113ce32638"
+eol = "2027-11-11"
+
+[[images]]
+flavour = "vector"
+major = "16"
+version = "16.16"
+image = "docker.io/pgvector/pgvector@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f"
+eol = "2028-11-09"
+
+[[images]]
+flavour = "vector"
+major = "17"
+version = "17.12"
+image = "docker.io/pgvector/pgvector@sha256:b513c48566e4777cd3370451400000c78eda6a08131d68f4c31d4a76f27bd8fd"
+eol = "2029-11-08"
+
+[[images]]
+flavour = "vector"
+major = "18"
+version = "18.7"
+image = "docker.io/pgvector/pgvector@sha256:38681dc6eaf55308e2a4c6de392d131652dcfac70e1263e35cd9b5ea3fe39782"
+eol = "2030-11-14"
+
+[[images]]
+flavour = "timescale"
+major = "16"
+version = "16.16"
+image = "docker.io/timescale/timescaledb@sha256:eec164a9ff39c609612338eea30c707433227385dde35d271b1b21a9f46c20aa"
+eol = "2028-11-09"
+
+[[images]]
+flavour = "timescale"
+major = "17"
+version = "17.12"
+image = "docker.io/timescale/timescaledb@sha256:cce627493c08545ca4bac8d04dbade124581fa0c671aa32b1b78e58289b6d95e"
+eol = "2029-11-08"
+
+[[images]]
+flavour = "timescale"
+major = "18"
+version = "18.7"
+image = "docker.io/timescale/timescaledb@sha256:7aac4f28204bd51b6f58d228131362cdbc3c83b95141c545a91967a0a6a9ab32"
+eol = "2030-11-14"

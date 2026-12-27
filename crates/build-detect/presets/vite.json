@@ -1,0 +1,28 @@
+{
+  "id": "vite",
+  "name": "Vite",
+  "kind": "site",
+  "detectors": {
+    "every": [
+      {
+        "path": "package.json",
+        "match_package": "vite"
+      }
+    ]
+  },
+  "supersedes": ["html"],
+  "confidence": "strong",
+  "commands": {
+    "build": "vite build",
+    "dev": "vite"
+  },
+  "output_dir": "dist",
+  "end_state": "static",
+  "static": {
+    "dir": "dist",
+    "not_found": "spa",
+    "immutable": ["/assets/*"]
+  },
+  "env_prefix": "VITE_",
+  "cache_dirs": ["node_modules/.vite"]
+}

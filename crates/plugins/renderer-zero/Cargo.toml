@@ -1,0 +1,24 @@
+[package]
+name = "ever-one-plugin-renderer-zero"
+description = "Applies the data-repo watch to running sites: revalidate (Zero 031) or re-bake via a deployment."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ever-one-core = { workspace = true }
+ever-one-plugin-api = { workspace = true }
+ever-one-db = { workspace = true }
+ever-one-deploy-api = { workspace = true }
+ever-one-project-registry-api = { workspace = true }
+async-trait = { workspace = true }
+reqwest = { workspace = true }
+serde_json = { workspace = true }
+tracing = { workspace = true }

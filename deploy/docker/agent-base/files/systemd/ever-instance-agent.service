@@ -1,0 +1,61 @@
+# The supervisor (instance-agent spec §2.4, verbatim; never root).
+[Unit]
+Description=Ever agent runtime (instance agent)
+After=network-online.target tailscaled.service chrony.service ever-agent-enroll.service ever-srv-unlock.service srv.mount ever-srv-binds.service
+Requires=srv.mount ever-srv-binds.service
+# Only on the data volume: if /srv is not mounted, this unit does not start, so nothing is written
+# to the bare /srv on the root disk, which is not encrypted (srv.mount is nofail).
+RequiresMountsFor=/srv
+# After the policy is loaded: the profile this unit names attaches to no path, so the unit fails
+# to start without it (apparmor/ever-instance-agent).
+After=apparmor.service
+Wants=network-online.target
+StartLimitIntervalSec=600
+StartLimitBurst=5
+OnFailure=ever-instance-agent-rollback.service
+ConditionPathExists=/usr/local/bin/ever-instance-agent
+
+[Service]
+Type=notify
+NotifyAccess=main
+WatchdogSec=60
+ExecStart=/usr/local/bin/ever-instance-agent run --config /etc/ever-instance-agent/config.toml
+Restart=always
+RestartSec=5
+RestartPreventExitStatus=78
+TimeoutStopSec=150
+KillMode=mixed
+User=ever-agent
+Group=ever-agent
+SupplementaryGroups=agentsock ever-proc
+CapabilityBoundingSet=
+AmbientCapabilities=
+NoNewPrivileges=yes
+# The runtime's AppArmor profile, by name: it attaches to no path, so without this line the runtime
+# would run unconfined (apparmor/ever-instance-agent).
+AppArmorProfile=ever-instance-agent
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/run/ever-instance-agent /srv/state/ia /srv/state/ia-diary /srv/memory /srv/agent /opt/ever-mcp /opt/ever-instance-agent /var/lib/ever-instance-agent
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectClock=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+RuntimeDirectory=ever-instance-agent
+RuntimeDirectoryMode=0751
+RuntimeDirectoryPreserve=yes
+LimitNOFILE=65536
+MemoryMax=10%
+Environment=RUST_LOG=info
+
+[Install]
+WantedBy=multi-user.target

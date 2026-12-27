@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://one-docs.ever.co/schemas/kinds/zero-site.schema.json",
+  "title": "Ever One resource kind zero-site",
+  "description": "An Ever Zero site. Its releases name the renders the deployments plugin records; the site itself is configured in the project's data repo.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "deploy_target": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,40}$" }
+  }
+}

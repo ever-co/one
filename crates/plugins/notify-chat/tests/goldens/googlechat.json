@@ -1,0 +1,361 @@
+{
+  "digest": {
+    "body": {
+      "cardsV2": [
+        {
+          "card": {
+            "header": {
+              "title": "5 notifications from Ever One"
+            },
+            "sections": [
+              {
+                "widgets": [
+                  {
+                    "textParagraph": {
+                      "text": "<b>info</b> <a href=\"https://app.example.test/projects/shop/deployments/dpl_1\">Deployment of web started</a>"
+                    }
+                  },
+                  {
+                    "textParagraph": {
+                      "text": "<b>success</b> <a href=\"https://app.example.test/projects/shop/deployments/dpl_1\">web is live</a>"
+                    }
+                  },
+                  {
+                    "textParagraph": {
+                      "text": "<b>warning</b> <a href=\"https://app.example.test/projects/shop/deployments/dpl_1\">CPU above 90 % on web</a>"
+                    }
+                  },
+                  {
+                    "textParagraph": {
+                      "text": "<b>critical</b> <a href=\"https://app.example.test/projects/shop/deployments/dpl_1\">Deployment of web failed</a>"
+                    }
+                  },
+                  {
+                    "textParagraph": {
+                      "text": "<b>success</b> <a href=\"https://app.example.test/projects/shop/deployments/dpl_1\">CPU back to normal on web</a>"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "cardId": "digest"
+        }
+      ],
+      "text": "5 notifications from Ever One"
+    },
+    "text": "5 notifications from Ever One\n[info] Deployment of web started\n[success] web is live\n[warning] CPU above 90 % on web\n[critical] Deployment of web failed\n[success] CPU back to normal on web"
+  },
+  "notices": [
+    {
+      "body": {
+        "cardsV2": [
+          {
+            "card": {
+              "header": {
+                "subtitle": "info · deployments",
+                "title": "Deployment of web started"
+              },
+              "sections": [
+                {
+                  "widgets": [
+                    {
+                      "textParagraph": {
+                        "text": "The health check of web failed three times in a row."
+                      }
+                    },
+                    {
+                      "decoratedText": {
+                        "text": "shop",
+                        "topLabel": "Project"
+                      }
+                    },
+                    {
+                      "decoratedText": {
+                        "text": "production",
+                        "topLabel": "Environment"
+                      }
+                    },
+                    {
+                      "buttonList": {
+                        "buttons": [
+                          {
+                            "onClick": {
+                              "openLink": {
+                                "url": "https://app.example.test/projects/shop/deployments/dpl_1"
+                              }
+                            },
+                            "text": "View in Ever One"
+                          }
+                        ]
+                      }
+                    },
+                    {
+                      "textParagraph": {
+                        "text": "<font color=\"#667085\">Ever One · deployments · 2026-11-23 10:00 UTC</font>"
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            "cardId": "ntc_deployment.started"
+          }
+        ],
+        "text": "Deployment of web started",
+        "thread": {
+          "threadKey": "ws_1:deployment.started"
+        }
+      },
+      "text": "Deployment of web started\nThe health check of web failed three times in a row.\nProject: shop\nEnvironment: production\nView in Ever One: https://app.example.test/projects/shop/deployments/dpl_1"
+    },
+    {
+      "body": {
+        "cardsV2": [
+          {
+            "card": {
+              "header": {
+                "subtitle": "success · deployments",
+                "title": "web is live"
+              },
+              "sections": [
+                {
+                  "widgets": [
+                    {
+                      "textParagraph": {
+                        "text": "The health check of web failed three times in a row."
+                      }
+                    },
+                    {
+                      "decoratedText": {
+                        "text": "shop",
+                        "topLabel": "Project"
+                      }
+                    },
+                    {
+                      "decoratedText": {
+                        "text": "production",
+                        "topLabel": "Environment"
+                      }
+                    },
+                    {
+                      "buttonList": {
+                        "buttons": [
+                          {
+                            "onClick": {
+                              "openLink": {
+                                "url": "https://app.example.test/projects/shop/deployments/dpl_1"
+                              }
+                            },
+                            "text": "View in Ever One"
+                          }
+                        ]
+                      }
+                    },
+                    {
+                      "textParagraph": {
+                        "text": "<font color=\"#667085\">Ever One · deployments · 2026-11-23 10:00 UTC</font>"
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            "cardId": "ntc_deployment.succeeded"
+          }
+        ],
+        "text": "web is live",
+        "thread": {
+          "threadKey": "ws_1:deployment.succeeded"
+        }
+      },
+      "text": "web is live\nThe health check of web failed three times in a row.\nProject: shop\nEnvironment: production\nView in Ever One: https://app.example.test/projects/shop/deployments/dpl_1"
+    },
+    {
+      "body": {
+        "cardsV2": [
+          {
+            "card": {
+              "header": {
+                "subtitle": "warning · alerts",
+                "title": "CPU above 90 % on web"
+              },
+              "sections": [
+                {
+                  "widgets": [
+                    {
+                      "textParagraph": {
+                        "text": "The health check of web failed three times in a row."
+                      }
+                    },
+                    {
+                      "decoratedText": {
+                        "text": "shop",
+                        "topLabel": "Project"
+                      }
+                    },
+                    {
+                      "decoratedText": {
+                        "text": "production",
+                        "topLabel": "Environment"
+                      }
+                    },
+                    {
+                      "buttonList": {
+                        "buttons": [
+                          {
+                            "onClick": {
+                              "openLink": {
+                                "url": "https://app.example.test/projects/shop/deployments/dpl_1"
+                              }
+                            },
+                            "text": "View in Ever One"
+                          }
+                        ]
+                      }
+                    },
+                    {
+                      "textParagraph": {
+                        "text": "<font color=\"#667085\">Ever One · alerts · 2026-11-23 10:00 UTC</font>"
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            "cardId": "ntc_alert.firing"
+          }
+        ],
+        "text": "CPU above 90 % on web",
+        "thread": {
+          "threadKey": "ws_1:alert.firing"
+        }
+      },
+      "text": "CPU above 90 % on web\nThe health check of web failed three times in a row.\nProject: shop\nEnvironment: production\nView in Ever One: https://app.example.test/projects/shop/deployments/dpl_1"
+    },
+    {
+      "body": {
+        "cardsV2": [
+          {
+            "card": {
+              "header": {
+                "subtitle": "critical · deployments",
+                "title": "Deployment of web failed"
+              },
+              "sections": [
+                {
+                  "widgets": [
+                    {
+                      "textParagraph": {
+                        "text": "The health check of web failed three times in a row."
+                      }
+                    },
+                    {
+                      "decoratedText": {
+                        "text": "shop",
+                        "topLabel": "Project"
+                      }
+                    },
+                    {
+                      "decoratedText": {
+                        "text": "production",
+                        "topLabel": "Environment"
+                      }
+                    },
+                    {
+                      "buttonList": {
+                        "buttons": [
+                          {
+                            "onClick": {
+                              "openLink": {
+                                "url": "https://app.example.test/projects/shop/deployments/dpl_1"
+                              }
+                            },
+                            "text": "View in Ever One"
+                          }
+                        ]
+                      }
+                    },
+                    {
+                      "textParagraph": {
+                        "text": "<font color=\"#667085\">Ever One · deployments · 2026-11-23 10:00 UTC</font>"
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            "cardId": "ntc_deployment.failed"
+          }
+        ],
+        "text": "Deployment of web failed",
+        "thread": {
+          "threadKey": "ws_1:deployment.failed"
+        }
+      },
+      "text": "Deployment of web failed\nThe health check of web failed three times in a row.\nProject: shop\nEnvironment: production\nView in Ever One: https://app.example.test/projects/shop/deployments/dpl_1"
+    },
+    {
+      "body": {
+        "cardsV2": [
+          {
+            "card": {
+              "header": {
+                "subtitle": "success · alerts",
+                "title": "CPU back to normal on web"
+              },
+              "sections": [
+                {
+                  "widgets": [
+                    {
+                      "textParagraph": {
+                        "text": "The health check of web failed three times in a row."
+                      }
+                    },
+                    {
+                      "decoratedText": {
+                        "text": "shop",
+                        "topLabel": "Project"
+                      }
+                    },
+                    {
+                      "decoratedText": {
+                        "text": "production",
+                        "topLabel": "Environment"
+                      }
+                    },
+                    {
+                      "buttonList": {
+                        "buttons": [
+                          {
+                            "onClick": {
+                              "openLink": {
+                                "url": "https://app.example.test/projects/shop/deployments/dpl_1"
+                              }
+                            },
+                            "text": "View in Ever One"
+                          }
+                        ]
+                      }
+                    },
+                    {
+                      "textParagraph": {
+                        "text": "<font color=\"#667085\">Ever One · alerts · 2026-11-23 10:00 UTC</font>"
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            "cardId": "ntc_alert.resolved"
+          }
+        ],
+        "text": "CPU back to normal on web",
+        "thread": {
+          "threadKey": "ws_1:alert.resolved"
+        }
+      },
+      "text": "CPU back to normal on web\nThe health check of web failed three times in a row.\nProject: shop\nEnvironment: production\nView in Ever One: https://app.example.test/projects/shop/deployments/dpl_1"
+    }
+  ]
+}

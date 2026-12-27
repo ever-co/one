@@ -1,0 +1,15 @@
+# hidepid=2 on /proc (instance-agent spec §11.6): `agent` cannot see the supervisor's processes. The
+# group `ever-proc` (the supervisor's unit only) sees all: it checks which run a socket peer belongs to.
+[Unit]
+Description=Remount /proc with hidepid=2
+DefaultDependencies=no
+After=proc.mount
+Before=sysinit.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh -c 'exec /usr/bin/mount -o remount,hidepid=2,gid=$$(getent group ever-proc | cut -d: -f3) /proc'
+
+[Install]
+WantedBy=sysinit.target

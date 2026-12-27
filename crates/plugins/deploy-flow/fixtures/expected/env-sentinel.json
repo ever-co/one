@@ -1,0 +1,150 @@
+{
+  "builder": "detect",
+  "builders": [
+    "detect"
+  ],
+  "evidence": [
+    {
+      "decided": "package manager npm (the lock file is never read)",
+      "file": "package-lock.json",
+      "part": "build"
+    },
+    {
+      "decided": "port 4000: its PORT",
+      "file": ".env.example",
+      "part": "port"
+    },
+    {
+      "decided": "variable names: 9",
+      "file": ".env.example",
+      "part": "variables"
+    },
+    {
+      "decided": "database postgres: variable DATABASE_URL",
+      "file": ".env.example",
+      "part": "database"
+    },
+    {
+      "decided": "express: depends on `express`",
+      "file": "package.json",
+      "part": "kind"
+    }
+  ],
+  "findings": [],
+  "framework": "express",
+  "kind": "app",
+  "monorepo": false,
+  "next_actions": [
+    "set_variable"
+  ],
+  "plan": {
+    "framework": "express",
+    "install": "npm ci",
+    "language": "node",
+    "package_manager": "npm",
+    "port": 4000,
+    "start": "npm start"
+  },
+  "port": 4000,
+  "preset": {
+    "chosen": "express",
+    "evidence": [
+      {
+        "decided": "express: depends on `express`",
+        "file": "package.json",
+        "part": "kind"
+      }
+    ]
+  },
+  "read": {
+    "bytes": 676,
+    "files": 2,
+    "ms": 0,
+    "truncated": false
+  },
+  "root": "",
+  "roots": [
+    {
+      "framework": "express",
+      "language": "node",
+      "path": "",
+      "runnable": true
+    }
+  ],
+  "roots_truncated": false,
+  "variables": [
+    {
+      "has_default": true,
+      "name": "API_TOKEN",
+      "required": false,
+      "secret_like": true,
+      "source": "sample"
+    },
+    {
+      "has_default": true,
+      "name": "GREETING",
+      "required": false,
+      "secret_like": false,
+      "source": "sample"
+    },
+    {
+      "has_default": true,
+      "name": "NOTE",
+      "required": false,
+      "secret_like": false,
+      "source": "sample"
+    },
+    {
+      "has_default": true,
+      "name": "CERT",
+      "required": false,
+      "secret_like": false,
+      "source": "sample"
+    },
+    {
+      "has_default": true,
+      "name": "INLINE",
+      "required": false,
+      "secret_like": false,
+      "source": "sample"
+    },
+    {
+      "has_default": false,
+      "name": "OWNER",
+      "required": true,
+      "secret_like": false,
+      "source": "sample"
+    },
+    {
+      "has_default": true,
+      "name": "DATABASE_URL",
+      "provided_by": "database",
+      "required": false,
+      "secret_like": false,
+      "source": "sample"
+    },
+    {
+      "has_default": true,
+      "name": "KEY_PEM",
+      "required": false,
+      "secret_like": true,
+      "source": "sample"
+    },
+    {
+      "has_default": true,
+      "name": "PORT",
+      "required": false,
+      "secret_like": false,
+      "source": "sample"
+    }
+  ],
+  "wants": [
+    {
+      "because": [
+        "variable DATABASE_URL"
+      ],
+      "engine": "postgres",
+      "kind": "database"
+    }
+  ]
+}

@@ -1,0 +1,34 @@
+[package]
+name = "ever-one-plugin-apps"
+description = "Ever One Apps (spec 021): app manifests (ever-app.json), their schema and checks, the catalogue API, and the render into the fleet-v1 GitOps layout."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ever-one-core = { workspace = true }
+ever-one-plugin-api = { workspace = true }
+ever-one-http-api = { workspace = true }
+ever-one-db = { workspace = true }
+ever-one-audit = { workspace = true }
+ever-one-staff-api = { workspace = true }
+ever-one-resources-api = { workspace = true }
+ever-one-formats = { workspace = true }
+ever-one-image-registry-api = { workspace = true }
+ever-one-k8s-render = { workspace = true }
+async-trait = { workspace = true }
+axum = { workspace = true }
+hex = { workspace = true }
+regex = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+sqlx = { workspace = true }
+tracing = { workspace = true }

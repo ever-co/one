@@ -1,0 +1,54 @@
+[package]
+name = "ever-one-plugin-target-node"
+description = "The `node` workload target (spec 026 / H05): compiles a workload into the node's desired state and applies, observes and destroys it over the agent's link."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ever-one-plugin-api = { workspace = true }
+ever-one-deploy-api = { workspace = true }
+ever-one-node-proto = { workspace = true }
+ever-one-schedule-api = { workspace = true }
+ever-one-edge-api = { workspace = true }
+ever-one-resources-api = { workspace = true }
+ever-one-image-registry-api = { workspace = true }
+ever-one-secrets-api = { workspace = true }
+ever-one-formats = { workspace = true }
+ever-one-core = { workspace = true }
+ever-one-db = { workspace = true }
+ever-one-logs-api = { workspace = true }
+ever-one-metrics-api = { workspace = true }
+ever-one-project-registry-api = { workspace = true }
+async-trait = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sqlx = { workspace = true }
+time = { workspace = true }
+tokio = { workspace = true, features = ["rt", "time", "net", "io-util", "sync"] }
+# The relay (spec 027 / H06 decision 17): its dial-back WebSocket and its tokens.
+axum = { workspace = true }
+ever-one-http-api = { workspace = true }
+futures-util = { workspace = true }
+hex = { workspace = true }
+rand = { workspace = true }
+sha2 = { workspace = true }
+tracing = { workspace = true }
+ulid = { workspace = true }
+# The in-process node of `testing` (the agent's own reconcile on its fake engine).
+ever-one-runner-agent = { workspace = true, optional = true }
+
+[features]
+# `testing`: an in-process node for the conformance suite and other crates' tests.
+testing = ["dep:ever-one-runner-agent"]
+
+[dev-dependencies]
+ever-one-runner-agent = { workspace = true }
+tokio = { workspace = true, features = ["rt", "macros", "time"] }

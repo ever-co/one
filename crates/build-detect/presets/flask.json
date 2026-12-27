@@ -1,0 +1,27 @@
+{
+  "id": "flask",
+  "name": "Flask",
+  "kind": "app",
+  "detectors": {
+    "some": [
+      {
+        "path": "requirements.txt",
+        "match_package": "flask"
+      },
+      {
+        "path": "pyproject.toml",
+        "match_package": "flask"
+      },
+      {
+        "path": "Pipfile",
+        "match_package": "flask"
+      }
+    ]
+  },
+  "confidence": "strong",
+  "end_state": "server",
+  "server": {
+    "command": "gunicorn app:app --bind 0.0.0.0:8000",
+    "port": 8000
+  }
+}

@@ -1,0 +1,19 @@
+[package]
+name = "ever-one-payments-api"
+description = "The payment provider seam: customers, subscriptions, top-ups, metered usage, verified webhooks."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ever-one-core = { workspace = true }
+async-trait = { workspace = true }
+serde = { workspace = true }
+time = { workspace = true }

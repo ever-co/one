@@ -1,0 +1,63 @@
+[package]
+name = "ever-one-plugin-observe"
+description = "Metrics, dashboards, alerts, uptime and events (spec 037 / H16): the `pg` metrics store first."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+# The audit entry of a settings change (the client address mode).
+ever-one-audit = { workspace = true }
+# A heartbeat check's token, stored hashed.
+ever-one-auth = { workspace = true }
+ever-one-core = { workspace = true }
+ever-one-crypto = { workspace = true }
+# The automatic checks of production routes: the workloads' routes and readiness probes.
+ever-one-deploy-api = { workspace = true }
+# The routes' generated hosts.
+ever-one-edge-api = { workspace = true }
+ever-one-db = { workspace = true }
+ever-one-logs-api = { workspace = true }
+ever-one-http-api = { workspace = true }
+ever-one-metrics-api = { workspace = true }
+ever-one-notify-api = { workspace = true }
+# Uptime checks reach public addresses only, nodes their own network.
+ever-one-outbound = { workspace = true }
+# The node command an uptime check runs as at a node.
+ever-one-node-proto = { workspace = true }
+ever-one-plugin-api = { workspace = true }
+ever-one-programs = { workspace = true }
+ever-one-project-registry-api = { workspace = true }
+# The production resources and their releases.
+ever-one-resources-api = { workspace = true }
+ever-one-tenancy = { workspace = true }
+async-trait = { workspace = true }
+axum = { workspace = true }
+futures-util = { workspace = true }
+hex = { workspace = true }
+# An uptime check's http answer and its tls certificate.
+reqwest = { workspace = true }
+# One's heartbeat URL.
+url = { workspace = true }
+rustls = { workspace = true }
+tokio = { workspace = true, features = ["net", "time"] }
+tokio-rustls = { workspace = true }
+webpki-roots = { workspace = true }
+x509-parser = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+sqlx = { workspace = true }
+time = { workspace = true }
+tracing = { workspace = true }
+ulid = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true }

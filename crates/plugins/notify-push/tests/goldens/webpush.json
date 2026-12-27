@@ -1,0 +1,70 @@
+{
+  "digest": {
+    "body": {
+      "body": "[info] Deployment of web started\n[success] web is live\n[warning] CPU above 90 % on web\n[critical] Deployment of web failed\n[success] CPU back to normal on web",
+      "id": "ntc_deployment.started",
+      "severity": "critical",
+      "tag": "digest",
+      "title": "5 notifications from Ever One",
+      "url": "https://app.example.test/notifications"
+    },
+    "text": "5 notifications from Ever One\n[info] Deployment of web started\n[success] web is live\n[warning] CPU above 90 % on web\n[critical] Deployment of web failed\n[success] CPU back to normal on web"
+  },
+  "notices": [
+    {
+      "body": {
+        "body": "The health check of web failed three times in a row.\nProject: shop\nEnvironment: production\nEver One · deployments · 2026-11-23 10:00 UTC",
+        "id": "ntc_deployment.started",
+        "severity": "info",
+        "tag": "ws_1:deployment.started:res_1",
+        "title": "Deployment of web started",
+        "url": "https://app.example.test/projects/shop/deployments/dpl_1"
+      },
+      "text": "Deployment of web started\nThe health check of web failed three times in a row.\nProject: shop\nEnvironment: production\nView in Ever One: https://app.example.test/projects/shop/deployments/dpl_1"
+    },
+    {
+      "body": {
+        "body": "The health check of web failed three times in a row.\nProject: shop\nEnvironment: production\nEver One · deployments · 2026-11-23 10:00 UTC",
+        "id": "ntc_deployment.succeeded",
+        "severity": "success",
+        "tag": "ws_1:deployment.succeeded:res_1",
+        "title": "web is live",
+        "url": "https://app.example.test/projects/shop/deployments/dpl_1"
+      },
+      "text": "web is live\nThe health check of web failed three times in a row.\nProject: shop\nEnvironment: production\nView in Ever One: https://app.example.test/projects/shop/deployments/dpl_1"
+    },
+    {
+      "body": {
+        "body": "The health check of web failed three times in a row.\nProject: shop\nEnvironment: production\nEver One · alerts · 2026-11-23 10:00 UTC",
+        "id": "ntc_alert.firing",
+        "severity": "warning",
+        "tag": "ws_1:alert.firing:res_1",
+        "title": "CPU above 90 % on web",
+        "url": "https://app.example.test/projects/shop/deployments/dpl_1"
+      },
+      "text": "CPU above 90 % on web\nThe health check of web failed three times in a row.\nProject: shop\nEnvironment: production\nView in Ever One: https://app.example.test/projects/shop/deployments/dpl_1"
+    },
+    {
+      "body": {
+        "body": "The health check of web failed three times in a row.\nProject: shop\nEnvironment: production\nEver One · deployments · 2026-11-23 10:00 UTC",
+        "id": "ntc_deployment.failed",
+        "severity": "critical",
+        "tag": "ws_1:deployment.failed:res_1",
+        "title": "Deployment of web failed",
+        "url": "https://app.example.test/projects/shop/deployments/dpl_1"
+      },
+      "text": "Deployment of web failed\nThe health check of web failed three times in a row.\nProject: shop\nEnvironment: production\nView in Ever One: https://app.example.test/projects/shop/deployments/dpl_1"
+    },
+    {
+      "body": {
+        "body": "The health check of web failed three times in a row.\nProject: shop\nEnvironment: production\nEver One · alerts · 2026-11-23 10:00 UTC",
+        "id": "ntc_alert.resolved",
+        "severity": "success",
+        "tag": "ws_1:alert.resolved:res_1",
+        "title": "CPU back to normal on web",
+        "url": "https://app.example.test/projects/shop/deployments/dpl_1"
+      },
+      "text": "CPU back to normal on web\nThe health check of web failed three times in a row.\nProject: shop\nEnvironment: production\nView in Ever One: https://app.example.test/projects/shop/deployments/dpl_1"
+    }
+  ]
+}

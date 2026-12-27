@@ -1,0 +1,32 @@
+{
+  "schema": "ever-flow/v1",
+  "name": "Every line the list editor shows",
+  "triggers": [{ "kind": "manual" }],
+  "steps": {
+    "build": { "kind": "deploy", "on": { "resource": "res_01J9ZQ8XW3V5T7Y2K4M6N8P0RS" }, "with": { "commit": "{{trigger.commit}}" }, "layout": { "x": 0, "y": 0 } },
+    "tell_failed": { "kind": "notify", "name": "Say the build failed", "with": { "to": "saver", "title": "The build failed" } },
+    "undo": { "kind": "rollback", "on": { "resource": "res_01J9ZQ8XW3V5T7Y2K4M6N8P0RS" }, "retry": { "attempts": 2 } },
+    "check": { "kind": "check", "with": { "http": { "url": "https://app.example.com/health", "expect": "2xx" } } },
+    "healthy": { "kind": "if", "with": { "condition": { "left": "{{steps.check.status}}", "op": "eq", "right": "passed" } } },
+    "tell_ok": { "kind": "notify", "with": { "to": "saver", "title": "Healthy" } },
+    "page": { "kind": "notify", "with": { "to": "saver", "title": "Unhealthy" } },
+    "rollback": { "kind": "rollback", "on": { "resource": "res_01J9ZQ8XW3V5T7Y2K4M6N8P0RS" } },
+    "settle": { "kind": "wait", "with": { "for": "5m" }, "timeout": "010m" },
+    "again": { "kind": "if", "with": { "condition": { "left": "{{steps.check.status}}", "op": "exists" } } },
+    "done": { "kind": "notify", "with": { "to": "saver", "title": "Done" } }
+  },
+  "edges": [
+    { "from": "build", "to": "check", "when": "success" },
+    { "from": "build", "to": "tell_failed", "when": "failure" },
+    { "from": "tell_failed", "to": "undo", "when": "success" },
+    { "from": "check", "to": "healthy", "when": "always" },
+    { "from": "healthy", "to": "tell_ok", "when": "true" },
+    { "from": "healthy", "to": "page", "when": "false" },
+    { "from": "page", "to": "rollback", "when": "success" },
+    { "from": "tell_ok", "to": "settle", "when": "success" },
+    { "from": "rollback", "to": "settle", "when": "success" },
+    { "from": "settle", "to": "again", "when": "success" },
+    { "from": "again", "to": "done", "when": "true" },
+    { "from": "again", "to": "done", "when": "false" }
+  ]
+}

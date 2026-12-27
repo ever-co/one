@@ -1,0 +1,20 @@
+[package]
+name = "ever-one-watch"
+description = "Ever Zero's data-repo watch decision (spec 031) in Rust, behind the framework's own conformance vectors (R100)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+serde = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }

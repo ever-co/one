@@ -1,0 +1,61 @@
+[package]
+name = "ever-one-plugin-kubernetes"
+description = "Kubernetes targets (spec 028 / H07): attach clusters (kubeconfig, service account), validate the access Ever One holds there, discover what the cluster offers, and report it to the target registry."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ever-one-core = { workspace = true }
+ever-one-plugin-api = { workspace = true }
+ever-one-http-api = { workspace = true }
+ever-one-db = { workspace = true }
+ever-one-audit = { workspace = true }
+ever-one-programs = { workspace = true }
+ever-one-tenancy = { workspace = true }
+ever-one-crypto = { workspace = true }
+ever-one-outbound = { workspace = true }
+ever-one-deploy-api = { workspace = true }
+ever-one-resources-api = { workspace = true }
+ever-one-secrets-api = { workspace = true }
+ever-one-billing-api = { workspace = true }
+ever-one-k8s-apply = { workspace = true }
+ever-one-k8s-render = { workspace = true }
+ever-one-vcs-api = { workspace = true }
+# Platform `GitOps` targets (spec 028 decision 30) are attached and changed by staff.
+ever-one-staff-api = { workspace = true }
+# Discovery (spec 080 / H59): the attached clusters as a discovery source; the signature
+# table and the notes refiner of the node side.
+ever-one-discovery-api = { workspace = true }
+ever-one-probe-roles = { workspace = true }
+base64 = { workspace = true, optional = true }
+async-trait = { workspace = true }
+axum = { workspace = true }
+reqwest = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+# Spec 035 / H14: the fleet's `apps/databases` read (the cluster's file) and written (`Database`
+# files) as YAML.
+ever-one-yaml = { workspace = true }
+serde_norway = { workspace = true }
+sqlx = { workspace = true }
+time = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+ulid = { workspace = true }
+utoipa = { workspace = true }
+
+[features]
+# The kube-sandbox connector (`testing::Sandbox`), for the compute conformance suite.
+testing = ["dep:base64"]
+
+[dev-dependencies]
+ever-one-k8s-apply = { workspace = true, features = ["testing"] }
+base64 = { workspace = true }

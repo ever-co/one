@@ -1,0 +1,333 @@
+name: agent-image
+
+# The agent machines' base image `ever-agent-base` (provisioning spec §4; specs 015 §2.1 and 020).
+# - validate: every change to deploy/docker/agent-base — the lock (checksums, publication days), the pins the
+#   build files repeat, Packer fmt/validate of every source, shellcheck, both goss files, the Dockerfiles,
+#   acceptance.sh's self-test. No credential, no cloud.
+# - build: manual dispatch, the monthly cron, or a runtime release (repository_dispatch
+#   `instance-agent-released`, spec 020 decision 5), and only when the operator has turned it on (repository
+#   variable AGENT_IMAGE_BUILD=enabled) and the format's secrets or runner exist; otherwise each job prints a
+#   notice and stays green. Every format lands on `canary` and is signed with cosign (keyless): the Hetzner
+#   snapshot and the Proxmox template (Packer manifests), the qcow2 (blob) and the containerDisk and the OCI
+#   image of sandbox pods (by digest).
+on:
+  pull_request:
+    branches: [develop, stage, main]
+    paths: ["deploy/docker/agent-base/**", ".github/workflows/agent-image.yml"]
+  push:
+    branches: [develop]
+    paths: ["deploy/docker/agent-base/**", ".github/workflows/agent-image.yml"]
+  schedule:
+    # PS §4.1: the 1st of the month, 03:00 UTC.
+    - cron: "0 3 1 * *"
+  # A runtime release (spec 020 decision 5): the instance-agent release workflow dispatches this with
+  # {"version": "<runtime version>"} once the lock's [ever.instance_agent] pins it; every armed format is
+  # rebuilt as YYYY.MM.<run number>.
+  repository_dispatch:
+    types: [instance-agent-released]
+  workflow_dispatch:
+    inputs:
+      image_version:
+        description: "YYYY.MM[.N]; empty = this month"
+        required: false
+      format:
+        description: "hetzner, proxmox, oci, qcow2 or all"
+        required: false
+        default: all
+      allow_pending_runtime:
+        description: "build without the runtime binary (no runtime release yet): never selectable"
+        required: false
+        default: "true"
+
+concurrency:
+  group: agent-image-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  # The runtime release that dispatched this run (empty otherwise).
+  RELEASED_RUNTIME: ${{ github.event.client_payload.version || '' }}
+  PACKER_VERSION: "1.16.1"
+  PACKER_SHA256: "af38a9e93e4ed1b9ca68206ae969c64c300c82a3dde46a780dfa629f0867f651"
+  SHELLCHECK_VERSION: "0.11.0"
+  SHELLCHECK_SHA256: "8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198"
+
+jobs:
+  validate:
+    if: github.event_name != 'schedule'
+    runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-latest' || vars.RUNNER_LINUX_X64_4 || vars.RUNNER_LINUX_X64_8 || 'ubuntu-latest' }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: tools (pinned, checksummed)
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/bin"
+          cd "$RUNNER_TEMP"
+          curl -fsSLo packer.zip "https://releases.hashicorp.com/packer/${PACKER_VERSION}/packer_${PACKER_VERSION}_linux_amd64.zip"
+          echo "${PACKER_SHA256}  packer.zip" | sha256sum -c -
+          unzip -oq packer.zip -d bin
+          curl -fsSLo sc.tar.xz "https://github.com/koalaman/shellcheck/releases/download/v${SHELLCHECK_VERSION}/shellcheck-v${SHELLCHECK_VERSION}.linux.x86_64.tar.xz"
+          echo "${SHELLCHECK_SHA256}  sc.tar.xz" | sha256sum -c -
+          tar -xJf sc.tar.xz --strip-components=1 -C bin "shellcheck-v${SHELLCHECK_VERSION}/shellcheck"
+          # PyYAML for the goss check; the runner's Python is externally managed (PEP 668).
+          if ! python3 -c "import yaml" 2>/dev/null; then
+            python3 -m pip install --user --break-system-packages --quiet "pyyaml==6.0.3"
+          fi
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: validate.sh
+        env:
+          PACKER_GITHUB_API_TOKEN: ${{ github.event_name != 'pull_request' && github.token || '' }}
+        run: deploy/docker/agent-base/validate.sh
+
+  hetzner:
+    if: >-
+      (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || github.event_name == 'repository_dispatch') &&
+      vars.AGENT_IMAGE_BUILD == 'enabled' &&
+      (github.event_name != 'workflow_dispatch' || inputs.format == 'all' || inputs.format == 'hetzner')
+    runs-on: ${{ vars.RUNNER_LINUX_X64_4 || vars.RUNNER_LINUX_X64_8 || 'ubuntu-latest' }}
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: credentials
+        id: armed
+        env:
+          HCLOUD_TOKEN: ${{ secrets.HCLOUD_TOKEN }}
+        run: |
+          if [ -z "$HCLOUD_TOKEN" ]; then
+            echo "::notice title=agent-image hetzner skipped::missing secret HCLOUD_TOKEN (spec 015 §5.1)"
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.armed.outputs.run == 'true'
+      - name: build
+        if: steps.armed.outputs.run == 'true'
+        env:
+          HCLOUD_TOKEN: ${{ secrets.HCLOUD_TOKEN }}
+          PACKER_GITHUB_API_TOKEN: ${{ github.token }}
+          IMAGE_VERSION: ${{ inputs.image_version }}
+          ALLOW_PENDING: ${{ inputs.allow_pending_runtime || 'true' }}
+          TRUST_PEM: ${{ secrets.AGENT_IMAGE_TRUST_TAR_B64 }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl -fsSLo packer.zip "https://releases.hashicorp.com/packer/${PACKER_VERSION}/packer_${PACKER_VERSION}_linux_amd64.zip"
+          echo "${PACKER_SHA256}  packer.zip" | sha256sum -c -
+          unzip -oq packer.zip -d bin
+          export PATH="$RUNNER_TEMP/bin:$PATH"
+          cd "$GITHUB_WORKSPACE/deploy/docker/agent-base"
+          version="${IMAGE_VERSION:-$(date -u +%Y.%m)}"
+          trust_args=()
+          if [ -n "${TRUST_PEM}" ]; then
+            mkdir -p "$RUNNER_TEMP/trust" && echo "${TRUST_PEM}" | base64 -d | tar -xz -C "$RUNNER_TEMP/trust"
+            trust_args=(-var "trust_dir=$RUNNER_TEMP/trust")
+          fi
+          ./validate.sh --strict --lock-only
+          packer init .
+          packer build -only='hcloud.agent' -var "image_version=${version}" \
+            -var "allow_pending_runtime=${ALLOW_PENDING}" "${trust_args[@]}" .
+      - name: sign the build manifest (cosign keyless)
+        if: steps.armed.outputs.run == 'true'
+        run: |
+          set -euo pipefail
+          cd deploy/docker/agent-base
+          curl -fsSLo "$RUNNER_TEMP/cosign" https://github.com/sigstore/cosign/releases/download/v3.1.3/cosign-linux-amd64
+          echo "4629c757b7618056f8ddd7e2625ae9fdd94c0372a65049520bc7d9df9efc7f71  $RUNNER_TEMP/cosign" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/cosign"
+          "$RUNNER_TEMP/cosign" sign-blob --yes --bundle packer-manifest.sigstore.json packer-manifest.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.armed.outputs.run == 'true'
+        with:
+          name: agent-image-hetzner
+          path: |
+            deploy/docker/agent-base/packer-manifest.json
+            deploy/docker/agent-base/packer-manifest.sigstore.json
+
+  proxmox:
+    # Runs on a self-hosted runner that can reach the Proxmox API (RUNNER_PROXMOX); the cluster CA must
+    # be in its trust store. The pool, token and template are set up on the Proxmox cluster first.
+    if: >-
+      (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || github.event_name == 'repository_dispatch') &&
+      vars.AGENT_IMAGE_BUILD == 'enabled' && vars.RUNNER_PROXMOX != '' &&
+      (github.event_name != 'workflow_dispatch' || inputs.format == 'all' || inputs.format == 'proxmox')
+    runs-on: ${{ vars.RUNNER_PROXMOX || 'ubuntu-latest' }}
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: credentials
+        id: armed
+        env:
+          PROXMOX_URL: ${{ vars.PROXMOX_URL }}
+          PROXMOX_TOKEN_ID: ${{ vars.PROXMOX_TOKEN_ID }}
+          PROXMOX_TOKEN_SECRET: ${{ secrets.PROXMOX_TOKEN_SECRET }}
+        run: |
+          missing=""
+          for v in PROXMOX_URL PROXMOX_TOKEN_ID PROXMOX_TOKEN_SECRET; do [ -n "${!v}" ] || missing="$missing $v"; done
+          if [ -n "$missing" ]; then
+            echo "::notice title=agent-image proxmox skipped::missing$missing (spec 015 §5.2)"
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.armed.outputs.run == 'true'
+      - name: build
+        if: steps.armed.outputs.run == 'true'
+        env:
+          PROXMOX_URL: ${{ vars.PROXMOX_URL }}
+          PROXMOX_TOKEN_ID: ${{ vars.PROXMOX_TOKEN_ID }}
+          PROXMOX_TOKEN_SECRET: ${{ secrets.PROXMOX_TOKEN_SECRET }}
+          PACKER_GITHUB_API_TOKEN: ${{ github.token }}
+          IMAGE_VERSION: ${{ inputs.image_version }}
+          ALLOW_PENDING: ${{ inputs.allow_pending_runtime || 'true' }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl -fsSLo packer.zip "https://releases.hashicorp.com/packer/${PACKER_VERSION}/packer_${PACKER_VERSION}_linux_amd64.zip"
+          echo "${PACKER_SHA256}  packer.zip" | sha256sum -c -
+          unzip -oq packer.zip -d bin
+          export PATH="$RUNNER_TEMP/bin:$PATH"
+          cd "$GITHUB_WORKSPACE/deploy/docker/agent-base"
+          version="${IMAGE_VERSION:-$(date -u +%Y.%m)}"
+          ./validate.sh --strict --lock-only
+          packer init .
+          packer build -only='proxmox-clone.agent' -var "image_version=${version}" \
+            -var "allow_pending_runtime=${ALLOW_PENDING}" .
+
+  # Spec 020 decisions 1–2: the OCI image of gVisor sandbox pods, from the same scripts (profile `sandbox`),
+  # pushed to GHCR, signed by digest, and its sandbox goss tests and runtime probe run in a container.
+  oci:
+    if: >-
+      (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || github.event_name == 'repository_dispatch') &&
+      vars.AGENT_IMAGE_BUILD == 'enabled' &&
+      (github.event_name != 'workflow_dispatch' || inputs.format == 'all' || inputs.format == 'oci')
+    runs-on: ${{ vars.RUNNER_LINUX_X64_8 || vars.RUNNER_LINUX_X64_4 || 'ubuntu-latest' }}
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: version
+        id: v
+        env:
+          IMAGE_VERSION: ${{ inputs.image_version }}
+          ALLOW_PENDING: ${{ inputs.allow_pending_runtime || 'true' }}
+        run: |
+          set -euo pipefail
+          version="${IMAGE_VERSION:-$(date -u +%Y.%m)}"
+          [ -n "${RELEASED_RUNTIME}" ] && version="$(date -u +%Y.%m).${GITHUB_RUN_NUMBER}" && ALLOW_PENDING=false
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          echo "allow_pending=${ALLOW_PENDING}" >> "$GITHUB_OUTPUT"
+          deploy/docker/agent-base/validate.sh --strict --lock-only
+      - name: build and push
+        id: build
+        run: |
+          set -euo pipefail
+          echo "${{ github.token }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          cd deploy/docker/agent-base
+          image="ghcr.io/ever-co/agent-base:${{ steps.v.outputs.version }}"
+          docker buildx build -f oci/Dockerfile \
+            --build-arg "IMAGE_VERSION=${{ steps.v.outputs.version }}" \
+            --build-arg "ALLOW_PENDING_RUNTIME=${{ steps.v.outputs.allow_pending }}" \
+            --label "one.ever.co/runtime=$( [ '${{ steps.v.outputs.allow_pending }}' = true ] && echo pending || echo present )" \
+            --push --metadata-file "$RUNNER_TEMP/oci.json" -t "${image}" .
+          digest="$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['containerimage.digest'])" "$RUNNER_TEMP/oci.json")"
+          echo "ref=ghcr.io/ever-co/agent-base@${digest}" >> "$GITHUB_OUTPUT"
+      - name: sign and verify (cosign keyless)
+        run: |
+          set -euo pipefail
+          bash tools/pull-pushed.sh "${{ steps.build.outputs.ref }}"
+          curl -fsSLo "$RUNNER_TEMP/cosign" https://github.com/sigstore/cosign/releases/download/v3.1.3/cosign-linux-amd64
+          echo "4629c757b7618056f8ddd7e2625ae9fdd94c0372a65049520bc7d9df9efc7f71  $RUNNER_TEMP/cosign" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/cosign"
+          "$RUNNER_TEMP/cosign" sign --yes "${{ steps.build.outputs.ref }}"
+          "$RUNNER_TEMP/cosign" verify "${{ steps.build.outputs.ref }}" \
+            --certificate-identity-regexp "^https://github.com/${{ github.repository }}/.github/workflows/agent-image.yml@" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com >/dev/null
+      - name: image acceptance (sandbox profile, spec 020 decision 14)
+        run: |
+          set -euo pipefail
+          ref="${{ steps.build.outputs.ref }}"
+          docker run --rm --user 0 --entrypoint bash "${ref}" -c \
+            'python3 /opt/ever/image-tests/goss-vars.py --stage boot --image-version "$(cat /etc/ever-instance-agent/image-version)" --lock /opt/ever/image-tests/versions.lock.toml --runtime-state "$(cat /usr/share/ever-agent-base/runtime-state)" > /tmp/vars.json && /opt/ever/bin/goss --gossfile /opt/ever/image-tests/goss-sandbox.yaml --vars /tmp/vars.json validate --no-color'
+          docker run --rm --read-only --tmpfs /tmp --tmpfs /run/ever-instance-agent "${ref}" --version || \
+            echo "::notice title=agent-image oci::runtime pending: no binary to probe"
+
+  # Spec 020 decision 3: the qcow2 (vm profile) under KVM, signed as a blob, and the KubeVirt containerDisk
+  # wrapping it. Needs a runner with /dev/kvm (RUNNER_KVM).
+  qcow2:
+    if: >-
+      (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || github.event_name == 'repository_dispatch') &&
+      vars.AGENT_IMAGE_BUILD == 'enabled' && vars.RUNNER_KVM != '' &&
+      (github.event_name != 'workflow_dispatch' || inputs.format == 'all' || inputs.format == 'qcow2')
+    runs-on: ${{ vars.RUNNER_KVM || 'ubuntu-latest' }}
+    timeout-minutes: 150
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: build (packer qemu)
+        id: build
+        env:
+          PACKER_GITHUB_API_TOKEN: ${{ github.token }}
+          IMAGE_VERSION: ${{ inputs.image_version }}
+          ALLOW_PENDING: ${{ inputs.allow_pending_runtime || 'true' }}
+          TRUST_PEM: ${{ secrets.AGENT_IMAGE_TRUST_TAR_B64 }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl -fsSLo packer.zip "https://releases.hashicorp.com/packer/${PACKER_VERSION}/packer_${PACKER_VERSION}_linux_amd64.zip"
+          echo "${PACKER_SHA256}  packer.zip" | sha256sum -c -
+          unzip -oq packer.zip -d bin
+          export PATH="$RUNNER_TEMP/bin:$PATH"
+          cd "$GITHUB_WORKSPACE/deploy/docker/agent-base"
+          version="${IMAGE_VERSION:-$(date -u +%Y.%m)}"
+          [ -n "${RELEASED_RUNTIME}" ] && version="$(date -u +%Y.%m).${GITHUB_RUN_NUMBER}" && ALLOW_PENDING=false
+          trust_args=()
+          if [ -n "${TRUST_PEM}" ]; then
+            mkdir -p "$RUNNER_TEMP/trust" && echo "${TRUST_PEM}" | base64 -d | tar -xz -C "$RUNNER_TEMP/trust"
+            trust_args=(-var "trust_dir=$RUNNER_TEMP/trust")
+          fi
+          # A one-off login for the build VM only; 90-cleanup locks the user.
+          QEMU_BUILD_PASSWORD="$(head -c 24 /dev/urandom | base64 | tr -d '/+=')"
+          export QEMU_BUILD_PASSWORD
+          ./validate.sh --strict --lock-only
+          packer init .
+          packer build -only='qemu.agent' -var "image_version=${version}" \
+            -var "allow_pending_runtime=${ALLOW_PENDING}" "${trust_args[@]}" .
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+      - name: sign the qcow2 (cosign keyless) and wrap it as the containerDisk
+        run: |
+          set -euo pipefail
+          curl -fsSLo "$RUNNER_TEMP/cosign" https://github.com/sigstore/cosign/releases/download/v3.1.3/cosign-linux-amd64
+          echo "4629c757b7618056f8ddd7e2625ae9fdd94c0372a65049520bc7d9df9efc7f71  $RUNNER_TEMP/cosign" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/cosign"
+          cd deploy/docker/agent-base/output-qcow2
+          version="${{ steps.build.outputs.version }}"
+          sha256sum "ever-agent-base-${version}.qcow2" > "ever-agent-base-${version}.qcow2.sha256"
+          "$RUNNER_TEMP/cosign" sign-blob --yes --bundle "ever-agent-base-${version}.qcow2.sigstore.json" "ever-agent-base-${version}.qcow2"
+          echo "${{ github.token }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker buildx build -f ../containerdisk/Dockerfile --build-arg "IMAGE_VERSION=${version}" \
+            --push --metadata-file "$RUNNER_TEMP/cd.json" -t "ghcr.io/ever-co/agent-base-vm:${version}" .
+          digest="$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['containerimage.digest'])" "$RUNNER_TEMP/cd.json")"
+          "$RUNNER_TEMP/cosign" sign --yes "ghcr.io/ever-co/agent-base-vm@${digest}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: agent-image-qcow2
+          path: |
+            deploy/docker/agent-base/output-qcow2/*.qcow2.sha256
+            deploy/docker/agent-base/output-qcow2/*.sigstore.json

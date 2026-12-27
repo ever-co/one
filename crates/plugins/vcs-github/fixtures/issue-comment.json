@@ -1,0 +1,43 @@
+{
+  "action": "created",
+  "issue": {
+    "number": 43,
+    "title": "Cart: a faster checkout",
+    "state": "open",
+    "draft": false,
+    "user": {
+      "login": "mallory"
+    },
+    "author_association": "CONTRIBUTOR",
+    "labels": [
+      {
+        "name": "preview"
+      }
+    ],
+    "pull_request": {
+      "url": "https://api.github.com/repos/acme/shop/pulls/43"
+    }
+  },
+  "comment": {
+    "id": 1001,
+    "body": "/ever preview\r\n",
+    "user": {
+      "login": "octo"
+    },
+    "author_association": "MEMBER"
+  },
+  "repository": {
+    "id": 1296269,
+    "name": "shop",
+    "full_name": "acme/shop",
+    "private": true,
+    "owner": {
+      "login": "acme",
+      "id": 9919
+    },
+    "default_branch": "main"
+  },
+  "installation": {
+    "id": 42
+  }
+}

@@ -1,0 +1,22 @@
+[package]
+name = "ever-one-probe-web"
+description = "Discovery probes for web servers and reverse proxies (spec 080 / H59): virtual hosts and their upstreams from the servers' own configuration files, and the certificates they use."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ever-one-discovery-api = { workspace = true }
+async-trait = { workspace = true }
+serde_json = { workspace = true }
+x509-parser = { workspace = true }
+base64 = { workspace = true }
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt", "macros"] }

@@ -1,0 +1,30 @@
+{
+  "source": "ever-co/zero packages/plugins/ui/src/render/kit/catalog.ts",
+  "commit": "ce5cdd2",
+  "kit": "@ever-zero/plugin-ui",
+  "version": "0.3.0",
+  "nodeKinds": [
+    "heading",
+    "text",
+    "link",
+    "field",
+    "list",
+    "card",
+    "badge",
+    "console-mount",
+    "action",
+    "section",
+    "grid",
+    "detail-list",
+    "status-badge",
+    "alert",
+    "button-link",
+    "console-v2-panel",
+    "connection-panel",
+    "nav",
+    "table",
+    "key-value",
+    "log-stream",
+    "metric"
+  ]
+}

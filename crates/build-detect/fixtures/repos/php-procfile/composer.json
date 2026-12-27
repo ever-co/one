@@ -1,0 +1,6 @@
+{
+  "name": "acme/proc",
+  "require": {
+    "php": "^8.2"
+  }
+}

@@ -1,0 +1,33 @@
+[package]
+name = "ever-one-plugin-billing"
+description = "Plans, metered usage, the spend cap and the billing gates (time only: machine and builder time, spec 001 D18)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ever-one-core = { workspace = true }
+ever-one-plugin-api = { workspace = true }
+ever-one-http-api = { workspace = true }
+ever-one-db = { workspace = true }
+ever-one-audit = { workspace = true }
+ever-one-tenancy = { workspace = true }
+ever-one-ledger = { workspace = true }
+ever-one-staff-api = { workspace = true }
+ever-one-billing-api = { workspace = true }
+ever-one-payments-api = { workspace = true }
+ever-one-deploy-api = { workspace = true }
+async-trait = { workspace = true }
+axum = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sqlx = { workspace = true }
+time = { workspace = true }
+tracing = { workspace = true }

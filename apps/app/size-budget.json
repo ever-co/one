@@ -1,0 +1,7 @@
+{
+  "$comment": "Gzipped KiB per chunk of the built console. entry: the script index.html loads, with the libraries every page shares; chunks: named chunks with a budget of their own; page: every other chunk (a page is its own lazy chunk); css: each stylesheet. Raise a line in the same change that needs it, saying why in the commit.",
+  "entry": 116,
+  "chunks": { "src": 64, "terminal": 110, "admin": 20 },
+  "page": 16,
+  "css": 16
+}
