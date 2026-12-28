@@ -1,0 +1,575 @@
+//! An isolated simulation. No payment, cloud, terminal, or host capability crosses this boundary.
+//! Time is supplied by the transaction (microseconds since the epoch) or a test clock.
+
+use std::collections::BTreeMap;
+
+use ever_one_core::OneError;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use time::{OffsetDateTime, format_description::well_known::Rfc3339};
+
+use super::Op;
+
+pub(super) const MAX_SECONDS: u32 = 31 * 86_400;
+const SECOND: i64 = 1_000_000;
+const SNAP_RATE: u64 = 7;
+const LIMIT: u64 = 100_000_000_000; // $100 in simulated credit
+const RECOVERY: i64 = 72 * 3600 * SECOND;
+const VERSION: &str = "simulation-1";
+
+fn new_id(prefix: &str) -> String {
+    format!(
+        "sim_{prefix}_{}",
+        ulid::Ulid::new().to_string().to_lowercase()
+    )
+}
+
+fn timestamp(us: i64) -> Result<String, OneError> {
+    OffsetDateTime::from_unix_timestamp_nanos(i128::from(us) * 1000)
+        .map_err(OneError::internal)?
+        .format(&Rfc3339)
+        .map_err(OneError::internal)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(super) enum Kind {
+    Vm,
+    Runner,
+    Snapshot,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Size {
+    C4,
+    C8,
+    C16,
+    C32,
+}
+
+impl Size {
+    fn cpu(self) -> u32 {
+        match self {
+            Self::C4 => 4,
+            Self::C8 => 8,
+            Self::C16 => 16,
+            Self::C32 => 32,
+        }
+    }
+
+    fn disk(self) -> u32 {
+        self.cpu() * 8
+    }
+    fn rate(self) -> u64 {
+        u64::from(self.cpu()) * 750
+    }
+}
+
+pub(super) fn catalog(enabled: bool) -> Value {
+    if !enabled {
+        return json!({"enabled":false, "mode":"simulation","sizes":[]});
+    }
+    let sizes: Vec<_> = [Size::C4, Size::C8, Size::C16, Size::C32]
+        .into_iter()
+        .map(|s| {
+            json!({"id":s,"vcpu":s.cpu(),"memoryGiB":s.cpu()*2,
+            "diskGiB":s.disk(),"nanoUsdPerSecond":s.rate().to_string()})
+        })
+        .collect();
+    json!({"enabled":true, "mode":"simulation", "currency":"USD", "rateVersion": VERSION,
+        "region":"test-1","imageId":"linux-test","sizes":sizes,"maxSeconds":MAX_SECONDS,
+        "maxRunnerSeconds":21600,"snapshotNanoUsdPerGiBSecond": SNAP_RATE.to_string(),
+        "spendLimitNanoUsd":LIMIT.to_string()})
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(super) enum Order {
+    Create,
+    Start,
+    Restore,
+    Runner,
+    Snapshot,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+struct Quote {
+    caller: String,
+    expires: i64,
+    order: Order,
+    source_generation: Option<String>,
+    intent: Value,
+    kind: Kind,
+    size: Size,
+    seconds: u32,
+    rate: u64,
+    maximum: u64,
+    version: String,
+}
+
+impl Quote {
+    fn response(&self, id: &str) -> Result<Value, OneError> {
+        let mut reply = json!({
+            "mode":"simulation","quoteId":id, "intent":self.intent, "operation":self.order,
+            "expiresAt":timestamp(self.expires)?, "rateVersion":self.version, "currency":"USD",
+            "nanoUsdPerSecond": self.rate.to_string(), "subtotalNanoUsd":self.maximum.to_string(),
+            "taxNanoUsd":"0", "totalNanoUsd": self.maximum.to_string(), "autoRenew":false,
+        });
+        if self.kind == Kind::Snapshot {
+            reply["nanoUsdPerGiBSecond"] = json!(SNAP_RATE.to_string());
+            reply["logicalGiB"] = json!(self.size.disk());
+        } else if self.kind == Kind::Vm {
+            reply["recoverySeconds"] = json!(RECOVERY / SECOND);
+        }
+        Ok(reply)
+    }
+}
+
+/// Each restart appends an interval. Keep the old interval for accounting.
+#[derive(Serialize, Deserialize)]
+struct Lease {
+    id: String,
+    generation: String,
+    quote: Quote,
+    start: i64,
+    stop: Option<i64>,
+}
+
+impl Lease {
+    fn deadline(&self) -> i64 {
+        self.start + i64::from(self.quote.seconds) * SECOND
+    }
+
+    fn end(&self) -> i64 {
+        self.stop.unwrap_or_else(|| self.deadline())
+    }
+
+    fn state(&self, now: i64) -> &'static str {
+        match self.quote.kind {
+            Kind::Vm if now >= self.end() + RECOVERY => "expired",
+            Kind::Vm if now >= self.end() => "stopped",
+            Kind::Runner if self.stop.is_some() => "cancelled",
+            Kind::Runner if now >= self.deadline() => "completed",
+            Kind::Runner => "running",
+            Kind::Snapshot if now >= self.deadline() => "expired",
+            _ => "ready",
+        }
+    }
+
+    fn billed(&self, now: i64) -> u64 {
+        let elapsed = now.min(self.end()).saturating_sub(self.start).max(0);
+        elapsed.unsigned_abs().div_ceil(SECOND.unsigned_abs())
+    }
+
+    fn rate(&self) -> u64 {
+        if self.quote.kind == Kind::Snapshot {
+            u64::from(self.quote.size.disk()) * SNAP_RATE
+        } else {
+            self.quote.rate
+        }
+    }
+
+    fn exposure(&self, now: i64) -> u64 {
+        if now < self.end() {
+            // A capture has a known size at delivery. Release the excess upper bound.
+            self.rate() * u64::from(self.quote.seconds)
+        } else {
+            self.billed(now) * self.rate()
+        }
+    }
+
+    fn view(&self, now: i64) -> Result<Value, OneError> {
+        let billed = self.billed(now);
+        let accrued = billed * self.rate();
+        let held = self.exposure(now).saturating_sub(accrued);
+        let mut result = json!({
+            "id":self.id,"operationId":self.generation,"mode":"simulation",
+            "size":self.quote.size,"state":self.state(now),"startedAt":timestamp(self.start)?,
+            "deadline":timestamp(self.deadline())?, "currency":"USD","rateVersion":self.quote.version,
+            "billedSeconds":billed,"accruedNanoUsd":accrued.to_string(),"heldNanoUsd":held.to_string(),
+            "releasedNanoUsd":(self.quote.maximum-accrued-held).to_string(),
+            "nanoUsdPerSecond":self.rate().to_string(),
+        });
+        for key in [
+            "kind",
+            "region",
+            "seconds",
+            "sourceId",
+            "repository",
+            "jobRef",
+            "imageId",
+        ] {
+            if let Some(value) = self.quote.intent.get(key) {
+                result[key] = value.clone();
+            }
+        }
+        if self.quote.kind == Kind::Snapshot {
+            result["gib"] = json!(self.quote.size.disk());
+        }
+        if now >= self.end() {
+            result["endedAt"] = json!(timestamp(self.end())?);
+            if self.quote.kind == Kind::Vm {
+                result["recoverUntil"] = json!(timestamp(self.end() + RECOVERY)?);
+            }
+        }
+        Ok(result)
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+struct Receipt {
+    fingerprint: Value,
+    response: Value,
+}
+
+/// One small, bounded sandbox per team. Expiry is derived from the transaction clock,
+/// so reads and deadlines never depend on an HTTP request staying connected.
+#[derive(Default, Serialize, Deserialize)]
+#[serde(default)]
+pub(super) struct Simulation {
+    // A clock correction cannot reopen a stopped lease or undo released credit.
+    last_change: i64,
+    quotes: BTreeMap<String, Quote>,
+    leases: Vec<Lease>,
+    receipts: BTreeMap<String, Receipt>,
+}
+
+pub(super) struct Outcome {
+    pub(super) response: Value,
+    pub(super) changed: bool,
+}
+
+impl Outcome {
+    fn read(response: Value) -> Self {
+        Self {
+            response,
+            changed: false,
+        }
+    }
+}
+
+fn positive(input: &Value, key: &str, max: u32) -> Result<u32, OneError> {
+    input[key]
+        .as_u64()
+        .and_then(|n| u32::try_from(n).ok())
+        .filter(|n| (1..=max).contains(n))
+        .ok_or_else(|| OneError::invalid(format!("{key} must be an integer from 1 to {max}")))
+}
+
+fn field<'a>(input: &'a Value, key: &str) -> Result<&'a str, OneError> {
+    input[key]
+        .as_str()
+        .filter(|x| !x.is_empty())
+        .ok_or_else(|| OneError::invalid(format!("{key} is required")))
+}
+
+fn size(input: &Value) -> Result<Size, OneError> {
+    serde_json::from_value(input["size"].clone()).map_err(|_| OneError::invalid("unknown size"))
+}
+
+fn only(input: &Value, keys: &[&str]) -> Result<(), OneError> {
+    if input.as_object().is_none_or(|o| {
+        o.keys().any(|k| {
+            !matches!(k.as_str(), "kind" | "region" | "seconds") && !keys.contains(&k.as_str())
+        })
+    }) {
+        return Err(OneError::invalid("unexpected fields for this operation"));
+    }
+    Ok(())
+}
+
+fn identifier(s: &str, extra: &[u8]) -> bool {
+    !s.is_empty()
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || extra.contains(&b))
+}
+
+fn runner(input: &Value) -> Result<Size, OneError> {
+    only(input, &["size", "repository", "jobRef"])?;
+    let repo = field(input, "repository")?;
+    let job = field(input, "jobRef")?;
+    if !repo.split_once('/').is_some_and(|(owner, name)| {
+        identifier(owner, b"_-") && identifier(name, b"._-") && name != "." && name != ".."
+    }) || !identifier(job, b"._:-")
+    {
+        return Err(OneError::invalid(
+            "provide an owner/repository and a simulated job reference",
+        ));
+    }
+    size(input)
+}
+
+impl Simulation {
+    fn find(&self, id: &str, kind: Kind) -> Result<&Lease, OneError> {
+        self.leases
+            .iter()
+            .rev()
+            .find(|r| r.id == id && r.quote.kind == kind)
+            .ok_or_else(|| OneError::not_found("simulated resource"))
+    }
+
+    fn resolve(&self, input: &Value, now: i64) -> Result<(Order, Size, Option<String>), OneError> {
+        match field(input, "kind")? {
+            "runner" => Ok((Order::Runner, runner(input)?, None)),
+            "snapshot" => {
+                only(input, &["sourceId", "gib"])?;
+                let source = self.find(field(input, "sourceId")?, Kind::Vm)?;
+                let disk = source.quote.size;
+                if source.state(now) == "expired" || positive(input, "gib", 4096)? < disk.disk() {
+                    return Err(OneError::invalid(
+                        "snapshot needs a retained VM and space for its disk",
+                    ));
+                }
+                Ok((Order::Snapshot, disk, Some(source.generation.clone())))
+            }
+            "vm" if input.get("operation").is_none() => {
+                only(input, &["size", "imageId"])?;
+                if field(input, "imageId")? != "linux-test" {
+                    return Err(OneError::invalid("unknown simulation image"));
+                }
+                Ok((Order::Create, size(input)?, None))
+            }
+            "vm" => {
+                only(input, &["size", "sourceId", "operation"])?;
+                let selected = size(input)?;
+                let id = field(input, "sourceId")?;
+                let (order, source) = match field(input, "operation")? {
+                    "start" => {
+                        let source = self.find(id, Kind::Vm)?;
+                        if source.state(now) != "stopped" || selected != source.quote.size {
+                            return Err(OneError::conflict(
+                                "start requires a stopped VM of the same size",
+                            ));
+                        }
+                        (Order::Start, source)
+                    }
+                    "restore" => {
+                        let source = self.find(id, Kind::Snapshot)?;
+                        if source.state(now) != "ready"
+                            || selected.disk() < source.quote.size.disk()
+                        {
+                            return Err(OneError::conflict(
+                                "restore needs a ready snapshot and a compatible disk",
+                            ));
+                        }
+                        (Order::Restore, source)
+                    }
+                    _ => return Err(OneError::invalid("unknown operation")),
+                };
+                Ok((order, selected, Some(source.generation.clone())))
+            }
+            _ => Err(OneError::invalid("unknown resource kind")),
+        }
+    }
+
+    fn issue(&mut self, caller: &str, intent: Value, now: i64) -> Result<Value, OneError> {
+        if field(&intent, "region")? != "test-1" {
+            return Err(OneError::invalid("unknown simulation region"));
+        }
+        let (order, size, source_generation) = self.resolve(&intent, now)?;
+        let (kind, rate, limit) = match order {
+            Order::Runner => (Kind::Runner, size.rate(), 21600),
+            Order::Snapshot => (
+                Kind::Snapshot,
+                SNAP_RATE * u64::from(positive(&intent, "gib", 4096)?),
+                MAX_SECONDS,
+            ),
+            _ => (Kind::Vm, size.rate(), MAX_SECONDS),
+        };
+        let seconds = positive(&intent, "seconds", limit)?;
+        self.quotes.retain(|_, q| q.expires > now);
+        if self.quotes.len() >= 256
+            || self.quotes.values().filter(|q| q.caller == caller).count() >= 32
+        {
+            return Err(OneError::conflict(
+                "too many unused quotes, retry after expiry",
+            ));
+        }
+        let id = new_id("quote");
+        let q = Quote {
+            caller: caller.to_owned(),
+            expires: now + 300 * SECOND,
+            order,
+            size,
+            source_generation,
+            intent,
+            kind,
+            seconds,
+            rate,
+            maximum: rate * u64::from(seconds),
+            version: VERSION.to_owned(),
+        };
+        let result = q.response(&id)?;
+        self.quotes.insert(id, q);
+        Ok(result)
+    }
+
+    fn commit(
+        &mut self,
+        caller: &str,
+        order: Order,
+        input: &Value,
+        now: i64,
+    ) -> Result<Value, OneError> {
+        let qid = field(input, "quoteId")?;
+        let q = self
+            .quotes
+            .get(qid)
+            .filter(|q| q.caller == caller)
+            .ok_or_else(|| OneError::not_found("unknown or consumed quote"))?;
+        if q.expires <= now || q.version != VERSION {
+            return Err(OneError::conflict("quote expired, request a new quote"));
+        }
+        if q.order != order
+            || input
+                .get("id")
+                .is_some_and(|id| id != &q.intent["sourceId"])
+        {
+            return Err(OneError::conflict(
+                "quote does not match this action or source",
+            ));
+        }
+        let max = field(input, "maxNanoUsd")?;
+        if !max.bytes().all(|b| b.is_ascii_digit())
+            || max.parse::<u64>().map_or(true, |n| n < q.maximum)
+        {
+            return Err(OneError::invalid(
+                "maxNanoUsd must cover this simulated quote",
+            ));
+        }
+        let (_, _, generation) = self.resolve(&q.intent, now)?;
+        if generation != q.source_generation {
+            return Err(OneError::conflict("source changed, request a new quote"));
+        }
+        if order == Order::Runner
+            && self.leases.iter().any(|r| {
+                r.quote.kind == Kind::Runner
+                    && r.quote.intent["jobRef"] == q.intent["jobRef"]
+                    && r.quote.intent["repository"] == q.intent["repository"]
+            })
+        {
+            return Err(OneError::conflict("job attempt already recorded"));
+        }
+        let exposure = self.leases.iter().map(|r| r.exposure(now)).sum::<u64>();
+        if exposure.saturating_add(q.maximum) > LIMIT || self.leases.len() >= 256 {
+            return Err(OneError::conflict("workspace simulation limit reached"));
+        }
+        let id = match order {
+            Order::Start => field(&q.intent, "sourceId")?.to_owned(),
+            Order::Create | Order::Restore => new_id("vm"),
+            Order::Snapshot => new_id("snapshot"),
+            Order::Runner => new_id("runner"),
+        };
+        let lease = Lease {
+            id,
+            generation: new_id("op"),
+            quote: q.clone(),
+            start: now,
+            stop: None,
+        };
+        let result = lease.view(now)?;
+        self.leases.push(lease);
+        self.quotes.remove(qid);
+        Ok(result)
+    }
+
+    fn stop(&mut self, kind: Kind, input: &Value, now: i64) -> Result<Value, OneError> {
+        let id = field(input, "id")?;
+        let lease = self
+            .leases
+            .iter_mut()
+            .rev()
+            .find(|r| r.id == id && r.quote.kind == kind)
+            .ok_or_else(|| OneError::not_found("simulated resource"))?;
+        if now >= lease.end() || lease.stop.is_some() {
+            return Err(OneError::conflict("this interval has already ended"));
+        }
+        lease.stop = Some(now.max(lease.start));
+        lease.view(now)
+    }
+
+    pub(super) fn execute(
+        &mut self,
+        caller: &str,
+        op: Op,
+        input: Value,
+        now: i64,
+    ) -> Result<Outcome, OneError> {
+        let now = now.max(self.last_change);
+        let outcome = self.apply(caller, op, input, now)?;
+        if outcome.changed {
+            self.last_change = now;
+        }
+        Ok(outcome)
+    }
+
+    fn apply(&mut self, caller: &str, op: Op, input: Value, now: i64) -> Result<Outcome, OneError> {
+        match op {
+            Op::Catalog => return Ok(Outcome::read(catalog(true))),
+            Op::Quote => {
+                return Ok(Outcome {
+                    response: self.issue(caller, input, now)?,
+                    changed: true,
+                });
+            }
+            Op::List(kind) => {
+                let mut seen = std::collections::BTreeSet::new();
+                let items = self
+                    .leases
+                    .iter()
+                    .rev()
+                    .filter(|r| r.quote.kind == kind && seen.insert(&r.id))
+                    .map(|r| r.view(now))
+                    .collect::<Result<Vec<_>, _>>()?;
+                return Ok(Outcome::read(json!({"mode":"simulation","items":items})));
+            }
+            Op::Get(kind) => {
+                return Ok(Outcome::read(
+                    self.find(field(&input, "id")?, kind)?.view(now)?,
+                ));
+            }
+            _ => {}
+        }
+        let key = field(&input, "requestKey")?;
+        if !(8..=80).contains(&key.len()) || !identifier(key, b"_-") {
+            return Err(OneError::invalid("invalid request key"));
+        }
+        let scoped = format!("{caller}:{key}");
+        // The resource path names the source on REST. Action clients rely on the
+        // quote binding alone. Match their replay fingerprints, but still reject
+        // a different path after the original quote has already been consumed.
+        let fingerprint = if matches!(op, Op::Commit(_)) {
+            json!([op, input["quoteId"], input["maxNanoUsd"]])
+        } else {
+            json!([op, input])
+        };
+        if let Some(receipt) = self.receipts.get(&scoped) {
+            if receipt.fingerprint != fingerprint
+                || (matches!(op, Op::Commit(_))
+                    && input
+                        .get("id")
+                        .is_some_and(|id| id != &receipt.response["sourceId"]))
+            {
+                return Err(OneError::conflict("request key has a different intent"));
+            }
+            return Ok(Outcome::read(receipt.response.clone()));
+        }
+        let response = match op {
+            Op::Commit(order) => self.commit(caller, order, &input, now)?,
+            Op::Stop(kind) => self.stop(kind, &input, now)?,
+            _ => return Err(OneError::internal("unexpected simulated action")),
+        };
+        self.receipts.insert(
+            scoped,
+            Receipt {
+                fingerprint,
+                response: response.clone(),
+            },
+        );
+        Ok(Outcome {
+            response,
+            changed: true,
+        })
+    }
+}

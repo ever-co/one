@@ -220,6 +220,13 @@ mod variables;
 #[cfg(feature = "plugin-deploy-fake")]
 mod targets;
 
+#[cfg(all(
+    feature = "plugin-compute",
+    feature = "plugin-mcp",
+    feature = "plugin-account"
+))]
+mod rentals;
+
 #[cfg(all(feature = "plugin-deploy-fake", feature = "plugin-resources"))]
 mod placement;
 

@@ -14,6 +14,7 @@
 //! ever-one programs <action>       list, show, signal or cancel durable programs ($ONE_URL, $ONE_API_KEY)
 //! ever-one env list|create|delete  a project's environments (spec 022), as `call` does
 //! ever-one resources <action>      a project's resources (spec 022), as `call` does
+//! ever-one rentals|runners|snapshots <action>  simulated compute only, no charges
 //! ever-one releases list|get       a resource's immutable releases (spec 022), as `call` does
 //! ever-one connect                 serve a BYO / managed server's jobs ($ONE_AGENT_URL, $ONE_AGENT_TOKEN)
 //! ever-one loadtest [--scale S]    seed a scratch database and check the p99 budgets (spec 007)
@@ -61,6 +62,7 @@ mod previews_cli;
 mod programs;
 mod provision;
 mod realtime;
+mod rentals_cli;
 mod replica;
 mod reseal;
 mod resources_cli;
@@ -270,6 +272,8 @@ enum Command {
         #[command(subcommand)]
         action: targets_cli::TargetsAction,
     },
+    #[command(flatten)]
+    ComputePreview(rentals_cli::Preview),
     /// A project's preview environments on a running platform (spec 033): list, create, destroy,
     /// approve, wake, extend, and the settings. Reads `ONE_URL` and `ONE_API_KEY`, like `call`.
     /// Exit codes: 0 done, 1 refused, 2 an error.
@@ -522,6 +526,7 @@ async fn run() -> anyhow::Result<()> {
             | Command::Accounts { .. }
             | Command::Import { .. }
             | Command::Targets { .. }
+            | Command::ComputePreview(_)
             | Command::Previews { .. }
             | Command::Access { .. }
             | Command::Audit { .. }
@@ -699,6 +704,9 @@ async fn run() -> anyhow::Result<()> {
     }
     if let Command::Targets { action } = cli.command {
         std::process::exit(targets_cli::targets(action).await);
+    }
+    if let Command::ComputePreview(action) = cli.command {
+        std::process::exit(action.run().await);
     }
     if let Command::PlacementPolicy { action } = cli.command {
         std::process::exit(targets_cli::placement_policy(action).await);
@@ -928,6 +936,7 @@ async fn run() -> anyhow::Result<()> {
         | Command::Accounts { .. }
         | Command::Import { .. }
         | Command::Targets { .. }
+        | Command::ComputePreview(_)
         | Command::Previews { .. }
         | Command::Access { .. }
         | Command::Audit { .. }

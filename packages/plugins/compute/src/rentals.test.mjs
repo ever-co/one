@@ -1,0 +1,140 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  availableOrders,
+  commitRequest,
+  machineSizes,
+  maxSeconds,
+  quoteBody,
+  resourcePath,
+  simulationEnabled,
+  stopAction,
+  timeBoundary,
+  usd,
+} from "./rentals.ts";
+
+const catalog = {
+  enabled: true,
+  mode: "simulation",
+  currency: "USD",
+  region: "test-1",
+  imageId: "linux-test",
+  sizes: [
+    { id: "c4", diskGiB: 32 },
+    { id: "c8", diskGiB: 64 },
+    { id: "c16", diskGiB: 128 },
+  ],
+};
+const options = { seconds: 7, size: "c8", repository: " team/repo ", jobRef: " job-1 ", gib: 64 };
+const vm = { id: "vm_1", kind: "vm", state: "ready", size: "c8" };
+const snapshot = { id: "copy_1", kind: "snapshot", state: "ready", size: "c8" };
+const runner = { id: "job_1", kind: "runner", state: "running" };
+
+test("only an enabled USD simulator may render creation or lifecycle controls", () => {
+  assert.ok(simulationEnabled(catalog));
+  for (const change of [{ enabled: false }, { mode: "paid" }, { currency: "EUR" }]) {
+    assert.equal(simulationEnabled({ ...catalog, ...change }), false);
+  }
+});
+
+test("early stop replaces the original deadline and terminal rows stop polling", () => {
+  const active = { ...vm, deadline: "2026-01-02T00:00:00Z" };
+  const stopped = {
+    ...active,
+    state: "stopped",
+    endedAt: "2026-01-01T10:00:00Z",
+    recoverUntil: "2026-01-04T10:00:00Z",
+  };
+  assert.equal(timeBoundary(active).at, active.deadline);
+  assert.equal(timeBoundary(stopped).at, stopped.recoverUntil);
+  assert.deepEqual(timeBoundary({ ...stopped, state: "expired" }), {
+    label: "Ended",
+    at: stopped.endedAt,
+    active: false,
+  });
+});
+
+test("dollars preserve nanodollars, large integers and exact hourly rates", () => {
+  assert.equal(usd("0"), "$0.00");
+  assert.equal(usd("7"), "$0.000000007");
+  assert.equal(usd("10000000"), "$0.01");
+  assert.equal(usd("9007199254740993"), "$9007199.254740993");
+  assert.equal(usd("2778", 3600), "$0.0100008");
+});
+
+test("new quotes only contain fields appropriate to their resource", () => {
+  const common = { seconds: 7, region: "test-1" };
+  assert.deepEqual(quoteBody(catalog, { action: "vm" }, options), {
+    ...common,
+    kind: "vm",
+    size: "c8",
+    imageId: "linux-test",
+  });
+  assert.deepEqual(quoteBody(catalog, { action: "runner" }, options), {
+    ...common,
+    kind: "runner",
+    size: "c8",
+    repository: "team/repo",
+    jobRef: "job-1",
+  });
+  assert.deepEqual(quoteBody(catalog, { action: "snapshot", source: vm }, options), {
+    ...common,
+    kind: "snapshot",
+    sourceId: vm.id,
+    gib: 64,
+  });
+  assert.equal(maxSeconds({ action: "runner" }), 21600);
+  assert.equal(maxSeconds({ action: "vm" }), 2678400);
+});
+
+test("restart and restore pin their source and restrict eligible sizes", () => {
+  const restart = { action: "start", source: { ...vm, state: "stopped" } };
+  const restore = { action: "restore", source: snapshot };
+  assert.deepEqual(machineSizes(restart, catalog.sizes), catalog.sizes.slice(1, 2));
+  assert.deepEqual(machineSizes(restore, catalog.sizes), catalog.sizes.slice(1));
+  for (const order of [restart, restore]) {
+    assert.deepEqual(quoteBody(catalog, order, options), {
+      seconds: 7,
+      region: "test-1",
+      kind: "vm",
+      size: "c8",
+      sourceId: order.source.id,
+      operation: order.action,
+    });
+  }
+});
+
+test("retry uses unchanged request key and exact ceiling on the bound route", () => {
+  const quote = { quoteId: "quote_1", totalNanoUsd: "9007199254740993", other: 42 };
+  for (const [action, source, route] of [
+    ["vm", undefined, "rentals"],
+    ["runner", undefined, "runners"],
+    ["snapshot", vm, "snapshots"],
+    ["start", vm, "rentals/vm_1/start"],
+    ["restore", snapshot, "snapshots/copy_1/restore"],
+  ]) {
+    const order = { action, source };
+    const request = commitRequest(order, quote, "intent-1");
+    assert.deepEqual(request, {
+      path: `/v1/compute/${route}`,
+      body: { quoteId: "quote_1", requestKey: "intent-1", maxNanoUsd: "9007199254740993" },
+    });
+    assert.deepEqual(commitRequest(order, quote, "intent-1"), request);
+  }
+  assert.equal(resourcePath({ ...vm, id: "id/extra" }), "/v1/compute/rentals/id%2Fextra");
+});
+
+test("actions follow the server lifecycle and exclude completed or unknown states", () => {
+  assert.equal(stopAction(vm), "stop");
+  assert.equal(stopAction(runner), "cancel");
+  assert.equal(stopAction(snapshot), undefined);
+  assert.equal(availableOrders(snapshot)[0].action, "restore");
+  assert.equal(availableOrders(vm)[0].action, "snapshot");
+  assert.equal(availableOrders({ ...vm, state: "stopped" })[0].action, "start");
+  for (const row of [vm, snapshot, runner]) {
+    for (const state of ["cancelled", "completed", "unknown"]) {
+      assert.deepEqual(availableOrders({ ...row, state }), []);
+      assert.equal(stopAction({ ...row, state }), undefined);
+    }
+  }
+});

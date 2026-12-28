@@ -36,6 +36,7 @@ mod placement;
 mod policy;
 mod preflight;
 mod relay;
+mod rentals;
 mod rollout;
 mod rotate;
 mod server_create;
@@ -221,6 +222,11 @@ const MIGRATIONS: &[Migration] = &[
         name: "ended_boot",
         sql: include_str!("../migrations/20261219054000_ended_boot.sql"),
     },
+    Migration {
+        version: 20_261_229_010_000,
+        name: "rental_simulations",
+        sql: include_str!("../migrations/20261229010000_rental_simulations.sql"),
+    },
 ];
 
 const TEAM: &str = "_team";
@@ -244,6 +250,8 @@ const DEFAULT_SANDBOX: &str = "node:vm";
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 struct Settings {
+    /// Opt in to the compute simulator. It has no provider or payment credentials.
+    rental_simulation: bool,
     /// The image servers run the agent from.
     agent_image: String,
     /// Servers a team may have at once (all kinds).
@@ -266,6 +274,7 @@ struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            rental_simulation: false,
             agent_image: "ghcr.io/ever-co/ever-one-runner:latest".into(),
             max_servers: 10,
             platform_workspace: None,
@@ -933,6 +942,7 @@ impl HttpSurface for ComputePlugin {
             .merge(policy::router(http.clone()))
             .merge(enrolment::router(http.clone()))
             .merge(groups::router(http.clone()))
+            .merge(rentals::router(http.clone()))
             .merge(rollout::router(http));
         link::routes(servers::agent_routes(router))
             .with_state(deps)

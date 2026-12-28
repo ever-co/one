@@ -1,0 +1,87 @@
+---
+title: "Compute rental simulator"
+description: "Try a VM, a CI runner, and a disk snapshot with simulated usage and no charges."
+sidebar_position: 10
+---
+
+Try a VM lifecycle, estimate CI runtime or practice a snapshot restore from **Infrastructure → Rentals**. You only need a workspace. The simulator never contacts a host, copies a disk, runs a job or charges a payment method. Its example rates are test data. Simulations stay separate from [your actual servers](/platform/compute) and [connected accounts](/platform/connected-accounts).
+
+## Enable the simulator
+
+An operator can add `"compute": {"rental_simulation": true}` to the installation's existing `ONE_PLUGIN_CONFIG` object and restart the API. Preserve any other compute settings. The default is off. Check `GET /v1/compute/rentals/catalog` to see whether it is enabled. When disabled, the catalog has no offers and the simulator's other actions are unavailable.
+
+Use synthetic repository names and job references. Simulation records are saved in the team database and visible to team members with `compute:read`. This permission allows estimates and status checks. Simulated changes require `compute:manage`. Real paid ordering is unavailable even to administrators.
+
+## Try a VM
+
+1. Open **Rentals**, choose **Machines**, then **New VM**. Select a size and enter a time limit in seconds.
+2. Review the simulated maximum and the per-second and hourly rates. A quote lasts five minutes. It does not reserve anything.
+3. Confirm to create a simulated VM. Check its ID and accrued usage. Stop it to release the remaining simulated charge. You can start the same ID again at its original size for up to 72 hours after stopping.
+4. To keep a separate simulated disk version, select the VM and request a snapshot. Specify a storage ceiling large enough for the entire source disk. Restore a ready snapshot to create a separate VM with at least that much disk space.
+
+There is no shell or file content in the simulator. The VM starts immediately and the clock keeps running while you are away. Reload the list to check a deadline. An expired simulation remains visible in the history.
+
+## Use the CLI
+
+Configure `ever-one` for your installation and authenticated workspace. These examples use shell variables for IDs returned by earlier commands. Use a new request key for each distinct change.
+
+```sh
+ever-one rentals catalog --json
+ever-one rentals quote --kind vm --size c4 --seconds 600 --json
+```
+
+Read the quote. Set `QUOTE_ID` to its `quoteId` and `LIMIT` to the maximum you approve in nano-USD, an integer string. One dollar is one billion nano-USD. The server rejects a limit below the quote.
+
+```sh
+ever-one rentals create --quote-id "$QUOTE_ID" --max-nano-usd "$LIMIT" --request-key demo-vm-01 --yes --json
+ever-one rentals list --json
+ever-one rentals get "$VM_ID" --json
+ever-one rentals stop "$VM_ID" --request-key demo-stop-01 --yes
+ever-one rentals quote --kind vm --operation start --source-id "$VM_ID" --size c4 --seconds 60
+ever-one rentals quote --kind snapshot --source-id "$VM_ID" --seconds 86400 --gib 32
+```
+
+Set `COPY_QUOTE` and `COPY_LIMIT` from the snapshot quote. After the simulated capture, use its ID as `COPY_ID`.
+
+```sh
+ever-one snapshots create --quote-id "$COPY_QUOTE" --max-nano-usd "$COPY_LIMIT" --request-key demo-copy-01 --yes
+ever-one snapshots get "$COPY_ID"
+ever-one rentals quote --kind vm --operation restore --source-id "$COPY_ID" --size c4 --seconds 60
+ever-one snapshots restore --quote-id "$RESTORE_QUOTE" --max-nano-usd "$RESTORE_LIMIT" --request-key demo-restore-01 --yes
+```
+
+For a CI simulation supply an example repository and a job attempt. Only one simulation can use each repository and job reference pair. Set the quote, maximum and runner ID variables from the results.
+
+```sh
+ever-one rentals quote --kind runner --repository example/service --job-ref build-42-1 --size c8 --seconds 900
+ever-one runners create --quote-id "$CI_QUOTE" --max-nano-usd "$CI_LIMIT" --request-key demo-job-01 --yes
+ever-one runners list
+ever-one runners cancel "$RUNNER_ID" --request-key demo-cancel-01 --yes
+```
+
+## REST and MCP
+
+Use the same credential and workspace to estimate and confirm. For REST, prepend `/v1/compute` to each path. For the generic action API send `{"input":{...}}` to `POST /v1/actions/compute.rentals.quote` or the corresponding action. MCP clients list tools with `tools/list` and replace each dot with two underscores. The available tools depend on permissions.
+
+| Operation | REST | MCP tool |
+|---|---|---|
+| Catalog and quote | `GET /rentals/catalog`, `POST /rentals/quote` | `compute__rentals__catalog`, `compute__rentals__quote` |
+| VM | `POST /rentals`, `POST /rentals/{id}/start`, `POST /rentals/{id}/stop` | `compute__rentals__create`, `compute__rentals__start`, `compute__rentals__stop` |
+| CI job | `POST /runners`, `POST /runners/{id}/cancel` | `compute__runners__create`, `compute__runners__cancel` |
+| Disk copy | `POST /snapshots`, `POST /snapshots/{id}/restore` | `compute__snapshots__create`, `compute__snapshots__restore` |
+| Lists and details | `GET /rentals`, `GET /rentals/{id}` and equivalent paths for runners and snapshots | Append `__list` or `__get` to the matching tool family. |
+
+A one-second estimate uses this MCP request.
+
+```json
+{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"compute__rentals__quote","arguments":{"kind":"vm","region":"test-1","imageId":"linux-test","size":"c4","seconds":1}}}
+```
+
+To accept a quote send its `quoteId`, a `requestKey` and `maxNanoUsd` as strings. Supply a resource ID in the REST path only. For stop or cancel use `requestKey` and pass `id` as an argument when using actions or MCP. After a lost response retry the identical request with the same key. This returns the original receipt. Use the get operation to read current state. Changed inputs under a used key conflict.
+
+## Limits and usage
+
+- VMs and snapshot retention run for up to 31 days per order. CI jobs run for up to six hours. Elapsed time rounds up once to the next second. A zero-length interval costs zero.
+- Snapshot quotes reserve up to the chosen GiB limit for the retention period. Only the original disk size contributes to simulated usage. Restoring preserves the original copy.
+- The example budget is shared across the team's simulation history. Completed usage and remaining holds both count. There are at most 256 saved intervals per team, including restarts. Up to 32 unexpired quotes per caller and 256 per team can be outstanding. Use a dedicated test workspace for extended trials.
+- A simulated hold or charge never affects the [billing wallet or invoices](/billing). Connecting an external provider remains a separate operation with its own charges and permissions.

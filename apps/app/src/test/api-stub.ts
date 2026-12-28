@@ -1009,6 +1009,31 @@ const fixtures: Record<string, unknown> = {
       source: "registered",
     },
   ],
+  "/v1/compute/rentals/catalog": {
+    enabled: true,
+    mode: "simulation",
+    region: "test-1",
+    imageId: "linux-test",
+    currency: "USD",
+    sizes: [{ id: "c4", vcpu: 4, memoryGiB: 8, diskGiB: 32, nanoUsdPerSecond: "3000" }],
+    snapshotNanoUsdPerGiBSecond: "7",
+  },
+  "/v1/compute/rentals": {
+    items: [
+      {
+        id: "vm_test",
+        kind: "vm",
+        state: "ready",
+        operationId: "op_test",
+        size: "c4",
+        seconds: 600,
+        billedSeconds: 30,
+        accruedNanoUsd: "90000",
+      },
+    ],
+  },
+  "/v1/compute/runners": { items: [] },
+  "/v1/compute/snapshots": { items: [] },
   "/v1/compute/clouds": [
     {
       id: "digitalocean",

@@ -1,0 +1,478 @@
+//! The opt-in simulator on a fully assembled router. All credentials belong to fresh
+//! test accounts. The same workspace journal serves REST, CLI actions and MCP.
+
+use axum::http::{Method, StatusCode};
+use serde_json::{Value, json};
+
+use super::{App, Client, app, app_with, keyed, personal_key, team_owner, tool};
+
+const VMS: &str = "/v1/compute/rentals";
+const QUOTE: &str = "/v1/compute/rentals/quote";
+const CREATE: &str = "/v1/actions/compute.rentals.create";
+
+async fn simulator() -> Option<App> {
+    app_with(
+        "http://localhost:8970",
+        json!({"compute":{"rental_simulation":true}}),
+    )
+    .await
+}
+
+fn vm(seconds: u32) -> Value {
+    json!({"kind":"vm","size":"c4","region":"test-1","imageId":"linux-test","seconds":seconds})
+}
+
+fn confirm(quote: &Value, key: &str) -> Value {
+    json!({"quoteId":quote["quoteId"],"requestKey":key,"maxNanoUsd":quote["totalNanoUsd"]})
+}
+
+async fn get(client: &mut Client, path: &str) -> Value {
+    let (status, body) = client.call(Method::GET, path, None).await;
+    assert_eq!(status, StatusCode::OK, "GET {path} {body}");
+    body
+}
+
+async fn post(client: &mut Client, path: &str, input: Value, expected: StatusCode) -> Value {
+    let (status, body) = client.call(Method::POST, path, Some(input)).await;
+    assert_eq!(status, expected, "POST {path} {body}");
+    body
+}
+
+async fn tools(client: &mut Client) -> Value {
+    let reply = post(
+        client,
+        "/mcp",
+        json!({"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}),
+        StatusCode::OK,
+    )
+    .await;
+    reply["result"]["tools"].clone()
+}
+
+fn named<'a>(list: &'a Value, name: &str) -> Option<&'a Value> {
+    list.as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["name"] == name)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn default_installation_advertises_only_the_disabled_catalog() {
+    let Some(app) = app().await else { return };
+    let (mut owner, workspace, _) = team_owner(&app, "rental-off").await;
+    let catalog = get(&mut owner, "/v1/compute/rentals/catalog").await;
+    assert_eq!(catalog["enabled"], false);
+    assert_eq!(catalog["sizes"], json!([]));
+    let list = tools(&mut owner).await;
+    assert!(named(&list, "compute__rentals__catalog").is_some());
+    for name in [
+        "compute__rentals__quote",
+        "compute__rentals__create",
+        "compute__runners__create",
+        "compute__snapshots__create",
+    ] {
+        assert!(named(&list, name).is_none(), "{name}");
+    }
+    post(&mut owner, QUOTE, vm(1), StatusCode::NOT_FOUND).await;
+    post(
+        &mut owner,
+        CREATE,
+        json!({"input":{}}),
+        StatusCode::NOT_FOUND,
+    )
+    .await;
+    let count: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM p_compute.rental_simulations WHERE workspace_id=$1",
+    )
+    .bind(workspace)
+    .fetch_one(app.inspect())
+    .await
+    .unwrap();
+    assert_eq!(count, 0);
+}
+
+/// A read-only API key may estimate but cannot accept a quote. Even a manager cannot
+/// consume a quote bound to a different credential of the same account.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn read_only_quote_is_non_binding_and_scoped_to_its_caller() {
+    let Some(app) = simulator().await else { return };
+    let (mut owner, workspace, _) = team_owner(&app, "rental-read").await;
+    let key = personal_key(&mut owner, json!(["compute:read"])).await;
+    let mut reader = keyed(&app, &key);
+    let list = tools(&mut reader).await;
+    let estimate = named(&list, "compute__rentals__quote").unwrap();
+    assert_eq!(estimate["annotations"]["readOnlyHint"], true);
+    assert!(named(&list, "compute__rentals__create").is_none());
+    let actions = get(&mut reader, "/v1/actions").await;
+    assert!(named(&actions, "compute.rentals.quote").is_some());
+    assert!(named(&actions, "compute.rentals.create").is_none());
+
+    let q = tool(&mut reader, 2, "compute__rentals__quote", vm(1)).await;
+    assert_eq!(q["mode"], "simulation");
+    assert_eq!(q["currency"], "USD");
+    assert_eq!(q["totalNanoUsd"], "3000");
+    assert_eq!(q["autoRenew"], false);
+    assert!(q["expiresAt"].is_string());
+    let order = confirm(&q, "reader-01");
+    post(&mut reader, VMS, order.clone(), StatusCode::FORBIDDEN).await;
+    post(
+        &mut reader,
+        CREATE,
+        json!({"input":order}),
+        StatusCode::FORBIDDEN,
+    )
+    .await;
+    let denied = post(
+        &mut reader,
+        "/mcp",
+        json!({
+            "jsonrpc":"2.0","id":3,"method":"tools/call",
+            "params":{"name":"compute__rentals__create","arguments":order}
+        }),
+        StatusCode::OK,
+    )
+    .await;
+    assert_eq!(denied["result"]["isError"], true, "{denied}");
+    post(&mut owner, VMS, order, StatusCode::NOT_FOUND).await;
+
+    for (field, value) in [
+        ("currency", "EUR"),
+        ("workspace", workspace.as_str()),
+        ("taxNanoUsd", "0"),
+        ("clock", "now"),
+        ("region", "unknown"),
+        ("sourceId", "other"),
+    ] {
+        let mut bad = vm(1);
+        bad[field] = json!(value);
+        post(&mut reader, QUOTE, bad, StatusCode::BAD_REQUEST).await;
+    }
+    assert_eq!(get(&mut owner, VMS).await["items"], json!([]));
+}
+
+/// A quote must not outlive the caller's authority to accept it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn pausing_a_manager_key_after_a_quote_prevents_commit() {
+    let Some(app) = simulator().await else { return };
+    let (mut owner, _, _) = team_owner(&app, "rental-pause").await;
+    let (status, issued) = owner
+        .call(
+            Method::POST,
+            "/v1/account/api-keys",
+            Some(json!({"name":"rental-preview","scopes":["compute:read","compute:manage"]})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let mut agent = keyed(&app, issued["key"].as_str().unwrap());
+    let id = issued["id"].as_str().unwrap();
+    let q = tool(&mut agent, 1, "compute__rentals__quote", vm(600)).await;
+    let (status, _) = owner
+        .call(
+            Method::POST,
+            &format!("/v1/account/api-keys/{id}:pause"),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let refused = post(
+        &mut agent,
+        CREATE,
+        json!({"input":confirm(&q,"paused-01")}),
+        StatusCode::UNAUTHORIZED,
+    )
+    .await;
+    assert!(refused.to_string().contains("key_paused"));
+    assert_eq!(get(&mut owner, VMS).await["items"], json!([]));
+}
+
+/// Race the same creation over MCP and the action API. Track one VM through a stop
+/// and restart, checking the two intervals and the absence of real fleet enrollment.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn concurrent_commit_replays_across_clients_and_stays_inside_the_team() {
+    let Some(app) = simulator().await else { return };
+    let (mut owner, workspace, _) = team_owner(&app, "rental-shared").await;
+    let (mut outsider, _, _) = team_owner(&app, "rental-other").await;
+    let key = personal_key(&mut owner, json!(["compute:read", "compute:manage"])).await;
+    let mut agent = keyed(&app, &key);
+    let list = tools(&mut agent).await;
+    let create = named(&list, "compute__rentals__create").unwrap();
+    assert_eq!(create["annotations"]["destructiveHint"], true);
+    let q = tool(&mut agent, 2, "compute__rentals__quote", vm(600)).await;
+    let order = confirm(&q, "shared-01");
+    post(&mut outsider, VMS, order.clone(), StatusCode::NOT_FOUND).await;
+    let mut below = order.clone();
+    let total = q["totalNanoUsd"].as_str().unwrap().parse::<u64>().unwrap();
+    below["maxNanoUsd"] = json!((total - 1).to_string());
+    post(&mut agent, VMS, below, StatusCode::BAD_REQUEST).await;
+    assert_eq!(get(&mut owner, VMS).await["items"], json!([]));
+    let mut twin = agent.twin();
+    let (created, other) = tokio::join!(
+        tool(&mut agent, 3, "compute__rentals__create", order.clone()),
+        post(&mut twin, CREATE, json!({"input":order}), StatusCode::OK)
+    );
+    assert_eq!(created, other);
+    assert_eq!(created["state"], "ready");
+    assert_eq!(created["heldNanoUsd"], q["totalNanoUsd"]);
+    let id = created["id"].as_str().unwrap();
+    let path = format!("{VMS}/{id}");
+    assert_eq!(
+        post(&mut agent, VMS, order.clone(), StatusCode::OK).await,
+        created
+    );
+
+    let mut changed = order;
+    changed["maxNanoUsd"] = json!("2000000");
+    post(&mut agent, VMS, changed, StatusCode::CONFLICT).await;
+    post(
+        &mut agent,
+        VMS,
+        confirm(&q, "different-key"),
+        StatusCode::NOT_FOUND,
+    )
+    .await;
+    assert_eq!(
+        get(&mut owner, VMS).await["items"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(get(&mut outsider, VMS).await["items"], json!([]));
+    let (status, _) = outsider.call(Method::GET, &path, None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let stop = json!({"requestKey":"stop-once"});
+    let stop_path = format!("{path}/stop");
+    post(
+        &mut outsider,
+        &stop_path,
+        stop.clone(),
+        StatusCode::NOT_FOUND,
+    )
+    .await;
+    post(
+        &mut owner,
+        &stop_path,
+        json!({"id":id,"requestKey":"stop-once"}),
+        StatusCode::BAD_REQUEST,
+    )
+    .await;
+    let ended = post(&mut owner, &stop_path, stop, StatusCode::OK).await;
+    assert_eq!(ended["operationId"], created["operationId"]);
+    assert_eq!(ended["state"], "stopped");
+    assert_eq!(ended["heldNanoUsd"], "0");
+    let amount = |field: &str| ended[field].as_str().unwrap().parse::<u64>().unwrap();
+    assert_eq!(amount("accruedNanoUsd") + amount("releasedNanoUsd"), total);
+    let replay = tool(
+        &mut owner,
+        4,
+        "compute__rentals__stop",
+        json!({"id":id,"requestKey":"stop-once"}),
+    )
+    .await;
+    assert_eq!(replay, ended);
+    let inspect = post(
+        &mut agent,
+        "/v1/actions/compute.rentals.get",
+        json!({"input":{"id":id}}),
+        StatusCode::OK,
+    )
+    .await;
+    assert_eq!(inspect, ended);
+    let restarted = post(
+        &mut owner,
+        QUOTE,
+        json!({"kind":"vm","size":"c4","seconds":600,"region":"test-1",
+            "operation":"start","sourceId":id}),
+        StatusCode::OK,
+    )
+    .await;
+    let accept = confirm(&restarted, "restart-01");
+    let running = tool(&mut owner, 5, "compute__rentals__start", accept.clone()).await;
+    assert_eq!(running["id"], id);
+    assert_ne!(running["operationId"], created["operationId"]);
+    assert_eq!(running["state"], "ready");
+    assert_eq!(
+        post(&mut owner, &format!("{path}/start"), accept, StatusCode::OK).await,
+        running
+    );
+    // A replay of the previous interval's stop must not end the new interval.
+    let previous = post(
+        &mut owner,
+        &stop_path,
+        json!({"requestKey":"stop-once"}),
+        StatusCode::OK,
+    )
+    .await;
+    assert_eq!(previous, ended);
+    assert_eq!(get(&mut owner, &path).await["state"], "ready");
+
+    let log: Vec<(String, Value)> = sqlx::query_as(
+        "SELECT actor->>'kind',data FROM one_audit
+           WHERE workspace_id=$1 AND action='compute.rental_simulated' AND target=$2
+           ORDER BY data->>'action'",
+    )
+    .bind(&workspace)
+    .bind(format!("simulation:{id}"))
+    .fetch_all(app.inspect())
+    .await
+    .unwrap();
+    assert_eq!(log.len(), 3, "one creation, one restart and one stop");
+    assert_eq!(log[0].0, "api_key");
+    assert_eq!(log[0].1["action"], "compute.rentals.create");
+    assert_eq!(log[0].1["operationId"], created["operationId"]);
+    assert_eq!(log[1].0, "account");
+    assert_eq!(log[1].1["action"], "compute.rentals.start");
+    assert_eq!(log[1].1["operationId"], running["operationId"]);
+    assert_eq!(log[2].0, "account");
+    assert_eq!(log[2].1["action"], "compute.rentals.stop");
+    assert_eq!(log[2].1["operationId"], created["operationId"]);
+    let servers: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM p_compute.servers WHERE workspace_id=$1")
+            .bind(&workspace)
+            .fetch_one(app.inspect())
+            .await
+            .unwrap();
+    assert_eq!(servers, 0);
+    #[cfg(feature = "plugin-billing")]
+    {
+        let billed: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM p_billing.usage WHERE workspace_id=$1 AND meter LIKE 'compute.%'",
+        )
+        .bind(&workspace)
+        .fetch_one(app.inspect())
+        .await
+        .unwrap();
+        assert_eq!(
+            billed, 0,
+            "a simulation must not generate real compute usage"
+        );
+    }
+}
+
+/// Each 31-day c32 order fits the simulation limit alone. Together they exceed it.
+/// Two clients must not both see a free budget, even with separate quotes and keys.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn simultaneous_reservations_cannot_exceed_simulated_credit() {
+    let Some(app) = simulator().await else { return };
+    let (mut owner, _, _) = team_owner(&app, "rental-cap").await;
+    let mut intent = vm(2_678_400);
+    intent["size"] = json!("c32");
+    let first = post(&mut owner, QUOTE, intent.clone(), StatusCode::OK).await;
+    let second = post(&mut owner, QUOTE, intent, StatusCode::OK).await;
+    let a = confirm(&first, "reserve-a");
+    let b = confirm(&second, "reserve-b");
+    let mut twin = owner.twin();
+    let ((sa, ra), (sb, rb)) = tokio::join!(
+        owner.call(Method::POST, VMS, Some(a.clone())),
+        twin.call(Method::POST, VMS, Some(b.clone()))
+    );
+    let (accepted, retry) = match (sa, sb) {
+        (StatusCode::OK, StatusCode::CONFLICT) => (ra, b),
+        (StatusCode::CONFLICT, StatusCode::OK) => (rb, a),
+        _ => panic!("expected one reservation and one refusal, got {sa} {ra} and {sb} {rb}"),
+    };
+    assert_eq!(
+        get(&mut owner, VMS).await["items"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    let id = accepted["id"].as_str().unwrap();
+    post(
+        &mut owner,
+        &format!("{VMS}/{id}/stop"),
+        json!({"requestKey":"free-hold"}),
+        StatusCode::OK,
+    )
+    .await;
+    let next = post(&mut owner, VMS, retry, StatusCode::OK).await;
+    assert_ne!(next["id"], id);
+}
+
+/// Exercise path-bound requests and the equivalent quote-only action inputs.
+/// Restores create a fresh VM and runner cancellation changes only the simulated job.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn restore_and_runner_actions_agree_with_the_console_routes() {
+    let Some(app) = simulator().await else { return };
+    let (mut owner, _, _) = team_owner(&app, "rental-copy").await;
+    let quote = post(&mut owner, QUOTE, vm(600), StatusCode::OK).await;
+    let guest = post(
+        &mut owner,
+        VMS,
+        confirm(&quote, "create-vm"),
+        StatusCode::OK,
+    )
+    .await;
+    let capture = json!({"kind":"snapshot","sourceId":guest["id"],"gib":64,
+                         "region":"test-1","seconds":3600});
+    let quote = tool(&mut owner, 1, "compute__rentals__quote", capture).await;
+    let snapshot = post(
+        &mut owner,
+        "/v1/compute/snapshots",
+        confirm(&quote, "snapshot-01"),
+        StatusCode::OK,
+    )
+    .await;
+    assert_eq!(snapshot["gib"], 32);
+    assert_eq!(snapshot["state"], "ready");
+    let source = snapshot["id"].as_str().unwrap();
+    let restore = json!({"kind":"vm","size":"c4","operation":"restore","sourceId":source,
+                         "region":"test-1","seconds":600});
+    let quote = post(&mut owner, QUOTE, restore, StatusCode::OK).await;
+    let order = confirm(&quote, "restore-01");
+    let path = format!("/v1/compute/snapshots/{source}/restore");
+    let restored = post(&mut owner, &path, order.clone(), StatusCode::OK).await;
+    assert_ne!(restored["id"], guest["id"]);
+    assert_eq!(restored["sourceId"], source);
+    let replay = tool(&mut owner, 2, "compute__snapshots__restore", order.clone()).await;
+    assert_eq!(replay, restored);
+    post(
+        &mut owner,
+        "/v1/compute/snapshots/another/restore",
+        order,
+        StatusCode::CONFLICT,
+    )
+    .await;
+    let copies = get(&mut owner, "/v1/compute/snapshots").await;
+    assert_eq!(copies["items"][0]["id"], source);
+    assert_eq!(copies["items"][0]["state"], "ready");
+
+    let job = json!({"kind":"runner","region":"test-1","seconds":600,"size":"c8",
+                     "repository":"example/repo","jobRef":"ci:42.1"});
+    let quote = post(&mut owner, QUOTE, job, StatusCode::OK).await;
+    let runner = tool(
+        &mut owner,
+        3,
+        "compute__runners__create",
+        confirm(&quote, "runner-01"),
+    )
+    .await;
+    assert_eq!(runner["state"], "running");
+    let id = runner["id"].as_str().unwrap();
+    let path = format!("/v1/compute/runners/{id}/cancel");
+    let cancelled = post(
+        &mut owner,
+        &path,
+        json!({"requestKey":"cancel-01"}),
+        StatusCode::OK,
+    )
+    .await;
+    assert_eq!(cancelled["state"], "cancelled");
+    assert_eq!(cancelled["heldNanoUsd"], "0");
+    let replay = post(
+        &mut owner,
+        "/v1/actions/compute.runners.cancel",
+        json!({"input":{"id":id,"requestKey":"cancel-01"}}),
+        StatusCode::OK,
+    )
+    .await;
+    assert_eq!(replay, cancelled);
+    assert_eq!(
+        get(&mut owner, VMS).await["items"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+}

@@ -10,6 +10,10 @@ Ever One™ bills by **time, and nothing else**. You pay for the machine time yo
 - **No percentage fees, no markups, no top-up fees.** Tax is added where it applies.
 - **AI is passed through at cost**, or not billed at all when you bring your own key (BYOK).
 
+## Compute rental estimates
+
+The optional [rental simulator](/platform/rentals) lets a team compare hourly and per-second estimates for virtual machines and CI runners. Snapshot estimates use GiB and retention time. The simulator has its own test budget. Its holds and recorded usage never draw from your wallet, change your plan or appear on an invoice. No hardware is available for purchase through the simulator.
+
 ## Plans
 
 Every team starts on the free **Hobby** plan, no card required. The plans differ by included minutes, limits, support and SSO:

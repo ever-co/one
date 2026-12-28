@@ -1,0 +1,34 @@
+# 090 · Standalone compute rentals
+
+**First increment: opt-in simulation.** A workspace can estimate and rehearse a VM lease, a single CI job or a disk snapshot without creating an application. People and delegated clients share one action registry. Hosted capacity and payment execution are separate, unreleased capabilities.
+
+## Boundaries
+
+| Existing spec | Relationship |
+|---|---|
+| 013, 045 | Leave all plan and payment meters untouched. New rental estimates use integer nano-USD, durations in seconds and a separate simulated budget. |
+| 048, 080, 081 | Listing a customer's cloud, adopting a server and buying Ever capacity are independent actions. New account plugins declare their actual kinds and scopes. A guest remains provider-billed after enrollment or disconnect. |
+| 052, 053, 079 | Stop releases simulated CPU. A stopped root has a limited recovery window. Restart uses a fresh generation. Restore creates a new VM from an independently retained disk version. This has no effect on existing dedicated capacity semantics. |
+| 054 | CI time is elapsed execution, measured in seconds. A CI guest never produces a second VM charge. |
+| 073 | Registry permissions and confirmation hints apply to every surface. No existing role, key or agent can spend money through this simulator. |
+
+## Simulator contract
+
+An installation setting `compute.rental_simulation` defaults to false. Only the catalog is available then. The [user guide](../../docs/platform/rentals.md) specifies supported inputs, actions and limits. Use a single test region and image with no driver, credentials, SSH or payment calls.
+
+The database serializes changes on a bounded workspace journal. Read and quote require `compute:read`. Simulated changes require `compute:manage`. Each estimate binds an actor, action, original intent, source generation, effective test rate, expiry and maximum. Only a matching credential can accept that quote once. Reject changes to a request key's meaning. Preserve the first response across retries, even after expiry. Audit state transitions in the same transaction. The database clock defines elapsed time and expiry. No worker is needed for simulation.
+
+VM and runner time rounds a final fractional second up once per interval. Stop and cancellation release unused exposure. Completed usage stays in the simulation's cumulative budget. A snapshot quotes an upper size and settles against logical disk size. Bound stored history and key length. Do not copy simulator records into real orders or financial statements.
+
+## Acceptance
+
+- With the simulator off, offers are empty and lifecycle tools are absent.
+- List, quote and inspect as a reader. Reject commits even with a valid quote. Fail closed on foreign credentials and resources.
+- Exercise all registered operations over the same schemas. Confirm a VM twice concurrently through different interfaces with identical credentials and request key. Observe a single allocation and audit entry.
+- Simulate one second of each resource. Stop a ten-minute VM at 61 seconds. Retain the exact charge, release the remainder, and reject overspend under concurrent reservations.
+- Verify restart and restore source generation checks, expired quotes, job deduplication, capture limits, retention and nondestructive restore.
+- A connected account never becomes a rental. Read-only plugins cannot perform changes at their providers.
+
+## Gates for real service
+
+The simulator is deliberately incapable of becoming a real driver by setting a flag. Real allocation requires separate, explicitly enabled infrastructure, reviewed SKUs, a dedicated isolated host pool, independent time and spending enforcement, resource-scoped grants, accepted effective terms, auditable billing holds and reconciled usage. Require a verified access path, recovery and off-host restore drill, tenant separation, disposal receipts and an abuse response process. CI needs an authorized repository installation and a fresh isolated worker per job. Provider operations require a verified account, documented capability and separate authorization. Until these gates pass, do not advertise capacity or collect rental payments.

@@ -411,6 +411,7 @@ export const PAGES: Page[] = [
     },
   ),
   page("the team's cloud providers", compute, "/infrastructure/clouds", "DigitalOcean"),
+  page("rental simulation", compute, "/infrastructure/rentals", "Create snapshot"),
   page("the apps catalogue", apps, "/apps", "Acme Shop"),
   page("the apps catalogue, one category", apps, "/apps", "Stats", {
     url: "/apps?category=analytics",

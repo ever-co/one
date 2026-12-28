@@ -1693,6 +1693,7 @@ fn with(deps: Option<&Deps>) -> Vec<Arc<dyn Action>> {
     all.extend(crate::enrolment::actions(deps));
     all.extend(crate::rollout::actions(deps));
     all.extend(crate::groups::actions(deps));
+    all.extend(crate::rentals::actions(deps));
     all
 }
 
@@ -1993,19 +1994,27 @@ pub(crate) fn router(h: Http) -> Router {
 /// query) the action's input schema.
 pub(crate) fn openapi(actions: &[Arc<dyn Action>]) -> Option<utoipa::openapi::OpenApi> {
     let mut paths = Map::new();
-    for (method, path, name) in ROUTES {
-        let Some(action) = actions.iter().find(|a| a.name() == *name) else {
+    for (method, path, name) in ROUTES.iter().copied().chain(crate::rentals::routes()) {
+        let Some(action) = actions.iter().find(|a| a.name() == name) else {
             continue;
         };
         let mut params = Vec::new();
-        for name in ["target", "server"] {
+        for name in ["target", "server", "id"] {
             if path.contains(&format!("{{{name}}}")) {
                 params.push(json!({ "name": name, "in": "path", "required": true,
                                      "schema": { "type": "string" } }));
             }
         }
-        let schema = action.input_schema();
-        let body = matches!(*method, "post" | "put");
+        let mut schema = action.input_schema();
+        if path.contains("{id}") {
+            if let Some(fields) = schema["properties"].as_object_mut() {
+                fields.remove("id");
+            }
+            if let Some(fields) = schema["required"].as_array_mut() {
+                fields.retain(|key| key != "id");
+            }
+        }
+        let body = matches!(method, "post" | "put");
         if !body && let Some(props) = schema.get("properties").and_then(Value::as_object) {
             for (name, prop) in props
                 .iter()
@@ -2038,7 +2047,7 @@ pub(crate) fn openapi(actions: &[Arc<dyn Action>]) -> Option<utoipa::openapi::Op
         let entry = paths
             .entry(format!("/v1/compute{path}"))
             .or_insert_with(|| Value::Object(Map::new()));
-        entry[*method] = operation;
+        entry[method] = operation;
     }
     let doc = json!({
         "openapi": "3.1.0",
@@ -2221,18 +2230,23 @@ mod tests {
         let actions = described();
         let doc = serde_json::to_value(openapi(&actions).unwrap()).unwrap();
         let paths = doc["paths"].as_object().unwrap();
-        // Targets (4 paths), placement policies (1), servers over SSH and revocation (spec 025: 5),
-        // a server's inventory (spec 026: 1), the agent policy (spec 025: 4), enrolment
-        // tokens (2).
-        assert_eq!(paths.len(), 25);
-        for (method, path, name) in super::ROUTES {
-            assert!(actions.iter().any(|a| a.name() == *name), "{name}");
+        // The simulator adds twelve paths, three with both GET and POST.
+        assert_eq!(paths.len(), 37);
+        for (method, path, name) in super::ROUTES
+            .iter()
+            .copied()
+            .chain(crate::rentals::routes())
+        {
+            assert!(actions.iter().any(|a| a.name() == name), "{name}");
             assert_eq!(
-                paths[&format!("/v1/compute{path}")][*method]["operationId"],
-                *name
+                paths[&format!("/v1/compute{path}")][method]["operationId"],
+                name
             );
         }
         // Every action has a route.
-        assert_eq!(actions.len(), super::ROUTES.len());
+        assert_eq!(
+            actions.len(),
+            super::ROUTES.len() + crate::rentals::routes().count()
+        );
     }
 }

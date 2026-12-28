@@ -1,0 +1,293 @@
+use super::{
+    Op, ROUTES,
+    model::{Kind, Order, Simulation},
+};
+use serde_json::{Value, json};
+
+const NOW: i64 = 1_800_000_000_000_000;
+const SEC: i64 = 1_000_000;
+
+fn vm(seconds: u32) -> Value {
+    json!({"kind":"vm","region":"test-1","imageId":"linux-test","size":"c4","seconds":seconds})
+}
+
+fn confirm(quote: &Value, key: &str) -> Value {
+    json!({"quoteId":quote["quoteId"],"requestKey":key,"maxNanoUsd":quote["totalNanoUsd"]})
+}
+
+fn invoke(s: &mut Simulation, name: &str, input: Value, now: i64) -> Value {
+    let r = ROUTES.iter().find(|r| r.name == name).unwrap();
+    ever_one_plugin_api::schema::validate(&r.schema(), &input).unwrap();
+    s.execute("alice", r.op, input, now).unwrap().response
+}
+
+#[test]
+fn replay_and_stop_an_interval_once() {
+    let mut s = Simulation::default();
+    let q = invoke(&mut s, "compute.rentals.quote", vm(600), NOW);
+    assert_eq!(q["totalNanoUsd"], "1800000");
+    let pay = confirm(&q, "first-vm");
+    let guest = invoke(&mut s, "compute.rentals.create", pay.clone(), NOW);
+    assert_eq!(guest["heldNanoUsd"], "1800000");
+    let mut s: Simulation = serde_json::from_value(serde_json::to_value(s).unwrap()).unwrap();
+    let stop = json!({"id":guest["id"],"requestKey":"stop-this"});
+    let ended = invoke(&mut s, "compute.rentals.stop", stop.clone(), NOW + 61 * SEC);
+    assert_eq!(ended["accruedNanoUsd"], "183000");
+    assert_eq!(ended["releasedNanoUsd"], "1617000");
+    assert_eq!(ended["heldNanoUsd"], "0");
+    assert_eq!(ended["state"], "stopped");
+    let after_clock_change = invoke(
+        &mut s,
+        "compute.rentals.get",
+        json!({"id":guest["id"]}),
+        NOW + 60 * SEC,
+    );
+    assert_eq!(after_clock_change, ended);
+    assert_eq!(
+        invoke(&mut s, "compute.rentals.stop", stop, NOW + 62 * SEC),
+        ended
+    );
+    assert_eq!(
+        invoke(&mut s, "compute.rentals.create", pay, NOW + 700 * SEC),
+        guest
+    );
+    let list = invoke(&mut s, "compute.rentals.list", json!({}), NOW + 700 * SEC);
+    assert_eq!(list["items"], json!([ended]));
+}
+
+#[test]
+fn quote_is_bound_to_a_caller_action_and_ceiling() {
+    let mut s = Simulation::default();
+    let q = invoke(&mut s, "compute.rentals.quote", vm(1), NOW);
+    let mut pay = confirm(&q, "request0");
+    let create = Op::Commit(Order::Create);
+    assert_eq!(q["totalNanoUsd"], "3000");
+    assert!(s.execute("other", create, pay.clone(), NOW).is_err());
+    assert!(
+        s.execute("alice", Op::Commit(Order::Runner), pay.clone(), NOW)
+            .is_err()
+    );
+    assert!(
+        s.execute("alice", create, pay.clone(), NOW + 300 * SEC)
+            .is_err()
+    );
+    for bad in ["+3000", "2999", "3000.0", "18446744073709551616"] {
+        pay["maxNanoUsd"] = json!(bad);
+        assert!(s.execute("alice", create, pay.clone(), NOW).is_err());
+    }
+    assert_eq!(
+        invoke(&mut s, "compute.rentals.list", json!({}), NOW)["items"],
+        json!([])
+    );
+    let good = confirm(&q, "request0");
+    let guest = invoke(&mut s, "compute.rentals.create", good, NOW);
+    assert!(s.execute("alice", create, pay, NOW).is_err());
+    assert!(
+        s.execute("alice", create, confirm(&q, "request1"), NOW)
+            .is_err()
+    );
+    let info = invoke(
+        &mut s,
+        "compute.rentals.get",
+        json!({"id":guest["id"]}),
+        NOW + 2 * SEC,
+    );
+    assert_eq!(info["billedSeconds"], 1);
+    assert_eq!(info["state"], "stopped");
+}
+
+#[test]
+fn snapshot_bound_restore_and_restart_across_clients() {
+    let mut s = Simulation::default();
+    let q = invoke(&mut s, "compute.rentals.quote", vm(10), NOW);
+    let guest = invoke(
+        &mut s,
+        "compute.rentals.create",
+        confirm(&q, "request0"),
+        NOW,
+    );
+    let mut capture = json!({"kind":"snapshot","region":"test-1","seconds":86400,"sourceId":guest["id"],"gib":31});
+    assert!(s.execute("alice", Op::Quote, capture.clone(), NOW).is_err());
+    capture["gib"] = json!(64);
+    let q = invoke(&mut s, "compute.rentals.quote", capture, NOW);
+    assert_eq!(q["totalNanoUsd"], "38707200");
+    let copy = invoke(
+        &mut s,
+        "compute.snapshots.create",
+        confirm(&q, "request1"),
+        NOW,
+    );
+    assert_eq!(copy["heldNanoUsd"], "19353600");
+    assert_eq!(copy["releasedNanoUsd"], "19353600");
+    let restore = json!({"kind":"vm","region":"test-1","operation":"restore","size":"c4","seconds":60,"sourceId":copy["id"]});
+    let q = invoke(&mut s, "compute.rentals.quote", restore, NOW);
+    let mut pay = confirm(&q, "request2");
+    pay["id"] = guest["id"].clone();
+    assert!(
+        s.execute("alice", Op::Commit(Order::Restore), pay.clone(), NOW)
+            .is_err()
+    );
+    pay["id"] = copy["id"].clone();
+    let restored = invoke(&mut s, "compute.snapshots.restore", pay.clone(), NOW);
+    assert_ne!(restored["id"], guest["id"]);
+    assert_eq!(
+        invoke(
+            &mut s,
+            "compute.snapshots.restore",
+            confirm(&q, "request2"),
+            NOW
+        ),
+        restored
+    );
+    pay["id"] = guest["id"].clone();
+    assert!(
+        s.execute("alice", Op::Commit(Order::Restore), pay, NOW)
+            .is_err()
+    );
+    let start = json!({"kind":"vm","region":"test-1","operation":"start","size":"c4","seconds":1,"sourceId":guest["id"]});
+    assert!(s.execute("alice", Op::Quote, start.clone(), NOW).is_err());
+    let q = invoke(
+        &mut s,
+        "compute.rentals.quote",
+        start.clone(),
+        NOW + 10 * SEC,
+    );
+    let other = invoke(&mut s, "compute.rentals.quote", start, NOW + 10 * SEC);
+    let restarted = invoke(
+        &mut s,
+        "compute.rentals.start",
+        confirm(&q, "request3"),
+        NOW + 10 * SEC,
+    );
+    assert_eq!(restarted["id"], guest["id"]);
+    assert_ne!(restarted["operationId"], guest["operationId"]);
+    assert!(
+        s.execute(
+            "alice",
+            Op::Commit(Order::Start),
+            confirm(&other, "request4"),
+            NOW + 12 * SEC
+        )
+        .is_err()
+    );
+    let info = invoke(
+        &mut s,
+        "compute.snapshots.get",
+        json!({"id":copy["id"]}),
+        NOW + 86400 * SEC,
+    );
+    assert_eq!(info["state"], "expired");
+    assert_eq!(info["accruedNanoUsd"], "19353600");
+}
+
+#[test]
+fn one_job_attempt_and_no_per_poll_rounding() {
+    let mut s = Simulation::default();
+    let job = json!({"kind":"runner","region":"test-1","seconds":180,"size":"c8","repository":"team/repo","jobRef":"build-1"});
+    let q = invoke(&mut s, "compute.rentals.quote", job.clone(), NOW);
+    let r = invoke(
+        &mut s,
+        "compute.runners.create",
+        confirm(&q, "ci-try-1"),
+        NOW,
+    );
+    let q = invoke(&mut s, "compute.rentals.quote", job, NOW);
+    assert!(
+        s.execute(
+            "alice",
+            Op::Commit(Order::Runner),
+            confirm(&q, "ci-try-2"),
+            NOW
+        )
+        .is_err()
+    );
+    let id = json!({"id":r["id"]});
+    for t in 1..10 {
+        let v = invoke(&mut s, "compute.runners.get", id.clone(), NOW + t * 1000);
+        assert_eq!(v["accruedNanoUsd"], "6000");
+    }
+    let cancel = json!({"id":r["id"],"requestKey":"ci-cancel-1"});
+    let v = invoke(&mut s, "compute.runners.cancel", cancel, NOW + 125 * SEC);
+    assert_eq!(v["state"], "cancelled");
+    assert_eq!(v["accruedNanoUsd"], "750000");
+    assert!(s.execute("alice", Op::Get(Kind::Vm), id, NOW).is_err());
+}
+
+#[test]
+fn each_kind_settles_exactly_one_second() {
+    let mut s = Simulation::default();
+    let mut source = Value::Null;
+    for (resource, expected, state) in [
+        ("rentals", "3000", "stopped"),
+        ("runners", "6000", "completed"),
+        ("snapshots", "224", "expired"),
+    ] {
+        let intent = match resource {
+            "rentals" => vm(1),
+            "runners" => json!({"kind":"runner","size":"c8","region":"test-1","seconds":1,
+                "repository":"team/repo","jobRef":"build-1"}),
+            _ => {
+                json!({"kind":"snapshot","gib":32,"region":"test-1","seconds":1,"sourceId":source})
+            }
+        };
+        let q = invoke(&mut s, "compute.rentals.quote", intent, NOW);
+        assert_eq!(q["totalNanoUsd"], expected);
+        let created = invoke(
+            &mut s,
+            &format!("compute.{resource}.create"),
+            confirm(&q, &format!("one-second-{resource}")),
+            NOW,
+        );
+        if resource == "rentals" {
+            source = created["id"].clone();
+        }
+        let done = invoke(
+            &mut s,
+            &format!("compute.{resource}.get"),
+            json!({"id":created["id"]}),
+            NOW + SEC,
+        );
+        assert_eq!(done["billedSeconds"], 1);
+        assert_eq!(done["accruedNanoUsd"], expected);
+        assert_eq!(done["heldNanoUsd"], "0");
+        assert_eq!(done["state"], state);
+    }
+}
+
+#[test]
+fn unused_quote_limits_are_per_credential_and_expire() {
+    let mut s = Simulation::default();
+    for _ in 0..32 {
+        invoke(&mut s, "compute.rentals.quote", vm(1), NOW);
+    }
+    assert!(s.execute("alice", Op::Quote, vm(1), NOW).is_err());
+    assert!(s.execute("bob", Op::Quote, vm(1), NOW).is_ok());
+    invoke(&mut s, "compute.rentals.quote", vm(1), NOW + 300 * SEC);
+}
+
+#[test]
+fn active_reservations_compete_for_one_budget() {
+    let mut s = Simulation::default();
+    let mut intent = vm(2_678_400);
+    intent["size"] = json!("c32");
+    let first = invoke(&mut s, "compute.rentals.quote", intent.clone(), NOW);
+    let second = invoke(&mut s, "compute.rentals.quote", intent, NOW);
+    let guest = invoke(
+        &mut s,
+        "compute.rentals.create",
+        confirm(&first, "large-001"),
+        NOW,
+    );
+    let second = confirm(&second, "large-002");
+    assert!(
+        s.execute("alice", Op::Commit(Order::Create), second.clone(), NOW)
+            .is_err()
+    );
+    invoke(
+        &mut s,
+        "compute.rentals.stop",
+        json!({"id":guest["id"],"requestKey":"stop-large"}),
+        NOW + SEC,
+    );
+    invoke(&mut s, "compute.rentals.create", second, NOW + SEC);
+}
