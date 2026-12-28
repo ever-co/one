@@ -4,9 +4,9 @@ How Ever One reads an account you already have at a cloud provider or at another
 what it holds next to what discovery found on your servers, and later brings it under One. This
 page describes what the build contains today: the `accounts` plugin (connect, verify, scan,
 disconnect, adopt a server, import a project) with its API, its [console](#the-console) and
-[CLI](#the-cli), the seams account providers and importers plug into, the first real provider
-(DigitalOcean), and the fake provider the tests and demos use. Spec 081 still adds more
-providers and importers.
+[CLI](#the-cli), the interfaces for account providers and importers, [DigitalOcean](#digitalocean),
+the optional [Linode](#linode) connector and the fake provider the tests and demos use.
+Spec 081 covers additional providers and importers.
 
 ## Connecting an account
 
@@ -804,6 +804,39 @@ The `cloud-digitalocean` plugin is the account provider `digitalocean` (source
 - A managed database's connection details, users and passwords are never read into an item.
 - Setting `per_page` (1 to 200, default 100) is the page size of a listing; domains are listed
   ten a page at most, since each carries its whole zone file.
+
+### Linode
+
+The `cloud-linode` plugin discovers existing instances. It ships with the server's standard
+features and is off by default. To enable it, set `"cloud-linode": { "enabled": true }` in the
+server's plugin configuration. Check `ever-one accounts providers` for `linode` before connecting.
+
+1. In **Infrastructure → Connected accounts**, choose **Linode**. Give the connection a name
+   and enter a personal access token with `linodes:read_only`. You can also pipe a token from a
+   secret manager into `ever-one accounts connect linode --field token=-`.
+2. Open **Found** to review the instances your token can see. A scan reads instance metadata.
+   The plugin has no create, power, snapshot or delete operations.
+3. Choose **Adopt** on a machine you control to enroll it as your own server. Use the
+   [enrollment instructions](#adopting-a-server) to connect its agent. If the machine has only
+   private addresses, run the installation command on the machine. Do not paste credentials or
+   installation instructions into an agent conversation.
+
+The provider bills your account for these machines. Disconnecting the account leaves them running
+and does not revoke a server's agent. The existing [adoption rules](#adopting-a-server) apply.
+
+For an MCP agent, connect the account first and give the agent the connection ID.
+`accounts:read` allows `accounts__list` and `accounts__get`. Grant `discovery:read` to review
+`cloud.server` items with `discovery__items__list`. Starting a new scan with `accounts__scan`
+requires `accounts:connect`, which also permits account changes. Keep this permission with an
+operator if the agent only needs to review inventory.
+
+The plugin calls only the [instance list](https://techdocs.akamai.com/linode-api/reference/get-linode-instances)
+and [instance detail](https://techdocs.akamai.com/linode-api/reference/get-linode-instance) endpoints
+at `api.linode.com`. It verifies the account using the provider's
+[`X-Customer-UUID` response header](https://techdocs.akamai.com/linode-api/reference/response-headers).
+A missing or malformed ID blocks connection. A new token for the same account preserves this
+identity without requiring billing access. The discovery source is `account.linode`. A partial
+page or a changed total during pagination leaves the scan incomplete, preserving earlier items.
 
 ## Importers
 

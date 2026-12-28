@@ -183,6 +183,7 @@ members = [
   "crates/plugins/payments-fake",   # payment provider for tests, demos, self-hosting (opt-in)
   "crates/plugins/payments-stripe", # Stripe: subscriptions, Checkout, meter events, customer credit
   "crates/plugins/cloud-digitalocean", # DigitalOcean droplets for managed servers + connected clouds
+  "crates/plugins/cloud-linode", # Read-only connected Linode accounts
   "crates/plugins/webhooks-svix",   # Svix as the webhook sender (spec 001 D6 option)
   "crates/plugins/mcp",             # actions as MCP tools over Streamable HTTP
   "crates/plugins/admin",           # staff tools behind TOTP step-up
@@ -617,6 +618,7 @@ ever-one-plugin-billing = { path = "crates/plugins/billing" }
 ever-one-plugin-payments-fake = { path = "crates/plugins/payments-fake" }
 ever-one-plugin-payments-stripe = { path = "crates/plugins/payments-stripe" }
 ever-one-plugin-cloud-digitalocean = { path = "crates/plugins/cloud-digitalocean" }
+ever-one-plugin-cloud-linode = { path = "crates/plugins/cloud-linode" }
 ever-one-plugin-webhooks-svix = { path = "crates/plugins/webhooks-svix" }
 ever-one-plugin-mcp = { path = "crates/plugins/mcp" }
 ever-one-plugin-admin = { path = "crates/plugins/admin" }
