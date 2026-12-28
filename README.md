@@ -11,9 +11,9 @@
 
 ## 🌟 What is it
 
-[Ever® One™][uri_one] - **The all-in-one platform for Ever apps** - an open-source platform that gives your projects a team, deployments, environments, servers, domains, observability and billing, from a Git repository to production.
+[Ever® One™][uri_one] - **The all-in-one Platform as a Service (PaaS)** - an open-source platform that gives your projects a team, deployments, environments, servers, domains, observability and billing, from a Git repository to production.
 
-Ever One is one Rust binary over PostgreSQL, with a SolidJS web app, where every capability is a plugin. It runs on your machine, your servers or your Kubernetes cluster, and it is the managed home for sites built with [Ever® Zero™](https://zero.ever.co).
+Ever One is one Rust binary over PostgreSQL, with a SolidJS web app, where every capability is a plugin. It runs on your machine, your servers or your Kubernetes cluster, and it is the managed home for sites & apps built with [Ever® Zero™](https://zero.ever.co) and other frameworks.
 
 Ever® One™ is a part of [Ever® Platform™](https://ever.co) - The everything platform for businesses™.
 
