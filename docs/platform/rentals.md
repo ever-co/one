@@ -23,7 +23,7 @@ There is no shell or file content in the simulator. The VM starts immediately an
 
 ## Use the CLI
 
-Configure `ever-one` for your installation and authenticated workspace. These examples use shell variables for IDs returned by earlier commands. Use a new request key for each distinct change.
+Set `ONE_URL` to your installation's API address and supply the workspace key through `ONE_API_KEY` in your secure environment. These examples use shell variables for IDs returned by earlier commands. Use a new request key for each distinct change.
 
 ```sh
 ever-one rentals catalog --json
@@ -38,6 +38,7 @@ ever-one rentals list --json
 ever-one rentals get "$VM_ID" --json
 ever-one rentals stop "$VM_ID" --request-key demo-stop-01 --yes
 ever-one rentals quote --kind vm --operation start --source-id "$VM_ID" --size c4 --seconds 60
+ever-one rentals start --quote-id "$START_QUOTE" --max-nano-usd "$START_LIMIT" --request-key demo-start-01 --yes
 ever-one rentals quote --kind snapshot --source-id "$VM_ID" --seconds 86400 --gib 32
 ```
 
@@ -82,6 +83,6 @@ To accept a quote send its `quoteId`, a `requestKey` and `maxNanoUsd` as strings
 ## Limits and usage
 
 - VMs and snapshot retention run for up to 31 days per order. CI jobs run for up to six hours. Elapsed time rounds up once to the next second. A zero-length interval costs zero.
-- Snapshot quotes reserve up to the chosen GiB limit for the retention period. Only the original disk size contributes to simulated usage. Restoring preserves the original copy.
+- The snapshot quote shows the maximum for your chosen GiB limit. Confirmation checks the full maximum against simulated credit and holds only the cost of the original disk size. Restoring preserves the original copy.
 - The example budget is shared across the team's simulation history. Completed usage and remaining holds both count. There are at most 256 saved intervals per team, including restarts. Up to 32 unexpired quotes per caller and 256 per team can be outstanding. Use a dedicated test workspace for extended trials.
 - A simulated hold or charge never affects the [billing wallet or invoices](/billing). Connecting an external provider remains a separate operation with its own charges and permissions.

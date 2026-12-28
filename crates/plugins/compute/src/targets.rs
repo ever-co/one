@@ -2024,11 +2024,17 @@ pub(crate) fn openapi(actions: &[Arc<dyn Action>]) -> Option<utoipa::openapi::Op
                                      "schema": prop }));
             }
         }
+        let mut description = format!("Action `{name}` requires `{}`.", action.permission());
+        if crate::rentals::routes().any(|(_, _, action)| action == name) {
+            description.push_str(
+                " Simulation only. Check `enabled` in GET /v1/compute/rentals/catalog before using other simulator operations.",
+            );
+        }
         let mut operation = json!({
             "operationId": name,
             "tags": ["compute"],
             "summary": action.description(),
-            "description": format!("Action `{name}`; needs `{}`.", action.permission()),
+            "description": description,
             "parameters": params,
             "responses": {
                 "200": { "description": "Done." },
