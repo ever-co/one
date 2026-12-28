@@ -5,7 +5,8 @@ what it holds next to what discovery found on your servers, and later brings it 
 page describes what the build contains today: the `accounts` plugin (connect, verify, scan,
 disconnect, adopt a server, import a project) with its API, its [console](#the-console) and
 [CLI](#the-cli), the interfaces for account providers and importers, [DigitalOcean](#digitalocean),
-the optional [Linode](#linode) connector and the fake provider the tests and demos use.
+the optional [Linode](#linode) and [OVHcloud Public Cloud](#ovhcloud-public-cloud) connectors
+and the fake provider the tests and demos use.
 Spec 081 covers additional providers and importers.
 
 ## Connecting an account
@@ -837,6 +838,35 @@ at `api.linode.com`. It verifies the account using the provider's
 A missing or malformed ID blocks connection. A new token for the same account preserves this
 identity without requiring billing access. The discovery source is `account.linode`. A partial
 page or a changed total during pagination leaves the scan incomplete, preserving earlier items.
+
+### OVHcloud Public Cloud
+
+The `cloud-ovhcloud` plugin discovers existing instances in **one Public Cloud project per
+connection**. It is off by default. To enable it, set `"cloud-ovhcloud": { "enabled": true }`
+in the server's plugin configuration and check `ever-one accounts providers` for `ovhcloud`.
+This connector supports Public Cloud instances only. VPS services use a separate API.
+
+1. Use an [OVHcloud service account](https://docs.ovhcloud.com/en/guides/manage-and-operate/api/manage-service-account)
+   scoped to the chosen project. Grant only the [project and instance read permissions](https://api.eu.ovhcloud.com/1.0/cloud.json),
+   `publicCloudProject:apiovh:get` and `publicCloudProject:apiovh:instance/get`. Obtain a
+   [temporary OAuth access token](https://docs.ovhcloud.com/en/guides/account-and-service-management/account-information/authenticate-api-with-service-account)
+   outside Ever One. Keep the client secret in your own credential store.
+2. In **Infrastructure → Connected accounts**, choose **OVHcloud Public Cloud**. Enter the
+   account's API region (`eu`, `ca` or `us`), its 32-character lowercase project ID and the
+   access token without a `Bearer` prefix. For the CLI, pipe the token from a secret manager
+   into `ever-one accounts connect ovhcloud --field region=eu --field project=PROJECT_ID --token-stdin`,
+   replacing the region and `PROJECT_ID` with your own values.
+3. Open **Found** and choose **Adopt** on an instance you control. Follow the
+   [enrollment instructions](#adopting-a-server) to join your fleet. Floating IPs and private
+   addresses are excluded from automatic SSH host selection. Agents can review discovered
+   machines with `discovery__items__list` and `discovery:read` without receiving a cloud token.
+
+The plugin confirms that the selected project is active and matches the provider's response.
+It reads only that project, its instance list and individual instance details. It excludes
+rescue passwords and SSH keys from discovery. The source is `account.ovhcloud`.
+Your provider continues to bill the machines. Ever One does not renew this token. When it
+expires, disconnect the old connection and reconnect with a fresh token for the same region
+and project. Previously enrolled servers keep their agents.
 
 ## Importers
 

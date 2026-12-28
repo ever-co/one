@@ -530,6 +530,11 @@ pub(crate) fn plugins() -> Vec<Assembled> {
         "plugin-cloud-linode",
         ever_one_plugin_cloud_linode::LinodePlugin
     );
+    headless!(
+        out,
+        "plugin-cloud-ovhcloud",
+        ever_one_plugin_cloud_ovhcloud::OvhcloudPlugin
+    );
     // Sign in with Ever ID (ZITADEL at auth.ever.co), next to Ever. With both configured and
     // `ONE_LOGIN_PROVIDERS` unset, Ever ID's button comes first: providers register in plugin id
     // order (`login-ever-id` < `login-oidc`).

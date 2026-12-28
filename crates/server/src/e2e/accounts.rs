@@ -248,33 +248,48 @@ fn provider(answer: &Value, id: &str) -> Option<Value> {
         .cloned()
 }
 
-/// The inventory plugin is opt-in. Listing the provider requires no provider credentials.
 #[cfg(feature = "plugin-cloud-linode")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn linode_registers_only_its_read_only_account_and_discovery_source_when_enabled() {
+    inventory_registration("linode", &["token"]).await;
+}
+
+#[cfg(feature = "plugin-cloud-ovhcloud")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ovhcloud_registers_its_project_scoped_account_and_discovery_source_when_enabled() {
+    inventory_registration("ovhcloud", &["region", "project", "token"]).await;
+}
+
+/// Inventory plugins are opt-in. Listing the providers requires no provider credentials.
+#[cfg(any(feature = "plugin-cloud-linode", feature = "plugin-cloud-ovhcloud"))]
+async fn inventory_registration(id: &str, fields: &[&str]) {
+    let plugin = format!("cloud-{id}");
+    let source = format!("account.{id}");
     for enabled in [false, true] {
-        let Some(app) = app_with(URL, json!({ "cloud-linode": { "enabled": enabled } })).await
+        let Some(app) = app_with(URL, json!({ (plugin.as_str()): { "enabled": enabled } })).await
         else {
             return;
         };
-        let (mut owner, _) = owner(&app, if enabled { "ln-on" } else { "ln-off" }).await;
+        let (mut owner, _) = owner(&app, &format!("{id}-{enabled}")).await;
         let (status, providers) = owner
             .call(Method::GET, "/v1/accounts/providers", None)
             .await;
         assert_eq!(status, StatusCode::OK, "{providers}");
-        let account = provider(&providers, "linode");
+        let account = provider(&providers, id);
         assert_eq!(account.is_some(), enabled);
         if let Some(account) = account {
-            assert_eq!(account["source_kind"], "account.linode");
+            assert_eq!(account["source_kind"], source);
             assert_eq!(account["kinds"], json!(["cloud.server"]));
-            assert_eq!(account["methods"][0]["fields"][0]["secret"], true);
+            let actual = account["methods"][0]["fields"].as_array().unwrap();
+            assert_eq!(actual.len(), fields.len());
+            for (field, name) in actual.iter().zip(fields) {
+                assert_eq!(field["name"], *name);
+                assert_eq!(field["secret"], *name == "token");
+            }
         }
         let (status, sources) = owner.call(Method::GET, "/v1/discovery/sources", None).await;
         assert_eq!(status, StatusCode::OK, "{sources}");
-        assert_eq!(
-            source_kinds(&sources).contains(&"account.linode".to_owned()),
-            enabled
-        );
+        assert_eq!(source_kinds(&sources).contains(&source), enabled);
     }
 }
 
