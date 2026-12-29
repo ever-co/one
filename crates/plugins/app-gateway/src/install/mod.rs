@@ -5,6 +5,8 @@
 //! cannot change the image, the target, either pin, or the administrator.
 
 mod claim;
+#[cfg(target_os = "linux")]
+pub mod local;
 mod program;
 mod store;
 #[cfg(test)]

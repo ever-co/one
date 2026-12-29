@@ -17,12 +17,15 @@ const MOST: usize = 20_000;
 pub(crate) enum Counted {
     /// Coming back from the home with a code. Guessing one is hopeless; this keeps the store free.
     Handoff,
+    /// Trying a first-administrator invitation.
+    Claim,
 }
 
 impl Counted {
     pub(crate) const fn a_minute(self) -> u32 {
         match self {
             Self::Handoff => 30,
+            Self::Claim => 10,
         }
     }
 }

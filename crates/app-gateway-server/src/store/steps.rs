@@ -54,6 +54,7 @@ const fn only_looks(op: &StoreOp) -> bool {
     matches!(
         op,
         StoreOp::SessionGet { .. }
+            | StoreOp::LocalAdmin { .. }
             | StoreOp::KeysGet
             | StoreOp::PolicyGet { .. }
             | StoreOp::PolicyRefusals
@@ -94,6 +95,37 @@ macro_rules! steps {
                 Ok(answer)
             }
 
+            async fn enrollment(on:&mut Connection,op:&StoreOp)->Did<Answered>{
+                match op {
+                    StoreOp::LocalAdmin { hash } => {
+                        let sql = "SELECT 1 FROM gtw_enrollment a JOIN gtw_sessions s ON s.person=a.person \
+                                   WHERE s.hash=$1 AND s.kind='home'";
+                        Ok(done(sqlx::query(sql).bind(&hash.0[..]).fetch_optional(on).await?.is_some()))
+                    }
+                    StoreOp::FirstClaim { claim, session, revision } => {
+                        if session.kind != SessionKind::Home || session.person.source != "local-admin" {
+                            return Ok(Answered::Stale);
+                        }
+                        let sql = "UPDATE gtw_enrollment SET person=$1, consumed=$2, offer=NULL, expires=NULL \
+                                   WHERE one=1 AND person IS NULL AND offer=$3 AND expires>$2 \
+                                   AND EXISTS (SELECT 1 FROM gtw_policy WHERE one=1 AND revision=$4)";
+                        let changed = sqlx::query(sql)
+                            .bind(&session.person.id).bind(number(session.signed_in_at / 1000, "gtw_enrollment")?)
+                            .bind(&claim.offer.0[..]).bind(number(*revision, "gtw_policy")?)
+                            .execute(&mut *on).await?;
+                        if changed.rows_affected() != 1 {
+                            return Ok(Answered::Stale);
+                        }
+                        for hash in &claim.recovery {
+                            sqlx::query("INSERT INTO gtw_recovery (hash, person) VALUES ($1, $2)")
+                                .bind(&hash.0[..]).bind(&session.person.id).execute(&mut *on).await?;
+                        }
+                        put_session(on, session, None).await
+                    }
+                    _=>Err(StoreError::Form("gtw_enrollment")),
+                }
+            }
+
             async fn step(on: &mut Connection, op: &StoreOp) -> Did<Answered> {
                 match op {
                     StoreOp::SessionGet { hash } => {
@@ -106,6 +138,7 @@ macro_rules! steps {
                     StoreOp::SessionPut { session, replaces } => {
                         put_session(on, session, replaces.as_ref()).await
                     }
+                    StoreOp::FirstClaim { .. } | StoreOp::LocalAdmin { .. } => enrollment(on, op).await,
                     StoreOp::SessionSeen { hash, at, ends_at } => {
                         let sql =
                             "UPDATE gtw_sessions SET seen_at = $2, ends_at = $3 WHERE hash = $1";

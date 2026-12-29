@@ -1,5 +1,5 @@
 //! What the gateway says itself: every error of S2 section 6, as a page for a person and as JSON for a
-//! program, and its few pages. Plain HTML, no script, nothing from elsewhere (decision 65).
+//! program, and its few pages. Plain HTML, nothing from elsewhere (decision 65).
 
 use crate::flow::Flow;
 use crate::io::{Fields, Head, Reply};
@@ -192,6 +192,40 @@ fn csp_hash(text: &str) -> String {
     let mut out = b64(&sha256(text).0).replace('-', "+").replace('_', "/");
     out.push('=');
     out
+}
+
+/// One optional, hash-pinned enhancement on the first-claim page. The form
+/// works without it, including in browsers with scripts disabled.
+pub(crate) fn invitation(request: &str, fingerprint: &str) -> Reply {
+    const SCRIPT: &str = "if(/^#[A-Za-z0-9_-]{80,160}$/.test(location.hash)){document.getElementById('invite').value=location.hash.slice(1);history.replaceState(null,'',location.pathname)}";
+    let mut reply = page(
+        200,
+        request,
+        "Set up your app gateway",
+        &format!(
+            r#"<p>Check that this workspace key matches the fingerprint your installer gave you.</p>
+        <p><code>{}</code></p>
+        <form action="/.ever/claim" method="post" autocomplete="off">
+        <label for="invite">Invitation code</label>
+        <p id="help">If this field is empty, paste the part of your link after the # sign.</p>
+        <input id="invite" type="password" aria-describedby="help" name="invite" autocomplete="off" required maxlength="160">
+        <p><button>Become the first administrator</button></p></form><script>{SCRIPT}</script>"#,
+            html(fingerprint)
+        ),
+    );
+    if let Some((_, value)) = reply
+        .fields
+        .iter_mut()
+        .find(|(name, _)| name == "Content-Security-Policy")
+    {
+        *value = format!(
+            "{}; script-src 'sha256-{}'",
+            value.text().unwrap_or_default(),
+            csp_hash(SCRIPT)
+        )
+        .into();
+    }
+    reply
 }
 
 /// JSON of the gateway itself.

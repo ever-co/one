@@ -57,6 +57,7 @@ pub enum ShellError {
 
 /// One copy of the program: its core, and what answers the core.
 pub struct Shell {
+    enrollment: std::sync::OnceLock<crate::store::Enrollment>,
     core: Mutex<Core>,
     store: Store,
     vault: Vault,
@@ -78,6 +79,7 @@ impl Shell {
     #[must_use]
     pub fn new(settings: Settings, store: Store, vault: Vault) -> Self {
         Self {
+            enrollment: std::sync::OnceLock::new(),
             core: Mutex::new(Core::new(settings)),
             store,
             vault,
@@ -85,6 +87,23 @@ impl Shell {
             random: SystemRandom::new(),
             last_policy: Mutex::new(None),
         }
+    }
+
+    /// Activate the private setup interlock before starting any listeners.
+    /// The binding cannot subsequently be replaced or disabled.
+    /// # Errors
+    /// An enrollment was already configured.
+    pub fn enroll(
+        &self,
+        enrollment: crate::store::Enrollment,
+    ) -> Result<(), crate::store::StoreError> {
+        self.enrollment
+            .set(enrollment)
+            .map_err(|_| crate::store::StoreError::Changed)
+    }
+
+    pub(crate) fn locked(&self) -> bool {
+        self.enrollment.get().is_some_and(|node| !node.claimed())
     }
 
     /// Carries one event to its decision.
@@ -97,6 +116,24 @@ impl Shell {
         now: Millis,
         outside: &mut impl Outside,
     ) -> Result<Decision, ShellError> {
+        let (event, claim) = match (self.enrollment.get(), event) {
+            (Some(node), Event::Request(head)) if !node.claimed() => {
+                let receipt = (head.method == "POST").then_some(node);
+                (
+                    Event::Claim {
+                        head,
+                        fingerprint: node.fingerprint.clone(),
+                    },
+                    receipt,
+                )
+            }
+            (Some(node), Event::Probe(_)) if !node.claimed() => {
+                return Ok(Decision::End {
+                    code: "app_not_ready",
+                });
+            }
+            (_, other) => (other, None),
+        };
         let mut random = [0_u8; 64];
         self.random
             .fill(&mut random)
@@ -106,6 +143,11 @@ impl Shell {
         loop {
             let needs = match step {
                 Step::Done(decision) => {
+                    if let Some(node) = claim
+                        && matches!(&*decision,Decision::Answer(reply) if reply.status==200)
+                    {
+                        node.unlock();
+                    }
                     self.note(&decision);
                     return Ok(*decision);
                 }
