@@ -35,6 +35,7 @@ mod accounts_cli;
 mod actions;
 mod app;
 mod app_author;
+mod app_dev;
 mod app_release;
 mod apps;
 mod build_cli;
@@ -428,6 +429,8 @@ enum Command {
     },
     /// Install a signed App directly from a GitHub release.
     Install(Box<app_release::Install>),
+    /// Run a local static App behind the One gateway and refresh its files on save.
+    Dev(app_dev::Dev),
     /// Ever One Apps (spec 021): check app manifests (`ever-app.json`) and render an app into the
     /// `fleet-v1` repository layout. No database. Exit codes: 0 done, 1 a problem, 2 an error.
     Apps {
@@ -519,6 +522,7 @@ async fn run() -> anyhow::Result<()> {
             | Command::Platform { .. }
             | Command::Provision { .. }
             | Command::App { .. }
+            | Command::Dev(_)
             | Command::Install(_)
             | Command::Apps { .. }
             | Command::Env { .. }
@@ -564,6 +568,9 @@ async fn run() -> anyhow::Result<()> {
     }
     if let Command::App { action } = cli.command {
         std::process::exit(app_author::command(action).await);
+    }
+    if let Command::Dev(args) = cli.command {
+        std::process::exit(app_dev::command(args).await);
     }
     if let Command::Install(args) = cli.command {
         std::process::exit(app_release::command(*args).await);
@@ -965,6 +972,7 @@ async fn run() -> anyhow::Result<()> {
         | Command::Platform { .. }
         | Command::Provision { .. }
         | Command::App { .. }
+        | Command::Dev(_)
         | Command::Install(_)
         | Command::Apps { .. }
         | Command::Build { .. }

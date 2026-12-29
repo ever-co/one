@@ -153,7 +153,9 @@ fn validate_document(config: &PackageConfig, bytes: &[u8]) -> Result<Value> {
     Ok(doc["spec"].clone())
 }
 
-fn unpack(env: &Envelope) -> Result<(Vec<u8>, BTreeMap<String, Vec<u8>>)> {
+type PackageParts = (Vec<u8>, BTreeMap<String, Vec<u8>>);
+
+fn unpack(env: &Envelope) -> Result<PackageParts> {
     let manifest = STANDARD
         .decode(&env.manifest)
         .context("invalid package manifest encoding")?;

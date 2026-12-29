@@ -455,6 +455,7 @@ ever-one-k8s-apply = { path = "crates/k8s-apply" }
 ever-one-k8s-render = { path = "crates/k8s-render" }
 ever-one-edge-caddy = { path = "crates/edge-caddy" }
 ever-one-app-gateway-core = { path = "crates/app-gateway-core" }
+ever-one-app-gateway-server = { path = "crates/app-gateway-server" }
 ever-one-app-gateway-link = { path = "crates/app-gateway-link" }
 ever-one-auth = { path = "crates/auth" }
 ever-one-tenancy = { path = "crates/tenancy" }

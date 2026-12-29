@@ -343,6 +343,8 @@ otlp = [
 [dependencies]
 ever-app-package = { workspace = true }
 ever-one-app-document = { workspace = true }
+ever-one-app-gateway-core = { workspace = true }
+ever-one-app-gateway-server = { workspace = true }
 hex = { workspace = true }
 sha2 = { workspace = true }
 reqwest = { workspace = true, features = ["stream"] }

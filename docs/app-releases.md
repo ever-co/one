@@ -36,11 +36,21 @@ Omit `--remember-publisher` to trust the supplied key for this invocation only. 
 - `--dry-run` verifies a local plan without saving or starting an app. The running installer reports `releaseFile` under the user's `.ever/apps` directory. Pass that path with `--release-file` and the same repository URL to restart offline. The installer checks the signature, identity and contents again.
 - The local host binds IPv4 loopback on a random port and serves the signed static assets at a fresh `.localhost` origin. It checks the Host header and limits scripts and requests to the same origin. Use a modern browser that resolves `.localhost`. No source code is checked out. Services, identity rules and unsupported forms are refused before launch.
 
-## Create and publish
+## Develop without a cloud account
 
 ```sh
 ever one app new paper
 cd paper
+ever one dev
+```
+
+Open the printed address. Edit `public/index.html` and refresh the browser. The preview checks the app document and output files again after edits. If validation fails or the app starts asking for a service or sign-in policy it cannot provide, the preview pauses until you fix it. Use `--port 8080` to choose a loopback port or `--json` for the readiness record. With `app new --no-git`, you can try this without Git or a configured commit identity.
+
+Development and installed static files pass through the same local One gateway. Each run has an ephemeral store and signing keys. No separate app port, provider credentials or repository commands are needed. Keep `.ever/secrets.env` ignored and untracked. This profile serves static files only. It does not emulate remote databases, provider services or sign-in.
+
+## Publish the app
+
+```sh
 ever one app check
 ever one app keygen --out ../paper-publisher.der
 ```
@@ -62,4 +72,4 @@ For a signed, digest-pinned container with explicit public access and no extra s
 
 ## Verify the CLI
 
-From the repository root, run `python3 scripts/test-app-install.py /path/to/ever-one --router /path/to/ever`. The test uses an isolated home, a disposable publisher, a loopback browser endpoint and a local deployment API fixture. It needs no cloud credentials.
+From the repository root, run `python3 scripts/test-app-install.py /path/to/ever-one --router /path/to/ever`. The test uses an isolated home, a disposable publisher, a loopback browser endpoint and a local deployment API fixture. It needs no cloud credentials. Use `scripts/test-app-dev.py` with the same arguments to exercise the development gateway, file refresh and clean shutdown. For the opt-in public GitHub test, run `python3 scripts/test-public-app-install.py /path/to/ever-one /path/to/publisher.pem --router /path/to/ever`. The test checks the example key fingerprint before use.

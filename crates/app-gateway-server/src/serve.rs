@@ -6,6 +6,8 @@
 //! the core decides is carried out (decision 5).
 
 mod app;
+mod local;
+pub use local::{AssetLookup, LocalAsset, LocalSite};
 mod copies;
 mod head;
 mod limits;
@@ -122,6 +124,7 @@ impl std::fmt::Debug for Serve {
 
 /// What every connection shares.
 pub(crate) struct Ctx {
+    local: Option<LocalSite>,
     pub(crate) shell: Arc<Shell>,
     pub(crate) limits: Limits,
     pub(crate) clock: Clock,
@@ -193,6 +196,34 @@ impl Serve {
         front: Listen,
         services: Option<Services>,
     ) -> Result<Running, ServeError> {
+        self.begin(front, services, None).await
+    }
+
+    /// Serve an embedded static App behind the same gateway, without an extra reachable port.
+    /// The caller reserves the loopback port before creating the signed local policy.
+    ///
+    /// # Errors
+    /// Refuses a non-loopback listener or a gateway that cannot start.
+    pub async fn start_local(
+        self,
+        listener: TcpListener,
+        site: LocalSite,
+    ) -> Result<Running, ServeError> {
+        let address = listener.local_addr()?;
+        if !address.ip().is_loopback() {
+            return Err(ServeError::Unsafe("local apps require loopback".to_owned()));
+        }
+        self.begin(Listen::Port(address), None, Some((listener, site)))
+            .await
+    }
+
+    async fn begin(
+        self,
+        front: Listen,
+        services: Option<Services>,
+        embedded: Option<(TcpListener, LocalSite)>,
+    ) -> Result<Running, ServeError> {
+        let (reserved, local) = embedded.unzip();
         let services = services::open(services).await?;
         match self.shell.seal_again().await {
             Ok(0) => {}
@@ -218,6 +249,7 @@ impl Serve {
             }
         }
         let ctx = Arc::new(Ctx {
+            local,
             shell: self.shell,
             limits: self.limits.clone(),
             clock: self.clock,
@@ -231,7 +263,10 @@ impl Serve {
         let draining = CancellationToken::new();
         let front = match front {
             Listen::Port(address) => {
-                let listener = TcpListener::bind(address).await?;
+                let listener = match reserved {
+                    Some(listener) => listener,
+                    None => TcpListener::bind(address).await?,
+                };
                 let bound = listener.local_addr()?;
                 ctx.tasks
                     .spawn(accept_ports(Arc::clone(&ctx), listener, draining.clone()));
@@ -462,7 +497,13 @@ async fn handle(ctx: &Arc<Ctx>, peer: Peer, request: Request<Incoming>) -> Respo
         .event(Event::Request(head.clone()), (ctx.clock)(), &mut caller);
     match decided.await {
         Ok(Decision::Answer(answer)) => reply(answer),
-        Ok(Decision::Forward(forward)) => app::forward(ctx, forward, caller.0, None).await,
+        Ok(Decision::Forward(forward)) => match &ctx.local {
+            Some(site) => site.respond(&ctx.shell, &forward),
+            None => app::forward(ctx, forward, caller.0, None).await,
+        },
+        Ok(Decision::Upgrade(_)) if ctx.local.is_some() => {
+            reply(unanswered(Unanswered::Head, &ctx.request_id(), None))
+        }
         Ok(Decision::Upgrade(forward)) => app::forward(ctx, forward, caller.0, Some(upgrade)).await,
         Ok(other) => {
             tracing::error!(?other, "the core answered a request with this");

@@ -133,8 +133,11 @@ def exercise(root, binary, router):
             assert fetch("/health.json?probe=1") == (200, (root / "paper/public/health.json").read_bytes())
             assert fetch("/ever-app.css")[0] == 200
             assert fetch("/", "foreign.invalid")[0] == 404
-            for path in ("/.works/works.yml", "/../publisher.der", "/missing", "/%2e%2e/publisher.der"):
+            assert ready["gateway"] == "local"
+            for path in ("/.works/works.yml", "/missing"):
                 assert fetch(path)[0] == 404
+            for path in ("/../publisher.der", "/%2e%2e/publisher.der"):
+                assert fetch(path)[0] == 400
             saved = Path(ready["releaseFile"])
             assert saved.read_bytes() == (root / attachment).read_bytes()
             return saved

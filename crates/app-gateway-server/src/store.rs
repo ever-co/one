@@ -92,6 +92,25 @@ enum Backend {
 }
 
 impl Store {
+    /// A process-local profile, with no identity, sessions or secrets shared between runs.
+    /// Pin the single SQLite connection for the entire lifetime of this ephemeral store.
+    ///
+    /// # Errors
+    /// The local database could not initialize its schema.
+    pub async fn ephemeral() -> Result<Self, StoreError> {
+        let options = SqliteConnectOptions::new().in_memory(true);
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .min_connections(1)
+            .max_lifetime(None)
+            .idle_timeout(None)
+            .acquire_timeout(CONNECT)
+            .connect_with(options)
+            .await?;
+        migrations(&FOR_SQLITE).run(&pool).await?;
+        Ok(Self(Backend::Sqlite(pool)))
+    }
+
     /// Opens the file, or makes it. Its directory belongs to the gateway's user alone (decision 15): whoever
     /// can write there could change who may come in.
     ///

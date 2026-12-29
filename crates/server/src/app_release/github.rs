@@ -48,7 +48,9 @@ impl Source {
                     .all(|c| c.is_ascii_alphanumeric() || c == b'-')
                 && (1..=100).contains(&repo.len())
                 && !repo.ends_with('.')
-                && !repo.ends_with(".git")
+                && !repo
+                    .rsplit_once('.')
+                    .is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("git"))
                 && repo
                     .bytes()
                     .all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c)),

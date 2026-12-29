@@ -1,0 +1,197 @@
+//! Local, offline development for static Apps. Never runs a project's scripts.
+mod gateway;
+
+use std::collections::BTreeMap;
+use std::io::Write as _;
+use std::net::Ipv4Addr;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+
+use anyhow::{Context as _, Result, ensure};
+use axum::body::Bytes;
+use ever_one_app_gateway_server::serve::{AssetLookup, LocalAsset, LocalSite, Running};
+use serde_json::json;
+use sha2::{Digest as _, Sha256};
+use tokio::{net::TcpListener, sync::watch};
+
+#[derive(Debug, clap::Args)]
+pub(crate) struct Dev {
+    /// Folder containing .works/works.yml.
+    #[arg(long, default_value = ".")]
+    dir: PathBuf,
+    /// Loopback port. Defaults to a free port.
+    #[arg(long, default_value_t = 0)]
+    port: u16,
+    /// Print one machine-readable readiness record.
+    #[arg(long)]
+    json: bool,
+}
+
+pub(crate) struct Snapshot {
+    name: String,
+    files: BTreeMap<String, Bytes>,
+    index: bool,
+}
+
+impl Snapshot {
+    pub(crate) fn new(name: String, files: Vec<(String, Vec<u8>)>, index: bool) -> Result<Self> {
+        let files = files
+            .into_iter()
+            .map(|(path, bytes)| (path, Bytes::from(bytes)))
+            .collect::<BTreeMap<_, _>>();
+        ensure!(
+            files.contains_key("index.html"),
+            "the static app needs index.html"
+        );
+        Ok(Self { name, files, index })
+    }
+
+    fn lookup(&self, path: &str) -> Option<LocalAsset> {
+        let path = path.strip_prefix('/')?;
+        if path.contains('\\')
+            || path.split('/').any(|p| matches!(p, "." | ".."))
+            || path.starts_with('/')
+        {
+            return None;
+        }
+        let file = if path.is_empty() || path.ends_with('/') {
+            format!("{path}index.html")
+        } else {
+            path.to_owned()
+        };
+        let (file, not_found) = if self.files.contains_key(&file) {
+            (file.as_str(), false)
+        } else if self.index {
+            ("index.html", false)
+        } else {
+            ("404.html", true)
+        };
+        Some(LocalAsset {
+            bytes: self.files.get(file)?.clone(),
+            media_type: ever_app_package::media_type_of(file),
+            not_found,
+        })
+    }
+}
+
+fn check_secrets(root: &Path) -> Result<()> {
+    // No files from .ever are loaded. Refuse a secrets file in version control.
+    if !root.join(".ever/secrets.env").try_exists()? {
+        return Ok(());
+    }
+    let status = std::process::Command::new("git")
+        .current_dir(root)
+        .env_remove("GIT_DIR")
+        .env_remove("GIT_WORK_TREE")
+        .env_remove("GIT_INDEX_FILE")
+        .args([
+            "-c",
+            "core.fsmonitor=false",
+            "check-ignore",
+            "--quiet",
+            "--",
+            ".ever/secrets.env",
+        ])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()?;
+    ensure!(
+        status.success(),
+        "keep .ever/secrets.env untracked and ignored before starting dev"
+    );
+    Ok(())
+}
+
+async fn load(dir: &Path) -> Result<Snapshot> {
+    let dir = dir.to_path_buf();
+    tokio::task::spawn_blocking(move || {
+        check_secrets(&dir)?;
+        crate::app_author::preview(&dir)
+    })
+    .await
+    .context("could not read local app")?
+}
+
+/// Installed releases and local edits use the same local gateway. A release supplies a fixed
+/// snapshot while the development profile atomically replaces the files after validation.
+async fn start(port: u16, lookup: AssetLookup) -> Result<(Running, String)> {
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port)).await?;
+    let port = listener.local_addr()?.port();
+    let nonce = hex::encode(Sha256::digest(ever_one_crypto::random_key()?));
+    let host = format!("app-{nonce:.40}.localhost");
+    let site = LocalSite {
+        app: "app_local".to_owned(),
+        port,
+        lookup,
+    };
+    let running = gateway::start(listener, &host, site).await?;
+    Ok((running, format!("http://{host}:{port}/")))
+}
+
+pub(crate) async fn serve_package(
+    name: String,
+    files: BTreeMap<String, Bytes>,
+    index: bool,
+) -> Result<(Running, String)> {
+    let fixed = Snapshot { name, files, index };
+    start(0, Arc::new(move |path| fixed.lookup(path))).await
+}
+
+async fn run(args: &Dev) -> Result<()> {
+    let root = args.dir.canonicalize().context("open the App directory")?;
+    let initial = load(&root).await?;
+    let name = initial.name.clone();
+    let (writer, reader) = watch::channel(Some(initial));
+    let (running, url) = start(
+        args.port,
+        Arc::new(move |path| reader.borrow().as_ref()?.lookup(path)),
+    )
+    .await?;
+    {
+        let mut out = std::io::stdout().lock();
+        if args.json {
+            writeln!(
+                out,
+                "{}",
+                json!({"status":"serving","url":url,"name":name,"form":"static","gateway":"local"})
+            )?;
+        } else {
+            writeln!(
+                out,
+                "{name}  {url}\nLocal static files through the App gateway. Refresh after saving. Ctrl+C stops the server."
+            )?;
+        }
+        out.flush()?;
+    }
+    let mut paused = false;
+    let stop = tokio::signal::ctrl_c();
+    tokio::pin!(stop);
+    loop {
+        tokio::select! {
+            _ = &mut stop => break,
+            () = tokio::time::sleep(Duration::from_millis(750)) => {
+                let next = load(&root).await.ok().filter(|s| s.name == name);
+                if paused != next.is_none() {
+                    paused = next.is_none();
+                    let notice = if paused {
+                        "Preview paused. Check the original app name, document and public files."
+                    } else { "Preview resumed." };
+                    let _ = writeln!(std::io::stderr(), "{notice}");
+                }
+                writer.send_replace(next);
+            }
+        }
+    }
+    running.drain().await;
+    Ok(())
+}
+
+pub(crate) async fn command(args: Dev) -> i32 {
+    if let Err(error) = run(&args).await {
+        let _ = writeln!(std::io::stderr(), "ever-one dev: {error}");
+        return 2;
+    }
+    0
+}

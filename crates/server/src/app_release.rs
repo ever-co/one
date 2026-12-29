@@ -22,6 +22,10 @@ use github::Source;
 const LIMIT: usize = 96 * 1024 * 1024;
 
 #[derive(Debug, clap::Args)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "independent command line switches"
+)]
 pub(crate) struct Install {
     /// Public GitHub repository, optionally ending in /releases/tag/VERSION.
     repository: String,
@@ -125,8 +129,8 @@ fn remember(dir: &Path, pem: &str) -> Result<()> {
     Ok(())
 }
 
-fn compatible(app: &Verified, remote: bool) -> Result<()> {
-    for (field, value) in app.spec.as_object().context("missing App spec")? {
+pub(crate) fn compatible_spec(spec: &Value, remote: bool) -> Result<()> {
+    for (field, value) in spec.as_object().context("missing App spec")? {
         if matches!(
             field.as_str(),
             "kind"
@@ -146,7 +150,7 @@ fn compatible(app: &Verified, remote: bool) -> Result<()> {
         }
         bail!("this install path cannot satisfy all declared services, settings or policies");
     }
-    let access = &app.spec["access"];
+    let access = &spec["access"];
     ensure!(
         access.is_null()
             || access
@@ -156,10 +160,6 @@ fn compatible(app: &Verified, remote: bool) -> Result<()> {
     );
     if remote {
         ensure!(
-            app.config.form == PackageForm::Container,
-            "this One target path requires a container release"
-        );
-        ensure!(
             access["default"] == "public",
             "private containers require a configured App gateway"
         );
@@ -168,6 +168,18 @@ fn compatible(app: &Verified, remote: bool) -> Result<()> {
             access["default"].is_null() || access["default"] == "public",
             "the declared identity policy needs an App gateway"
         );
+    }
+    Ok(())
+}
+
+fn compatible(app: &Verified, remote: bool) -> Result<()> {
+    compatible_spec(&app.spec, remote)?;
+    if remote {
+        ensure!(
+            app.config.form == PackageForm::Container,
+            "this One target path requires a container release"
+        );
+    } else {
         ensure!(
             app.config.form == PackageForm::Static,
             "choose a compatible --target; local installation serves static releases"
@@ -190,7 +202,7 @@ async fn deploy(args: &Install, target: &str, app: &Verified) -> Result<i32> {
         "expected a One target id"
     );
     let image = app.image.as_deref().context("missing image")?;
-    let mut argv = vec![
+    let mut words = vec![
         "ever-one",
         "deploy",
         image,
@@ -203,13 +215,13 @@ async fn deploy(args: &Install, target: &str, app: &Verified) -> Result<i32> {
         "none",
     ];
     if args.dry_run {
-        argv.push("--plan");
+        words.push("--plan");
     }
     if args.json {
-        argv.push("--json");
+        words.push("--json");
     }
     // Preserve the platform's plan hash, confirmation, approval and readiness handling.
-    let crate::Command::Deploy(deployment) = crate::Cli::try_parse_from(argv)
+    let crate::Command::Deploy(deployment) = crate::Cli::try_parse_from(words)
         .map_err(|_| anyhow::anyhow!("could not prepare the deployment plan"))?
         .command
     else {

@@ -2,6 +2,7 @@
 //! No platform login, repository checkout, build command or install hook is needed.
 
 mod pack;
+pub(crate) use pack::preview;
 mod starter;
 #[cfg(test)]
 mod tests;
@@ -94,7 +95,7 @@ fn run(action: Action) -> anyhow::Result<i32> {
             } else {
                 format!("cd {name} && ")
             };
-            format!("Created {name}. Edit public/index.html.\nNext: {prefix}ever-one app check")
+            format!("Created {name}. Edit public/index.html.\nNext: {prefix}ever-one dev")
         }
         Action::Init { dir, name } => {
             starter::init(&dir, name.as_deref())?;

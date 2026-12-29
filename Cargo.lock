@@ -5438,6 +5438,8 @@ dependencies = [
  "ever-one-adopted",
  "ever-one-analytics-api",
  "ever-one-app-document",
+ "ever-one-app-gateway-core",
+ "ever-one-app-gateway-server",
  "ever-one-audit",
  "ever-one-auth",
  "ever-one-backup-api",

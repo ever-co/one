@@ -1,0 +1,125 @@
+//! Single-process local profile. The production gateway checks the signed policy and every request.
+use std::sync::Arc;
+use std::time::Duration;
+
+use anyhow::{Result, bail};
+use ever_one_app_gateway_core::{
+    Bytes, Decision, Entry, Event, Offer, Part, Pin, Profile, Reach, Settings,
+};
+use ever_one_app_gateway_server::{
+    serve::{Apps, Limits, LocalSite, Running, Serve, system_clock},
+    shell::{Outside, Shell},
+    store::Store,
+    vault::Vault,
+};
+use ever_one_crypto::es256::Es256Signer;
+use serde_json::{Map, json};
+use sha2::{Digest as _, Sha256};
+use time::{OffsetDateTime, format_description::well_known::Rfc3339};
+use tokio::net::TcpListener;
+
+const GATEWAY: &str = "gtw_local";
+const OWNER: &str = "cp_local";
+const WORKSPACE: &str = "wks_local";
+
+struct Document(Part);
+
+impl Outside for Document {
+    fn body(&mut self, _: usize) -> impl Future<Output = Option<Vec<u8>>> + Send {
+        std::future::ready(None)
+    }
+
+    fn parts(&mut self, digests: &[String]) -> impl Future<Output = Vec<Part>> + Send {
+        std::future::ready(if digests == std::slice::from_ref(&self.0.digest) {
+            vec![self.0.clone()]
+        } else {
+            vec![]
+        })
+    }
+}
+
+fn settings(signer: &Es256Signer, port: u16) -> Settings {
+    let jwk = signer.public().jwk("");
+    let mut key = Map::new();
+    for field in ["kty", "crv", "x", "y"] {
+        key.insert(field.to_owned(), jwk[field].clone());
+    }
+    Settings {
+        gateway: GATEWAY.to_owned(),
+        workspace: WORKSPACE.to_owned(),
+        pin: Pin {
+            key,
+            owner: OWNER.to_owned(),
+        },
+        home: "apps.localhost".to_owned(),
+        profile: Profile::Local { port },
+        entry: Entry::default(),
+        reach: Reach::Machine,
+    }
+}
+
+fn offer(signer: &Es256Signer, host: &str, site: &LocalSite) -> Result<(Offer, Document)> {
+    let now = OffsetDateTime::now_utc()
+        .replace_nanosecond(0)?
+        .format(&Rfc3339)?;
+    let policy = serde_json::to_vec(&json!({
+        "protocol": 1, "gateway": GATEWAY, "version": 1, "issuedAt": now,
+        "staleAfter": "P7D", "refuseAfter": "P30D", "workspace": WORKSPACE, "owner": OWNER,
+        "apps": [{
+            "id": site.app, "environment": "development", "host": host,
+            "route": { "port": site.port },
+            "access": { "default": "public", "publicRoutes": [], "roles": ["admin", "user"] },
+            "grants": [],
+        }],
+        "people": [], "groups": [],
+    }))?;
+    let digest = format!("sha256:{}", hex::encode(Sha256::digest(&policy)));
+    let head = serde_json::to_vec(&json!({
+        "gateway": GATEWAY, "kind": "policy", "parts": [digest],
+        "protocol": 1, "size": policy.len(), "version": 1,
+    }))?;
+    let policy_offer = Offer {
+        signature: Bytes(signer.sign(&head)?.to_vec()),
+        head: Bytes(head),
+        next_signature: None,
+    };
+    Ok((
+        policy_offer,
+        Document(Part {
+            digest,
+            bytes: Bytes(policy),
+        }),
+    ))
+}
+
+pub(super) async fn start(listener: TcpListener, host: &str, site: LocalSite) -> Result<Running> {
+    let signer = Es256Signer::generate()?.1;
+    let settings = settings(&signer, listener.local_addr()?.port());
+    let vault = Vault::read(GATEWAY, &Vault::new_line("k1")?)?;
+    let shell = Arc::new(Shell::new(settings, Store::ephemeral().await?, vault));
+    let clock = system_clock();
+    let (policy_offer, mut doc) = offer(&signer, host, &site)?;
+    match shell
+        .event(Event::Policy(policy_offer), clock(), &mut doc)
+        .await?
+    {
+        Decision::PolicyTaken {
+            version: 1,
+            held,
+            waiting: 0,
+            changes_unknown: false,
+        } if held.is_empty() => {}
+        Decision::PolicyRefused { reason, path } => {
+            bail!("local gateway refused its policy ({reason}, {path:?})")
+        }
+        _ => bail!("local gateway could not accept this policy"),
+    }
+    let serve = Serve {
+        shell,
+        clock,
+        limits: Limits::default(),
+        apps: Apps::Host("127.0.0.1".to_owned()),
+        copies: None,
+    };
+    Ok(tokio::time::timeout(Duration::from_secs(10), serve.start_local(listener, site)).await??)
+}

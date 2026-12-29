@@ -61,7 +61,7 @@ pub(super) fn publish(options: &Options) -> anyhow::Result<String> {
     ))
 }
 
-fn checked_document(root: &Path, key: &[u8]) -> anyhow::Result<(Vec<u8>, Value)> {
+fn checked_document(root: &Path, key: Option<&[u8]>) -> anyhow::Result<(Vec<u8>, Value)> {
     ensure!(
         is_directory(&root.join(".works"))?,
         ".works must be a regular directory"
@@ -91,6 +91,29 @@ fn checked_document(root: &Path, key: &[u8]) -> anyhow::Result<(Vec<u8>, Value)>
     Ok((spec, doc))
 }
 
+/// Read the same files and apply the same publication checks without signing or writing anything.
+pub(crate) fn preview(root: &Path) -> anyhow::Result<crate::app_dev::Snapshot> {
+    let (_, doc) = checked_document(root, None)?;
+    let spec = &doc["spec"];
+    ensure!(
+        spec["runtime"]["form"] == "static",
+        "dev requires a static App"
+    );
+    crate::app_release::compatible_spec(spec, false)?;
+    let config = &spec["runtime"]["static"];
+    let mut budget = Budget {
+        remaining: MAX_BYTES,
+        entries: 0,
+        key: None,
+    };
+    let files = budget.folder(root, &config["dir"])?;
+    crate::app_dev::Snapshot::new(
+        doc["name"].as_str().context("missing app name")?.to_owned(),
+        files,
+        config["notFound"] == "index",
+    )
+}
+
 fn assemble(options: &Options, key: &[u8]) -> anyhow::Result<WrittenPackage> {
     ensure!(
         options.commit.len() == 40
@@ -104,13 +127,13 @@ fn assemble(options: &Options, key: &[u8]) -> anyhow::Result<WrittenPackage> {
         .dir
         .canonicalize()
         .context("open project directory")?;
-    let (spec, doc) = checked_document(&root, key)?;
+    let (spec, doc) = checked_document(&root, Some(key))?;
     let name = doc["name"].as_str().context("the app must have a name")?;
     let runtime = &doc["spec"]["runtime"];
     let mut files = Budget {
         remaining: MAX_BYTES,
         entries: 0,
-        key,
+        key: Some(key),
     };
     let mut assets = Vec::new();
     let mut worker = Vec::new();
@@ -212,7 +235,7 @@ fn is_directory(path: &Path) -> anyhow::Result<bool> {
 struct Budget<'a> {
     remaining: u64,
     entries: usize,
-    key: &'a [u8],
+    key: Option<&'a [u8]>,
 }
 
 impl Budget<'_> {
@@ -288,9 +311,9 @@ fn check_name(name: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn check_content(bytes: &[u8], key: &[u8]) -> anyhow::Result<()> {
+fn check_content(bytes: &[u8], key: Option<&[u8]>) -> anyhow::Result<()> {
     ensure!(
-        !key.is_empty() && !bytes.windows(key.len()).any(|part| part == key),
+        key.is_none_or(|key| !key.is_empty() && !bytes.windows(key.len()).any(|part| part == key)),
         "the release includes the signing key"
     );
     let text = String::from_utf8_lossy(bytes);
