@@ -47,6 +47,8 @@ use serde_json::{Value, json};
 
 use crate::compile;
 
+pub mod app_gateway;
+
 /// How long `apply` and `destroy` wait for the node by default.
 pub const WAIT: Duration = Duration::from_secs(30);
 
@@ -1192,6 +1194,29 @@ impl WorkloadTarget for NodeTarget {
         plan: &Plan,
         key: IdempotencyKey,
     ) -> Result<Applied, TargetError> {
+        if plan
+            .desired
+            .routes
+            .iter()
+            .any(|r| r.auth == ever_one_deploy_api::workload::RouteAuth::App)
+        {
+            return Err(TargetError::unsupported(
+                "private apps require a verified gateway plan",
+            ));
+        }
+        if let Some(scopes) = &self.scopes
+            && let Some(sent) = scopes
+                .sent(&target.id, &compile::scope(&plan.subject))
+                .await
+                .map_err(|_| {
+                    TargetError::Transient("cannot verify the workload's existing routes".into())
+                })?
+            && sent.state.http_routes.iter().any(|r| r.auth.is_app())
+        {
+            return Err(TargetError::unsupported(
+                "a private app cannot be replaced by an ordinary workload",
+            ));
+        }
         // A release's secrets are references to it: the node fetches them (spec 025).
         // Decision 6's drivers for what this node holds.
         let holds = compile::NodeVolumes::of(

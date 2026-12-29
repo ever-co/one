@@ -131,6 +131,11 @@ impl InProcessNode {
         futures_lite_block(self.proxy.served())
     }
 
+    #[cfg(test)]
+    pub(crate) fn edge(&self) -> &ever_one_runner_agent::edge::Edge {
+        &self.edge
+    }
+
     /// Asks the node's edge to switch upstreams after readiness changed (the agent's refresh).
     pub async fn refresh_edge(&self) {
         let _ = self.workloads.supervise(0, true).await;

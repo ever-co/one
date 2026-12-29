@@ -1795,7 +1795,7 @@ fn route_options_reach_the_node_route() {
     app.routes[0].auth = ever_one_deploy_api::workload::RouteAuth::App;
     let refused = crate::edge::problems(&app);
     assert!(
-        refused.len() == 1 && refused[0].contains("no app gateway runs on this server"),
+        refused.len() == 1 && refused[0].contains("verified private gateway plan"),
         "{refused:?}"
     );
 
