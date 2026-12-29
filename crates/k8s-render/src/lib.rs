@@ -25,6 +25,7 @@
     )
 )]
 
+pub mod app_gateway;
 pub mod fleet_v1;
 pub mod layout;
 pub mod names;

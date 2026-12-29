@@ -361,6 +361,12 @@ pub const RULES: &[Rule] = &[
         "routes on the Gateway API",
     )),
     optional(workloads(
+        "gateway.networking.k8s.io",
+        &["referencegrants"],
+        &["get", "create"],
+        "the named Service grant for an authenticated app route",
+    )),
+    optional(workloads(
         "cert-manager.io",
         &["certificates", "issuers"],
         ALL,

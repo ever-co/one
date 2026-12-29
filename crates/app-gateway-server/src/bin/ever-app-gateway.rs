@@ -28,6 +28,9 @@ use ever_one_app_gateway_server::vault::Vault;
 use tokio::io::AsyncReadExt as _;
 use tokio_util::sync::CancellationToken;
 
+#[path = "gateway/isolation.rs"]
+mod isolation;
+
 /// The `OpenAPI` file of the gateway's own actions, as it goes into the image.
 const OPENAPI: &str = include_str!("../../openapi.json");
 
@@ -49,6 +52,8 @@ struct Program {
 enum Command {
     /// Serves one gateway.
     Serve(Box<ServeArgs>),
+    /// Verifies an isolated cluster deployment, without a gateway identity, store or keys.
+    CheckIsolation(isolation::Check),
     /// Writes the `OpenAPI` file of the gateway's own actions.
     Openapi,
 }
@@ -134,6 +139,7 @@ enum ReachArg {
 fn main() -> ExitCode {
     let program = Program::parse();
     match program.command {
+        Command::CheckIsolation(check) => check.run(),
         Command::Openapi => {
             let mut out = std::io::stdout().lock();
             if out.write_all(OPENAPI.as_bytes()).is_err() {
@@ -182,6 +188,13 @@ enum Failed {
 }
 
 async fn serve(args: ServeArgs) -> Result<(), Failed> {
+    if matches!(args.reach, ReachArg::Cluster)
+        && !(args.store.starts_with("postgres://") || args.store.starts_with("postgresql://"))
+    {
+        return Err(Failed::Said(
+            "a cluster gateway requires its PostgreSQL store".into(),
+        ));
+    }
     let pin = std::fs::read_to_string(&args.pin)?;
     let pin: Pin =
         serde_json::from_str(&pin).map_err(|error| Failed::Said(format!("the pin: {error}")))?;

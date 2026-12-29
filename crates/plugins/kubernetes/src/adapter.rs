@@ -107,7 +107,7 @@ pub trait Connector: Send + Sync {
 
 /// The adapter.
 pub struct KubernetesTarget {
-    connector: Arc<dyn Connector>,
+    pub(crate) connector: Arc<dyn Connector>,
     /// Where a release's secret values are read just in time (decision 14).
     config: ever_one_secrets_api::config::ConfigResolver,
 }
@@ -1006,7 +1006,7 @@ async fn journals_in(client: &Client, ns: &str) -> Result<Vec<(Subject, Workload
 /// (`spec.replicas`, `spec.template.spec.containers[0].env`); `None` when every field holds. What
 /// the API server adds (defaults, status, bookkeeping) does not count, and neither does an empty
 /// field it does not store; lists must match element by element.
-fn drifted(live: &Value, desired: &Value) -> Option<String> {
+pub(crate) fn drifted(live: &Value, desired: &Value) -> Option<String> {
     fn empty(v: &Value) -> bool {
         match v {
             Value::Null => true,

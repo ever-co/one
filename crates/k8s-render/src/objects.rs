@@ -140,6 +140,7 @@ pub const KINDS: &[KindInfo] = &[
         true,
         Phase::Workloads,
     ),
+    kind("batch/v1", "Job", "jobs", true, Phase::Workloads),
     // Spec 035 / H14 decision 11: a database an operator runs. The `Database` follows the
     // `Cluster` it belongs to.
     kind(
@@ -156,6 +157,13 @@ pub const KINDS: &[KindInfo] = &[
         "databases",
         true,
         Phase::Services,
+    ),
+    kind(
+        "gateway.networking.k8s.io/v1",
+        "ReferenceGrant",
+        "referencegrants",
+        true,
+        Phase::Routes,
     ),
     kind(
         "gateway.networking.k8s.io/v1",
