@@ -2595,9 +2595,15 @@ mod tests {
             post(
                 move |headers: HeaderMap, Json(body): Json<Value>| async move {
                     count.fetch_add(1, Ordering::SeqCst);
-                    assert!(headers[header::AUTHORIZATION] == "Bearer preview-platform-test-key");
+                    assert_eq!(
+                        headers[header::AUTHORIZATION],
+                        "Bearer preview-platform-test-key"
+                    );
                     assert!(!headers.contains_key("idempotency-key"));
-                    assert!(body == json!({"provider":"hetzner","fields":{"token":PREVIEW_TOKEN}}));
+                    assert_eq!(
+                        body,
+                        json!({"provider":"hetzner","fields":{"token":PREVIEW_TOKEN}})
+                    );
                     (
                         StatusCode::from_u16(status).unwrap(),
                         [(header::LOCATION, "/v1/accounts/preview")],
