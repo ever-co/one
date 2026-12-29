@@ -93,7 +93,7 @@ action!(
 action!(
     Start,
     "builds.start",
-    "Build a resource's image from its source: at a commit, or at the newest commit of its bound branch or tag. The build runs on one of the workspace's builders, never on the API servers.",
+    "Build a resource's image from its source: from a validated upload, a commit, or the newest commit of its bound branch or tag. The build runs on one of the workspace's builders, never on the API servers.",
     "builds:create",
     json!({ "type": "object", "properties": {
         "resource": id_prop("A resource id (res_…)."),
@@ -109,7 +109,9 @@ action!(
         StartOrder {
             workspace: cx.workspace,
             resource: required_str(&input, "resource")?.to_owned(),
-            commit: input["commit"].as_str().map(str::to_owned),
+            input: input["commit"]
+                .as_str()
+                .map(|sha| ever_one_deploy_api::pipeline::BuildInput::Commit(sha.to_owned())),
             deployment: None,
             options: crate::run::RunOptions {
                 no_cache: input["no_cache"].as_bool().unwrap_or(false),

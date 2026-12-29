@@ -118,14 +118,16 @@ overlays), [H09](../030-config-secrets/spec.md) (build-phase variables, redactor
 ### 3.4 Inputs
 
 14. **Checkout** comes from H08 (`SourceCheckout`: URL, commit, depth, submodules, LFS, a credential lease ≤ 60 min
-    delivered to the client container's tmpfs); uploads are fetched from storage by a presigned URL valid 15 min;
+    delivered to the client container's tmpfs). An upload uses a scoped read lease valid for 15 minutes. Its
+    normalized SHA-256 defines content identity. The durable run stores metadata only. The executor fetches and
+    verifies the archive over HTTPS or loopback, without redirects. Stack builds still require Git. Git
     overlays apply before the build. For `vcs-git` sources the build first compares the new commit with the last built
     one on a blobless fetch and ends `skipped` when no watched path changed (H08 decision 21).
 15. **Build arguments and secrets** come from H09 (phase `build`/`both`): plain values → `--build-arg`; secrets →
     `--secret id=<NAME>` from tmpfs files, never arguments, environment of the client, or files in the context.
     Reserved names refused as build arguments: `DOCKER_*`, `BUILDKIT_*`, `HTTP_PROXY`-family only when set by the
-    platform. Predefined build values `EVER_ONE_GIT_SHA`, `EVER_ONE_GIT_REF`, `EVER_ONE_BUILD` are always passed
-    (unused arguments do not affect the cache). Before `push`, the builder scans the image config (environment,
+    platform. Pass `EVER_ONE_BUILD` and any applicable `EVER_ONE_GIT_SHA` and `EVER_ONE_GIT_REF`. Uploads
+    have no synthetic Git revision. Unused arguments do not affect the cache. Before `push`, the builder scans the image config (environment,
     labels, history, entrypoint) and every layer's text files under 1 MiB for the build's secret values; a hit fails
     the build with the variable's name (never the value).
 16. **Custom CA bundles** a workspace uploads for its private registries and Git hosts are mounted into buildkitd and

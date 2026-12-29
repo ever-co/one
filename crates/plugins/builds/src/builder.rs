@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use async_trait::async_trait;
 use ever_one_core::{OneError, PendingEvent, Principal, WorkspaceId};
 use ever_one_db::OutboxWriter;
-use ever_one_deploy_api::pipeline::{BuildOrder, BuildState, Builder};
+use ever_one_deploy_api::pipeline::{BuildInput, BuildOrder, BuildState, Builder};
 use ever_one_programs::{CANCEL, ProgramId, StartOptions};
 use ever_one_resources_api::build::BuildSettings;
 use serde_json::{Value, json};
@@ -24,14 +24,87 @@ pub const MAX_OPEN: i64 = 50;
 pub(crate) struct StartOrder {
     pub(crate) workspace: WorkspaceId,
     pub(crate) resource: String,
-    /// The commit (`None`: the source's head now).
-    pub(crate) commit: Option<String>,
+    /// A pinned source, or the resource's current source for a manual build.
+    pub(crate) input: Option<BuildInput>,
     pub(crate) deployment: Option<String>,
     pub(crate) options: RunOptions,
     /// A start with a key seen before answers the same build.
     pub(crate) key: Option<String>,
     pub(crate) trigger: &'static str,
     pub(crate) principal: Option<Principal>,
+}
+
+struct Selected {
+    commit: String,
+    git_ref: Option<String>,
+    upload: Option<crate::run::PinnedUpload>,
+}
+
+impl Selected {
+    fn description(&self) -> Value {
+        if let Some(upload) = &self.upload {
+            json!({"kind":"upload", "upload_id":upload.source.upload_id,
+                   "sha256":upload.source.sha256, "generation":upload.generation})
+        } else {
+            json!({"kind":"git", "commit":self.commit, "ref":self.git_ref})
+        }
+    }
+}
+
+async fn select_source(
+    deps: &Deps,
+    order: &StartOrder,
+    resource: &ever_one_resources_api::slots::ResourceSnapshot,
+) -> Result<Selected, OneError> {
+    let source = &resource.spec["source"];
+    if source["kind"] == "upload" {
+        if let Some(pin) = &order.input {
+            match pin {
+                BuildInput::Upload { id, generation }
+                    if *generation == resource.generation && source["upload_id"] == *id => {}
+                _ => {
+                    return Err(OneError::conflict(
+                        "the selected source does not match the attached upload",
+                    ));
+                }
+            }
+        }
+        let ever_one_vcs_api::BuildSource::Upload(archive) = deps
+            .checkout
+            .build_source(order.workspace, &resource.id, None)
+            .await?
+        else {
+            return Err(OneError::conflict("the upload changed before build"));
+        };
+        if archive.resource_id != resource.id || source["upload_id"] != archive.upload_id {
+            return Err(OneError::conflict(
+                "the upload belongs to a different resource",
+            ));
+        }
+        return Ok(Selected {
+            commit: String::new(),
+            git_ref: None,
+            upload: Some(crate::run::PinnedUpload {
+                generation: resource.generation,
+                source: archive,
+            }),
+        });
+    }
+    let (commit, git_ref) = match &order.input {
+        Some(BuildInput::Commit(sha)) => (sha.clone(), None),
+        Some(BuildInput::Upload { .. }) => {
+            return Err(OneError::conflict("the upload was detached"));
+        }
+        None => {
+            let head = deps.heads.head(order.workspace, &resource.id).await?;
+            (head.commit, Some(head.git_ref))
+        }
+    };
+    Ok(Selected {
+        commit,
+        git_ref,
+        upload: None,
+    })
 }
 
 /// Starts a build (or finds the one its key started): `{id, program, replayed}`.
@@ -60,12 +133,8 @@ pub(crate) async fn start(deps: &Deps, order: StartOrder) -> Result<Value, OneEr
         ..order
     };
     let settings = BuildSettings::of(&resource.spec).map_err(OneError::invalid)?;
-    let (commit, git_ref) = if let Some(c) = &order.commit {
-        (c.clone(), None)
-    } else {
-        let head = deps.heads.head(order.workspace, &resource.id).await?;
-        (head.commit, Some(head.git_ref))
-    };
+    let selected = select_source(deps, &order, &resource).await?;
+    let source = selected.description();
     let mut tx = deps.pool.begin().await.map_err(pg)?;
     if let Some(key) = &order.key
         && let Some(id) = store::by_request_key(&mut tx, &resource.id, key).await?
@@ -94,7 +163,7 @@ pub(crate) async fn start(deps: &Deps, order: StartOrder) -> Result<Value, OneEr
             deployment_id: order.deployment.as_deref(),
             request_key: order.key.as_deref(),
             strategy: &settings.strategy,
-            source: json!({ "kind": "git", "commit": commit, "ref": git_ref }),
+            source: source.clone(),
             platforms: settings.platforms_for(&[]),
             trigger: order.trigger,
             created_by: created_by.clone(),
@@ -121,11 +190,19 @@ pub(crate) async fn start(deps: &Deps, order: StartOrder) -> Result<Value, OneEr
             .ok_or_else(|| OneError::Internal("a build's request key vanished".into()))?;
         return Ok(json!({ "id": id, "replayed": true }));
     }
+    let mut state = RunState::new(
+        &id,
+        order.workspace,
+        &resource.id,
+        &selected.commit,
+        order.options,
+    );
+    state.upload = selected.upload;
     let program = starter
         .start::<Run>(
             &mut tx,
             Some(&resource.id),
-            &RunState::new(&id, order.workspace, &resource.id, &commit, order.options),
+            &state,
             StartOptions {
                 workspace: Some(order.workspace),
                 created_by,
@@ -148,7 +225,9 @@ pub(crate) async fn start(deps: &Deps, order: StartOrder) -> Result<Value, OneEr
     if let Some(principal) = &order.principal {
         let entry = ever_one_audit::Entry::new(principal, "build.start")
             .target(id.clone())
-            .data(json!({ "resource_id": resource.id, "commit": commit }))
+            .data(
+                json!({ "resource_id": resource.id, "commit": source["commit"], "source": source }),
+            )
             .in_workspace(order.workspace);
         ever_one_audit::record(&mut tx, &entry)
             .await
@@ -221,7 +300,7 @@ impl Builder for PipelineBuilder {
             StartOrder {
                 workspace: order.workspace,
                 resource: order.resource,
-                commit: Some(order.commit),
+                input: Some(order.input),
                 deployment: Some(order.deployment),
                 options: RunOptions {
                     no_cache: order.no_cache,

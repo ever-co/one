@@ -16,7 +16,7 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use async_trait::async_trait;
 use ever_one_core::OneError;
-use ever_one_deploy_api::pipeline::{BuildOrder, BuildState, Builder};
+use ever_one_deploy_api::pipeline::{BuildInput, BuildOrder, BuildState, Builder};
 use ever_one_deploy_api::workload::sha256;
 
 /// How many looks a build answers `Running` to before it ends.
@@ -136,7 +136,10 @@ impl Builder for FakeBuilder {
         if build.looks <= BUILD_POLLS {
             return Ok(BuildState::Running);
         }
-        let commit = build.order.commit.clone();
+        let commit = match &build.order.input {
+            BuildInput::Commit(sha) => sha.clone(),
+            BuildInput::Upload { id, generation } => format!("{id}:{generation}"),
+        };
         Ok(if commit.starts_with("skip") {
             BuildState::Skipped
         } else if commit.starts_with("fail") {
@@ -169,7 +172,7 @@ impl Builder for FakeBuilder {
 #[cfg(test)]
 mod tests {
     use ever_one_core::WorkspaceId;
-    use ever_one_deploy_api::pipeline::{BuildOrder, BuildState, Builder};
+    use ever_one_deploy_api::pipeline::{BuildInput, BuildOrder, BuildState, Builder};
 
     use super::{BUILD_POLLS, FakeBuilder, digest_of};
 
@@ -177,7 +180,7 @@ mod tests {
         BuildOrder {
             workspace: WorkspaceId::new(),
             resource: "res_1".into(),
-            commit: commit.into(),
+            input: BuildInput::Commit(commit.into()),
             deployment: "dpl_1".into(),
             force: false,
             no_cache: false,

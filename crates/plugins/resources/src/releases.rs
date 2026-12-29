@@ -938,6 +938,11 @@ impl ReleaseStore for Store {
                 });
             }
         }
+        if r.expected_generation
+            .is_some_and(|generation| generation != resource.generation)
+        {
+            return Err(OneError::conflict("the resource changed during the build"));
+        }
         let id = ids::new_id(ids::RELEASE);
         let (workload, config_hash) = self.compile(&resource, &id, &r).await?;
         self.insert(

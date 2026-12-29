@@ -142,6 +142,8 @@ pub struct NewRelease {
 /// and stores the release with the configuration's hash.
 #[derive(Debug, Clone, Default)]
 pub struct SpecRelease {
+    /// Require this exact spec generation for a source-pinned release.
+    pub expected_generation: Option<i64>,
     /// The resource, by id.
     pub resource_id: String,
     /// Where its content came from (commit, ref and build become predefined values).

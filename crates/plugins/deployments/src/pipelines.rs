@@ -124,6 +124,10 @@ impl PipelinePorts for Platform {
             .0
             .releases
             .create_from_spec(SpecRelease {
+                expected_generation: match &state.source {
+                    DeploySource::Upload { generation, .. } => Some(*generation),
+                    _ => None,
+                },
                 resource_id: state.resource.clone(),
                 source: ReleaseSource {
                     commit,
@@ -1004,7 +1008,43 @@ async fn admitted(deps: &Deps, order: &DeployOrder, resource: &str) -> Result<()
     }
 }
 
-async fn prepare(deps: &Deps, order: &DeployOrder) -> Result<Prepared, OneError> {
+fn pin_upload(
+    source: &mut DeploySource,
+    spec: &serde_json::Value,
+    generation: i64,
+) -> Result<(), OneError> {
+    let current = &spec["source"];
+    let upload = (current["kind"] == "upload")
+        .then(|| current["upload_id"].as_str())
+        .flatten();
+    match (source, upload) {
+        (source @ DeploySource::Head, Some(id)) => {
+            *source = DeploySource::Upload {
+                id: id.to_owned(),
+                generation,
+            };
+        }
+        (
+            DeploySource::Upload {
+                id,
+                generation: expected,
+            },
+            Some(attached),
+        ) if attached == id && generation == *expected && generation > 0 => {}
+        (DeploySource::Upload { .. }, _) => {
+            return Err(OneError::conflict(
+                "the upload or resource generation changed",
+            ));
+        }
+        (DeploySource::Commit { .. }, Some(_)) => {
+            return Err(OneError::invalid("a Git commit cannot select an upload"));
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+async fn prepare(deps: &Deps, order: &mut DeployOrder) -> Result<Prepared, OneError> {
     // Another workspace's resource answers as one that does not exist.
     let resource = deps
         .specs
@@ -1026,6 +1066,7 @@ async fn prepare(deps: &Deps, order: &DeployOrder) -> Result<Prepared, OneError>
             resource.name
         )));
     }
+    pin_upload(&mut order.source, &resource.spec, resource.generation)?;
     admitted(deps, order, &resource.id).await?;
     let policy = DeployPolicy::of(&resource.spec).unwrap_or_default();
     let environment = deps
@@ -1176,7 +1217,7 @@ fn state_of(order: &DeployOrder, resource: &str, id: &str) -> PipelineState {
 /// queue policy ends the older ones that have not reached approval (decision 9).
 pub(crate) async fn start(
     deps: &Deps,
-    order: DeployOrder,
+    mut order: DeployOrder,
     source: &str,
 ) -> Result<Requested, OneError> {
     let Some(programs) = &deps.programs else {
@@ -1184,7 +1225,7 @@ pub(crate) async fn start(
             "this build runs no programs".into(),
         ));
     };
-    let p = prepare(deps, &order).await?;
+    let p = prepare(deps, &mut order).await?;
     let mut tx = deps.pool.begin().await.map_err(pg)?;
     let id = match insert(&mut tx, &p, &order, source).await? {
         Ok(id) => id,
@@ -1219,9 +1260,9 @@ pub(crate) async fn start(
 pub(crate) async fn start_in_step(
     deps: &Deps,
     cx: &mut StepCx<'_>,
-    order: DeployOrder,
+    mut order: DeployOrder,
 ) -> Result<Requested, StepError> {
-    let p = prepare(deps, &order).await.map_err(|e| match e {
+    let p = prepare(deps, &mut order).await.map_err(|e| match e {
         OneError::Conflict(why) => StepError::Permanent(why),
         e => StepError::from(e),
     })?;
@@ -1257,6 +1298,10 @@ pub(crate) async fn start_in_step(
 #[derive(Debug, Default, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct DeployBody {
+    #[serde(default)]
+    upload_id: Option<String>,
+    #[serde(default)]
+    expected_generation: Option<i64>,
     #[serde(default)]
     commit: Option<String>,
     #[serde(default)]
@@ -1299,6 +1344,17 @@ pub(crate) fn order_of(
             ));
         }
     };
+    let source = match (source, body.upload_id, body.expected_generation) {
+        (source, None, None) => source,
+        (DeploySource::Head, Some(id), Some(generation)) if generation > 0 => {
+            DeploySource::Upload { id, generation }
+        }
+        _ => {
+            return Err(OneError::invalid(
+                "supply upload_id and expected_generation together without another source",
+            ));
+        }
+    };
     let trigger = match &source {
         DeploySource::Release { .. } => DeployTrigger::Rollback,
         _ => asked_by(&actor.principal),
@@ -1306,6 +1362,11 @@ pub(crate) fn order_of(
     if body.note.as_ref().is_some_and(|n| n.chars().count() > 500) {
         return Err(OneError::invalid("a note is at most 500 characters"));
     }
+    // Idempotent only for an explicitly reviewed archive. A normal resource deploy can rebuild it.
+    let key = match &source {
+        DeploySource::Upload { id, generation } => Some(format!("upload:{id}:{generation}")),
+        _ => None,
+    };
     Ok(DeployOrder {
         workspace: actor.workspace,
         resource: resource.to_owned(),
@@ -1320,7 +1381,7 @@ pub(crate) fn order_of(
             note: body.note,
             ..ever_one_deploy_api::pipeline::DeployOptions::default()
         },
-        key: None,
+        key,
     })
 }
 
@@ -1330,6 +1391,34 @@ mod tests {
     use ever_one_deploy_api::pipeline::DeployTrigger;
 
     use super::asked_by;
+
+    #[test]
+    fn upload_selection_pins_the_generation_and_never_uses_a_commit() {
+        use ever_one_deploy_api::pipeline::DeploySource;
+        let spec = serde_json::json!({"source":{"kind":"upload","upload_id":"upl_one"}});
+        let mut source = DeploySource::Head;
+        super::pin_upload(&mut source, &spec, 3).unwrap();
+        assert_eq!(
+            source,
+            DeploySource::Upload {
+                id: "upl_one".into(),
+                generation: 3
+            }
+        );
+        super::pin_upload(&mut source, &spec, 3).unwrap();
+        assert!(super::pin_upload(&mut source, &spec, 4).is_err());
+        let other = serde_json::json!({"source":{"kind":"upload","upload_id":"upl_two"}});
+        assert!(super::pin_upload(&mut source, &other, 3).is_err());
+        let git = serde_json::json!({"source":{"kind":"git"}});
+        assert!(super::pin_upload(&mut source, &git, 3).is_err());
+        let mut revision = DeploySource::Commit {
+            sha: "a".repeat(40),
+        };
+        assert!(super::pin_upload(&mut revision, &spec, 3).is_err());
+        let mut head = DeploySource::Head;
+        super::pin_upload(&mut head, &git, 3).unwrap();
+        assert_eq!(head, DeploySource::Head);
+    }
 
     #[test]
     fn a_person_in_a_session_deploys_by_hand_and_the_rest_through_the_api() {

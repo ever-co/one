@@ -86,7 +86,10 @@ without a rebuild, and a history that explains every change.
    `config.drifted` when the resource's policy is `redeploy` or `restart` (H09 decision 23). Each records
    `trigger_detail` (commit, message head ≤ 120 characters, author, ref, or digest).
 6. **Manual and API:** `deployments.deploy { resource, commit? | ref? | image? | upload?, force_rebuild, no_cache,
-   outside_window, note }`; the existing Zero form (`project`, `env`) keeps working unchanged. **Group deploy:**
+   outside_window, note }`. For an upload, supply both `upload_id` and `expected_generation`. They must match
+   the current resource. This pair selects one idempotent pipeline. A resource deploy without a selector pins
+   the current upload automatically if one is attached. H11 checks it before building and the release compiler
+   requires the same generation. The Zero form (`project`, `env`) keeps working unchanged. **Group deploy:**
    `deployments.deploy_environment { environment, resources? }` deploys every resource with a new commit or drift,
    ordered by `depends_on` (a dependent waits until its dependency's pipeline ends `ready`). When no resource of the
    group declares `depends_on`, the order is derived from the `refs` between them: a resource

@@ -271,7 +271,10 @@ impl Plugin for FakeDeployPlugin {
             volumes.register(Arc::new(workload::shared()));
         }
         // The builder (spec 031 / H10 tests): a commit's build answers a digest after two looks.
-        if let Some(builds) = r.get::<ever_one_deploy_api::pipeline::Builds>() {
+        // A loopback integration test can keep the real build controller and fake only its executor.
+        if config.get("fake_builder").and_then(Value::as_bool) != Some(false)
+            && let Some(builds) = r.get::<ever_one_deploy_api::pipeline::Builds>()
+        {
             builds
                 .install(Arc::new(build::shared_builder()))
                 .map_err(|e| PluginError::init(MANIFEST.id, e))?;

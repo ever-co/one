@@ -211,8 +211,12 @@ right pushes, tags, pull requests and image updates, and to hand a builder (H11)
     SHA-256. `p_sources.uploads (id upl_…, workspace_id, resource_id, status receiving|validating|ready|refused|expired,
     size_bytes, sha256, entries, storage_key, refused_reason, created_by, created_at, expires_at)`. Uploads referenced
     by a retained build are kept; others expire after 7 days.
+    For build checkout, issue a 15-minute read for one ready, attached, normalized object. Check workspace, resource,
+    upload, size and digest before issue. Object storage signs a GET. A local store authenticates a sealed grant on
+    `GET /v1/sources/checkout` and rechecks the binding. Carry the grant in a sensitive header. Neither a platform
+    API key nor a persistent download credential belongs in the build. The executor checks the bytes before unpacking.
 27. **`ever-one deploy --dir <path>`** packs the folder with `.gitignore`, `.everignore` and `.dockerignore` rules,
-    always leaves out `.git/`, `.env` and `.env.*` (unless `--include-dotenv`), prints the file count and size, uploads,
+    always leaves out `.git/` and `.ever/`, omits `.env` and `.env.*` unless `--include-dotenv`, prints the file count and size, uploads,
     and asks H10 to deploy. It is the "deploy without a Git host" path for any resource kind with a build.
 28. **Inline sources** keep a Dockerfile (built with an empty context or with `inline.files[]`, each ≤ 64 KiB) or a
     Compose document (imported to a `stack` by H05 decision 17 and re-imported when edited). They are versioned with

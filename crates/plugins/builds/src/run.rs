@@ -130,6 +130,15 @@ pub struct RunOptions {
     pub debug: bool,
 }
 
+/// The checked archive selected at start. Download credentials are never durable state.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PinnedUpload {
+    /// The reviewed generation.
+    pub generation: i64,
+    /// Identity of the normalized, validated object.
+    pub source: ever_one_vcs_api::UploadSource,
+}
+
 /// Where a build stands, between steps.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RunState {
@@ -139,8 +148,11 @@ pub struct RunState {
     pub workspace: WorkspaceId,
     /// The resource.
     pub resource: String,
-    /// The commit built.
+    /// The commit built, empty for an upload.
     pub commit: String,
+    /// A pinned upload for archive builds. Absent for Git builds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub upload: Option<PinnedUpload>,
     /// What the start asked.
     #[serde(default)]
     pub options: RunOptions,
@@ -273,6 +285,7 @@ impl RunState {
             workspace,
             resource: resource.to_owned(),
             commit: commit.to_owned(),
+            upload: None,
             options,
             timeout_secs: 0,
             executor: None,
@@ -570,14 +583,58 @@ fn registry_cas(
         .collect()
 }
 
+enum Input {
+    Git(CheckoutSpec),
+    Upload(ever_one_vcs_api::UploadSource),
+}
+
+impl Input {
+    fn git_ref(&self) -> &str {
+        match self {
+            Self::Git(spec) => &spec.git_ref,
+            Self::Upload(_) => "",
+        }
+    }
+
+    fn root(&self) -> &str {
+        match self {
+            Self::Git(spec) => &spec.root_dir,
+            Self::Upload(_) => "",
+        }
+    }
+
+    async fn checkout(&self, deps: &Deps, workspace: WorkspaceId) -> Result<Checkout, OneError> {
+        Ok(match self {
+            Self::Git(spec) => Checkout::Git {
+                url: spec.credential.url.clone(),
+                commit: spec.commit.clone(),
+                depth: (spec.depth > 0).then_some(spec.depth),
+                submodules: spec.submodules == Submodules::Recursive,
+                lfs: spec.lfs,
+                auth: git_auth(&spec.credential.auth),
+            },
+            Self::Upload(source) => Checkout::Upload {
+                sha256: source.sha256.clone(),
+                url: Sensitive::new(deps.checkout.upload_url(workspace, source).await?),
+            },
+        })
+    }
+}
+
 /// The fingerprint of a build (decision 18), with the build's variables (decision 15).
-fn fingerprint_of(spec: &CheckoutSpec, settings: &BuildSettings, vars: &BuildVariables) -> String {
+fn fingerprint_of(input: &Input, settings: &BuildSettings, vars: &BuildVariables) -> String {
     let strategy = strategy_of(settings);
-    let overlays = if spec.overlays.is_empty() {
-        Vec::new()
-    } else {
-        let text = serde_json::to_string(&spec.overlays).unwrap_or_default();
-        vec![hex(&Sha256::digest(text.as_bytes()))]
+    let (source, overlays) = match input {
+        Input::Git(spec) => {
+            let overlays = if spec.overlays.is_empty() {
+                Vec::new()
+            } else {
+                let text = serde_json::to_string(&spec.overlays).unwrap_or_default();
+                vec![hex(&Sha256::digest(text.as_bytes()))]
+            };
+            (SourceIdentity::Commit(spec.commit.clone()), overlays)
+        }
+        Input::Upload(source) => (SourceIdentity::Upload(source.sha256.clone()), Vec::new()),
     };
     let options = json!({
         "dockerfile_path": settings.dockerfile_path,
@@ -585,10 +642,12 @@ fn fingerprint_of(spec: &CheckoutSpec, settings: &BuildSettings, vars: &BuildVar
         "target": settings.target,
         "secrets_mode": settings.secrets_mode,
         "commands": settings.commands,
+        "output_dir": settings.output_dir,
+        "spa": settings.spa,
     });
     fingerprint(&FingerprintInputs {
-        source: SourceIdentity::Commit(spec.commit.clone()),
-        root_dir: under(&spec.root_dir, ""),
+        source,
+        root_dir: under(input.root(), ""),
         strategy,
         options,
         args: if vars.fingerprint_args.is_empty() {
@@ -824,6 +883,12 @@ fn redactor_within(job: &BuildJob, budget: Budget) -> Redactor {
 /// Every secret value a job holds, each with the name its marker shows.
 fn job_values(job: &BuildJob) -> Vec<(String, SecretValue)> {
     let mut values: Vec<(String, SecretValue)> = Vec::new();
+    if let Checkout::Upload { url, .. } = &job.checkout {
+        values.push(("UPLOAD_URL".into(), SecretValue::new(url.expose())));
+        if let Some((_, grant)) = url.expose().split_once("#one-upload=") {
+            values.push(("UPLOAD_GRANT".into(), SecretValue::new(grant)));
+        }
+    }
     if let Checkout::Git { auth, .. } = &job.checkout {
         match auth {
             GitAuth::Header { value, .. } => {
@@ -1061,7 +1126,7 @@ impl Run {
     async fn variables(
         &self,
         state: &RunState,
-        spec: &CheckoutSpec,
+        spec: &Input,
         settings: &BuildSettings,
         read_secrets: bool,
     ) -> Result<Result<BuildVariables, String>, OneError> {
@@ -1072,7 +1137,7 @@ impl Run {
                 resource: &state.resource,
                 build: &state.build,
                 commit: &state.commit,
-                git_ref: &spec.git_ref,
+                git_ref: spec.git_ref(),
             },
             &settings.build_args,
             read_secrets,
@@ -1084,7 +1149,7 @@ impl Run {
     async fn inputs(
         &self,
         state: &RunState,
-    ) -> Result<Result<(CheckoutSpec, BuildSettings, String), String>, OneError> {
+    ) -> Result<Result<(Input, BuildSettings, String), String>, OneError> {
         let Some(resource) = self.deps.specs.get(&state.resource).await? else {
             return Ok(Err("the resource is gone".into()));
         };
@@ -1101,10 +1166,24 @@ impl Run {
         if let Some(why) = self.untrusted_refused(state, &resource.name).await? {
             return Ok(Err(why));
         }
+        if let Some(upload) = &state.upload {
+            if resource.generation != upload.generation
+                || resource.spec["source"]["kind"] != "upload"
+                || resource.spec["source"]["upload_id"] != upload.source.upload_id
+            {
+                return Ok(Err("the upload or resource changed during the build".into()));
+            }
+        } else if resource.spec["source"]["kind"] == "upload" {
+            return Ok(Err("a Git build cannot switch to an upload".into()));
+        }
         let source = match self
             .deps
             .checkout
-            .build_source(state.workspace, &state.resource, Some(&state.commit))
+            .build_source(
+                state.workspace,
+                &state.resource,
+                state.upload.is_none().then_some(state.commit.as_str()),
+            )
             .await
         {
             Ok(s) => s,
@@ -1113,11 +1192,13 @@ impl Run {
             }
             Err(e) => return Err(e),
         };
-        let BuildSource::Git(spec) = source else {
-            return Ok(Err(
-                "unsupported: uploads and inline sources build with a later release of spec H11"
-                    .into(),
-            ));
+        let spec = match (source, &state.upload) {
+            (BuildSource::Git(spec), None) => Input::Git(spec),
+            (BuildSource::Upload(source), Some(upload)) if source == upload.source => {
+                Input::Upload(source)
+            }
+            (BuildSource::Inline(_), _) => return Ok(Err("inline builds are unsupported".into())),
+            _ => return Ok(Err("the source changed while resolving the build".into())),
         };
         Ok(Ok((spec, settings, resource.name)))
     }
@@ -1238,7 +1319,11 @@ impl Run {
                 args: b.args.clone(),
             };
             // One key per part within the stack: the variables are the same for every part.
-            let key = fingerprint_of(spec, &part.settings(settings), &BuildVariables::default());
+            let key = fingerprint_of(
+                &Input::Git(spec.clone()),
+                &part.settings(settings),
+                &BuildVariables::default(),
+            );
             parts
                 .entry(key)
                 .and_modify(|p| p.processes.push(service.name.clone()))
@@ -1524,7 +1609,10 @@ impl Run {
         state.strategy = Some(settings.strategy.clone());
         state.timeout_secs = settings.timeout_minutes.saturating_mul(60);
         if state.part.is_none() && strategy_of(&settings) == Strategy::Stack {
-            return self.stack(cx, state, &spec, &settings, &fp).await;
+            let Input::Git(git) = &spec else {
+                return fail(state, "stack builds require a Git checkout");
+            };
+            return self.stack(cx, state, git, &settings, &fp).await;
         }
         let reuse = if state.options.force || state.options.no_cache {
             None
@@ -1692,9 +1780,13 @@ impl Run {
             Ok(inputs) => inputs,
             Err(why) => return Ok(Err(why)),
         };
-        let label = ref_label(&spec.git_ref);
+        let label = ref_label(spec.git_ref());
         let part = state.part.as_ref().map(StackPart::first);
-        let short: String = state.commit.chars().take(12).collect();
+        let revision = state
+            .upload
+            .as_ref()
+            .map_or(&state.commit, |u| &u.source.sha256);
+        let short: String = revision.chars().take(12).collect();
         // Local mode (decision 29): no registry, no grant, no cache; the image stays on the server.
         let pushed = if self.deps.local {
             None
@@ -1735,24 +1827,17 @@ impl Run {
                 build_id: state.build.clone(),
                 workspace: state.workspace,
                 strategy: strategy_of(&settings),
-                checkout: Checkout::Git {
-                    url: spec.credential.url.clone(),
-                    commit: spec.commit.clone(),
-                    depth: (spec.depth > 0).then_some(spec.depth),
-                    submodules: spec.submodules == Submodules::Recursive,
-                    lfs: spec.lfs,
-                    auth: git_auth(&spec.credential.auth),
-                },
-                root_dir: under(&spec.root_dir, ""),
+                checkout: spec.checkout(&self.deps, state.workspace).await?,
+                root_dir: under(spec.root(), ""),
                 // A part's paths are the Compose file's, from the repository's root already.
                 context: match &state.part {
                     Some(p) => under("", &p.context),
-                    None => under(&spec.root_dir, &settings.context),
+                    None => under(spec.root(), &settings.context),
                 },
                 dockerfile: match &state.part {
                     Some(p) => Some(under("", &p.dockerfile)),
                     None => (strategy_of(&settings) == Strategy::Dockerfile)
-                        .then(|| under(&spec.root_dir, &settings.dockerfile_path)),
+                        .then(|| under(spec.root(), &settings.dockerfile_path)),
                 },
                 dockerfile_inline: None,
                 detect: detect_for(&settings),
@@ -2214,6 +2299,30 @@ impl Program for Run {
 #[cfg(test)]
 mod tests {
     use ever_one_build_api::{BuildJob, GitAuth, Sensitive};
+
+    #[test]
+    fn uploaded_content_and_static_settings_define_the_cache_key() {
+        let key = |id: &str, digest: &str, spa: bool| {
+            let settings = BuildSettings {
+                strategy: "static".into(),
+                output_dir: Some("public".into()),
+                spa: Some(spa),
+                ..BuildSettings::default()
+            };
+            let input = super::Input::Upload(ever_one_vcs_api::UploadSource {
+                resource_id: "res_test".to_owned(),
+                upload_id: id.to_owned(),
+                sha256: digest.to_owned(),
+                size_bytes: 4096,
+                entries: 4,
+            });
+            super::fingerprint_of(&input, &settings, &super::BuildVariables::default())
+        };
+        let first = key("upl_one", "abc", true);
+        assert_eq!(first, key("upl_two", "abc", true));
+        assert_ne!(first, key("upl_one", "abc", false));
+        assert_ne!(first, key("upl_one", "def", true));
+    }
 
     use ever_one_build_api::Strategy;
     use ever_one_resources_api::build::BuildSettings;

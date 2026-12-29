@@ -150,6 +150,9 @@ pub enum DeploySource {
     Upload {
         /// The upload's id.
         id: String,
+        /// The resource generation holding the reviewed upload. Legacy unpinned requests fail closed.
+        #[serde(default)]
+        generation: i64,
     },
     /// An existing release of the resource (a rollback, a promotion's copy, a restart).
     Release {
@@ -571,15 +574,29 @@ pub fn builds_from_source(spec: &Value) -> bool {
     spec.get("source").is_some_and(|s| !s.is_null()) && !named && !per_process
 }
 
-/// A build to start: one resource at one commit.
+/// The exact source admitted for a pipeline build.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BuildInput {
+    /// An immutable Git revision.
+    Commit(String),
+    /// A normalized upload, pinned to the reviewed resource configuration.
+    Upload {
+        /// Resource-bound upload identifier.
+        id: String,
+        /// Expected generation.
+        generation: i64,
+    },
+}
+
+/// A build to start for one resource.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BuildOrder {
     /// The workspace.
     pub workspace: WorkspaceId,
     /// The resource.
     pub resource: String,
-    /// The commit.
-    pub commit: String,
+    /// The pinned source to build.
+    pub input: BuildInput,
     /// The deployment that asks (the build's logs link back to it).
     pub deployment: String,
     /// Build even when a build of the same inputs exists.

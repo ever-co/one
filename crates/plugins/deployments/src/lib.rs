@@ -1548,6 +1548,8 @@ action!(
     json!({ "type": "object", "properties": {
         "resource": { "type": "string", "description": "A resource's id (res_…)" },
         "commit": { "type": "string", "description": "The commit to build (a resource)" },
+        "upload_id": { "type": "string", "description": "Require this attached upload" },
+        "expected_generation": { "type": "integer", "minimum": 1, "description": "Resource generation for upload_id" },
         "image": { "type": "string", "description": "An image by digest or tag (a resource)" },
         "release": { "type": "string", "description": "An earlier release (rel_…) to deploy back (a resource)" },
         "force_rebuild": { "type": "boolean" },

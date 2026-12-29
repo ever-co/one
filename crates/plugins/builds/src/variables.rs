@@ -65,7 +65,7 @@ pub(crate) async fn resolve(
             process: None,
             principal: None,
             release: ReleaseContext {
-                git_sha: Some(asking.commit.to_owned()),
+                git_sha: (!asking.commit.is_empty()).then(|| asking.commit.to_owned()),
                 git_ref: (!asking.git_ref.is_empty()).then(|| asking.git_ref.to_owned()),
                 build_id: Some(asking.build.to_owned()),
                 ..ReleaseContext::default()

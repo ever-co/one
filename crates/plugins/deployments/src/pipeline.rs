@@ -77,8 +77,8 @@ use std::time::Duration;
 use async_trait::async_trait;
 use ever_one_core::{OneError, WorkspaceId};
 use ever_one_deploy_api::pipeline::{
-    ApprovalRequirement, ArtefactVerdict, BuildOrder, BuildState, Builder, DeployOptions,
-    DeploySource, DeployTrigger, Lifecycle,
+    ApprovalRequirement, ArtefactVerdict, BuildInput, BuildOrder, BuildState, Builder,
+    DeployOptions, DeploySource, DeployTrigger, Lifecycle,
 };
 use ever_one_programs::{
     CANCEL, Child, ChildOptions, Flow, MaintenanceWindow, OnConflict, Program, ProgramId,
@@ -695,10 +695,10 @@ impl Pipeline {
                     None => fail(state, "no-commit: the resource's source has no commit yet"),
                 }
             }
-            DeploySource::Upload { .. } => fail(
-                state,
-                "unsupported: deploying an upload needs the builds of spec H11",
-            ),
+            DeploySource::Upload { generation, .. } if generation > 0 => Ok(Flow::next("build")),
+            DeploySource::Upload { .. } => {
+                fail(state, "the upload needs a pinned resource generation")
+            }
         }
     }
 
@@ -710,13 +710,20 @@ impl Pipeline {
             );
         };
         let Some(build) = state.build.clone() else {
-            let Some(commit) = state.commit.clone() else {
-                return fail(state, "no commit to build");
+            let input = match &state.source {
+                DeploySource::Upload { id, generation } => BuildInput::Upload {
+                    id: id.clone(),
+                    generation: *generation,
+                },
+                _ => match state.commit.clone() {
+                    Some(commit) => BuildInput::Commit(commit),
+                    None => return fail(state, "no commit to build"),
+                },
             };
             let order = BuildOrder {
                 workspace: state.workspace,
                 resource: state.resource.clone(),
-                commit,
+                input,
                 deployment: state.deployment.clone(),
                 force: state.options.force_rebuild,
                 no_cache: state.options.no_cache,
