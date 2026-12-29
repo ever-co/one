@@ -146,7 +146,23 @@ Ana has the sample administrator role. Ben is a user. Visitor is anonymous and i
 
 Signed workers use the same `ever one install URL` and `ever one app run NAME` commands. Verification, listing and saving with `--no-run` work without the runtime. The shared package format requires ASCII JavaScript. Enable ASCII output in your bundler for strings containing non-ASCII characters. Only run code from publishers you trust. A valid signature identifies a publisher. It cannot certify what a program does.
 
-One builds its own runtime configuration. It supplies the modules and a private Unix listener inside an isolated environment, with no inherited application credentials, project directory or external networking. The browser only connects to the loopback gateway. The gateway restricts browser content to the same origin and filters worker response headers. This preview supports up to 256 JavaScript modules totaling 10 MiB. Additional asset bindings, service bindings, custom limits, external calls, redirects, cookies and login flows need a different profile. The local process runs without a cloud account and does not activate a Cloudflare version.
+One builds its own runtime configuration. It supplies the modules and a private Unix listener inside an isolated environment, with no inherited application credentials, project directory or external networking. The browser only connects to the loopback gateway. The gateway restricts browser content to the same origin and filters worker response headers. This preview supports up to 256 JavaScript modules totaling 10 MiB. External service bindings, custom limits, external calls, redirects, cookies and login flows need a different profile. The local process runs without a cloud account and does not activate a Cloudflare version.
+
+### Serve a frontend with a worker
+
+Keep the public files separate from the JavaScript modules. In the worker starter add the following block under `spec.runtime.worker`, alongside `entry`, and put the browser build under `public/`.
+
+```yaml
+assets:
+  dir: public
+  notFound: none
+  runWorkerFirst:
+    - /api/*
+```
+
+With this configuration, a GET or HEAD for a matching file serves that file. A directory path ending in a slash looks for `index.html`. The app worker handles missing files, other methods and every request under `/api/`. The worker itself can call `env.ASSETS.fetch(request)` to read a public file, even on a worker-first route. For a single-page app set `notFound: index`. A value of `404` returns the optional `404.html` with that status. List all paths that must reach app code before either fallback.
+
+This local profile accepts up to 4,096 asset files totaling 10 MiB. Use at most 100 exact paths or trailing `/*` patterns. The dev server reloads files and modules together. An installed release keeps its signed snapshot across restarts.
 
 ## Publish the app
 

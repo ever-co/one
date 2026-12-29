@@ -1,4 +1,5 @@
 //! A validated, prebuilt JS worker behind the same local gateway as installed files.
+mod assets;
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 mod linux;
 
@@ -35,7 +36,12 @@ fn literal(text: &str) -> String {
     result
 }
 
-pub(crate) fn build(name: &str, spec: &Value, modules: &BTreeMap<String, Bytes>) -> Result<Bundle> {
+pub(crate) fn build(
+    name: &str,
+    spec: &Value,
+    modules: &BTreeMap<String, Bytes>,
+    files: &BTreeMap<String, Bytes>,
+) -> Result<Bundle> {
     crate::app_release::compatible_spec(spec, false)?;
     let runtime = &spec["runtime"];
     ensure!(
@@ -48,9 +54,9 @@ pub(crate) fn build(name: &str, spec: &Value, modules: &BTreeMap<String, Bytes>)
             .as_object()
             .is_some_and(|fields| fields.keys().all(|k| matches!(
                 k.as_str(),
-                "entry" | "compatibilityDate" | "nodeCompatibility"
+                "entry" | "compatibilityDate" | "nodeCompatibility" | "assets"
             ))),
-        "local workers support prebuilt modules without assets, custom limits or bindings"
+        "local workers support prebuilt modules without custom limits or external bindings"
     );
     let entry = worker["entry"]
         .as_str()
@@ -94,15 +100,21 @@ pub(crate) fn build(name: &str, spec: &Value, modules: &BTreeMap<String, Bytes>)
     } else {
         "\"nodejs_compat\""
     };
+    let assets::Services { binding, services } = assets::services(worker, date, files)?;
+    let front = if services.is_empty() {
+        "app"
+    } else {
+        "dispatch"
+    };
     let config = format!(
         r#"using Workerd = import "/workerd/workerd.capnp";
 const config :Workerd.Config = (
   services = [
    (name = "app", worker = (modules = [{modules}], compatibilityDate = "{date}",
-      compatibilityFlags = [{flags}], globalOutbound = "internet")),
+      compatibilityFlags = [{flags}], bindings = [{binding}], globalOutbound = "internet")),{services}
    (name = "internet", network = (allow = [], deny = ["0.0.0.0/0","::/0"])),
   ],
-  sockets = [(name = "http", http = (), service = "app")],
+  sockets = [(name = "http", http = (), service = "{front}")],
 );"#
     );
     Ok(Bundle {

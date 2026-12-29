@@ -223,11 +223,7 @@ fn compatible(app: &Verified, remote: bool) -> Result<()> {
             "this One target path requires a container release"
         );
     } else if app.config.form == PackageForm::Worker {
-        ensure!(
-            app.assets.is_empty(),
-            "local workers do not support additional assets"
-        );
-        crate::app_dev::worker::build(&app.config.name, &app.spec, &app.worker)?;
+        crate::app_dev::worker::build(&app.config.name, &app.spec, &app.worker, &app.assets)?;
     } else {
         ensure!(
             app.config.form == PackageForm::Static,

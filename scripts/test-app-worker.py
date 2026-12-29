@@ -180,7 +180,61 @@ export default {
     with serving("app", "run", "clock") as fetch:
         assert fetch("/") == (200, "café".encode())
     assert json.loads(invoke("app", "versions", "clock", "--json"))["versions"][0]["current"]
-    print("Worker starter, reload, pause, recovery, signed test people, isolated HTTP, signature and offline run passed.")
+    # The worker may also serve an independent, prebuilt browser bundle.
+    mixed = "https://github.com/acme/hybrid"
+    invoke("app", "new", "hybrid", "--template", "worker", "--no-git")
+    manifest = home / "hybrid/.works/works.yml"
+    doc = manifest.read_text() + """      assets:
+        dir: public
+        notFound: none
+        runWorkerFirst:
+          - /api/*
+"""
+    manifest.write_text(doc)
+    site = home / "hybrid/public"
+    (site / "api").mkdir(parents=True)
+    (site / "api/item").write_bytes(b"must go to worker")
+    (site / "index.html").write_bytes(b"<h1>hybrid</h1>")
+    (site / "404.html").write_bytes(b"custom missing")
+    (site / "file.bin").write_bytes(bytes(range(256)))
+    (home / "hybrid/dist/index.js").write_text("""
+export default {
+  async fetch(req, env) {
+    if (new URL(req.url).pathname === "/api/file")
+      return env.ASSETS.fetch(new URL("/file.bin", req.url));
+    return new Response("worker");
+  }
+};
+""")
+    invoke("app", "check", str(manifest))
+    with serving("dev", "--dir", "hybrid") as fetch:
+        assert fetch("/") == (200, b"<h1>hybrid</h1>")
+        assert fetch("/file.bin?x=1") == (200, bytes(range(256)))
+        assert fetch("/api/item") == (200, b"worker")
+        assert fetch("/api/file") == (200, bytes(range(256)))
+        assert fetch("/missing") == (200, b"worker")
+        (site / "index.html").write_bytes(b"new")
+        eventually(lambda: fetch("/") == (200, b"new"))
+        manifest.write_text(doc.replace("notFound: none", "notFound: 404"))
+        eventually(lambda: fetch("/missing") == (404, b"custom missing"))
+        manifest.write_text(doc.replace("notFound: none", "notFound: index"))
+        eventually(lambda: fetch("/missing") == (200, b"new"))
+        manifest.write_text(doc.replace("dir: public", "dir: dist"))
+        eventually(lambda: fetch("/")[0] >= 500)
+        manifest.write_text(doc)
+        eventually(lambda: fetch("/missing") == (200, b"worker"))
+    invoke("app", "pack", "--dir", "hybrid", "--repository", mixed, "--tag", "v1.0.0",
+           "--key", "publisher.der", "--commit", "b"*40, "--out", "mixed.json")
+    (site / "index.html").write_bytes(b"later edit")
+    install = ["install", mixed, "--publisher-key", "publisher.pem", "--release-file", "mixed.json"]
+    with serving(*install, "--remember-publisher") as fetch:
+        assert fetch("/") == (200, b"new")
+        assert fetch("/api/item") == (200, b"worker")
+        assert fetch("/api/file") == (200, bytes(range(256)))
+    with serving("app", "run", "hybrid") as fetch:
+        assert fetch("/") == (200, b"new")
+        assert fetch("/api/item") == (200, b"worker")
+    print("Worker starter, reload, signed people, isolation, asset routing, signature and offline run passed.")
 
 
 if __name__ == "__main__":

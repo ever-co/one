@@ -11,6 +11,7 @@ The checks below apply to [this profile](independent-releases.md). A checked tas
 - [x] Start the private gateway and Caddy on private Linux sockets with a pinned executable. Verify the first administrator, a signed probe, anonymous denial and restart.
 - [x] Check a cloud update against HTTP fixtures, PostgreSQL and a simulated private observer. Cover lost replies, wrong version, lease loss and a failed live proof.
 - [x] Switch the local worker among an administrator, a member and a visitor. Verify identity signatures with the gateway key set and ensure cross-origin requests remain anonymous.
+- [x] Check static files beside worker modules, binary data, explicit route precedence, both fallbacks, reload, invalid folders and immutable signed offline restarts.
 - [ ] Add custom test groups, a local switch page and the remaining local service fixtures.
 - [x] Compare framework, start and port with 33 existing build and deploy fixtures. Refuse an ambiguous stack, monorepo or unknown layout. Verify a Zero static output and require explicit acceptance of a private proposal.
 - [ ] Extend the detector to multi-component drafts, build-adapter compatibility, commented provider JSON, managed catalog suggestions and complete target capability comparison.

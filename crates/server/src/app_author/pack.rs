@@ -128,10 +128,17 @@ pub(crate) fn preview_worker(
         .into_iter()
         .map(|(path, data)| (path, axum::body::Bytes::from(data)))
         .collect();
+    let mut assets = std::collections::BTreeMap::new();
+    if let Some(block) = spec["runtime"]["worker"].get("assets") {
+        for (path, data) in budget.folder(root, &block["dir"])? {
+            assets.insert(path, axum::body::Bytes::from(data));
+        }
+    }
     crate::app_dev::worker::build(
         doc["name"].as_str().context("missing app name")?,
         spec,
         &files,
+        &assets,
     )
     .map(Some)
 }
