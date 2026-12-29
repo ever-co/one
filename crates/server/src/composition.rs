@@ -890,6 +890,7 @@ fn provides_the_credential_lender(id: ever_one_plugin_api::PluginId) -> bool {
 const SINGLE_PROVIDERS: &[(&str, &[&str])] = &[
     ("AccountScans", &["accounts"]),
     ("ActionApprovals", &["approvals"]),
+    ("ApprovalRecords", &["approvals"]),
     ("AttachedClusters", &["kubernetes"]),
     // The backups-first gate (spec 036 / H15 decision 22).
     ("BackupProofs", &["backups"]),
@@ -1024,6 +1025,13 @@ fn bind_shared_slots(
             }
         };
     }
+    if let Some(slot) = root.get::<ever_one_approvals_api::ApprovalKinds>() {
+        let kinds: &'static [&'static str] = match plugin {
+            "app-gateway" => &["app.rights"],
+            _ => &[],
+        };
+        own = own.with_same_record(slot.bound(plugin, kinds)?);
+    }
     let model = provides_the_resource_model(id);
     bind!(ResourceSlot, model);
     bind!(Releases, model);
@@ -1068,6 +1076,7 @@ macro_rules! single_provider_slots {
             ever_one_build_api::ImageVerifiers,
             ever_one_build_api::ImageSigners,
             ever_one_deploy_api::approvals::ActionApprovals,
+            ever_one_approvals_api::ApprovalRecords,
             ever_one_deploy_api::DeploymentReports,
             ever_one_deploy_api::Deployers,
             ever_one_deploy_api::DeployGates,

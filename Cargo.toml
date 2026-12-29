@@ -34,6 +34,7 @@ members = [
   "crates/contracts/vcs",           # ever-one-vcs-api      Git hosts: repos/files as the person, watch reads, push events
   "crates/contracts/secrets",       # ever-one-secrets-api where secret values live + backends + resolver slot
   "crates/contracts/dns",           # ever-one-dns-api      read-only DNS lookups for domain verification + resolvers
+  "crates/contracts/approvals",     # ever-one-approvals-api typed requests for a person's decision
   "crates/contracts/deploy",        # ever-one-deploy-api deploy targets, lifecycle reports, runtimes, billing gate
   "crates/contracts/logs",          # ever-one-logs-api     the log entry + the sink slot runtimes write through
   "crates/contracts/metrics",       # ever-one-metrics-api  metrics (spec 037 / H16): the series catalogue, minute batches, queries, the store slot, pushers, conformance
@@ -540,6 +541,7 @@ ever-one-secrets-api = { path = "crates/contracts/secrets" }
 ever-one-dns-api = { path = "crates/contracts/dns" }
 ever-one-edge-api = { path = "crates/contracts/edge" }
 ever-one-app-gateway-api = { path = "crates/contracts/app-gateway" }
+ever-one-approvals-api = { path = "crates/contracts/approvals" }
 ever-one-deploy-api = { path = "crates/contracts/deploy" }
 ever-one-resources-api = { path = "crates/contracts/resources" }
 ever-one-node-proto = { path = "crates/contracts/node-proto" }

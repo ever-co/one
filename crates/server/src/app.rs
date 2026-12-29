@@ -338,6 +338,8 @@ pub(crate) fn shared_slots(staff: &ever_one_staff_api::Staff) -> Resources {
         .with(ever_one_deploy_api::pipeline::DeployRequests::new())
         .with(ever_one_deploy_api::pipeline::DeployApprovals::new())
         .with(ever_one_deploy_api::approvals::ActionApprovals::new())
+        .with(ever_one_approvals_api::ApprovalRecords::default())
+        .with(ever_one_approvals_api::ApprovalKinds::default())
         .with(ever_one_deploy_api::pipeline::Builds::new())
         .with(ever_one_deploy_api::pipeline::Snapshots::new())
         .with(ever_one_deploy_api::pipeline::ArtefactChecks::new())

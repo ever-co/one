@@ -1632,6 +1632,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "ever-one-approvals-api"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "ever-one-core",
+ "hex",
+ "serde",
+ "serde_json",
+ "sha2",
+ "sqlx",
+]
+
+[[package]]
 name = "ever-one-audit"
 version = "0.1.0"
 dependencies = [
@@ -2641,6 +2654,7 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "axum",
+ "ever-one-approvals-api",
  "ever-one-audit",
  "ever-one-core",
  "ever-one-db",
@@ -5549,6 +5563,7 @@ dependencies = [
  "ever-one-app-gateway-core",
  "ever-one-app-gateway-server",
  "ever-one-app-release",
+ "ever-one-approvals-api",
  "ever-one-audit",
  "ever-one-auth",
  "ever-one-backup-api",

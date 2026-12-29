@@ -20,6 +20,7 @@ ever-one-db = { workspace = true }
 ever-one-tenancy = { workspace = true }
 ever-one-audit = { workspace = true }
 ever-one-deploy-api = { workspace = true }
+ever-one-approvals-api = { workspace = true }
 ever-one-resources-api = { workspace = true }
 ever-one-programs = { workspace = true }
 async-trait = { workspace = true }

@@ -46,7 +46,7 @@ pub const EVENT_FIELDS: &[&str] = &[
     "required",
 ];
 
-fn pg(e: sqlx::Error) -> OneError {
+pub(super) fn pg(e: sqlx::Error) -> OneError {
     OneError::from(ever_one_db::DbError::sql(e))
 }
 
@@ -159,7 +159,7 @@ pub async fn get(
     lock: bool,
 ) -> Result<Option<Request>, OneError> {
     let sql = format!(
-        "SELECT {COLUMNS} FROM p_approvals.requests WHERE workspace_id = $1 AND id = $2{}",
+        "SELECT {COLUMNS} FROM p_approvals.requests WHERE workspace_id = $1 AND kind = 'environment.action' AND id = $2{}",
         if lock { " FOR UPDATE" } else { "" }
     );
     let row = sqlx::query(sqlx::AssertSqlSafe(sql))
@@ -209,7 +209,7 @@ pub async fn list(
 ) -> Result<Vec<Request>, OneError> {
     let sql = format!(
         "SELECT {COLUMNS} FROM p_approvals.requests
-          WHERE workspace_id = $1 AND ($2::text IS NULL OR state = $2)
+          WHERE workspace_id = $1 AND kind = 'environment.action' AND ($2::text IS NULL OR state = $2)
           ORDER BY created_at DESC LIMIT $3"
     );
     let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
@@ -231,7 +231,7 @@ async fn open(
 ) -> Result<Option<Request>, OneError> {
     let sql = format!(
         "SELECT {COLUMNS} FROM p_approvals.requests
-          WHERE workspace_id = $1 AND subject = $2 AND action = $3
+          WHERE workspace_id = $1 AND kind = 'environment.action' AND subject = $2 AND action = $3
             AND state IN ('pending', 'approved')
           FOR UPDATE"
     );
@@ -779,9 +779,9 @@ pub async fn sweep(
     let mut tx = pool.begin().await.map_err(pg)?;
     let sql = format!(
         "SELECT {COLUMNS} FROM p_approvals.requests
-          WHERE (state IN ('pending', 'approved') AND expires_at <= now())
+          WHERE kind = 'environment.action' AND ((state IN ('pending', 'approved') AND expires_at <= now())
              OR (state = 'approved' AND ready_at <= now() AND signalled_at IS NULL
-                 AND program_id IS NOT NULL)
+                 AND program_id IS NOT NULL))
           ORDER BY expires_at LIMIT 500 FOR UPDATE SKIP LOCKED"
     );
     let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
