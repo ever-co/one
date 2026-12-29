@@ -4,6 +4,7 @@ use super::{
 };
 use serde_json::{Value, json};
 
+mod funding;
 mod queue;
 
 const NOW: i64 = 1_800_000_000_000_000;

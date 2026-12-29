@@ -12,6 +12,7 @@ use super::Op;
 
 #[cfg(test)]
 mod delivery;
+pub(super) mod funding;
 pub(super) mod queue;
 use queue::Placement;
 
@@ -235,6 +236,9 @@ impl Quote {
 struct Lease {
     id: String,
     generation: String,
+    // Historical intervals stay in the same budget without inventing a SQL hold.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    quote_id: Option<String>,
     quote: Quote,
     start: i64,
     stop: Option<i64>,
@@ -932,6 +936,7 @@ impl Simulation {
         let lease = Lease {
             id,
             generation: new_id("op"),
+            quote_id: Some(qid.to_owned()),
             quote: q.clone(),
             start: now,
             stop: None,

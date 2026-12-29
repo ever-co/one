@@ -53,6 +53,41 @@ async fn get(client: &mut Client, path: &str) -> Value {
     body
 }
 
+/// Check the independently computed database amount against a public reading.
+/// A pending placement has no runtime. An open hold includes accrued time.
+async fn assert_reservation(app: &App, workspace: &str, q: &Value, lease: &Value, phase: &str) {
+    let rows: Vec<Value> = sqlx::query_scalar(
+        "SELECT to_jsonb(r) FROM p_compute.rental_reservations r
+         WHERE workspace_id=$1 AND (operation_id=$2 OR quote_id=$3)",
+    )
+    .bind(workspace)
+    .bind(lease["operationId"].as_str().unwrap())
+    .bind(q["quoteId"].as_str().unwrap())
+    .fetch_all(app.inspect())
+    .await
+    .unwrap();
+    assert_eq!(rows.len(), 1);
+    let row = &rows[0];
+    assert_eq!(row["operation_id"], lease["operationId"]);
+    assert_eq!(row["resource_id"], lease["id"]);
+    assert_eq!(row["quote_id"], q["quoteId"]);
+    assert_eq!(row["rate_version"], q["rateVersion"]);
+    assert_eq!(row["duration_seconds"], lease["seconds"]);
+    assert_eq!(row["phase"], phase);
+    let maximum = q["totalNanoUsd"].as_str().unwrap().parse::<u64>().unwrap();
+    let amount = |field: &str| lease[field].as_str().unwrap().parse::<u64>().unwrap();
+    let committed = amount("heldNanoUsd") + amount("accruedNanoUsd");
+    assert_eq!(row["maximum_nano_usd"], maximum);
+    assert_eq!(row["committed_nano_usd"], committed);
+    assert_eq!(maximum - committed, amount("releasedNanoUsd"));
+    if matches!(phase, "delivered" | "reserved") {
+        assert!(row["billed_seconds"].is_null());
+    } else {
+        assert_eq!(row["billed_seconds"], lease["billedSeconds"]);
+        assert_eq!(amount("heldNanoUsd"), 0);
+    }
+}
+
 async fn post(client: &mut Client, path: &str, input: Value, expected: StatusCode) -> Value {
     let (status, body) = client.call(Method::POST, path, Some(input)).await;
     assert_eq!(status, expected, "POST {path} {body}");
@@ -676,6 +711,7 @@ async fn deadline_worker_replays_without_double_reporting_or_extending_usage() {
     let before = get(&mut owner, USAGE).await;
     assert_eq!(before["accruedNanoUsd"], "3000");
     assert_eq!(before["heldNanoUsd"], "0");
+    assert_reservation(&app, &workspace, &q, &before["items"][0], "delivered").await;
     let before_events: Vec<String> = sqlx::query_scalar(
         "SELECT event_type FROM one_outbox WHERE topic=$1 AND data->>'operationId'=$2",
     )
@@ -692,6 +728,7 @@ async fn deadline_worker_replays_without_double_reporting_or_extending_usage() {
     let after = get(&mut owner, USAGE).await;
     assert_eq!(after["items"], before["items"]);
     assert_eq!(after["periods"], before["periods"]);
+    assert_reservation(&app, &workspace, &q, &after["items"][0], "settled").await;
 
     let events: Vec<(String, Value)> = sqlx::query_as(
         "SELECT event_type,data FROM one_outbox
@@ -831,6 +868,8 @@ async fn concurrent_commit_replays_across_clients_and_stays_inside_the_team() {
     assert_eq!(running["id"], id);
     assert_ne!(running["operationId"], created["operationId"]);
     assert_eq!(running["state"], "ready");
+    assert_reservation(&app, &workspace, &q, &ended, "settled").await;
+    assert_reservation(&app, &workspace, &restarted, &running, "delivered").await;
     assert_eq!(
         post(&mut owner, &format!("{path}/start"), accept, StatusCode::OK).await,
         running
@@ -899,7 +938,7 @@ async fn concurrent_commit_replays_across_clients_and_stays_inside_the_team() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn simultaneous_reservations_cannot_exceed_simulated_credit() {
     let Some(app) = simulator().await else { return };
-    let (mut owner, _, _) = team_owner(&app, "rental-cap").await;
+    let (mut owner, workspace, _) = team_owner(&app, "rental-cap").await;
     let mut intent = vm(2_678_400);
     intent["size"] = json!("c32");
     let first = post(&mut owner, QUOTE, intent.clone(), StatusCode::OK).await;
@@ -924,7 +963,21 @@ async fn simultaneous_reservations_cannot_exceed_simulated_credit() {
         1
     );
     let id = accepted["id"].as_str().unwrap();
-    post(
+    let (won, lost) = if sa == StatusCode::OK {
+        (&first, &second)
+    } else {
+        (&second, &first)
+    };
+    assert_reservation(&app, &workspace, won, &accepted, "delivered").await;
+    let count: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM p_compute.rental_reservations WHERE workspace_id=$1",
+    )
+    .bind(&workspace)
+    .fetch_one(app.inspect())
+    .await
+    .unwrap();
+    assert_eq!(count, 1);
+    let stopped = post(
         &mut owner,
         &format!("{VMS}/{id}/stop"),
         json!({"requestKey":"free-hold"}),
@@ -933,6 +986,8 @@ async fn simultaneous_reservations_cannot_exceed_simulated_credit() {
     .await;
     let next = post(&mut owner, VMS, retry, StatusCode::OK).await;
     assert_ne!(next["id"], id);
+    assert_reservation(&app, &workspace, won, &stopped, "settled").await;
+    assert_reservation(&app, &workspace, lost, &next, "delivered").await;
 }
 
 /// Exercise path-bound requests and the equivalent quote-only action inputs.
@@ -940,7 +995,7 @@ async fn simultaneous_reservations_cannot_exceed_simulated_credit() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn restore_and_runner_actions_agree_with_the_console_routes() {
     let Some(app) = simulator().await else { return };
-    let (mut owner, _, _) = team_owner(&app, "rental-copy").await;
+    let (mut owner, workspace, _) = team_owner(&app, "rental-copy").await;
     let quote = post(&mut owner, QUOTE, vm(600), StatusCode::OK).await;
     let guest = post(
         &mut owner,
@@ -961,6 +1016,7 @@ async fn restore_and_runner_actions_agree_with_the_console_routes() {
     .await;
     assert_eq!(snapshot["gib"], 32);
     assert_eq!(snapshot["state"], "ready");
+    assert_reservation(&app, &workspace, &quote, &snapshot, "delivered").await;
     let source = snapshot["id"].as_str().unwrap();
     let restore = json!({"kind":"vm","size":"c4","operation":"restore","sourceId":source,
                          "region":"test-1","seconds":600});
@@ -969,6 +1025,7 @@ async fn restore_and_runner_actions_agree_with_the_console_routes() {
     let path = format!("/v1/compute/snapshots/{source}/restore");
     let restored = post(&mut owner, &path, order.clone(), StatusCode::OK).await;
     assert_ne!(restored["id"], guest["id"]);
+    assert_reservation(&app, &workspace, &quote, &restored, "delivered").await;
     assert_eq!(restored["sourceId"], source);
     let replay = tool(&mut owner, 2, "compute__snapshots__restore", order.clone()).await;
     assert_eq!(replay, restored);
@@ -1013,6 +1070,7 @@ async fn restore_and_runner_actions_agree_with_the_console_routes() {
     )
     .await;
     assert_eq!(replay, cancelled);
+    assert_reservation(&app, &workspace, &quote, &cancelled, "settled").await;
     let jobs = get(&mut owner, "/v1/compute/runners").await;
     assert_eq!(jobs["items"], json!([cancelled]));
     let usage = post(
@@ -1074,6 +1132,7 @@ impl<'a> Delivery<'a> {
             assert!(lease.get(key).is_none(), "{key}");
         }
         assert_eq!(lease["heldNanoUsd"], quote["totalNanoUsd"]);
+        assert_reservation(app, workspace, quote, lease, "reserved").await;
         assert_eq!(lease["releasedNanoUsd"], "0");
         assert_eq!(lease["accruedNanoUsd"], "0");
         assert_eq!(lease["billedSeconds"], 0);
@@ -1171,6 +1230,7 @@ impl<'a> Delivery<'a> {
         assert_eq!(row["accruedNanoUsd"], "0");
         assert_eq!(row["heldNanoUsd"], "0");
         assert_eq!(row["releasedNanoUsd"], quote["totalNanoUsd"]);
+        assert_reservation(self.app, self.workspace, quote, row, state).await;
         self.assert_unplaced().await;
     }
 }
@@ -1216,6 +1276,7 @@ async fn queued_delivery_replays_one_assignment_and_meters_from_the_receipt() {
     let started =
         time::OffsetDateTime::from_unix_timestamp_nanos(i128::from(receipts[0].1) * 1000).unwrap();
     assert!(started >= before && started > instant(&queued["queuedAt"]));
+    assert_reservation(&app, &workspace, &quote, &queued, "reserved").await;
     assert!(order.events().await.is_empty());
     assert!(order.jobs(FINISH).await.is_empty());
     assert_eq!(order.jobs(CONFIRM).await.len(), 1);
@@ -1234,6 +1295,7 @@ async fn queued_delivery_replays_one_assignment_and_meters_from_the_receipt() {
         assert_eq!(delivered[key], queued[key]);
     }
     assert_eq!(instant(&delivered["startedAt"]), started);
+    assert_reservation(&app, &workspace, &quote, &delivered, "delivered").await;
     let deadline = started + time::Duration::seconds(600);
     assert_eq!(instant(&delivered["deadline"]), deadline);
     assert_eq!(order.jobs(FINISH).await, [deadline]);
@@ -1268,7 +1330,57 @@ async fn queued_delivery_replays_one_assignment_and_meters_from_the_receipt() {
     assert_eq!(snapshot["state"], "ready");
     assert_eq!(snapshot["gib"], 32);
     assert_eq!(snapshot["releasedNanoUsd"], "134400");
+    assert_reservation(&app, &workspace, &quote, &snapshot, "delivered").await;
     assert_usage(&get(&mut owner, USAGE).await, 2);
+}
+
+/// An equal-dollar disagreement cannot be detected from the team sum. Refuse
+/// admission and placement without consuming a second quote or starting time.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn reservation_disagreement_blocks_new_orders_and_dispatch() {
+    let Some(app) = queued_simulator().await else {
+        return;
+    };
+    let (mut owner, workspace, _) = team_owner(&app, "queued-disagreement").await;
+    let q = post(&mut owner, QUOTE, vm(600), StatusCode::OK).await;
+    let input = confirm(&q, "hold-existing");
+    let queued = post(&mut owner, VMS, input.clone(), StatusCode::OK).await;
+    let order = Delivery::queued(&app, &workspace, &q, &queued).await;
+    let second = post(&mut owner, QUOTE, vm(600), StatusCode::OK).await;
+    // Only the fresh synthetic team's reservation is changed.
+    let result = sqlx::query(
+        "UPDATE p_compute.rental_reservations SET rate_version='fixture-drift'
+         WHERE workspace_id=$1 AND operation_id=$2",
+    )
+    .bind(&workspace)
+    .bind(order.operation)
+    .execute(app.inspect())
+    .await
+    .unwrap();
+    assert_eq!(result.rows_affected(), 1);
+    post(
+        &mut owner,
+        VMS,
+        confirm(&second, "hold-next"),
+        StatusCode::INTERNAL_SERVER_ERROR,
+    )
+    .await;
+    let status_path = format!("{VMS}/quotes/{}", second["quoteId"].as_str().unwrap());
+    assert_eq!(get(&mut owner, &status_path).await, second);
+    assert_eq!(post(&mut owner, VMS, input, StatusCode::OK).await, queued);
+    let handler = app.jobs.handler(PLACE).unwrap();
+    assert!(matches!(
+        handler.run(order.payload()).await,
+        ever_one_plugin_api::JobOutcome::Park(_)
+    ));
+    order.assert_unplaced().await;
+    assert_usage(&get(&mut owner, USAGE).await, 1);
+    let counts: (i64,i64,i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM p_compute.rental_reservations WHERE workspace_id=$1),
+                (SELECT count(*) FROM one_job WHERE kind=$2 AND payload->>'workspace'=$1),
+                (SELECT count(*) FROM one_audit WHERE action='compute.rental_simulated' AND workspace_id=$1)",
+    ).bind(&workspace).bind(PLACE).fetch_one(app.inspect()).await.unwrap();
+    assert_eq!(counts, (1, 2, 1));
 }
 
 /// Both cancellation entry points must fence a delayed assignment. Retry the
@@ -1365,6 +1477,7 @@ async fn stop_racing_assignment_settles_only_a_recorded_delivery() {
             }
             tokio::join!(order.run(CONFIRM), order.run(CONFIRM));
             assert_eq!(order.events().await, events);
+            assert_reservation(&app, &workspace, &q, &ended, "settled").await;
         }
         assert_eq!(post(&mut owner, &stop, input, StatusCode::OK).await, ended);
         let report = get(&mut owner, USAGE).await;

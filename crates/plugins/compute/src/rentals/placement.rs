@@ -12,7 +12,7 @@ use time::OffsetDateTime;
 use super::{
     AgentLimits, Simulation,
     events::{self, Due},
-    pg,
+    funds, pg,
 };
 
 const PLACE: &str = "compute.place_simulation";
@@ -228,6 +228,9 @@ impl Place {
                     .await,
             )?;
         }
+        if allowed {
+            funds::check(&mut tx, &workspace, &state, None).await?;
+        }
         let now = events::clock(&mut tx).await?;
         if allowed && state.delivery_allowed(operation, now) {
             sqlx::query(
@@ -240,6 +243,7 @@ impl Place {
                 .await
                 .map_err(OneError::from)?;
         } else if state.fail_placement(operation, now) {
+            funds::advance(&mut tx, &workspace, &state, operation).await?;
             events::save(&mut tx, &workspace, &state).await?;
         }
         tx.commit().await.map_err(pg)

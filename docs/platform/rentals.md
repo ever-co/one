@@ -186,7 +186,17 @@ which cannot exceed 100,000,000,000 nano-USD. Choose 1–256 simultaneous interv
 
 ## Limits and usage
 
-Open **Usage** or run `ever-one rentals usage` to see the simulated team balance at a single point in time. Accrued usage plus the remaining holds plus available credit equals the test budget. Each restart adds another interval with the same VM ID and a new operation ID.
+Open **Usage** or run `ever-one rentals usage --json` to check the team balance.
+Accrued usage plus the remaining holds plus available credit equals the test
+budget. To check a single reservation, find its `operationId` in the JSON
+response. Each restart has its own operation even when the VM ID stays the same.
+Add `accruedNanoUsd`, `heldNanoUsd` and `releasedNanoUsd` for that operation
+to recover the original quote total.
+
+After a timeout, retry with the **same request key and the same inputs**. A retry
+returns the original response, which may still say `queued`. Check usage for
+the current state. If the order still fails, give the operator the operation
+ID or the quote ID. Keep API keys private.
 
 The JSON response splits total accrued usage into whole cents and a remainder in nano-USD. For example, 3,334 seconds across two c4 intervals at 3,000 nano-USD per second totals 10,002,000 nano-USD. That is one cent plus 2,000 nano-USD. The simulator preserves that remainder across intervals and never rounds a job up to a cent.
 

@@ -2,6 +2,7 @@
 //! The store below is deliberately separate from real inventory and billing.
 
 pub(crate) mod events;
+mod funds;
 mod model;
 pub(crate) mod placement;
 #[cfg(test)]

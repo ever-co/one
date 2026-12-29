@@ -20,6 +20,21 @@ The database serializes changes on a bounded workspace journal. Read and quote r
 
 VM and runner time rounds a final fractional second up once per interval. Stop and cancellation release unused exposure. Completed usage stays in the simulation's cumulative budget. A snapshot quotes an upper size and settles against logical disk size. Bound stored history and key length. Do not copy simulator records into real orders or financial statements.
 
+### Test credit
+
+The simulation journal serializes writers in each workspace. The same transaction holds the full quote in `p_compute.rental_reservations`, consumes the quote and writes the receipt, jobs, events and audit. One operation and one quote can each identify only one reservation in a workspace. A retry returns the saved receipt. A restart needs a new quote and operation.
+
+| Phase | Committed test credit | Next phase |
+| --- | --- | --- |
+| `reserved` | Full ceiling, including any storage allowance | Delivered, cancelled or failed |
+| `delivered` | Requested seconds times the confirmed per-second rate | Settled |
+| `settled` | Final billed seconds times that same rate | Terminal |
+| `cancelled`, `failed` | Zero, no delivery | Terminal |
+
+Once delivered, a runner cancellation settles the elapsed interval. Only cancellation before delivery releases the full amount without a meter. Committed credit includes accrued usage. Never add accrued usage to that amount again. The database derives the amount from the phase, duration and immutable rate. The journal supplies elapsed time, including the final partial second. Expiry is visible before a deadline job posts settlement.
+
+Before each new admission or assignment, compare every stored reservation with its journal generation under the workspace lock. A disagreement blocks new work even if totals still match. Only a matching transition can update a row. Older intervals without quote IDs keep their original journal accounting and still consume credit. No copied payment records or synthetic invoice lines. Upgrade API and worker processes together before enabling simulation. Older workers cannot advance these reservations.
+
 ### Queued placement
 
 `compute.rental_queued_delivery` defaults to false. With simulation enabled, the catalog and new quotes advertise the optional 120-second window. Bind the mode to the quote, including approvals. Keep the original receipt on retry. Older journals imply immediate delivery. Use the same configuration for API and workers.

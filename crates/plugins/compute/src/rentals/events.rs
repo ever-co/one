@@ -9,7 +9,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::PgConnection;
 
-use super::{Op, Simulation, pg};
+use super::{Op, Simulation, funds, pg};
 
 pub(crate) const OPENED: &str = "compute.simulation_opened";
 pub(crate) const CLOSED: &str = "compute.simulation_closed";
@@ -85,13 +85,19 @@ pub(super) async fn record(
     let operation = response["operationId"]
         .as_str()
         .ok_or_else(|| OneError::internal("missing simulation operation"))?;
-    if matches!(op, Op::Commit(_)) && state.reservation(operation).is_some() {
-        let cutoff = state.bind_dispatch(operation, actor)?;
-        super::placement::enqueue(tx, workspace, operation, cutoff).await?;
-    } else if matches!(op, Op::Commit(_)) {
-        open(tx, workspace, state, operation).await?;
-    } else if let Some(data) = state.closed(operation, now)? {
-        publish(tx, workspace, CLOSED, data).await?;
+    if matches!(op, Op::Commit(_)) {
+        funds::reserve(tx, workspace, state, operation).await?;
+        if state.reservation(operation).is_some() {
+            let cutoff = state.bind_dispatch(operation, actor)?;
+            super::placement::enqueue(tx, workspace, operation, cutoff).await?;
+        } else {
+            open(tx, workspace, state, operation).await?;
+        }
+    } else {
+        if let Some(data) = state.closed(operation, now)? {
+            publish(tx, workspace, CLOSED, data).await?;
+        }
+        funds::advance(tx, workspace, state, operation).await?;
     }
     Ok(())
 }
@@ -103,6 +109,7 @@ pub(super) async fn open(
     operation: &str,
 ) -> Result<(), OneError> {
     let (deadline, data) = state.opened(operation)?;
+    funds::advance(tx, workspace, state, operation).await?;
     let payload = json!({"workspace":workspace,"operation":operation});
     enqueue_job(tx, &JobSpec::at(JOB, payload, deadline))
         .await
@@ -137,6 +144,7 @@ impl Finish {
             // Worker completion is a separate transaction. The journal and event
             // commit together, so a crash before acknowledging the job is harmless.
             if let Some(data) = state.closed(&due.operation, now)? {
+                funds::advance(&mut tx, &workspace, &state, &due.operation).await?;
                 publish(&mut tx, &workspace, CLOSED, data).await?;
                 save(&mut tx, &workspace, &state).await?;
             }

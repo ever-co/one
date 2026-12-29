@@ -237,6 +237,11 @@ const MIGRATIONS: &[Migration] = &[
         name: "rental_placements",
         sql: include_str!("../migrations/20261229050000_rental_placements.sql"),
     },
+    Migration {
+        version: 20_261_229_073_000,
+        name: "rental_reservations",
+        sql: include_str!("../migrations/20261229073000_rental_reservations.sql"),
+    },
 ];
 
 const TEAM: &str = "_team";

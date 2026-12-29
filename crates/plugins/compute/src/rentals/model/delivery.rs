@@ -98,6 +98,7 @@ impl Host {
             let delivered = Lease {
                 id: order.id.clone(),
                 generation: generation.clone(),
+                quote_id: order.quote_id.clone(),
                 quote: order.quote.clone(),
                 start: self.now,
                 stop: None,
