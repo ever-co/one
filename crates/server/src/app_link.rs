@@ -1,5 +1,6 @@
 //! Folder commands for existing, explicitly placed static resources.
 //! Only the selected public files and App document ever enter this upload.
+mod rollout;
 mod upload;
 
 use std::io::{IsTerminal as _, Read as _, Write as _};
@@ -77,7 +78,10 @@ fn output(json: bool, value: &Value) -> Result<()> {
             "project",
             "environment",
             "target",
+            "deployment",
+            "build",
             "release",
+            "reason",
             "content",
             "planHash",
             "files",
@@ -218,8 +222,13 @@ fn field(value: &Value) -> Result<String> {
 }
 
 fn bind(app: &Snapshot, resource: &Value, platform: String) -> Result<Binding> {
+    ensure!(app.standard_output, "the App needs prebuilt public/ files");
+    bind_from_name(&app.name, resource, platform)
+}
+
+fn bind_from_name(name: &str, resource: &Value, platform: String) -> Result<Binding> {
     ensure!(
-        resource["name"] == app.name && resource["kind"] == "app",
+        resource["name"] == name && resource["kind"] == "app",
         "link the matching App resource"
     );
     let mut spec = resource["spec"].clone();
@@ -235,15 +244,14 @@ fn bind(app: &Snapshot, resource: &Value, platform: String) -> Result<Binding> {
     ensure!(
         spec["build"]["strategy"] == "static"
             && spec["build"]["output_dir"] == "public"
-            && spec["build"]["commands"].is_null()
-            && app.standard_output,
+            && spec["build"]["commands"].is_null(),
         "both app and resource must serve prebuilt public/ files"
     );
     let placement = &resource["placement"];
     let settings = json!([spec, placement, resource["environment_id"]]);
     Ok(Binding {
         schema: 1,
-        app: app.name.clone(),
+        app: name.to_owned(),
         platform,
         resource: field(&resource["id"])?,
         project: field(&resource["project_id"])?,
@@ -362,15 +370,6 @@ async fn inspect(json: bool) -> Result<i32> {
 
 pub(crate) async fn status(args: Status) -> i32 {
     finish(inspect(args.json).await, args.json)
-}
-
-fn already_uploaded(root: &Path, binding: &Binding, resource: &Value, digest: &str) -> bool {
-    let Some(id) = resource["spec"]["source"]["upload_id"].as_str() else {
-        return false;
-    };
-    let path = receipt(root, binding, id);
-    std::fs::symlink_metadata(&path).is_ok_and(|m| m.is_file() && m.len() == 64)
-        && std::fs::read(path).is_ok_and(|data| data == digest.as_bytes())
 }
 
 fn receipt(root: &Path, binding: &Binding, upload: &str) -> std::path::PathBuf {
@@ -492,11 +491,8 @@ async fn send(
         .context("missing resource generation")?;
     let archive = upload::Archive::prepare(app).await?;
     result["content"] = json!(format!("sha256:{}", archive.digest));
-    if already_uploaded(&delivery.receipts, &binding, &resource, &archive.digest) {
-        result["state"] = json!("unchanged");
-        result["next"] = delivery.next(&binding);
-        delivery.show(&result)?;
-        return Ok(0);
+    if let Some(id) = rollout::previous(delivery, &binding, &resource, &archive.digest) {
+        return rollout::follow(delivery, &binding, &id, result, true).await;
     }
     result["state"] = json!("planned");
     let yes = match delivery.confirmation {
@@ -505,7 +501,7 @@ async fn send(
             yes
         }
         Confirmation::Reviewed(expected) => {
-            let inputs = serde_json::to_vec(&("ever-one-static-delivery-v1", &binding, &result))?;
+            let inputs = serde_json::to_vec(&("ever-one-static-rollout-v1", &binding, &result))?;
             let hash = format!("sha256:{}", hex::encode(Sha256::digest(inputs)));
             ensure!(
                 expected.is_none_or(|value| value == hash),
@@ -523,7 +519,7 @@ async fn send(
         return Ok(0);
     }
     let question = format!(
-        "Upload the checked static files for {} to {} on {} ({})?",
+        "Build and deploy the checked static files for {} to {} on {} ({})?",
         binding.app, binding.resource, binding.target, binding.environment
     );
     let approved = crate::discovery_cli::confirmed(
@@ -556,18 +552,12 @@ async fn send(
         ok && updated["id"] == binding.resource && updated["spec"]["source"]["upload_id"] == upload,
         "source update was not confirmed; inspect the resource before trying again"
     );
-    if let Ok(mut file) = std::fs::OpenOptions::new()
-        .create_new(true)
-        .write(true)
-        .open(receipt(&delivery.receipts, &binding, &upload))
-    {
-        let _ = file.write_all(digest.as_bytes());
-    }
-    result["state"] = json!("source_updated");
-    result["generation"] = json!(updated["generation"].as_i64());
-    result["next"] = delivery.next(&binding);
-    delivery.show(&result)?;
-    Ok(0)
+    ensure!(
+        updated["generation"].as_i64() == generation.checked_add(1)
+            && bind_from_name(&binding.app, &updated, binding.platform.clone())? == binding,
+        "placement or resource settings changed before rollout"
+    );
+    rollout::start(delivery, &binding, &updated, &upload, digest, result).await
 }
 
 pub(crate) async fn deploy(plan: bool, yes: bool, json: bool) -> i32 {

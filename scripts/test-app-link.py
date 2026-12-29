@@ -17,6 +17,9 @@ UPLOAD = "upl_01ARZ3NDEKTSV4RRFFQ69G5FAX"
 def exercise(directory, binary, router):
     root = Path(directory)
     requests = []
+    deployment = "dpl_01arz3ndektsv4rrffq69g5fax"
+    release_id = "rel_01ARZ3NDEKTSV4RRFFQ69G5FAW"
+    outcome = "ready"
     archives = []
     resource = {
         "id": RESOURCE, "name": "paper", "project_id": "project-fixture",
@@ -51,6 +54,15 @@ def exercise(directory, binary, router):
                     assert data["spec"]["build"] == resource["spec"]["build"]
                     resource.update(generation=5, spec=data["spec"])
                     result = resource
+                elif self.path == "/v1/actions/deployments.deploy":
+                    assert data == {"resource": RESOURCE, "upload_id": UPLOAD, "expected_generation": 5}
+                    result = {"deployment": deployment, "queued": True}
+                elif self.path == "/v1/actions/deployments.get":
+                    assert data == {"deployment": deployment}
+                    if outcome == "ready":
+                        resource.update(observed_generation=5, current_release_id=release_id)
+                    result = {"id": deployment, "status": outcome, "resourceId": RESOURCE,
+                              "target": "tgt_fixture", "releaseId": release_id}
                 else:
                     self.send_error(404)
                     return
@@ -108,13 +120,21 @@ def exercise(directory, binary, router):
             assert invoke("deploy", expected=6)["state"] == "approval_required"
             assert not archives
             actual = invoke("deploy", "--yes")
-            assert actual["state"] == "source_updated" and actual["content"] == plan["content"]
+            assert actual["state"] == "ready" and actual["content"] == plan["content"]
+            assert actual["release"] == release_id and actual["deployment"] == deployment
+            resource["observed_generation"] = 4
             lagging = invoke("status", expected=1)
             assert lagging["generation"] == 5 and not lagging["ready"]
             assert lagging["observedGeneration"] == 4 and lagging["state"] == "running"
             resource["observed_generation"] = 5
             assert invoke("status")["ready"]
             assert invoke("deploy", "--yes")["state"] == "unchanged"
+            outcome = "waiting_approval"
+            assert invoke("deploy", "--yes", expected=6)["state"] == outcome
+            outcome = "error"
+            assert invoke("deploy", "--yes", expected=1)["state"] == outcome
+            outcome = "ready"
+            assert requests.count("/v1/actions/deployments.deploy") == 1
             resource["placement"]["pool"] = "other"
             assert invoke("deploy", "--yes", expected=2)["state"] == "error"
             assert len(archives) == 1 and requests.count("/v1/actions/resources.update") == 1
@@ -172,9 +192,10 @@ def exercise(directory, binary, router):
             assert len(archives) == 1
             doc.write_text(private)
             (root / "paper/public/index.html").write_text("local edits after signing")
-            assert invoke(*signed, *approved)["status"] == "source_updated"
+            assert invoke(*signed, *approved)["status"] == "ready"
             assert invoke(*signed, *approved)["status"] == "unchanged"
             assert len(archives) == 2 and archives[1] == archives[0]
+            assert requests.count("/v1/actions/deployments.deploy") == 2
             assert not (root / ".ever/link.json").exists()
             print("Signed release approval, policy checks, exact bytes and repeat installs passed.")
         finally:

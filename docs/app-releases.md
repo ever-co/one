@@ -7,7 +7,7 @@ A public repository can distribute an App directly to users. No catalog registra
 
 ## Install from a GitHub URL
 
-For a publisher you already trust on this computer, run one command.
+Run one command. On first use One asks for the publisher's full public key fingerprint. Get it independently from someone you trust.
 
 ```sh
 ever one install https://github.com/ever-co/one-app-example
@@ -17,7 +17,9 @@ Open the printed address in a browser on the same machine. The [example App](htt
 
 ### First use
 
-Obtain the publisher's P-256 public key in PEM format. Check its fingerprint through an independent trusted channel. For the [v1.0.0 example key](https://github.com/ever-co/one-app-example/blob/v1.0.0/publisher.pem), the SHA-256 fingerprint of the DER-encoded public key is `361043043e1dc834192949c2151d35fba68c982c7670fa8eda163de73a571454`. You can calculate it with `openssl pkey -pubin -in publisher.pem -outform DER | openssl dgst -sha256`.
+If the publisher committed `publisher.pem` at the release tag, paste the independently obtained fingerprint when prompted. One fetches the key from that exact tag, checks the fingerprint and verifies the signed content. It asks whether to remember the key for this repository. Leave the prompt blank to cancel. You can also supply the fingerprint with `--publisher-sha256` for automation.
+
+Alternatively obtain the publisher's P-256 public key in PEM format. Check its fingerprint through an independent trusted channel. For the [v1.0.0 example key](https://github.com/ever-co/one-app-example/blob/v1.0.0/publisher.pem), the SHA-256 fingerprint of the DER-encoded public key is `361043043e1dc834192949c2151d35fba68c982c7670fa8eda163de73a571454`. You can calculate it with `openssl pkey -pubin -in publisher.pem -outform DER | openssl dgst -sha256`.
 
 ```sh
 ever one install https://github.com/ever-co/one-app-example \
@@ -55,7 +57,7 @@ ever one app check
 ever one app keygen --out ../paper-publisher.der
 ```
 
-Edit `public/index.html`, check the health file and commit your changes. To adopt a project with an existing `public/` folder, run `ever one app init --name paper` at its root instead of creating a starter. The shared document is `.works/works.yml`. Review the output folder before signing. Keep the private key outside the repository. Distribute only the public PEM.
+Edit `public/index.html`, check the health file and commit your changes. To adopt a project with an existing `public/` folder, run `ever one app init --name paper` at its root instead of creating a starter. The shared document is `.works/works.yml`. Review the output folder before signing. Keep the private key outside the repository. Distribute only the public PEM. To enable the first-run prompt, commit the **public** key as `publisher.pem` at the repository root before tagging. Share its DER SHA-256 fingerprint separately. Keep the private key out of the repository.
 
 ```sh
 ever one app pack --repository https://github.com/OWNER/REPOSITORY \
@@ -94,7 +96,9 @@ ever one status
 
 The link lives in the ignored `.ever/link.json` and needs approval on each computer and in each folder. A new interactive deploy can ask for the resource ID. A changed placement or configuration stops the deploy. Review the change before moving the old link aside and linking again.
 
-The plan checks the resource and calculates a content digest without uploading. Review the destination before confirming the upload. In automation `--yes` confirms the upload for the linked destination. Only the checked document and public assets enter the archive. One validates it and updates the resource source if its generation still matches. An unchanged upload can be reused. `source_updated` means the platform accepted the source. Check rollout separately. `status --json` returns success when the target reports `running` at the requested generation.
+The plan checks the resource and calculates a content digest without uploading. Review the destination before confirming the upload. In automation `--yes` confirms the plan for the linked destination. Only the checked document and public assets enter the archive. One validates it and updates the resource source if its generation still matches. One then asks its deployment pipeline to build that upload at that generation. The same rules apply to signed installations with `--resource`. A repeat with the same content and generation checks the previous deployment. It does not queue a duplicate.
+
+You need a server with upload support in both the build controller and the builder. Keep the build executor's network path to storage or the platform available. One waits up to five minutes for the deployment. Success requires a ready deployment, its current release and the requested generation running. Follow the printed deployment ID with `ever one deployments get dpl_ID` for longer rollouts. A pending approval exits 6. A failed, unconfirmed or unobserved deployment does not return success. If the server accepted the source but did not confirm the rollout, One reports `source_updated` and exits 1. Inspect the resource before trying again.
 
 ## Verify the CLI
 

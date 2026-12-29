@@ -2,6 +2,7 @@
 mod envelope;
 mod github;
 mod local;
+mod publisher;
 
 #[cfg(test)]
 mod tests;
@@ -30,10 +31,13 @@ pub(crate) struct Install {
     /// Public GitHub repository, optionally ending in /releases/tag/VERSION.
     repository: String,
     /// Trusted P-256 public key (PEM), supplied independently of the app.
-    #[arg(long)]
+    #[arg(long, group = "publisher_input")]
     publisher_key: Option<PathBuf>,
+    /// Trusted SHA-256 of the publisher DER public key. Checks publisher.pem at the release tag.
+    #[arg(long, group = "publisher_input", conflicts_with = "release_file")]
+    publisher_sha256: Option<String>,
     /// Trust this explicit publisher for future local installs of just this repository.
-    #[arg(long, requires = "publisher_key", conflicts_with_all = ["target", "dry_run"])]
+    #[arg(long, requires = "publisher_input", conflicts_with_all = ["target", "dry_run"])]
     remember_publisher: bool,
     /// Verify a local ever-app-release.json against the named repository, offline.
     #[arg(long)]
@@ -238,18 +242,38 @@ async fn deploy(args: &Install, target: &str, app: &Verified) -> Result<i32> {
 
 async fn run(args: &Install) -> Result<i32> {
     let source = Source::parse(&args.repository)?;
-    let Some(pem) = publisher(args, &source)? else {
+    let selected = publisher(args, &source)?;
+    let pin = if selected.is_none() || args.publisher_sha256.is_some() {
+        publisher::requested(args, &source)?
+    } else {
+        None
+    };
+    let prompted = selected.is_none() && args.publisher_sha256.is_none();
+    if selected.is_none() && pin.is_none() {
         return Ok(report_error(
             args.json,
             6,
-            "publisher approval required; obtain a trusted PEM independently and pass --publisher-key or set ONE_APP_PUBLISHER_KEY",
+            "publisher approval required; pass a trusted --publisher-key or --publisher-sha256",
         ));
-    };
+    }
     let (tag, bytes) = if let Some(file) = &args.release_file {
         (source.tag.clone(), read_file(file, LIMIT)?)
     } else {
         let (tag, bytes) = source.download(args.require_asset_digest).await?;
         (Some(tag), bytes)
+    };
+    let pem = if let Some(pem) = selected {
+        if let Some(expected) = &pin {
+            publisher::check(&pem, expected)?;
+        }
+        pem
+    } else {
+        publisher::resolve(
+            &source,
+            tag.as_deref(),
+            pin.as_deref().context("missing publisher")?,
+        )
+        .await?
     };
     let app = envelope::verify(&source, tag.as_deref(), &bytes, &pem)?;
     ensure!(
@@ -258,6 +282,7 @@ async fn run(args: &Install) -> Result<i32> {
     );
     let mut report = json!({
         "repository": source.repository(), "tag": app.tag, "commit": app.config.commit,
+        "publisherFingerprint": publisher::fingerprint(&pem)?,
         "package": app.digest, "publisher": app.publisher, "name": app.config.name,
         "version": app.config.version, "form": app.config.form.name(), "image": app.image,
         "assets": app.assets.len(), "target": args.target.as_deref().unwrap_or("local"),
@@ -268,8 +293,6 @@ async fn run(args: &Install) -> Result<i32> {
     }
     if let Some(resource) = &args.resource {
         compatible_spec(&app.spec, true)?;
-        let (_, der) = ever_one_crypto::pem_to_der(&pem)?;
-        report["publisherFingerprint"] = json!(hex::encode(Sha256::digest(der)));
         report["attachment"] = json!(format!("sha256:{}", hex::encode(Sha256::digest(&bytes))));
         let snapshot = app.snapshot();
         return crate::app_link::install(
@@ -291,7 +314,7 @@ async fn run(args: &Install) -> Result<i32> {
         return Ok(0);
     }
     let dir = profile(&source)?;
-    if args.remember_publisher {
+    if args.remember_publisher || (prompted && publisher::ask_to_save()) {
         remember(&dir, &pem)?;
     }
     local::install(dir, app, &bytes, report, args.json).await?;
@@ -310,7 +333,7 @@ fn output(json: bool, value: &Value) -> Result<()> {
             "repository",
             "tag",
             "commit",
-            "publisher",
+            "publisherFingerprint",
             "package",
             "form",
             "target",

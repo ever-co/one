@@ -86,13 +86,36 @@ impl Source {
         )
     }
 
-    pub(super) async fn download(&self, require_asset_digest: bool) -> Result<(String, Vec<u8>)> {
-        let client = Client::builder()
+    fn client() -> Result<Client> {
+        Client::builder()
             .user_agent(concat!("ever-one/", env!("CARGO_PKG_VERSION")))
             .redirect(redirect::Policy::none())
             .timeout(Duration::from_secs(90))
             .build()
-            .context("could not initialize release client")?;
+            .context("could not initialize release client")
+    }
+
+    pub(super) async fn public_key(&self, tag: &str) -> Result<String> {
+        ensure!(valid_tag(tag), "invalid publisher tag");
+        let url = format!(
+            "https://raw.githubusercontent.com/{}/refs/tags/{tag}/publisher.pem",
+            self.slug
+        );
+        let response = Self::client()?
+            .get(url)
+            .send()
+            .await
+            .map_err(|_| anyhow::anyhow!("could not reach the tagged publisher key"))?;
+        ensure!(
+            response.status() == StatusCode::OK,
+            "no publisher.pem at this tag; use --publisher-key with an independent PEM"
+        );
+        let bytes = bounded(response, 4096).await?;
+        String::from_utf8(bytes).context("invalid public key")
+    }
+
+    pub(super) async fn download(&self, require_asset_digest: bool) -> Result<(String, Vec<u8>)> {
+        let client = Self::client()?;
         if !require_asset_digest {
             let tag = match &self.tag {
                 Some(tag) => tag.clone(),
@@ -269,6 +292,11 @@ async fn get(client: &Client, url: &str, asset: bool, max: usize) -> Result<Vec<
         }
         other => bail!("unexpected release response (HTTP {})", other.as_u16()),
     }
+    bounded(response, max).await
+}
+
+async fn bounded(mut response: reqwest::Response, max: usize) -> Result<Vec<u8>> {
+    let failed = || anyhow::anyhow!("release download failed");
     ensure!(
         response.content_length().is_none_or(|n| n <= max as u64),
         "oversized release response"

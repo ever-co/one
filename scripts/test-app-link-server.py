@@ -53,7 +53,7 @@ def exercise(directory, binary, router):
             "mail": {"capture": True, "transport": "log"},
             "storage-fs": {"root": str(root / "storage")},
             "renderer-zero": {"enabled": False}, "integrations": {"enabled": False},
-            "builder-fake": {"enabled": True}, "deploy-fake": {"enabled": True, "delay_ms": 20},
+            "builder-fake": {"enabled": True}, "deploy-fake": {"enabled": True, "fake_builder": False, "delay_ms": 20},
             "registry-fake": {"enabled": True}, "payments-fake": {"enabled": True},
         }
         srv = {**env, "ONE_BIND": bind, "ONE_PUBLIC_URL": origin,
@@ -115,7 +115,12 @@ def scenario(root, env, origin, binary, router):
     env.update(ONE_URL=origin, ONE_API_KEY=api("/v1/account/api-keys", {"name": "link CLI"})["key"])
     print("Loopback server, test mailbox, workspace and project ready.")
     target = api("/v1/compute/targets", {"kind": "fake", "name": "test-node"})
-    spec = {"build": {"strategy": "static", "output_dir": "public"}, "source": {"kind": "none"}}
+    api("/v1/registry/registries", {
+        "name": "Main", "provider": "fake", "flavour": "generic",
+        "endpoint": "registry.builds.test", "namespace": "acme", "default_push": True,
+    })
+    spec = {"build": {"strategy": "static", "output_dir": "public"}, "source": {"kind": "none"},
+            "deploy": {"rollout": {"verify_seconds": 2}}}
     created = api("/v1/resources", {"project": project["slug"], "environment": "development",
                                    "kind": "app", "name": "paper", "spec": spec,
                                    "placement": {"target": target["id"]}})
@@ -130,9 +135,9 @@ def scenario(root, env, origin, binary, router):
 
     def invoke(*args, expected=0):
         proc = subprocess.run(command + list(args) + ["--json"], cwd=app, env=env,
-                              stdin=subprocess.DEVNULL, capture_output=True, timeout=75, text=True)
+                              stdin=subprocess.DEVNULL, capture_output=True, timeout=330, text=True)
         doc = json.loads(proc.stdout or "{}")
-        assert proc.returncode == expected, (args[0], proc.returncode, expected)
+        assert proc.returncode == expected, (args[0], proc.returncode, expected, doc.get("state"), doc.get("reason"))
         return doc
 
     assert invoke("status", expected=1)["state"] == "unlinked"
@@ -182,25 +187,33 @@ def scenario(root, env, origin, binary, router):
                 assert member.isfile()
                 assert archive.extractfile(member).read() == expected[member.name]
 
-    def verify_pending(generation):
+    def verify_ready(report, count):
         current = api(f"/v1/resources/{rid}")
-        state = invoke("status", expected=1)
-        assert not state["ready"]
-        assert state["generation"] == generation == current["generation"]
-        assert state["observedGeneration"] == current["observed_generation"]
-        assert state["state"] == current["status"]["phase"]
-        assert state["release"] is None
-        assert not invoke("builds", "list", "--resource", rid)["builds"]
-        assert not invoke("deployments", "list", "--resource", rid)["items"]
+        state = invoke("status")
+        assert report["ready"] and state["ready"]
+        assert state["generation"] == report["generation"] == current["generation"]
+        assert state["observedGeneration"] == current["observed_generation"] == current["generation"]
+        assert state["state"] == current["status"]["phase"] == "running"
+        assert state["release"] == report["release"] == current["current_release_id"]
+        builds = invoke("builds", "list", "--resource", rid)["builds"]
+        assert len(builds) == count
+        build = api("/v1/builds/" + report["build"])
+        assert build["status"] == "succeeded" and build["source"]["kind"] == "upload"
+        assert build["source"]["upload_id"] == current["spec"]["source"]["upload_id"]
+        deployments = invoke("deployments", "list", "--resource", rid)["items"]
+        assert len(deployments) == count
+        deployment = invoke("deployments", "get", report["deployment"])
+        assert deployment["releaseId"] == report["release"] and deployment["status"] == "ready"
+        assert deployment["buildId"] == report["build"]
 
     expected = snapshot()
     pushed = invoke("deploy", "--yes")
-    assert pushed["state"] == "source_updated" and pushed["content"] == plan["content"]
+    assert pushed["state"] == "ready" and pushed["content"] == plan["content"]
     assert pushed["generation"] == created["generation"] + 1
     assert invoke("deploy", "--yes")["state"] == "unchanged"
     verify_source(pushed["generation"], expected, 1)
-    verify_pending(pushed["generation"])
-    print("Linked upload passed. Checked four files in real storage and pending runtime status.")
+    verify_ready(pushed, 1)
+    print("Linked upload passed. Checked four files in real storage, build, release and test target status.")
 
     # A release for the same resource carries separately approved publisher trust.
     repo = "https://github.com/acme/paper"
@@ -238,16 +251,16 @@ def scenario(root, env, origin, binary, router):
     assert len(api(uploads)["uploads"]) == 1
     approved = ["--approve-plan", release["planHash"]]
     accepted = invoke(*signed, *approved)
-    assert accepted["status"] == "source_updated"
+    assert accepted["status"] == "ready"
     assert invoke(*signed, *approved)["status"] == "unchanged"
     assert not (root / ".ever/link.json").exists()
     assert len(api(uploads)["uploads"]) == 2
     app = folder
     assert accepted["generation"] == pushed["generation"] + 1
     verify_source(accepted["generation"], expected, 2)
-    verify_pending(accepted["generation"])
+    verify_ready(accepted, 2)
     print("Signed upload passed. Verified approval, refusal, signed bytes and idempotency.")
-    print("No build, deployment or release was started by either source update.")
+    print("Real One build and deployment controllers reached ready twice with test executors.")
 
 
 if __name__ == "__main__":

@@ -13,6 +13,7 @@ from urllib.parse import urlsplit
 REPO = "https://github.com/ever-co/one-app-example"
 TAG = "v1.0.0"
 DIGEST = "sha256:d27e82d8a6dc2fa06e46de109a163f8606c46f6dec1ff10dceff7b77aa200e8f"
+KEY_SHA256 = "361043043e1dc834192949c2151d35fba68c982c7670fa8eda163de73a571454"
 PEM_SHA256 = "a47c6a707401fdeffb6a49c1cf75e3be07de2a2b3223128d70840634bd934945"
 
 
@@ -22,12 +23,19 @@ def exercise(directory, binary, router, pem):
     command = [str(router), "one"] if router else [str(binary)]
     assert hashlib.sha256(pem.read_bytes().replace(b"\r\n", b"\n")).hexdigest() == PEM_SHA256
 
-    def launch(*args):
+    def launch(*args, interactive=False):
+        master = slave = None
+        if interactive:
+            import pty
+            master, slave = pty.openpty()
         process = subprocess.Popen(
             command + ["install", *args], env=env, cwd=directory, text=True, start_new_session=True,
+            stdin=slave if interactive else subprocess.DEVNULL,
             stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         )
         try:
+            if interactive:
+                os.write(master, (KEY_SHA256 + "\nyes\n").encode())
             if "--json" in args:
                 report = json.loads(process.stdout.readline())
                 if report.get("status") != "serving":
@@ -58,7 +66,16 @@ def exercise(directory, binary, router, pem):
                 else:
                     process.terminate()
             process.communicate(timeout=10)
+            if interactive:
+                os.close(master)
+                os.close(slave)
 
+    if os.name == "posix":
+        # Fresh profile, just the URL, an independent fingerprint and opt-in saving.
+        launch(REPO, interactive=True)
+        assert len(list((Path(directory) / ".ever/apps").glob("*/publisher.pem"))) == 1
+        launch(REPO)
+        env.update(HOME=str(Path(directory) / "explicit"), USERPROFILE=str(Path(directory) / "explicit"))
     launch(REPO + "/releases/tag/" + TAG, "--publisher-key", str(pem), "--remember-publisher",
            "--digest", DIGEST, "--json")
     # Use exactly the public one-argument install for the second run.
