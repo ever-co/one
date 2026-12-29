@@ -126,6 +126,57 @@ def exercise(directory, binary, router):
                 for name in names:
                     assert uploaded.extractfile(name).read() == (app / name).read_bytes()
             print("Link, plan, approval, upload, status, idempotency, changed placement and file selection passed.")
+
+            # Signed installations never consult or change a folder link.
+            resource["placement"]["pool"] = "blue"
+            resource.update(generation=4, observed_generation=4)
+            resource["spec"]["source"] = {"kind": "none"}
+            repo = "https://github.com/acme/paper"
+
+            def author(*args):
+                subprocess.run(command + ["app", *args], cwd=root, env=env, check=True,
+                               stdout=subprocess.DEVNULL, timeout=25)
+
+            def sign(name):
+                author("pack", "--dir", "paper", "--repository", repo, "--tag", "v1.0.0",
+                       "--key", "publisher.der", "--commit", "a" * 40, "--out", name)
+
+            author("keygen", "--out", "publisher.der")
+            doc.write_text(private)
+            sign("private.json")
+            doc.write_text(public)
+            sign("public.json")
+            signed = ["install", repo, "--resource", RESOURCE, "--publisher-key", "publisher.pem",
+                      "--release-file"]
+            app = root
+            before = len(requests)
+            assert invoke(*signed, "private.json", "--dry-run", expected=2)["status"] == "refused"
+            assert len(requests) == before
+            signed.append("public.json")
+            release = invoke(*signed, "--dry-run")
+            assert release["status"] == "planned" and release["target"] == "tgt_fixture"
+            assert release["content"] == plan["content"] and release["package"].startswith("sha256:")
+            assert release["repository"] == repo and len(release["publisherFingerprint"]) == 64
+            assert not (root / ".ever/apps").exists()
+            assert invoke(*signed, expected=6)["status"] == "approval_required"
+            approved = ["--approve-plan", release["planHash"]]
+            resource["placement"]["pool"] = "green"
+            assert invoke(*signed, *approved, expected=2)["status"] == "refused"
+            resource["placement"]["pool"] = "blue"
+            resource["generation"] = 6
+            assert invoke(*signed, *approved, expected=2)["status"] == "refused"
+            resource["generation"] = 4
+            resource["environment"] = "production"
+            assert invoke(*signed, "--dry-run", expected=6)["status"] == "approval_required"
+            resource["environment"] = "development"
+            assert len(archives) == 1
+            doc.write_text(private)
+            (root / "paper/public/index.html").write_text("local edits after signing")
+            assert invoke(*signed, *approved)["status"] == "source_updated"
+            assert invoke(*signed, *approved)["status"] == "unchanged"
+            assert len(archives) == 2 and archives[1] == archives[0]
+            assert not (root / ".ever/link.json").exists()
+            print("Signed release approval, policy checks, exact bytes and repeat installs passed.")
         finally:
             server.shutdown()
             thread.join(timeout=3)

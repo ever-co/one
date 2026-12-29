@@ -41,19 +41,8 @@ pub(super) async fn install(
     mut report: Value,
     json: bool,
 ) -> Result<()> {
-    let runtime = &app.spec["runtime"];
-    let selected = runtime
-        .get("alternatives")
-        .and_then(Value::as_array)
-        .and_then(|list| list.iter().find(|r| r["form"] == "static"))
-        .unwrap_or(runtime);
     report["releaseFile"] = json!(persist(&dir, bytes)?);
-    let (running, url) = crate::app_dev::serve_package(
-        app.config.name,
-        app.assets,
-        selected["static"]["notFound"] == "index",
-    )
-    .await?;
+    let (running, url) = crate::app_dev::serve_package(app.snapshot()).await?;
     report["url"] = json!(url);
     report["gateway"] = json!("local");
     report["status"] = json!("serving");

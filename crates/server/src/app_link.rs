@@ -69,12 +69,17 @@ fn output(json: bool, value: &Value) -> Result<()> {
         for key in [
             "name",
             "state",
+            "repository",
+            "tag",
+            "package",
+            "publisherFingerprint",
             "resource",
             "project",
             "environment",
             "target",
             "release",
             "content",
+            "planHash",
             "files",
             "generation",
             "observedGeneration",
@@ -359,18 +364,70 @@ pub(crate) async fn status(args: Status) -> i32 {
     finish(inspect(args.json).await, args.json)
 }
 
-fn already_uploaded(binding: &Binding, resource: &Value, digest: &str) -> bool {
+fn already_uploaded(root: &Path, binding: &Binding, resource: &Value, digest: &str) -> bool {
     let Some(id) = resource["spec"]["source"]["upload_id"].as_str() else {
         return false;
     };
-    let path = receipt(binding, id);
+    let path = receipt(root, binding, id);
     std::fs::symlink_metadata(&path).is_ok_and(|m| m.is_file() && m.len() == 64)
         && std::fs::read(path).is_ok_and(|data| data == digest.as_bytes())
 }
 
-fn receipt(binding: &Binding, upload: &str) -> std::path::PathBuf {
-    let name = hex::encode(Sha256::digest(format!("{}:{upload}", binding.resource)));
-    Path::new(".ever").join(format!("upload-{name}"))
+fn receipt(root: &Path, binding: &Binding, upload: &str) -> std::path::PathBuf {
+    let name = hex::encode(Sha256::digest(format!(
+        "{}:{}:{upload}",
+        binding.platform, binding.resource
+    )));
+    root.join(format!("upload-{name}"))
+}
+
+pub(crate) enum Confirmation<'a> {
+    Linked(bool),
+    Reviewed(Option<&'a str>),
+}
+
+pub(crate) struct Delivery<'a> {
+    pub(crate) provenance: Option<Value>,
+    pub(crate) receipts: std::path::PathBuf,
+    pub(crate) plan: bool,
+    pub(crate) json: bool,
+    pub(crate) confirmation: Confirmation<'a>,
+}
+
+impl Delivery<'_> {
+    fn show(&self, result: &Value) -> Result<()> {
+        if self.provenance.is_some() && self.json {
+            let mut record = result.clone();
+            record["status"] = result["state"].clone();
+            output(true, &record)
+        } else {
+            output(self.json, result)
+        }
+    }
+
+    fn next(&self, binding: &Binding) -> Value {
+        if self.provenance.is_some() {
+            json!(format!("ever one resources get {}", binding.resource))
+        } else {
+            json!("ever one status")
+        }
+    }
+}
+
+pub(crate) async fn install(app: Snapshot, id: &str, delivery: Delivery<'_>) -> Result<i32> {
+    ensure!(
+        app.public_access && app.standard_output,
+        "expected public assets in public/"
+    );
+    let url = platform()?;
+    let app = tokio::task::spawn_blocking(move || {
+        crate::app_author::check_upload(&app)?;
+        Ok::<_, anyhow::Error>(app)
+    })
+    .await??;
+    let resource = get(id).await?;
+    let binding = bind(&app, &resource, url)?;
+    send(app, binding, resource, &delivery).await
 }
 
 async fn apply(plan: bool, yes: bool, json: bool) -> Result<i32> {
@@ -397,15 +454,37 @@ async fn apply(plan: bool, yes: bool, json: bool) -> Result<i32> {
             return Ok(code);
         }
     }
-    let (binding, mut resource) = linked(&app).await?;
-    let mut result = report(&binding, &resource);
+    let (binding, resource) = linked(&app).await?;
+    let delivery = Delivery {
+        provenance: None,
+        receipts: Path::new(".ever").to_path_buf(),
+        plan,
+        json,
+        confirmation: Confirmation::Linked(yes),
+    };
+    send(app, binding, resource, &delivery).await
+}
+
+async fn send(
+    app: Snapshot,
+    binding: Binding,
+    mut resource: Value,
+    delivery: &Delivery<'_>,
+) -> Result<i32> {
+    let mut result = delivery.provenance.clone().unwrap_or_else(|| json!({}));
+    if let Some(fields) = report(&binding, &resource).as_object() {
+        result
+            .as_object_mut()
+            .context("missing report")?
+            .extend(fields.clone());
+    }
     result["files"] = json!(app.files.len());
     if !app.public_access || binding.environment.eq_ignore_ascii_case("production") {
         result["state"] = json!("approval_required");
         result["next"] = json!(
             "This route needs explicit public access and a non-production resource. Use an App gateway for private access."
         );
-        output(json, &result)?;
+        delivery.show(&result)?;
         return Ok(6);
     }
     let generation = resource["generation"]
@@ -413,18 +492,34 @@ async fn apply(plan: bool, yes: bool, json: bool) -> Result<i32> {
         .context("missing resource generation")?;
     let archive = upload::Archive::prepare(app).await?;
     result["content"] = json!(format!("sha256:{}", archive.digest));
-    if already_uploaded(&binding, &resource, &archive.digest) {
+    if already_uploaded(&delivery.receipts, &binding, &resource, &archive.digest) {
         result["state"] = json!("unchanged");
-        result["next"] = json!("ever one status");
-        output(json, &result)?;
+        result["next"] = delivery.next(&binding);
+        delivery.show(&result)?;
         return Ok(0);
     }
     result["state"] = json!("planned");
-    result["next"] = json!("ever one deploy");
-    if plan || !json {
-        output(json, &result)?;
+    let yes = match delivery.confirmation {
+        Confirmation::Linked(yes) => {
+            result["next"] = json!("ever one deploy");
+            yes
+        }
+        Confirmation::Reviewed(expected) => {
+            let inputs = serde_json::to_vec(&("ever-one-static-delivery-v1", &binding, &result))?;
+            let hash = format!("sha256:{}", hex::encode(Sha256::digest(inputs)));
+            ensure!(
+                expected.is_none_or(|value| value == hash),
+                "the release or resource plan changed; review a fresh dry run"
+            );
+            result["planHash"] = json!(hash);
+            result["next"] = json!("Review this plan before confirming with --approve-plan.");
+            expected.is_some()
+        }
+    };
+    if delivery.plan || !delivery.json {
+        delivery.show(&result)?;
     }
-    if plan {
+    if delivery.plan {
         return Ok(0);
     }
     let question = format!(
@@ -433,7 +528,7 @@ async fn apply(plan: bool, yes: bool, json: bool) -> Result<i32> {
     );
     let approved = crate::discovery_cli::confirmed(
         yes,
-        std::io::stdin().is_terminal(),
+        !delivery.json && std::io::stdin().is_terminal(),
         &question,
         &mut std::io::stdin().lock(),
         &mut std::io::stderr(),
@@ -442,9 +537,10 @@ async fn apply(plan: bool, yes: bool, json: bool) -> Result<i32> {
     if !approved {
         result["state"] = json!("approval_required");
         result["next"] = json!("Review the plan in a terminal before continuing.");
-        output(json, &result)?;
+        delivery.show(&result)?;
         return Ok(6);
     }
+    std::fs::create_dir_all(&delivery.receipts)?;
     let digest = archive.digest.clone();
     let upload = archive.upload(&binding).await?;
     resource["spec"]["source"] = json!({"kind":"upload","upload_id":upload});
@@ -455,7 +551,7 @@ async fn apply(plan: bool, yes: bool, json: bool) -> Result<i32> {
         }),
     )
     .await
-    .map_err(|_| anyhow::anyhow!("could not confirm the source update; check ever one status"))?;
+    .map_err(|_| anyhow::anyhow!("could not confirm the source update; inspect the resource"))?;
     ensure!(
         ok && updated["id"] == binding.resource && updated["spec"]["source"]["upload_id"] == upload,
         "source update was not confirmed; inspect the resource before trying again"
@@ -463,14 +559,14 @@ async fn apply(plan: bool, yes: bool, json: bool) -> Result<i32> {
     if let Ok(mut file) = std::fs::OpenOptions::new()
         .create_new(true)
         .write(true)
-        .open(receipt(&binding, &upload))
+        .open(receipt(&delivery.receipts, &binding, &upload))
     {
         let _ = file.write_all(digest.as_bytes());
     }
     result["state"] = json!("source_updated");
     result["generation"] = json!(updated["generation"].as_i64());
-    result["next"] = json!("ever one status");
-    output(json, &result)?;
+    result["next"] = delivery.next(&binding);
+    delivery.show(&result)?;
     Ok(0)
 }
 

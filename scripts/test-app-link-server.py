@@ -1,0 +1,259 @@
+"""Exercise folder link/upload/status on a fresh PostgreSQL and loopback One server.
+
+Requires a non-root POSIX account, PostgreSQL tools (initdb and pg_ctl), git and zstd.
+The server uses the test compute target and builder adapters, never host containers.
+"""
+import argparse
+import http.cookiejar
+import io
+import json
+import os
+from pathlib import Path
+import socket
+import subprocess
+import tarfile
+import tempfile
+import time
+from urllib.error import HTTPError
+from urllib.parse import parse_qs, quote, urlsplit
+from urllib.request import build_opener, HTTPCookieProcessor, ProxyHandler, Request
+
+
+def wait_for(fn, timeout=30):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        value = fn()
+        if value:
+            return value
+        time.sleep(0.2)
+    raise RuntimeError("Timed out waiting for " + fn.__name__)
+
+
+def exercise(directory, binary, router):
+    root = Path(directory)
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        bind = "127.0.0.1:" + str(sock.getsockname()[1])
+    origin = "http://" + bind
+    env = {k: os.environ[k] for k in ("PATH", "LD_LIBRARY_PATH") if k in os.environ}
+    env.update(HOME=directory, TMPDIR=directory, USERPROFILE=directory,
+               PATH=str(binary.parent) + os.pathsep + env["PATH"])
+
+    def run(*cmd):
+        return subprocess.run(cmd, cwd=root, env=env, stdin=subprocess.DEVNULL,
+                              capture_output=True, timeout=60, check=True)
+
+    db = root / "pg"
+    run("initdb", "-D", db, "-U", "onesmoke", "-A", "trust", "--locale=C",
+        "--encoding=UTF8", "--no-sync")
+    run("pg_ctl", "-D", db, "-o", f"-h '' -k {root} -F", "-l", root / "pg.log", "-w", "start")
+    try:
+        # Only a private Unix socket, never the default PG socket, and no TCP listener.
+        plugins = {
+            "mail": {"capture": True, "transport": "log"},
+            "storage-fs": {"root": str(root / "storage")},
+            "renderer-zero": {"enabled": False}, "integrations": {"enabled": False},
+            "builder-fake": {"enabled": True}, "deploy-fake": {"enabled": True, "delay_ms": 20},
+            "registry-fake": {"enabled": True}, "payments-fake": {"enabled": True},
+        }
+        srv = {**env, "ONE_BIND": bind, "ONE_PUBLIC_URL": origin,
+               "DATABASE_URL": "postgres://onesmoke@localhost/postgres?host=" + quote(directory, safe=""),
+               "ONE_PLUGIN_CONFIG": json.dumps(plugins), "RUST_LOG": "error",
+               "ONE_SEAL_KEYS": run(binary, "keygen").stdout.decode().strip()}
+        with tempfile.TemporaryFile(dir=root) as log:
+            server = subprocess.Popen([binary, "serve", "--with-worker"], cwd=root,
+                                      stdin=subprocess.DEVNULL, env=srv, stdout=log, stderr=log)
+            try:
+                def listening():
+                    if server.poll() is not None:
+                        raise RuntimeError("One did not start")
+                    try:
+                        socket.create_connection(("127.0.0.1", int(bind.split(":")[1])), 1).close()
+                        return True
+                    except OSError:
+                        return False
+                wait_for(listening, 60)
+                scenario(root, env, origin, binary, router)
+            finally:
+                server.terminate()
+                try:
+                    server.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    server.kill()
+                    server.wait(timeout=5)
+    finally:
+        run("pg_ctl", "-D", db, "-m", "fast", "-w", "stop")
+
+
+def scenario(root, env, origin, binary, router):
+    cookies = http.cookiejar.CookieJar()
+    browser = build_opener(ProxyHandler({}), HTTPCookieProcessor(cookies))
+
+    def api(path, body=None, method=None):
+        headers = {"Content-Type": "application/json"}
+        for cookie in cookies:
+            if cookie.name == "one_csrf":
+                headers["x-one-csrf"] = cookie.value
+        req = Request(origin + path, json.dumps(body).encode() if body is not None else None,
+                      headers, method=method)
+        try:
+            with browser.open(req, timeout=10) as response:
+                return json.loads(response.read() or "null")
+        except HTTPError as exc:
+            raise RuntimeError(f"Local {path} returned {exc.code}") from None
+
+    email = "owner@example.test"
+    api("/v1/auth/email", {"email": email})
+
+    def test_mail():
+        return api("/v1/mail/captured?to=" + email + "&limit=1")
+
+    link = wait_for(test_mail)[0]["link"]
+    api("/v1/auth/verify", {"token": parse_qs(urlsplit(link).query)["token"][0]})
+    api("/v1/teams", {"name": "Link Test"})
+    project = api("/v1/projects", {"name": "link-test", "kind": "app"})
+    env.update(ONE_URL=origin, ONE_API_KEY=api("/v1/account/api-keys", {"name": "link CLI"})["key"])
+    print("Loopback server, test mailbox, workspace and project ready.")
+    target = api("/v1/compute/targets", {"kind": "fake", "name": "test-node"})
+    spec = {"build": {"strategy": "static", "output_dir": "public"}, "source": {"kind": "none"}}
+    created = api("/v1/resources", {"project": project["slug"], "environment": "development",
+                                   "kind": "app", "name": "paper", "spec": spec,
+                                   "placement": {"target": target["id"]}})
+    rid = created["id"]
+    assert created["spec"] == spec and created["placement"]["target"] == target["id"]
+    command = [str(router), "one"] if router else [str(binary)]
+    app = root / "paper"
+    subprocess.run(command + ["app", "new", "paper", "--no-git"], cwd=root, env=env,
+                   capture_output=True, check=True, timeout=25)
+    subprocess.run(["git", "init", "-q", "--template=", "-b", "main"], cwd=app, env=env,
+                   check=True, timeout=10)
+
+    def invoke(*args, expected=0):
+        proc = subprocess.run(command + list(args) + ["--json"], cwd=app, env=env,
+                              stdin=subprocess.DEVNULL, capture_output=True, timeout=75, text=True)
+        doc = json.loads(proc.stdout or "{}")
+        assert proc.returncode == expected, (args[0], proc.returncode, expected)
+        return doc
+
+    assert invoke("status", expected=1)["state"] == "unlinked"
+    assert invoke("deploy", "--plan", expected=6)["state"] == "unlinked"
+    assert invoke("link", rid, expected=6)["state"] == "approval_required"
+    doc = app / ".works/works.yml"
+    private = doc.read_text()
+    doc.write_text(private + "  access:\n    default: public\n")
+    assert invoke("link", rid)["state"] == "linked"
+    assert env["ONE_API_KEY"] not in (app / ".ever/link.json").read_text()
+    first = invoke("status", expected=1)
+    assert not first["ready"]
+    (app / ".env").write_text("private fixture")
+    (app / ".ever/secrets.env").write_text("private fixture")
+    (app / "unrelated.txt").write_text("unrelated fixture")
+    plan = invoke("deploy", "--plan")
+    assert plan["state"] == "planned" and plan["files"] == 3
+    assert invoke("deploy", expected=6)["state"] == "approval_required"
+    uploads = f"/v1/sources/resources/{rid}/uploads"
+    assert not api(uploads)["uploads"]
+    def snapshot():
+        return {name: (app / name).read_bytes() for name in (
+            ".works/works.yml", "public/index.html", "public/health.json", "public/ever-app.css"
+        )}
+
+    def verify_source(generation, expected, count):
+        current = api(f"/v1/resources/{rid}")
+        assert current["generation"] == generation
+        assert current["placement"]["target"] == target["id"]
+        assert current["spec"]["build"] == spec["build"]
+        source = current["spec"]["source"]
+        assert source["kind"] == "upload"
+        rows = api(uploads)["uploads"]
+        assert len(rows) == count
+        entry = next(item for item in rows if item["id"] == source["upload_id"])
+        assert entry["resource"] == rid and entry["status"] == "ready"
+        assert entry["via"] == "direct" and entry["entries"] == 4 and entry["stripped"] is None
+        name = entry["id"].lower() + ".tar.zst"
+        files = list((root / "storage").rglob(name))
+        assert len(files) == 1
+        decoded = subprocess.run(["zstd", "-d", "-q", "-c", files[0]], env=env,
+                                 capture_output=True, check=True, timeout=10)
+        with tarfile.open(fileobj=io.BytesIO(decoded.stdout)) as archive:
+            members = archive.getmembers()
+            assert sorted(m.name for m in members) == sorted(expected)
+            for member in members:
+                assert member.isfile()
+                assert archive.extractfile(member).read() == expected[member.name]
+
+    def verify_pending(generation):
+        current = api(f"/v1/resources/{rid}")
+        state = invoke("status", expected=1)
+        assert not state["ready"]
+        assert state["generation"] == generation == current["generation"]
+        assert state["observedGeneration"] == current["observed_generation"]
+        assert state["state"] == current["status"]["phase"]
+        assert state["release"] is None
+        assert not invoke("builds", "list", "--resource", rid)["builds"]
+        assert not invoke("deployments", "list", "--resource", rid)["items"]
+
+    expected = snapshot()
+    pushed = invoke("deploy", "--yes")
+    assert pushed["state"] == "source_updated" and pushed["content"] == plan["content"]
+    assert pushed["generation"] == created["generation"] + 1
+    assert invoke("deploy", "--yes")["state"] == "unchanged"
+    verify_source(pushed["generation"], expected, 1)
+    verify_pending(pushed["generation"])
+    print("Linked upload passed. Checked four files in real storage and pending runtime status.")
+
+    # A release for the same resource carries separately approved publisher trust.
+    repo = "https://github.com/acme/paper"
+
+    def author(*args):
+        subprocess.run(command + ["app", *args], cwd=root, env=env, check=True,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=25)
+
+    def sign(name):
+        author("pack", "--dir", "paper", "--repository", repo, "--tag", "v1.0.0",
+               "--key", "publisher.der", "--commit", "a" * 40, "--out", name)
+
+    author("keygen", "--out", "publisher.der")
+    public = doc.read_text()
+    doc.write_text(private)
+    sign("private.json")
+    doc.write_text(public)
+    (app / "public/index.html").write_text("Signed static publication\n")
+    expected = snapshot()
+    sign("public.json")
+    (app / "public/index.html").write_text("local edits after signing")
+    signed = ["install", repo, "--resource", rid, "--publisher-key", "publisher.pem",
+              "--release-file"]
+    folder = app
+    app = root
+    assert invoke(*signed, "private.json", "--dry-run", expected=2)["status"] == "refused"
+    signed.append("public.json")
+    release = invoke(*signed, "--dry-run")
+    assert release["status"] == "planned" and release["target"] == target["id"]
+    assert release["content"] != plan["content"] and release["package"].startswith("sha256:")
+    assert release["repository"] == repo and len(release["publisherFingerprint"]) == 64
+    assert invoke(*signed, expected=6)["status"] == "approval_required"
+    wrong = ["--approve-plan", "sha256:" + ("a" * 64)]
+    assert invoke(*signed, *wrong, expected=2)["status"] == "refused"
+    assert len(api(uploads)["uploads"]) == 1
+    approved = ["--approve-plan", release["planHash"]]
+    accepted = invoke(*signed, *approved)
+    assert accepted["status"] == "source_updated"
+    assert invoke(*signed, *approved)["status"] == "unchanged"
+    assert not (root / ".ever/link.json").exists()
+    assert len(api(uploads)["uploads"]) == 2
+    app = folder
+    assert accepted["generation"] == pushed["generation"] + 1
+    verify_source(accepted["generation"], expected, 2)
+    verify_pending(accepted["generation"])
+    print("Signed upload passed. Verified approval, refusal, signed bytes and idempotency.")
+    print("No build, deployment or release was started by either source update.")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("binary", type=Path)
+    parser.add_argument("--router", type=Path)
+    args = parser.parse_args()
+    with tempfile.TemporaryDirectory(prefix="one-link-") as home:
+        exercise(home, args.binary.resolve(), args.router and args.router.resolve())

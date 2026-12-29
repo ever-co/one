@@ -70,6 +70,17 @@ Use `ever one deploy https://github.com/OWNER/REPOSITORY --plan` to review a tru
 
 For a signed, digest-pinned container with explicit public access and no extra service requirements, configure the usual One connection (`ONE_URL` and `ONE_API_KEY`) and run `ever one install URL --publisher-key publisher.pem --target tgt_ID --dry-run`. This checks the signed package and asks One for a deployment plan. Review the plan before running without `--dry-run`. One retains its normal confirmation and target policy checks. A plan alone proves no deployment. Private gateway routing, managed services and worker deployment require separate runtime support.
 
+### Install signed files on an existing resource
+
+You can select a One resource directly, from any directory. The resource must meet the static deployment requirements below. The signed document must explicitly allow public access. A release that omits its access policy, including the example above, stays local.
+
+```sh
+ever one install https://github.com/OWNER/REPOSITORY --publisher-key publisher.pem \
+  --resource res_ID --dry-run --json
+```
+
+Check the publisher, package, target and generation. Run the same command without `--dry-run --json` to confirm interactively. For automation replace `--dry-run` with `--approve-plan sha256:…` using the returned `planHash`. A changed release, resource generation or placement requires another review. The upload uses the authenticated document and assets from the release. Files in the working directory never enter this archive.
+
 ### Deploy a folder to an existing resource
 
 Use this route only if your static files are intended for public access. Keep the starter private otherwise. Set `spec.access.default` to `public` in `.works/works.yml` and check the files in `public/`. Configure `ONE_URL` and `ONE_API_KEY` for your platform. Choose an existing non-production App resource with the same name and a target placement. Its build strategy must be `static`, with output directory `public`, no custom commands and no Git or image source.
@@ -87,4 +98,4 @@ The plan checks the resource and calculates a content digest without uploading. 
 
 ## Verify the CLI
 
-From the repository root, run `python3 scripts/test-app-install.py /path/to/ever-one --router /path/to/ever`. The test uses an isolated home, a disposable publisher, a loopback browser endpoint and a local deployment API fixture. It needs no cloud credentials. Use `scripts/test-app-dev.py` with the same arguments to exercise the development gateway, file refresh and clean shutdown. Run `scripts/test-app-link.py` the same way with `zstd` available to inspect the archive and check placement, approval, status and repeat uploads. For the opt-in public GitHub test, run `python3 scripts/test-public-app-install.py /path/to/ever-one /path/to/publisher.pem --router /path/to/ever`. The test checks the example key fingerprint before use.
+From the repository root, run `python3 scripts/test-app-install.py /path/to/ever-one --router /path/to/ever`. The test uses an isolated home, a disposable publisher, a loopback browser endpoint and a local deployment API fixture. It needs no cloud credentials. Use `scripts/test-app-dev.py` with the same arguments to exercise the development gateway, file refresh and clean shutdown. Run `scripts/test-app-link.py` the same way with `zstd` available to inspect the archive and check placement, approval, status and repeat uploads. On Linux with the PostgreSQL server tools on PATH, run `scripts/test-app-link-server.py` as an ordinary user for the real control plane. It starts a disposable database and One server with a test target and inspects the normalized archives in storage. For the opt-in public GitHub test, run `python3 scripts/test-public-app-install.py /path/to/ever-one /path/to/publisher.pem --router /path/to/ever`. The test checks the example key fingerprint before use.

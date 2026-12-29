@@ -34,7 +34,7 @@ pub(crate) struct Snapshot {
     pub(crate) standard_output: bool,
     pub(crate) name: String,
     pub(crate) files: BTreeMap<String, Bytes>,
-    index: bool,
+    pub(crate) index: bool,
 }
 
 impl Snapshot {
@@ -147,19 +147,7 @@ async fn start(port: u16, lookup: AssetLookup) -> Result<(Running, String)> {
     Ok((running, format!("http://{host}:{port}/")))
 }
 
-pub(crate) async fn serve_package(
-    name: String,
-    files: BTreeMap<String, Bytes>,
-    index: bool,
-) -> Result<(Running, String)> {
-    let fixed = Snapshot {
-        document: Vec::new(),
-        public_access: false,
-        standard_output: false,
-        name,
-        files,
-        index,
-    };
+pub(crate) async fn serve_package(fixed: Snapshot) -> Result<(Running, String)> {
     start(0, Arc::new(move |path| fixed.lookup(path))).await
 }
 

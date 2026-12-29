@@ -50,6 +50,12 @@ pub(crate) struct Install {
     /// One target id for a digest-pinned container. Uses the normal deploy plan.
     #[arg(long, value_name = "ID")]
     target: Option<String>,
+    /// Existing non-production static resource for the signed public files.
+    #[arg(long, value_name = "ID", conflicts_with_all = ["local", "target", "remember_publisher"])]
+    resource: Option<String>,
+    /// Confirm only the exact --resource plan hash from a previous dry run.
+    #[arg(long, requires = "resource", conflicts_with = "dry_run")]
+    approve_plan: Option<String>,
     /// Verify and report a plan. Never install, start a server or create resources.
     #[arg(long)]
     dry_run: bool,
@@ -161,7 +167,7 @@ pub(crate) fn compatible_spec(spec: &Value, remote: bool) -> Result<()> {
     if remote {
         ensure!(
             access["default"] == "public",
-            "private containers require a configured App gateway"
+            "private apps require a configured App gateway"
         );
     } else {
         ensure!(
@@ -259,6 +265,25 @@ async fn run(args: &Install) -> Result<i32> {
     compatible(&app, args.target.is_some())?;
     if let Some(target) = &args.target {
         return deploy(args, target, &app).await;
+    }
+    if let Some(resource) = &args.resource {
+        compatible_spec(&app.spec, true)?;
+        let (_, der) = ever_one_crypto::pem_to_der(&pem)?;
+        report["publisherFingerprint"] = json!(hex::encode(Sha256::digest(der)));
+        report["attachment"] = json!(format!("sha256:{}", hex::encode(Sha256::digest(&bytes))));
+        let snapshot = app.snapshot();
+        return crate::app_link::install(
+            snapshot,
+            resource,
+            crate::app_link::Delivery {
+                provenance: Some(report),
+                receipts: profile(&source)?.join("uploads"),
+                plan: args.dry_run,
+                json: args.json,
+                confirmation: crate::app_link::Confirmation::Reviewed(args.approve_plan.as_deref()),
+            },
+        )
+        .await;
     }
     if args.dry_run {
         report["status"] = json!("verified");

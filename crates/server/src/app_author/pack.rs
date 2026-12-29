@@ -295,6 +295,19 @@ impl Budget<'_> {
     }
 }
 
+/// Apply publisher-side output restrictions to third-party packages before upload too.
+pub(crate) fn check_upload(app: &crate::app_dev::Snapshot) -> anyhow::Result<()> {
+    check_content(&app.document, None)?;
+    for (path, data) in &app.files {
+        for component in path.split('/') {
+            ensure!(!component.is_empty(), "expected a relative asset path");
+            check_name(component)?;
+        }
+        check_content(data, None)?;
+    }
+    Ok(())
+}
+
 fn check_name(name: &str) -> anyhow::Result<()> {
     let name = name.to_ascii_lowercase();
     ensure!(

@@ -2,7 +2,7 @@
 //! No platform login, repository checkout, build command or install hook is needed.
 
 mod pack;
-pub(crate) use pack::preview;
+pub(crate) use pack::{check_upload, preview};
 mod starter;
 #[cfg(test)]
 mod tests;

@@ -94,12 +94,38 @@ pub(crate) fn seal(
 
 pub(super) struct Verified {
     pub config: PackageConfig,
+    pub document: Vec<u8>,
     pub spec: Value,
     pub assets: BTreeMap<String, Bytes>,
     pub image: Option<String>,
     pub digest: String,
     pub tag: String,
     pub publisher: String,
+}
+
+impl Verified {
+    /// Carry the authenticated document and immutable files through to both static paths.
+    pub(super) fn snapshot(self) -> crate::app_dev::Snapshot {
+        let runtime = &self.spec["runtime"];
+        let selected = if runtime["form"] == "static" {
+            runtime
+        } else {
+            runtime
+                .get("alternatives")
+                .and_then(Value::as_array)
+                .and_then(|list| list.iter().find(|r| r["form"] == "static"))
+                .unwrap_or(runtime)
+        };
+        let config = &selected["static"];
+        crate::app_dev::Snapshot {
+            document: self.document,
+            public_access: self.spec["access"]["default"] == "public",
+            standard_output: config["dir"] == "public",
+            name: self.config.name,
+            files: self.assets,
+            index: config["notFound"] == "index",
+        }
+    }
 }
 
 fn valid_image(image: &str, digest: &str) -> bool {
@@ -242,6 +268,7 @@ pub(super) fn verify(
         .collect();
     Ok(Verified {
         config,
+        document: content.spec.to_vec(),
         spec,
         assets,
         image: env.image,
