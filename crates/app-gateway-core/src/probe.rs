@@ -206,7 +206,30 @@ impl Claims {
     }
 }
 
-/// A report carries only bounded metadata, never a body, a token or a URL.
+/// The dedicated control message carrying a test result. It names the
+/// exact policy under which the signed order was delivered.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Proof {
+    /// The gateway that signed this message.
+    pub gateway: String,
+    /// Its installed program digest.
+    pub program: String,
+    /// Version in force when the gateway asked for the order.
+    pub policy: u64,
+    /// The single-use receipt.
+    pub receipt: Receipt,
+}
+
+impl Proof {
+    /// Only canonical program digests and complete, bounded observations.
+    #[must_use]
+    pub fn valid_for(&self, gateway: &str) -> bool {
+        self.gateway == gateway && hash(&self.program) && self.receipt.valid()
+    }
+}
+
+/// A receipt carries only bounded metadata, never a body, a token or a URL.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Receipt {
@@ -216,7 +239,7 @@ pub struct Receipt {
     pub result: Outcome,
 }
 
-/// A test observation signed by the gateway as part of its next report.
+/// A test observation signed by the gateway on the private probe link.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(tag = "outcome", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Outcome {

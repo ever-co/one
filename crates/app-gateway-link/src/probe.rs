@@ -21,7 +21,6 @@ use ever_one_app_gateway_core::{
 use ever_one_core::OneError;
 use ever_one_crypto::es256::{Es256PublicKey, Es256Signer};
 use ring::rand::{SecureRandom as _, SystemRandom};
-use serde_json::Value;
 use tokio::sync::{Notify, oneshot};
 
 use super::{Clock, system_seconds};
@@ -63,6 +62,7 @@ struct Inner {
 struct Pending {
     gateway: String,
     program: String,
+    snapshot: Option<Snapshot>,
     expires: u64,
     token: Option<String>,
     reply: oneshot::Sender<Outcome>,
@@ -70,10 +70,23 @@ struct Pending {
 
 struct Bound {
     hub: ProbeHub,
+    snapshot: Option<Snapshot>,
     app: AppRef,
     stage: Stage,
     reach: Reach,
     signer: Arc<Es256Signer>,
+}
+
+#[derive(Clone)]
+struct Snapshot {
+    key: String,
+    policy: u64,
+}
+
+impl Snapshot {
+    fn matches(&self, key: &str, policy: u64) -> bool {
+        self.key == key && self.policy == policy
+    }
 }
 
 fn refused() -> OneError {
@@ -107,6 +120,33 @@ impl ProbeHub {
         &self,
         approved: ApprovedStage<'_>,
         signer: Arc<Es256Signer>,
+    ) -> Result<Arc<dyn AppProbe>, OneError> {
+        self.bound(approved, signer, None)
+    }
+
+    /// Pin the control key and confirmed policy from the publisher's
+    /// enrollment check. Do not send an order to another installation.
+    ///
+    /// # Errors
+    /// As for [`Self::bind`], or absent confirmation or key.
+    pub fn bind_at(
+        &self,
+        approved: ApprovedStage<'_>,
+        signer: Arc<Es256Signer>,
+        key: String,
+        policy: u64,
+    ) -> Result<Arc<dyn AppProbe>, OneError> {
+        if key.is_empty() || policy == 0 {
+            return Err(refused());
+        }
+        self.bound(approved, signer, Some(Snapshot { key, policy }))
+    }
+
+    fn bound(
+        &self,
+        approved: ApprovedStage<'_>,
+        signer: Arc<Es256Signer>,
+        snapshot: Option<Snapshot>,
     ) -> Result<Arc<dyn AppProbe>, OneError> {
         let ApprovedStage {
             wish,
@@ -152,6 +192,7 @@ impl ProbeHub {
         }
         Ok(Arc::new(Bound {
             hub: self.clone(),
+            snapshot,
             app: route.app.clone(),
             stage,
             reach,
@@ -166,7 +207,12 @@ impl ProbeHub {
             .unwrap_or_else(PoisonError::into_inner)
     }
 
-    async fn dispatch(&self, claims: &Claims, token: String) -> Result<ProbeResult, OneError> {
+    async fn dispatch(
+        &self,
+        claims: &Claims,
+        token: String,
+        snapshot: Option<Snapshot>,
+    ) -> Result<ProbeResult, OneError> {
         let id = link_body(token.as_bytes());
         let (reply, receive) = oneshot::channel();
         {
@@ -186,6 +232,7 @@ impl ProbeHub {
                 Pending {
                     gateway: claims.stage.gateway.clone(),
                     program: claims.stage.program.clone(),
+                    snapshot,
                     expires: claims.exp,
                     token: Some(token),
                     reply,
@@ -212,15 +259,26 @@ impl ProbeHub {
 
     /// The held policy question is already authenticated. Hand the order out
     /// exactly once, even when two generations of a gateway are asking.
-    pub(super) async fn next(&self, gateway: &str) -> String {
+    pub(super) async fn next(&self, gateway: &str, key: &str, policy: u64) -> (String, String) {
         loop {
             let wake = self.0.changed.notified();
             let now = (self.0.clock)();
             let token = self
                 .pending()
                 .values_mut()
-                .find(|p| p.gateway == gateway && p.expires > now && p.token.is_some())
-                .and_then(|p| p.token.take());
+                .find(|p| {
+                    p.gateway == gateway
+                        && p.expires > now
+                        && p.token.is_some()
+                        && p.snapshot.as_ref().is_none_or(|s| s.matches(key, policy))
+                })
+                .and_then(|p| {
+                    p.snapshot.get_or_insert_with(|| Snapshot {
+                        key: key.into(),
+                        policy,
+                    });
+                    p.token.take().map(|token| (token, p.program.clone()))
+                });
             if let Some(token) = token {
                 return token;
             }
@@ -228,19 +286,32 @@ impl ProbeHub {
         }
     }
 
-    /// Called only after verification and a fresh report number. Stale reports
-    /// can never answer another release's question.
-    pub(super) fn accept(&self, gateway: &str, program: &Value, receipt: Receipt) {
+    /// The control plane refused dispatch after the held question was woken.
+    pub(super) fn cancel_delivery(&self, token: &str) {
+        self.pending().remove(&link_body(token.as_bytes()));
+    }
+
+    /// A receipt only resolves a delivered order on the original enrollment.
+    pub(super) fn accept(
+        &self,
+        gateway: &str,
+        key: &str,
+        policy: u64,
+        program: &str,
+        receipt: Receipt,
+    ) -> bool {
         let mut queue = self.pending();
         if let Some(p) = queue.get(&receipt.id)
             && p.gateway == gateway
-            && program.as_str() == Some(p.program.as_str())
+            && program == p.program
+            && p.snapshot.as_ref().is_some_and(|s| s.matches(key, policy))
             && p.expires > (self.0.clock)()
             && p.token.is_none()
             && let Some(p) = queue.remove(&receipt.id)
         {
-            let _ = p.reply.send(receipt.result);
+            return p.reply.send(receipt.result).is_ok();
         }
+        false
     }
 }
 
@@ -293,6 +364,8 @@ impl AppProbe for Bound {
             .sign(input.as_bytes())
             .map_err(|_| unavailable())?;
         let token = format!("{input}.{}", URL_SAFE_NO_PAD.encode(signature));
-        self.hub.dispatch(&claims, token).await
+        self.hub
+            .dispatch(&claims, token, self.snapshot.clone())
+            .await
     }
 }

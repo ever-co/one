@@ -332,6 +332,7 @@ impl LinkApi {
             .route("/policy", get(policy))
             .route("/parts/{digest}", get(part))
             .route("/report", post(report))
+            .route("/probe", post(probe_result))
             .route("/changes", post(changes))
             .with_state(Arc::new(self))
     }
@@ -470,17 +471,27 @@ async fn policy(State(api): State<Arc<LinkApi>>, request: Request) -> Response {
     let newer = proven.control.newer(&proven.gateway, after, api.hold);
     let order = async {
         match &api.probes {
-            Some(hub) => hub.next(&proven.gateway).await,
+            Some(hub) => (hub, hub.next(&proven.gateway, &proven.key, after).await),
             None => std::future::pending().await,
         }
     };
     let answer = tokio::select! {
         biased;
-        token = order => return (
-            StatusCode::OK,
-            [(header::CACHE_CONTROL, "no-store")],
-            axum::Json(serde_json::json!({"probe": token}))
-        ).into_response(),
+        (hub, (token, program)) = order => {
+            let valid = proven.control.probe(&proven.gateway, &proven.key, &program, after).await;
+            if !matches!(valid, Ok(true)) {
+                hub.cancel_delivery(&token);
+                return match valid {
+                    Err(error) => api.away(&error),
+                    Ok(_) => StatusCode::CONFLICT,
+                }.into_response();
+            }
+            return (
+                StatusCode::OK,
+                [(header::CACHE_CONTROL, "no-store")],
+                axum::Json(serde_json::json!({"probe": token}))
+            ).into_response();
+        },
         newer = tokio::time::timeout(api.hold, newer) => newer,
     };
     match answer {
@@ -537,13 +548,55 @@ async fn changes(State(api): State<Arc<LinkApi>>, request: Request) -> StatusCod
     }
 }
 
+/// A report cannot deliver a proof. This route verifies its own method,
+/// target, payload and fresh link nonce, before looking up an order.
+async fn probe_result(State(api): State<Arc<LinkApi>>, request: Request) -> StatusCode {
+    use ever_one_app_gateway_core::probe::Proof;
+    let proven = match api.prove(request, 4096).await {
+        Ok(proven) => proven,
+        Err(status) => return status,
+    };
+    if proven.target != format!("{LINK_PATH}probe") {
+        return StatusCode::BAD_REQUEST;
+    }
+    let Ok(result) = serde_json::from_slice::<Proof>(&proven.body) else {
+        return api.refuse(Refused::Body, Some(&proven.gateway));
+    };
+    if !result.valid_for(&proven.gateway) {
+        return api.refuse(Refused::Body, Some(&proven.gateway));
+    }
+    let Some(hub) = &api.probes else {
+        return StatusCode::SERVICE_UNAVAILABLE;
+    };
+    match proven
+        .control
+        .probe(&proven.gateway, &proven.key, &result.program, result.policy)
+        .await
+    {
+        Err(error) => return api.away(&error),
+        Ok(false) => return StatusCode::CONFLICT,
+        Ok(true) => {}
+    }
+    if hub.accept(
+        &proven.gateway,
+        &proven.key,
+        result.policy,
+        &result.program,
+        result.receipt,
+    ) {
+        StatusCode::NO_CONTENT
+    } else {
+        StatusCode::CONFLICT
+    }
+}
+
 async fn report(State(api): State<Arc<LinkApi>>, request: Request) -> Response {
     let proven = match api.prove(request, BODY_MOST).await {
         Ok(proven) => proven,
         Err(status) => return status.into_response(),
     };
     let gateway = Some(proven.gateway.as_str());
-    let Ok(report) = serde_json::from_slice::<Value>(&proven.body) else {
+    let Ok(mut report) = serde_json::from_slice::<Value>(&proven.body) else {
         return api.refuse(Refused::Body, gateway).into_response();
     };
     let number = report.get("number").and_then(Value::as_u64);
@@ -551,30 +604,17 @@ async fn report(State(api): State<Arc<LinkApi>>, request: Request) -> Response {
     let Some(number) = number.filter(|_| named == gateway) else {
         return api.refuse(Refused::Body, gateway).into_response();
     };
-    let receipt = if let Some(probe) = report.get("probe") {
-        let Ok(receipt) =
-            serde_json::from_value::<ever_one_app_gateway_core::probe::Receipt>(probe.clone())
-        else {
-            return api.refuse(Refused::Body, gateway).into_response();
-        };
-        if !receipt.valid() {
-            return api.refuse(Refused::Body, gateway).into_response();
-        }
-        Some(receipt)
-    } else {
-        None
-    };
+    // Older gateways can continue to report status during upgrade. A
+    // legacy receipt is neither retained nor allowed to consume an order.
+    if let Some(fields) = report.as_object_mut() {
+        fields.remove("probe");
+    }
     match proven
         .control
         .report(&proven.gateway, number, &report)
         .await
     {
-        Ok(Reported::Taken) => {
-            if let (Some(hub), Some(receipt)) = (&api.probes, receipt) {
-                hub.accept(&proven.gateway, &report["program"]["digest"], receipt);
-            }
-            StatusCode::NO_CONTENT.into_response()
-        }
+        Ok(Reported::Taken) => StatusCode::NO_CONTENT.into_response(),
         Ok(Reported::Seen) => api.refuse(Refused::Number, gateway).into_response(),
         Err(error) => api.away(&error).into_response(),
     }

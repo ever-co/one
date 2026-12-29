@@ -36,7 +36,7 @@ use crate::serve::{Clock, Ctx, Running, app};
 use crate::shell::{Outside, Shell};
 use crate::store::StoreError;
 use crate::vault::VaultError;
-use ever_one_app_gateway_core::probe::Receipt;
+use ever_one_app_gateway_core::probe::Proof;
 
 mod changes;
 
@@ -502,7 +502,13 @@ impl Link {
                 && let Some(program) = &self.settings.digest
             {
                 let receipt = app::execute(&ctx, order.probe, program).await;
-                self.report_with(Some(&receipt)).await?;
+                self.prove(Proof {
+                    gateway: self.gateway.clone(),
+                    program: program.clone(),
+                    policy: after,
+                    receipt,
+                })
+                .await?;
             } else {
                 Counts::one(&self.counts.refused);
             }
@@ -546,6 +552,31 @@ impl Link {
         }
     }
 
+    /// Proofs never enter the report store or use its replay path. The
+    /// control plane must consume the exact pending order on this request.
+    async fn prove(&self, proof: Proof) -> Result<(), LinkError> {
+        if !proof.valid_for(&self.gateway)
+            || self.shell.policy_version().await?.unwrap_or(0) != proof.policy
+        {
+            return Err(LinkError::Unsigned);
+        }
+        let body = serde_json::to_vec(&proof).map_err(|_| LinkError::Unsigned)?;
+        let (status, _) = self
+            .ask(
+                "POST",
+                &format!("{LINK_PATH}probe"),
+                body,
+                1024,
+                ANSWER_WITHIN,
+            )
+            .await?;
+        if status != 204 {
+            Counts::one(&self.counts.refused);
+            return Err(LinkError::Http(format!("probe receipt answered {status}")));
+        }
+        Ok(())
+    }
+
     /// One report (S2 section 5, rule 7): numbered and kept by the store, then sent.
     ///
     /// A report may lag the newest policy decision by one report: `policy.refused` is read from the
@@ -553,10 +584,6 @@ impl Link {
     /// carry the count with `last: null`. The report the decision wakes carries both; One takes the
     /// lagging one as it is, never as an error.
     async fn report(&self) -> Result<u64, LinkError> {
-        self.report_with(None).await
-    }
-
-    async fn report_with(&self, probe: Option<&Receipt>) -> Result<u64, LinkError> {
         let now = (self.clock)();
         let stored = self.shell.policy_version().await?;
         let last = self.shell.last_policy();
@@ -569,7 +596,7 @@ impl Link {
         let taken = self.counts.take();
         let link = taken.json();
         let make = |number: u64| {
-            let mut report = json!({
+            let report = json!({
                 "gateway": self.gateway,
                 "number": number,
                 "at": now,
@@ -583,9 +610,6 @@ impl Link {
                 "changes": changes,
                 "measures": [],
             });
-            if let (Some(probe), Some(fields)) = (probe, report.as_object_mut()) {
-                fields.insert("probe".into(), json!(probe));
-            }
             report.to_string()
         };
         // Once the store has it, a report keeps its counts for a day even when it is not sent: the control

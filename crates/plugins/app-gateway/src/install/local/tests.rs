@@ -394,84 +394,7 @@ async fn recovered_after_restart(entry: &Path, admin: &str, codes: &[String]) {
     );
 }
 
-async fn private_probe(
-    pool: &sqlx::PgPool,
-    installer: &Installer,
-    hub: &ever_one_app_gateway_link::probe::ProbeHub,
-    binding: &store::Binding,
-    upstream: UnixListener,
-) {
-    use ever_one_app_gateway_api::{
-        Access, AppRef, AppRoute, AppSignIn, AppUpstream, ProbeCall, ProbeMethod,
-    };
-    use ever_one_app_gateway_link::probe::ApprovedStage;
-    let wish = &binding.wish;
-    let backend = crate::keys::backend(&installer.backends).unwrap();
-    let key = installer
-        .keys
-        .ready(
-            &mut pool.acquire().await.unwrap(),
-            backend.as_ref(),
-            wish.workspace,
-        )
-        .await
-        .unwrap()
-        .unwrap();
-    let route = AppRoute {
-        app: AppRef {
-            workspace: wish.workspace,
-            app: "app_notes".into(),
-            environment: "production".into(),
-        },
-        target: wish.target.clone(),
-        resource: Some("res_notes".into()),
-        host: EXAMPLE.into(),
-        upstream: AppUpstream::Port(8080),
-        access: Access::default(),
-        rights: vec![],
-        sign_in: AppSignIn::default(),
-        closed_paths: vec!["/internal".into()],
-        check_paths: vec!["/health.json".into()],
-    };
-    let version = format!("sha256:{}", "c".repeat(64));
-    let probe = hub
-        .bind(
-            ApprovedStage {
-                wish,
-                owner: &binding.owner,
-                route: &route,
-                version: &version,
-            },
-            key.signer,
-        )
-        .unwrap();
-    let mut call = ProbeCall {
-        app: route.app.clone(),
-        version,
-        method: ProbeMethod::Get,
-        signed_in: false,
-        path: "/health.json".into(),
-    };
-    let (tx, mut rx) = tokio::sync::mpsc::channel(2);
-    let router = axum::Router::new().route(
-        "/health.json",
-        axum::routing::get(move |headers: axum::http::HeaderMap| async move {
-            let valid = headers.contains_key("x-ever-identity")
-                && !headers.contains_key("x-ever-route")
-                && !headers.contains_key("authorization")
-                && !headers.contains_key("cookie");
-            tx.send(valid).await.unwrap();
-            "private check passed"
-        }),
-    );
-    let app = tokio::spawn(async move { axum::serve(upstream, router).await.unwrap() });
-    assert!(matches!(probe.call(&call).await.unwrap().status, 401 | 403));
-    assert!(rx.try_recv().is_err());
-    call.signed_in = true;
-    assert_eq!(probe.call(&call).await.unwrap().status, 200);
-    assert_eq!(rx.recv().await, Some(true));
-    app.abort();
-}
+mod staged;
 
 /// Browser → local administrator API → separate signed changes → normal
 /// signed policy. No synthetic browser session or direct store writes.
@@ -593,6 +516,16 @@ async fn check_removal(entry: &Path, admin: &str, version: u64) {
 #[tokio::test]
 #[ignore = "requires unprivileged Linux, EVER_TEST_GATEWAY, EVER_TEST_CADDY and isolated PostgreSQL"]
 async fn first_claim_and_restart_through_actual_gateway_and_private_caddy() {
+    install_and_promote(false).await;
+}
+
+#[tokio::test]
+#[ignore = "requires unprivileged Linux, EVER_TEST_GATEWAY, EVER_TEST_CADDY and isolated PostgreSQL"]
+async fn a_new_private_app_waits_for_a_release_specific_decision() {
+    install_and_promote(true).await;
+}
+
+async fn install_and_promote(wider: bool) {
     let mut c = fixture();
     c.program = std::env::var("EVER_TEST_GATEWAY").unwrap().into();
     c.caddy = std::env::var("EVER_TEST_CADDY").unwrap().into();
@@ -657,7 +590,6 @@ async fn first_claim_and_restart_through_actual_gateway_and_private_caddy() {
     let (before, admin, codes) =
         claim(&installer, &node, &starter, pool, &action, &entry, &binding).await;
     let admin = recover(&node, &entry, &admin, &codes).await;
-    private_probe(pool, &installer, &hub, &binding, upstream).await;
     let policy = "/.ever/admin/v1/policy";
     timeout(Duration::from_secs(40), async {
         loop {
@@ -670,6 +602,7 @@ async fn first_claim_and_restart_through_actual_gateway_and_private_caddy() {
     })
     .await
     .expect("final installer checks");
+    staged::private_probe(pool, &installer, &hub, wish, upstream, &entry, wider).await;
     let version = local_removal(pool, &installer, &c, &entry, &admin).await;
     node.shutdown().await;
     let restarted = LocalNode::new(c.clone()).unwrap();

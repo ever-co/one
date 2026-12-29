@@ -333,6 +333,21 @@ pub trait GatewayControl: Send + Sync {
     /// The store's.
     async fn part(&self, gateway: &str, digest: &str) -> Result<Option<Vec<u8>>, OneError>;
 
+    /// Recheck enrollment at delivery and at receipt of a private test
+    /// order. A report, even one containing a receipt, cannot answer it.
+    ///
+    /// # Errors
+    /// The store's. No order or result may pass on failure.
+    async fn probe(
+        &self,
+        _gateway: &str,
+        _key: &str,
+        _program: &str,
+        _policy: u64,
+    ) -> Result<bool, OneError> {
+        Ok(false)
+    }
+
     /// Store local changes proven by the gateway's current control key.
     /// The delivery status has no effect on a policy's `localSeen`.
     ///
