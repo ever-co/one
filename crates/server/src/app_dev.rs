@@ -1,5 +1,6 @@
-//! Local, offline development for static Apps. Never runs a project's scripts.
+//! Local development using checked static files or isolated worker modules.
 mod gateway;
+pub(crate) mod worker;
 
 use std::collections::BTreeMap;
 use std::io::Write as _;
@@ -133,18 +134,25 @@ async fn load(dir: &Path) -> Result<Snapshot> {
 
 /// Installed releases and local edits use the same local gateway. A release supplies a fixed
 /// snapshot while the development profile atomically replaces the files after validation.
-async fn start(port: u16, lookup: AssetLookup) -> Result<(Running, String)> {
+async fn reserve(port: u16) -> Result<(TcpListener, String, String)> {
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port)).await?;
     let port = listener.local_addr()?.port();
     let nonce = hex::encode(Sha256::digest(ever_one_crypto::random_key()?));
     let host = format!("app-{nonce:.40}.localhost");
+    let url = format!("http://{host}:{port}/");
+    Ok((listener, host, url))
+}
+
+async fn start(port: u16, lookup: AssetLookup) -> Result<(Running, String)> {
+    let (listener, host, url) = reserve(port).await?;
+    let port = listener.local_addr()?.port();
     let site = LocalSite {
         app: "app_local".to_owned(),
         port,
         lookup,
     };
     let running = gateway::start(listener, &host, site).await?;
-    Ok((running, format!("http://{host}:{port}/")))
+    Ok((running, url))
 }
 
 pub(crate) async fn serve_package(fixed: Snapshot) -> Result<(Running, String)> {
@@ -153,6 +161,17 @@ pub(crate) async fn serve_package(fixed: Snapshot) -> Result<(Running, String)> 
 
 async fn run(args: &Dev) -> Result<()> {
     let root = args.dir.canonicalize().context("open the App directory")?;
+    check_secrets(&root)?;
+    if let Some(bundle) = crate::app_author::preview_worker(&root)? {
+        return worker::serve(
+            bundle,
+            args.port,
+            Some(&root),
+            json!({"target":"local"}),
+            args.json,
+        )
+        .await;
+    }
     let initial = load(&root).await?;
     let name = initial.name.clone();
     let (writer, reader) = watch::channel(Some(initial));

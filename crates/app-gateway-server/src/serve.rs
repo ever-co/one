@@ -125,6 +125,7 @@ impl std::fmt::Debug for Serve {
 /// What every connection shares.
 pub(crate) struct Ctx {
     local: Option<LocalSite>,
+    local_process: bool,
     pub(crate) shell: Arc<Shell>,
     pub(crate) limits: Limits,
     pub(crate) clock: Clock,
@@ -214,7 +215,24 @@ impl Serve {
         if !address.ip().is_loopback() {
             return Err(ServeError::Unsafe("local apps require loopback".to_owned()));
         }
-        self.begin(Listen::Port(address), None, Some((listener, site)))
+        self.begin(Listen::Port(address), None, Some((listener, Some(site))))
+            .await
+    }
+
+    /// Reserve the browser port before signing a local policy for a worker.
+    /// The worker itself receives traffic only over the supplied private socket.
+    ///
+    /// # Errors
+    /// A non-loopback front, missing Unix socket or gateway startup failure.
+    #[cfg(unix)]
+    pub async fn start_local_process(self, listener: TcpListener) -> Result<Running, ServeError> {
+        let address = listener.local_addr()?;
+        if !address.ip().is_loopback() || !matches!(self.apps, Apps::Inner(_)) {
+            return Err(ServeError::Unsafe(
+                "local workers require loopback and a private socket".to_owned(),
+            ));
+        }
+        self.begin(Listen::Port(address), None, Some((listener, None)))
             .await
     }
 
@@ -222,7 +240,7 @@ impl Serve {
         self,
         front: Listen,
         services: Option<Services>,
-        embedded: Option<(TcpListener, LocalSite)>,
+        embedded: Option<(TcpListener, Option<LocalSite>)>,
     ) -> Result<Running, ServeError> {
         let (reserved, local) = embedded.unzip();
         let services = services::open(services).await?;
@@ -250,7 +268,8 @@ impl Serve {
             }
         }
         let ctx = Arc::new(Ctx {
-            local,
+            local_process: matches!(local, Some(None)),
+            local: local.flatten(),
             shell: self.shell,
             limits: self.limits.clone(),
             clock: self.clock,

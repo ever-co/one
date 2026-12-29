@@ -39,7 +39,15 @@ fn the_starter_works_without_a_git_install_or_a_network_and_never_replaces_files
     ));
     let root = Folder::new();
     let dir = root.0.join("paper");
-    starter::create(&dir, "paper", false, false, false).unwrap();
+    starter::create(
+        &dir,
+        "paper",
+        false,
+        false,
+        false,
+        starter::Template::Static,
+    )
+    .unwrap();
     let html = fs::read_to_string(dir.join("public/index.html")).unwrap();
     assert!(html.contains("<h1>Paper</h1>"));
     assert!(html.contains("href=\"health.json\""));
@@ -52,8 +60,18 @@ fn the_starter_works_without_a_git_install_or_a_network_and_never_replaces_files
         0
     );
     fs::write(&file, "edited").unwrap();
-    assert!(starter::create(&dir, "paper", false, false, false).is_err());
-    assert!(starter::create(&dir, "paper", true, false, false).is_err());
+    assert!(
+        starter::create(
+            &dir,
+            "paper",
+            false,
+            false,
+            false,
+            starter::Template::Static
+        )
+        .is_err()
+    );
+    assert!(starter::create(&dir, "paper", true, false, false, starter::Template::Static).is_err());
     assert!(starter::init(&dir, Some("paper"), false).is_err());
     assert_eq!(fs::read_to_string(&file).unwrap(), "edited");
     assert_eq!(run(action(&["check", file.to_str().unwrap()])).unwrap(), 1);
@@ -64,7 +82,7 @@ fn only_an_explicit_flag_requests_public_access() {
     let root = Folder::new();
     for (name, public) in [("paper", false), ("open", true)] {
         let dir = root.0.join(name);
-        starter::create(&dir, name, false, false, public).unwrap();
+        starter::create(&dir, name, false, false, public, starter::Template::Static).unwrap();
         assert_eq!(preview(&dir).unwrap().public_access, public);
     }
     let adopted = root.0.join("adopted");
@@ -158,7 +176,15 @@ fn pack(root: &Path) -> Action {
 
 fn publisher() -> Folder {
     let root = Folder::new();
-    starter::create(&root.0.join("paper"), "paper", false, false, false).unwrap();
+    starter::create(
+        &root.0.join("paper"),
+        "paper",
+        false,
+        false,
+        false,
+        starter::Template::Static,
+    )
+    .unwrap();
     keygen(&root.0.join("author.der"), &root.0.join("author.pem")).unwrap();
     root
 }

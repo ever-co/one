@@ -430,7 +430,7 @@ enum Command {
     },
     /// Install a signed App directly from a GitHub release.
     Install(Box<app_release::Install>),
-    /// Run a local static App behind the One gateway and refresh its files on save.
+    /// Run static files or a prebuilt worker behind the One gateway and reload on save.
     Dev(app_dev::Dev),
     /// Link a static App folder to an existing One upload resource.
     Link(app_link::Link),

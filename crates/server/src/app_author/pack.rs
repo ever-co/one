@@ -103,6 +103,39 @@ fn checked_document(root: &Path, key: Option<&[u8]>) -> anyhow::Result<(Vec<u8>,
     Ok((spec, doc))
 }
 
+/// A worker dev build and the packer read the same dedicated module folder.
+pub(crate) fn preview_worker(
+    root: &Path,
+) -> anyhow::Result<Option<crate::app_dev::worker::Bundle>> {
+    let (_, doc) = checked_document(root, None)?;
+    let spec = &doc["spec"];
+    if spec["runtime"]["form"] != "worker" {
+        return Ok(None);
+    }
+    let entry = spec["runtime"]["worker"]["entry"]
+        .as_str()
+        .context("missing worker entry")?;
+    let (dir, _) = entry
+        .rsplit_once('/')
+        .context("put prebuilt modules in a dedicated folder")?;
+    let mut budget = Budget {
+        remaining: MAX_BYTES,
+        entries: 0,
+        key: None,
+    };
+    let files = budget
+        .folder(root, &Value::String(dir.to_owned()))?
+        .into_iter()
+        .map(|(path, data)| (path, axum::body::Bytes::from(data)))
+        .collect();
+    crate::app_dev::worker::build(
+        doc["name"].as_str().context("missing app name")?,
+        spec,
+        &files,
+    )
+    .map(Some)
+}
+
 /// Read the same files and apply the same publication checks without signing or writing anything.
 pub(crate) fn preview(root: &Path) -> anyhow::Result<crate::app_dev::Snapshot> {
     let (document, doc) = checked_document(root, None)?;
@@ -211,10 +244,11 @@ fn assemble(options: &Options, key: &[u8]) -> anyhow::Result<WrittenPackage> {
         image,
     })
     .map_err(|issues| {
-        anyhow::anyhow!(
-            "invalid release package: {:?}",
-            issues.first().map(|issue| issue.reason)
-        )
+        if issues.iter().any(|issue| issue.reason == ever_app_package::PackageReason::NotAscii) {
+            return anyhow::anyhow!("worker modules require ASCII JavaScript. Enable ASCII output in the bundler or escape non-ASCII characters");
+        }
+        let reason = issues.first().map_or("invalid package", |issue|issue.code());
+        anyhow::anyhow!("invalid release package: {reason}")
     })?;
     let total = package.blobs.values().map(Vec::len).sum::<usize>() + package.manifest.len();
     ensure!(

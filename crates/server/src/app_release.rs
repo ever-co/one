@@ -54,7 +54,7 @@ pub(crate) struct Install {
     /// Save a verified local release without starting its gateway.
     #[arg(long, conflicts_with_all = ["target", "resource", "dry_run"])]
     no_run: bool,
-    /// Install and serve a static app on loopback (default for static apps).
+    /// Use the loopback gateway for a static App or a prebuilt worker.
     #[arg(long, conflicts_with = "target")]
     local: bool,
     /// One target for a pinned container, or with --project for a public static release.
@@ -199,10 +199,16 @@ fn compatible(app: &Verified, remote: bool) -> Result<()> {
             app.config.form == PackageForm::Container,
             "this One target path requires a container release"
         );
+    } else if app.config.form == PackageForm::Worker {
+        ensure!(
+            app.assets.is_empty(),
+            "local workers do not support additional assets"
+        );
+        crate::app_dev::worker::build(&app.config.name, &app.spec, &app.worker)?;
     } else {
         ensure!(
             app.config.form == PackageForm::Static,
-            "choose a compatible --target; local installation serves static releases"
+            "choose a compatible --target for a container release"
         );
         ensure!(
             app.assets.contains_key("index.html"),
@@ -310,6 +316,10 @@ async fn run(args: &Install) -> Result<i32> {
     );
     compatible(&app, args.target.is_some() && placement.is_none())?;
     if let Some(destination) = placement {
+        ensure!(
+            app.config.form == PackageForm::Static,
+            "resource placement requires a static release"
+        );
         compatible_spec(&app.spec, true)?;
         report["attachment"] = json!(format!("sha256:{}", hex::encode(Sha256::digest(&bytes))));
         let snapshot = envelope::snapshot(app);
@@ -336,6 +346,9 @@ async fn run(args: &Install) -> Result<i32> {
         output(args.json, &report)?;
         return Ok(0);
     }
+    if !args.no_run && app.config.form == PackageForm::Worker {
+        crate::app_dev::worker::available()?;
+    }
     if args.remember_publisher || (prompted && publisher::ask_to_save()) {
         remember(&dir, &pem)?;
     }
@@ -343,7 +356,7 @@ async fn run(args: &Install) -> Result<i32> {
     Ok(0)
 }
 
-fn output(json: bool, value: &Value) -> Result<()> {
+pub(crate) fn output(json: bool, value: &Value) -> Result<()> {
     let mut stdout = std::io::stdout().lock();
     if json {
         writeln!(stdout, "{value}")?;
@@ -362,6 +375,7 @@ fn output(json: bool, value: &Value) -> Result<()> {
             "form",
             "target",
             "previousTag",
+            "outbound",
             "latestTag",
             "latestPackage",
             "releaseFile",

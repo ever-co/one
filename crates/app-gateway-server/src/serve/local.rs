@@ -9,6 +9,8 @@ use hyper::http::{Response, StatusCode};
 use super::{Out, app};
 use crate::shell::Shell;
 
+pub(super) const CSP: &str = "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'; form-action 'self'; worker-src 'none'; img-src 'self' data:; style-src 'self' 'unsafe-inline'";
+
 /// An asset selected from a previously checked snapshot.
 pub struct LocalAsset {
     /// Data of the file.
@@ -54,7 +56,7 @@ impl LocalSite {
             ("cache-control".into(), "no-store".into()),
             ("referrer-policy".into(), "no-referrer".into()),
             ("cross-origin-resource-policy".into(), "same-origin".into()),
-            ("content-security-policy".into(), "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'; form-action 'self'; worker-src 'none'; img-src 'self' data:; style-src 'self' 'unsafe-inline'".into()),
+            ("content-security-policy".into(), CSP.into()),
         ];
         let bytes = asset
             .filter(|_| method == "GET")

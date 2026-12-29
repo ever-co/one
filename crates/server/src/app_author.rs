@@ -2,7 +2,7 @@
 //! No platform login, repository checkout, build command or install hook is needed.
 
 mod pack;
-pub(crate) use pack::{check_upload, preview};
+pub(crate) use pack::{check_upload, preview, preview_worker};
 mod starter;
 #[cfg(test)]
 mod tests;
@@ -35,13 +35,13 @@ pub(crate) enum Action {
     Update(crate::app_release::library::history::Update),
     /// Compare a local App with the signed latest public release. Makes no changes.
     CheckUpdate(crate::app_release::library::Select),
-    /// Create a static app in a new directory. No network or dependencies required.
+    /// Create a static App or a prebuilt worker in a new directory.
     New {
         /// Lowercase project slug, for example notes.
         name: String,
         /// The built-in, offline starter.
-        #[arg(long, default_value = "static", value_parser = ["static"])]
-        template: String,
+        #[arg(long, value_enum, default_value = "static")]
+        template: starter::Template,
         /// Create in the current directory. It must be empty.
         #[arg(long)]
         here: bool,
@@ -123,20 +123,25 @@ fn run(action: Action) -> anyhow::Result<i32> {
             here,
             no_git,
             public,
-            ..
+            template,
         } => {
             let target = if here {
                 Path::new(".")
             } else {
                 Path::new(&name)
             };
-            starter::create(target, &name, here, !no_git, public)?;
+            starter::create(target, &name, here, !no_git, public, template)?;
             let prefix = if here {
                 String::new()
             } else {
                 format!("cd {name} && ")
             };
-            format!("Created {name}. Edit public/index.html.\nNext: {prefix}ever-one dev")
+            let file = if template == starter::Template::Worker {
+                "dist/index.js"
+            } else {
+                "public/index.html"
+            };
+            format!("Created {name}. Edit {file}.\nRun {prefix}ever-one dev")
         }
         Action::Init { dir, name, public } => {
             starter::init(&dir, name.as_deref(), public)?;

@@ -83,7 +83,24 @@ ever one dev
 
 Open the printed address. Edit `public/index.html` and refresh the browser. The preview checks the app document and output files again after edits. If validation fails or the app starts asking for a service or sign-in policy it cannot provide, the preview pauses until you fix it. Use `--port 8080` to choose a loopback port or `--json` for the readiness record. With `app new --no-git`, you can try this without Git or a configured commit identity.
 
-Development and installed static files pass through the same local One gateway. Each run has an ephemeral store and signing keys. No separate app port, provider credentials or repository commands are needed. Keep `.ever/secrets.env` ignored and untracked. This profile serves static files only. It does not emulate remote databases, provider services or sign-in.
+Development and installed static files pass through the same local One gateway. Each run has an ephemeral store and signing keys. No separate app port, provider credentials or repository commands are needed. Keep `.ever/secrets.env` ignored and untracked. The default starter serves static files. It does not emulate remote databases, provider services or sign-in.
+
+### Develop and install a worker
+
+On x86-64 Linux, including WSL, set `ONE_APP_WORKERD` to an absolute, independently trusted [workerd](https://github.com/cloudflare/workerd) executable. This profile needs a glibc system with Bubblewrap at `/usr/bin/bwrap` and unprivileged user namespaces. It was tested on Ubuntu 24.04 with the official `@cloudflare/workerd-linux-64` package. Set this once in your shell. Keep the executable outside the App folder.
+
+```sh
+export ONE_APP_WORKERD=/absolute/path/to/workerd
+ever one app new clock --template worker
+cd clock
+ever one dev
+```
+
+Open the printed URL for a JSON response and try `/health.json`. Edit `dist/index.js` and refresh. Invalid code pauses the preview until a valid edit is saved. The starter needs no package install or build step. For a framework project, run its trusted build separately and put the prebuilt ES modules in the output directory named by the entry path.
+
+Signed workers use the same `ever one install URL` and `ever one app run NAME` commands. Verification, listing and saving with `--no-run` work without the runtime. The shared package format requires ASCII JavaScript. Enable ASCII output in your bundler for strings containing non-ASCII characters. Only run code from publishers you trust. A valid signature identifies a publisher. It cannot certify what a program does.
+
+One builds its own runtime configuration. It supplies the modules and a private Unix listener inside an isolated environment, with no inherited application credentials, project directory or external networking. The browser only connects to the loopback gateway. The gateway restricts browser content to the same origin and filters worker response headers. This preview supports up to 256 JavaScript modules totaling 10 MiB. Additional asset bindings, service bindings, custom limits, external calls, redirects, cookies and login flows need a different profile. The local process runs without a cloud account and does not activate a Cloudflare version.
 
 ## Publish the app
 
@@ -181,5 +198,7 @@ You need a server with upload support in both the build controller and the build
 From the repository root, run `python3 scripts/test-app-install.py /path/to/ever-one --router /path/to/ever`. The test uses an isolated home, a disposable publisher, a loopback browser endpoint and a local deployment API fixture. It needs no cloud credentials. Use `scripts/test-app-dev.py` with the same arguments to exercise the development gateway, file refresh and clean shutdown. Run `scripts/test-app-link.py` the same way with `zstd` available to inspect the archive and check placement, approval, status and repeat uploads. On Linux with the PostgreSQL server tools on PATH, run `scripts/test-app-link-server.py` as an ordinary user for the real control plane. It starts a disposable database and One server with a test target and inspects the normalized archives in storage.
 
 On Linux with unprivileged user and network namespaces and `bwrap`, run `python3 scripts/test-static-upload-runtime.py /path/to/ever-one` for the same server scenario plus the build and HTTP checks. This test passes four normalized archives through the real checkout and static detection code. It intercepts BuildKit at image export, verifies the generated recipe and runs One's static server in an isolated network namespace. A successful result here still needs a container build and target test.
+
+For the worker test, run `python3 scripts/test-app-worker.py /path/to/ever-one /path/to/workerd --router /path/to/ever`. It checks starter responses, module reload, invalid edits, isolation, local release signing and offline launch.
 
 For the opt-in public GitHub test, run `python3 scripts/test-public-app-install.py /path/to/ever-one /path/to/publisher.pem --router /path/to/ever`. The test checks the example key fingerprint before use.

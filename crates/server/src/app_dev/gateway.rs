@@ -58,7 +58,7 @@ fn settings(signer: &Es256Signer, port: u16) -> Settings {
     }
 }
 
-fn offer(signer: &Es256Signer, host: &str, site: &LocalSite) -> Result<(Offer, Document)> {
+fn offer(signer: &Es256Signer, host: &str, app: &str, port: u16) -> Result<(Offer, Document)> {
     let now = OffsetDateTime::now_utc()
         .replace_nanosecond(0)?
         .format(&Rfc3339)?;
@@ -66,8 +66,8 @@ fn offer(signer: &Es256Signer, host: &str, site: &LocalSite) -> Result<(Offer, D
         "protocol": 1, "gateway": GATEWAY, "version": 1, "issuedAt": now,
         "staleAfter": "P7D", "refuseAfter": "P30D", "workspace": WORKSPACE, "owner": OWNER,
         "apps": [{
-            "id": site.app, "environment": "development", "host": host,
-            "route": { "port": site.port },
+            "id": app, "environment": "development", "host": host,
+            "route": { "port": port },
             "access": { "default": "public", "publicRoutes": [], "roles": ["admin", "user"] },
             "grants": [],
         }],
@@ -92,13 +92,19 @@ fn offer(signer: &Es256Signer, host: &str, site: &LocalSite) -> Result<(Offer, D
     ))
 }
 
-pub(super) async fn start(listener: TcpListener, host: &str, site: LocalSite) -> Result<Running> {
+async fn prepare(
+    listener: &TcpListener,
+    host: &str,
+    app: &str,
+    port: u16,
+    apps: Apps,
+) -> Result<Serve> {
     let signer = Es256Signer::generate()?.1;
     let settings = settings(&signer, listener.local_addr()?.port());
     let vault = Vault::read(GATEWAY, &Vault::new_line("k1")?)?;
     let shell = Arc::new(Shell::new(settings, Store::ephemeral().await?, vault));
     let clock = system_clock();
-    let (policy_offer, mut doc) = offer(&signer, host, &site)?;
+    let (policy_offer, mut doc) = offer(&signer, host, app, port)?;
     match shell
         .event(Event::Policy(policy_offer), clock(), &mut doc)
         .await?
@@ -114,12 +120,43 @@ pub(super) async fn start(listener: TcpListener, host: &str, site: LocalSite) ->
         }
         _ => bail!("local gateway could not accept this policy"),
     }
-    let serve = Serve {
+    Ok(Serve {
         shell,
         clock,
         limits: Limits::default(),
-        apps: Apps::Host("127.0.0.1".to_owned()),
+        apps,
         copies: None,
-    };
+    })
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub(super) async fn worker(
+    listener: TcpListener,
+    host: &str,
+    path: std::path::PathBuf,
+) -> Result<Running> {
+    let serve = prepare(
+        &listener,
+        host,
+        "app_local",
+        listener.local_addr()?.port(),
+        Apps::Inner(path),
+    )
+    .await?;
+    Ok(
+        tokio::time::timeout(Duration::from_secs(10), serve.start_local_process(listener))
+            .await??,
+    )
+}
+
+pub(super) async fn start(listener: TcpListener, host: &str, site: LocalSite) -> Result<Running> {
+    let serve = prepare(
+        &listener,
+        host,
+        &site.app,
+        site.port,
+        Apps::Host("127.0.0.1".to_owned()),
+    )
+    .await?;
     Ok(tokio::time::timeout(Duration::from_secs(10), serve.start_local(listener, site)).await??)
 }

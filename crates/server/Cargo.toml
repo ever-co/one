@@ -553,7 +553,7 @@ http = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sqlx = { workspace = true }
-tokio = { workspace = true, features = ["fs"] }
+tokio = { workspace = true, features = ["fs", "process", "io-util"] }
 tokio-util = { workspace = true }
 # `ever-one deploy --dir` (spec 029 decision 27): the folder walk, the archive, its compression.
 ignore = { workspace = true }

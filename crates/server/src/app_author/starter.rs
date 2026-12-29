@@ -6,7 +6,13 @@ use std::fs;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
-fn document(name: &str, public: bool) -> anyhow::Result<String> {
+#[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
+pub(crate) enum Template {
+    Static,
+    Worker,
+}
+
+fn document(name: &str, public: bool, template: Template) -> anyhow::Result<String> {
     ensure!(
         name.len() <= 32
             && name.as_bytes().first().is_some_and(u8::is_ascii_lowercase)
@@ -19,6 +25,11 @@ fn document(name: &str, public: bool) -> anyhow::Result<String> {
     let mut text = format!(
         "version: 2\nkind: app\nname: '{name}'\nspec:\n  appSpecVersion: 2\n  runtime:\n    form: static\n    static:\n      dir: public\n      notFound: 404\n"
     );
+    if template == Template::Worker {
+        text = format!(
+            "version: 2\nkind: app\nname: '{name}'\nspec:\n  appSpecVersion: 2\n  runtime:\n    form: worker\n    worker:\n      entry: dist/index.js\n      compatibilityDate: '2026-01-01'\n      nodeCompatibility: false\n"
+        );
+    }
     if public {
         text.push_str("  access:\n    default: public\n");
     }
@@ -36,7 +47,7 @@ pub(super) fn init(dir: &Path, name: Option<&str>, public: bool) -> anyhow::Resu
     let name = name
         .or_else(|| dir.file_name()?.to_str())
         .context("give the app a name with --name")?;
-    let text = document(name, public)?;
+    let text = document(name, public, Template::Static)?;
     let folder = dir.join(".works");
     if folder.try_exists()? {
         ensure!(
@@ -55,8 +66,9 @@ pub(super) fn create(
     here: bool,
     git: bool,
     public: bool,
+    template: Template,
 ) -> anyhow::Result<()> {
-    let text = document(name, public)?;
+    let text = document(name, public, template)?;
     if here {
         ensure!(
             fs::read_dir(dir)?.next().is_none(),
@@ -66,6 +78,57 @@ pub(super) fn create(
         fs::create_dir(dir).context("choose a new directory name")?;
     }
     fs::create_dir(dir.join(".works"))?;
+    let output = match template {
+        Template::Static => {
+            create_static(dir, name, &text)?;
+            "public"
+        }
+        Template::Worker => {
+            create_worker(dir, &text)?;
+            "dist"
+        }
+    };
+    if git {
+        initialize(dir, output)?;
+    }
+    Ok(())
+}
+
+fn create_worker(dir: &Path, text: &str) -> anyhow::Result<()> {
+    fs::create_dir(dir.join("dist"))?;
+    for (path, body) in [
+        (DOCUMENT, text),
+        (
+            "dist/index.js",
+            r#"export default {
+  async fetch(request) {
+    const { pathname } = new URL(request.url);
+    if (pathname === "/health.json") return Response.json({ status: "ok" });
+    if (pathname === "/") return Response.json({ message: "Hello from your App" });
+    return new Response("Not found", { status: 404 });
+  },
+};
+"#,
+        ),
+        (
+            "README.md",
+            "# Worker App\n\nEdit `dist/index.js` and run `ever one dev`. Use a trusted workerd executable in ONE_APP_WORKERD with Bubblewrap on Linux x86-64 or WSL. The local worker has no outbound network. Run `ever one app check` before signing. Keep your private key outside this directory.\n",
+        ),
+        (
+            "AGENTS.md",
+            "Run ever one app check after editing. Only prebuilt JavaScript modules belong in dist/. Check the root and /health.json. Ask before changing access, signing or deploying.\n",
+        ),
+        (
+            ".gitignore",
+            ".ever/\n.env*\n*.der\n*.pem\n*.key\never-app-release.json\n",
+        ),
+    ] {
+        create_file(&dir.join(path), body.as_bytes(), false)?;
+    }
+    Ok(())
+}
+
+fn create_static(dir: &Path, name: &str, text: &str) -> anyhow::Result<()> {
     fs::create_dir(dir.join("public"))?;
     let title = name
         .split('-')
@@ -78,7 +141,7 @@ pub(super) fn create(
         .collect::<Vec<_>>()
         .join(" ");
     for (path, body) in [
-        (DOCUMENT, text.as_str()),
+        (DOCUMENT, text),
         (
             "public/index.html",
             &include_str!("static/index.html").replace("{{title}}", &title),
@@ -102,45 +165,47 @@ pub(super) fn create(
     ] {
         create_file(&dir.join(path), body.as_bytes(), false)?;
     }
-    if git {
-        for args in [
-            &["init", "--template=", "--initial-branch=main"][..],
-            &[
-                "add",
-                "--",
-                ".works/works.yml",
-                ".gitignore",
-                "AGENTS.md",
-                "README.md",
-                "public",
-            ],
-            &["commit", "-m", "Create the static app"],
+    Ok(())
+}
+
+fn initialize(dir: &Path, output: &str) -> anyhow::Result<()> {
+    for args in [
+        &["init", "--template=", "--initial-branch=main"][..],
+        &[
+            "add",
+            "--",
+            ".works/works.yml",
+            ".gitignore",
+            "AGENTS.md",
+            "README.md",
+            output,
+        ],
+        &["commit", "-m", "Create the app"],
+    ] {
+        let mut command = Command::new("git");
+        for key in [
+            "GIT_DIR",
+            "GIT_WORK_TREE",
+            "GIT_INDEX_FILE",
+            "GIT_COMMON_DIR",
+            "GIT_OBJECT_DIRECTORY",
         ] {
-            let mut command = Command::new("git");
-            for key in [
-                "GIT_DIR",
-                "GIT_WORK_TREE",
-                "GIT_INDEX_FILE",
-                "GIT_COMMON_DIR",
-                "GIT_OBJECT_DIRECTORY",
-            ] {
-                command.env_remove(key);
-            }
-            let status = command
-                .current_dir(dir)
-                .args(["-c", "core.hooksPath=", "-c", "core.fsmonitor=false"])
-                .args(args)
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .stdin(Stdio::null())
-                .status()
-                .context("the starter was written, but Git could not start")?;
-            ensure!(
-                status.success(),
-                "the starter was written, but git {} failed. Check your Git identity and finish the commit manually",
-                args[0]
-            );
+            command.env_remove(key);
         }
+        let status = command
+            .current_dir(dir)
+            .args(["-c", "core.hooksPath=", "-c", "core.fsmonitor=false"])
+            .args(args)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .stdin(Stdio::null())
+            .status()
+            .context("the starter was written, but Git could not start")?;
+        ensure!(
+            status.success(),
+            "the starter was written, but git {} failed. Check your Git identity and finish the commit manually",
+            args[0]
+        );
     }
     Ok(())
 }

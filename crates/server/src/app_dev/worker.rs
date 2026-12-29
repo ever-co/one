@@ -1,0 +1,201 @@
+//! A validated, prebuilt JS worker behind the same local gateway as installed files.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+mod linux;
+
+use anyhow::{Context as _, Result, ensure};
+use axum::body::Bytes;
+use serde_json::Value;
+use std::collections::BTreeMap;
+use std::fmt::Write as _;
+use std::path::Path;
+
+pub(crate) fn available() -> Result<()> {
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    return linux::binary().map(|_| ());
+    #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+    anyhow::bail!("local worker execution requires Linux x86-64 or WSL with Bubblewrap")
+}
+
+pub(crate) struct Bundle {
+    pub(crate) name: String,
+    config: Vec<u8>,
+}
+
+// A module's code is text, never a Cap'n Proto expression, import or path.
+fn literal(text: &str) -> String {
+    let mut result = String::from("\"");
+    for b in text.bytes() {
+        if matches!(b, b' '..=b'~') && !matches!(b, b'"' | b'\\') {
+            result.push(char::from(b));
+        } else {
+            let _ = write!(result, "\\x{b:02x}");
+        }
+    }
+    result.push('"');
+    result
+}
+
+pub(crate) fn build(name: &str, spec: &Value, modules: &BTreeMap<String, Bytes>) -> Result<Bundle> {
+    crate::app_release::compatible_spec(spec, false)?;
+    let runtime = &spec["runtime"];
+    ensure!(
+        runtime["form"] == "worker" && runtime.get("alternatives").is_none(),
+        "choose one worker runtime form"
+    );
+    let worker = &runtime["worker"];
+    ensure!(
+        worker
+            .as_object()
+            .is_some_and(|fields| fields.keys().all(|k| matches!(
+                k.as_str(),
+                "entry" | "compatibilityDate" | "nodeCompatibility"
+            ))),
+        "local workers support prebuilt modules without assets, custom limits or bindings"
+    );
+    let entry = worker["entry"]
+        .as_str()
+        .and_then(|s| s.rsplit_once('/'))
+        .map(|(_, f)| f)
+        .context("put the prebuilt worker in a dedicated output folder")?;
+    let date = worker["compatibilityDate"]
+        .as_str()
+        .context("set a compatibility date")?;
+    ensure!(
+        date.len() == 10 && date.bytes().all(|b| b.is_ascii_digit() || b == b'-'),
+        "invalid worker date"
+    );
+    ensure!(
+        modules.contains_key(entry)
+            && modules.len() <= 256
+            && modules.values().map(Bytes::len).sum::<usize>() <= 10 * 1024 * 1024,
+        "expected the worker entry and at most 256 modules totaling 10 MiB"
+    );
+    let mut items = Vec::new();
+    for (path, bytes) in modules {
+        ensure!(
+            matches!(path.rsplit_once('.'), Some((_, "js" | "mjs")))
+                && path.split('/').all(|p| !p.is_empty()
+                    && !p.starts_with('.')
+                    && p.bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))),
+            "only prebuilt JavaScript modules with simple names are supported locally"
+        );
+        let text = std::str::from_utf8(bytes).context("expected UTF-8 module")?;
+        let item = format!("(name = {}, esModule = {})", literal(path), literal(text));
+        if path == entry {
+            items.insert(0, item);
+        } else {
+            items.push(item);
+        }
+    }
+    let modules = items.join(",\n");
+    let flags = if worker["nodeCompatibility"] == false {
+        ""
+    } else {
+        "\"nodejs_compat\""
+    };
+    let config = format!(
+        r#"using Workerd = import "/workerd/workerd.capnp";
+const config :Workerd.Config = (
+  services = [
+   (name = "app", worker = (modules = [{modules}], compatibilityDate = "{date}",
+      compatibilityFlags = [{flags}], globalOutbound = "internet")),
+   (name = "internet", network = (allow = [], deny = ["0.0.0.0/0","::/0"])),
+  ],
+  sockets = [(name = "http", http = (), service = "app")],
+);"#
+    );
+    Ok(Bundle {
+        name: name.to_owned(),
+        config: config.into_bytes(),
+    })
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+async fn reload(root: &Path) -> Option<Bundle> {
+    let folder = root.to_owned();
+    tokio::task::spawn_blocking(move || {
+        super::check_secrets(&folder).ok()?;
+        crate::app_author::preview_worker(&folder).ok()?
+    })
+    .await
+    .ok()?
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub(crate) async fn serve(
+    mut bundle: Bundle,
+    port: u16,
+    root: Option<&Path>,
+    mut report: Value,
+    json: bool,
+) -> Result<()> {
+    use serde_json::json;
+    use std::io::Write as _;
+    let mut runtime = linux::Runtime::new()?;
+    runtime.load(&bundle.config).await?;
+    let (listener, host, url) = super::reserve(port).await?;
+    let running = super::gateway::worker(listener, &host, runtime.socket()).await?;
+    report["url"] = json!(url);
+    report["status"] = json!("serving");
+    report["gateway"] = json!("local");
+    report["form"] = json!("worker");
+    report["name"] = json!(bundle.name);
+    report["outbound"] = json!("disabled");
+    crate::app_release::output(json, &report)?;
+    let mut paused = false;
+    let stop = tokio::signal::ctrl_c();
+    tokio::pin!(stop);
+    let result = loop {
+        tokio::select! {
+            _=&mut stop => break Ok(()),
+            ()=tokio::time::sleep(std::time::Duration::from_millis(750))=>{
+                if !paused && !runtime.serving()? {
+                    break Err(anyhow::anyhow!("worker stopped unexpectedly"));
+                }
+                let Some(root)=root else {continue};
+                let next=reload(root).await.filter(|b|b.name==bundle.name);
+                if let Some(next)=next{
+                    if !paused && next.config==bundle.config {continue;}
+                    if runtime.load(&next.config).await.is_ok() {
+                        bundle=next;
+                        if paused {
+                            let _=writeln!(std::io::stderr(),"Worker preview resumed.");
+                        }
+                        paused=false;
+                        continue;
+                    }
+                }
+                runtime.stop().await;
+                if !paused {
+                    let _=writeln!(std::io::stderr(),"Worker preview paused. Check the original name, document and modules.");
+                }
+                paused=true;
+            }
+        }
+    };
+    running.drain().await;
+    runtime.stop().await;
+    result
+}
+
+#[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+pub(crate) async fn serve(
+    bundle: Bundle,
+    _port: u16,
+    _root: Option<&Path>,
+    _report: Value,
+    _json: bool,
+) -> Result<()> {
+    drop((bundle.name, bundle.config));
+    anyhow::bail!("local worker execution requires Linux x86-64 or WSL with Bubblewrap")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn embedded_text_cannot_change_worker_settings() {
+        assert_eq!(literal("a\"\n\\é"), "\"a\\x22\\x0a\\x5c\\xc3\\xa9\"");
+    }
+}

@@ -85,7 +85,30 @@ pub(crate) async fn forward(
     let fields = fields_of(answer.headers());
     let fields = ctx.shell.answer(&rules, &fields);
     let mut back = Response::builder().status(answer.status());
+    if ctx.local_process {
+        back = back
+            .header("content-security-policy", super::local::CSP)
+            .header("referrer-policy", "no-referrer")
+            .header("cache-control", "no-store")
+            .header("cross-origin-resource-policy", "same-origin");
+    }
     for (name, value) in &fields {
+        if ctx.local_process
+            && ![
+                "content-type",
+                "content-encoding",
+                "content-language",
+                "content-disposition",
+                "etag",
+                "last-modified",
+                "vary",
+                "allow",
+            ]
+            .iter()
+            .any(|allowed| name.eq_ignore_ascii_case(allowed))
+        {
+            continue;
+        }
         if let Some((name, value)) = field(name, value) {
             back = back.header(name, value);
         }

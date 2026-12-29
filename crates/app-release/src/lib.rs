@@ -197,6 +197,8 @@ pub struct Details {
     pub spec: Value,
     /// Static assets indexed by package path.
     pub assets: BTreeMap<String, Bytes>,
+    /// Prebuilt worker modules from the authenticated package.
+    pub worker: BTreeMap<String, Bytes>,
     /// Fully qualified digest-pinned image when applicable.
     pub image: Option<String>,
     /// S6 manifest digest.
@@ -432,6 +434,11 @@ pub fn verify(
         "this installer cannot apply migrations, tools or build substitutions"
     );
     let spec = validate_document(&config, content.spec)?;
+    let worker = content
+        .worker
+        .into_iter()
+        .map(|f| (f.path.into_owned(), Bytes::copy_from_slice(f.bytes)))
+        .collect();
     let assets = content
         .assets
         .into_iter()
@@ -444,6 +451,7 @@ pub fn verify(
         document: content.spec.to_vec(),
         spec,
         assets,
+        worker,
         image: env.image,
         digest: env.digest,
         tag: env.tag,
