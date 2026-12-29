@@ -279,6 +279,33 @@ async fn snapshot() -> Result<Snapshot> {
     tokio::task::spawn_blocking(move || crate::app_author::preview(&root)).await?
 }
 
+fn save_link(binding: &Binding) -> Result<()> {
+    protected_path()?;
+    if Path::new(LINK).try_exists()? {
+        ensure!(
+            &read()? == binding,
+            "folder is already linked to different settings"
+        );
+    } else {
+        std::fs::create_dir_all(".ever")?;
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(LINK)?;
+        file.write_all(&serde_json::to_vec_pretty(binding)?)?;
+        file.sync_all()?;
+    }
+    let marker = approval(binding)?;
+    std::fs::create_dir_all(marker.parent().context("missing link profile")?)?;
+    if !marker.try_exists()? {
+        std::fs::OpenOptions::new()
+            .create_new(true)
+            .write(true)
+            .open(marker)?;
+    }
+    Ok(())
+}
+
 async fn connect(args: &Link) -> Result<i32> {
     let app = snapshot().await?;
     protected_path()?;
@@ -293,28 +320,7 @@ async fn connect(args: &Link) -> Result<i32> {
         )?;
         return Ok(6);
     }
-    if Path::new(LINK).try_exists()? {
-        ensure!(
-            read()? == binding,
-            "folder is already linked to different settings"
-        );
-    } else {
-        std::fs::create_dir_all(".ever")?;
-        let mut file = std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(LINK)?;
-        file.write_all(&serde_json::to_vec_pretty(&binding)?)?;
-        file.sync_all()?;
-    }
-    let marker = approval(&binding)?;
-    std::fs::create_dir_all(marker.parent().context("missing link profile")?)?;
-    if !marker.try_exists()? {
-        std::fs::OpenOptions::new()
-            .create_new(true)
-            .write(true)
-            .open(marker)?;
-    }
+    save_link(&binding)?;
     let mut result = report(&binding, &resource);
     result["state"] = json!("linked");
     result["next"] = json!("ever one deploy --plan");
@@ -351,7 +357,7 @@ async fn inspect(json: bool) -> Result<i32> {
     if !Path::new(LINK).try_exists()? {
         output(
             json,
-            &json!({"name":app.name,"state":"unlinked","next":"ever one link <resource>"}),
+            &json!({"name":app.name,"state":"unlinked","next":"ever one link <resource> or ever one deploy --app-project <slug> --target <id> --plan"}),
         )?;
         return Ok(1);
     }
@@ -457,7 +463,7 @@ async fn apply(plan: bool, yes: bool, json: bool) -> Result<i32> {
             output(
                 json,
                 &json!({"state":"unlinked","name":app.name,"files":app.files.len(),
-                "next":"ever one link <resource>"}),
+                "next":"ever one link <resource> or ever one deploy --app-project <slug> --target <id> --plan"}),
             )?;
             return Ok(6);
         }
@@ -559,6 +565,13 @@ async fn send(
         delivery.show(&result)?;
         return Ok(6);
     }
+    if delivery
+        .provenance
+        .as_ref()
+        .is_some_and(|p| p["source"] == "folder")
+    {
+        save_link(&binding)?;
+    }
     std::fs::create_dir_all(&delivery.receipts)?;
     let digest = archive.digest.clone();
     let upload = archive.upload(&binding).await?;
@@ -581,6 +594,19 @@ async fn send(
         "placement or resource settings changed before rollout"
     );
     rollout::start(delivery, &binding, &updated, &upload, digest, result).await
+}
+
+pub(crate) async fn first_deploy(
+    project: &str,
+    target: &str,
+    approval: Option<&str>,
+    plan: bool,
+    json: bool,
+) -> i32 {
+    finish(
+        placement::folder(project, target, approval, plan, json).await,
+        json,
+    )
 }
 
 pub(crate) async fn deploy(plan: bool, yes: bool, json: bool) -> i32 {

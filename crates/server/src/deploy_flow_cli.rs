@@ -225,6 +225,12 @@ pub(crate) struct DeployArgs {
     /// repository's name). Alone: a Zero project to build and serve (spec 031).
     #[arg(long, conflicts_with_all = ["dir", "resource"])]
     pub(crate) project: Option<String>,
+    /// Create and link this public App folder on an existing project's development target.
+    #[arg(long, requires = "target", conflicts_with_all = ["project", "repository", "resource", "dir", "yes"])]
+    pub(crate) app_project: Option<String>,
+    /// Confirm only a reviewed --app-project plan.
+    #[arg(long, requires = "app_project", conflicts_with = "plan")]
+    pub(crate) approve_plan: Option<String>,
     /// The environment (default production): a repository's, or a Zero project's.
     #[arg(long = "env", value_name = "ENV", conflicts_with = "dir")]
     pub(crate) environment: Option<String>,
@@ -438,9 +444,10 @@ pub(crate) fn mode(args: &DeployArgs) -> Result<Mode, String> {
         let options_ok = pipeline_flags(args).is_empty()
             && args.git_ref.is_none()
             && args.environment.is_none()
-            && flow_flags(args)
-                .iter()
-                .all(|name| matches!(*name, "--plan" | "--yes"));
+            && flow_flags(args).iter().all(|name| {
+                matches!(*name, "--plan" | "--yes")
+                    || (*name == "--target" && args.app_project.is_some())
+            });
         if options_ok && Path::new(".works/works.yml").is_file() {
             return Ok(Mode::App);
         }
@@ -1895,7 +1902,20 @@ pub(crate) async fn command(args: DeployArgs) -> i32 {
     let mut stderr = std::io::stderr();
     match mode(&args) {
         Ok(Mode::Flow) => {}
-        Ok(Mode::App) => return crate::app_link::deploy(args.plan, args.yes, args.json).await,
+        Ok(Mode::App) => {
+            if let Some((project, target)) = args.app_project.as_deref().zip(args.target.as_deref())
+            {
+                return crate::app_link::first_deploy(
+                    project,
+                    target,
+                    args.approve_plan.as_deref(),
+                    args.plan,
+                    args.json,
+                )
+                .await;
+            }
+            return crate::app_link::deploy(args.plan, args.yes, args.json).await;
+        }
         Ok(Mode::Pipeline(pipeline)) => return crate::deployments_cli::deploy(pipeline).await,
         Ok(Mode::Folder(options)) => return crate::deploy_dir::deploy(options).await,
         Err(why) => {

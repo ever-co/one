@@ -292,6 +292,39 @@ def scenario(root, env, origin, binary, router):
     assert len(placed()) == 1
     print("New public development resource, reviewed plan, rollout and repeat passed.")
 
+    # A new local App can create its own development destination without Git or a publisher.
+    fresh = api("/v1/projects", {"name": "local-destination", "kind": "app"})
+    subprocess.run(command + ["app", "new", "notebook", "--public", "--no-git"],
+                   cwd=root, env=env, capture_output=True, check=True, timeout=25)
+    app = root / "notebook"
+    first_args = ["deploy", "--app-project", fresh["slug"], "--target", target["id"]]
+    proposed = invoke(*first_args, "--plan")
+    assert proposed["source"] == "folder" and proposed["state"] == "planned"
+    assert proposed["name"] == "notebook" and proposed["files"] == 3
+    assert proposed["target"] == target["id"] and proposed["environment"] == "development"
+    assert invoke(*first_args, expected=6)["state"] == "approval_required"
+    index = app / "public/index.html"
+    index.write_text(index.read_text() + "\n<!-- reviewed edit -->\n")
+    stale = ["--approve-plan", proposed["planHash"]]
+    assert invoke(*first_args, *stale, expected=2)["state"] == "error"
+    assert not (app / ".ever").exists()
+    assert invoke("resources", "list", "--project", fresh["slug"], "--env", "development") == []
+    reviewed = invoke(*first_args, "--plan")
+    assert reviewed["planHash"] != proposed["planHash"]
+    exact = ["--approve-plan", reviewed["planHash"]]
+    actual = invoke(*first_args, *exact)
+    assert actual["state"] == "ready" and actual["ready"]
+    saved_link = (app / ".ever/link.json").read_text()
+    assert env["ONE_API_KEY"] not in saved_link
+    assert json.loads(saved_link)["resource"] == actual["resource"]
+    assert invoke("status")["ready"]
+    retry = invoke("deploy", "--yes")
+    assert retry["state"] == "unchanged" and retry["deployment"] == actual["deployment"]
+    assert invoke(*first_args, *exact)["state"] == "unchanged"
+    assert len(invoke("resources", "list", "--project", fresh["slug"], "--env", "development")) == 1
+    assert len(api("/v1/sources/resources/" + actual["resource"] + "/uploads")["uploads"]) == 1
+    print("First public folder deploy, changed-file refusal, automatic link and reuse passed.")
+
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)

@@ -39,6 +39,9 @@ pub(crate) enum Action {
         /// Create in the current directory. It must be empty.
         #[arg(long)]
         here: bool,
+        /// Allow public access when deployed. Local development still uses loopback.
+        #[arg(long)]
+        public: bool,
         /// Skip local Git initialization and the first commit.
         #[arg(long)]
         no_git: bool,
@@ -47,6 +50,9 @@ pub(crate) enum Action {
     Init {
         #[arg(long, default_value = ".")]
         dir: PathBuf,
+        /// Allow public access when deployed. Omit for a private App.
+        #[arg(long)]
+        public: bool,
         /// Default to the project's folder name.
         #[arg(long)]
         name: Option<String>,
@@ -104,14 +110,18 @@ fn run(action: Action) -> anyhow::Result<i32> {
             anyhow::bail!("requires the asynchronous App handler")
         }
         Action::New {
-            name, here, no_git, ..
+            name,
+            here,
+            no_git,
+            public,
+            ..
         } => {
             let target = if here {
                 Path::new(".")
             } else {
                 Path::new(&name)
             };
-            starter::create(target, &name, here, !no_git)?;
+            starter::create(target, &name, here, !no_git, public)?;
             let prefix = if here {
                 String::new()
             } else {
@@ -119,8 +129,8 @@ fn run(action: Action) -> anyhow::Result<i32> {
             };
             format!("Created {name}. Edit public/index.html.\nNext: {prefix}ever-one dev")
         }
-        Action::Init { dir, name } => {
-            starter::init(&dir, name.as_deref())?;
+        Action::Init { dir, name, public } => {
+            starter::init(&dir, name.as_deref(), public)?;
             format!(
                 "Created {}. Set the static output folder before packing.",
                 dir.join(DOCUMENT).display()

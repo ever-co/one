@@ -247,7 +247,7 @@ async fn deploy(args: &Install, target: &str, app: &Verified) -> Result<i32> {
     else {
         bail!("unexpected deployment mode");
     };
-    Ok(crate::deploy_flow_cli::command(deployment).await)
+    Ok(crate::deploy_flow_cli::command(*deployment).await)
 }
 
 async fn run(args: &Install) -> Result<i32> {

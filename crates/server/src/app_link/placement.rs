@@ -90,10 +90,14 @@ impl Destination {
             dest["config"],
             dest["created_at"]
         ]))?;
-        let origin = hash(&json!([
-            release["repository"],
-            release["publisherFingerprint"]
-        ]))?;
+        let origin = if release["source"] == "folder" {
+            hash(&json!(["folder", release["folderId"]]))?
+        } else {
+            hash(&json!([
+                release["repository"],
+                release["publisherFingerprint"]
+            ]))?
+        };
         let template = json!({
             "project":project, "environment":"development", "kind":"app", "name":app.name,
             "labels":{"app-origin":&origin[..40]}, "placement":{"target":target},
@@ -150,6 +154,49 @@ impl Destination {
     }
 }
 
+/// A local project is never allowed to take over a signed repository's destination.
+/// Only an exact, reviewed plan can create the first binding on this machine.
+pub(super) async fn folder(
+    project: &str,
+    target: &str,
+    approval: Option<&str>,
+    plan: bool,
+    json: bool,
+) -> Result<i32> {
+    use std::path::Path;
+    super::protected_path()?;
+    let app = super::snapshot().await?;
+    ensure!(
+        app.public_access && app.standard_output,
+        "an App with explicit public access and prebuilt public/ files is required"
+    );
+    let root = std::env::current_dir()?.canonicalize()?;
+    let id = hex::encode(Sha256::digest(root.as_os_str().as_encoded_bytes()));
+    let mut digest = Sha256::new();
+    digest.update(Sha256::digest(&app.document));
+    for (name, data) in &app.files {
+        digest.update(Sha256::digest(name.as_bytes()));
+        digest.update(Sha256::digest(data));
+    }
+    let report = json!({
+        "source":"folder", "folderId":id, "target":target, "name":app.name,
+        "files":app.files.len(), "snapshot":format!("sha256:{}", hex::encode(digest.finalize()))
+    });
+    let delivery = Delivery {
+        provenance: Some(report),
+        receipts: Path::new(".ever").to_path_buf(),
+        confirmation: Confirmation::Reviewed(approval),
+        plan,
+        json,
+    };
+    super::install(
+        app,
+        super::Destination::Project { project, target },
+        delivery,
+    )
+    .await
+}
+
 pub(super) async fn install(
     app: Snapshot,
     project: &str,
@@ -162,6 +209,13 @@ pub(super) async fn install(
         .as_mut()
         .context("missing release details")?;
     let dest = Destination::read(project, target, &app, release).await?;
+    if release["source"] == "folder" && std::path::Path::new(super::LINK).try_exists()? {
+        let (link, _) = super::linked(&app).await?;
+        ensure!(
+            dest.existing.as_deref() == Some(&link.resource) && link.target == target,
+            "folder is already linked to a different resource. Review the current link first"
+        );
+    }
     release["targetKind"] = json!(dest.kind);
     release["projectSlug"] = json!(project);
     release["placementHash"] = json!(dest.target_hash);

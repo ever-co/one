@@ -219,7 +219,7 @@ enum Command {
     /// flow exists, or may, and did not end deployed. A plan that deploys nothing (no builder
     /// here, say) is refused under `--yes` (1) unless `--allow-no-deploy`, and such a flow ends
     /// `created    nothing deployed: <reason>` (`--json`: `"deployed": false`).
-    Deploy(deploy_flow_cli::DeployArgs),
+    Deploy(Box<deploy_flow_cli::DeployArgs>),
     /// Roll a resource back to an earlier release (spec 031 decision 17): the one that served
     /// before by default. Exit codes: 0 done, 1 refused, 2 an error.
     Rollback(deployments_cli::RollbackArgs),
@@ -647,7 +647,7 @@ async fn run() -> anyhow::Result<()> {
     // `ever-one deploy <repository>` (spec 083 / H62), `deploy res_…` (spec 031) or `deploy --dir`
     // (spec 029): one command, routed by what it is given.
     if let Command::Deploy(args) = cli.command {
-        std::process::exit(deploy_flow_cli::command(args).await);
+        std::process::exit(deploy_flow_cli::command(*args).await);
     }
     // `ever-one rollback|promote|restart|stop|start|deployments|hooks` (spec 031 / H10).
     match cli.command {

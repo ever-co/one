@@ -6,7 +6,7 @@ use std::fs;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
-fn document(name: &str) -> anyhow::Result<String> {
+fn document(name: &str, public: bool) -> anyhow::Result<String> {
     ensure!(
         name.len() <= 32
             && name.as_bytes().first().is_some_and(u8::is_ascii_lowercase)
@@ -16,9 +16,12 @@ fn document(name: &str) -> anyhow::Result<String> {
             && !name.ends_with('-'),
         "use 1–32 lowercase letters, digits or hyphens, beginning with a letter and ending with a letter or digit"
     );
-    let text = format!(
+    let mut text = format!(
         "version: 2\nkind: app\nname: '{name}'\nspec:\n  appSpecVersion: 2\n  runtime:\n    form: static\n    static:\n      dir: public\n      notFound: 404\n"
     );
+    if public {
+        text.push_str("  access:\n    default: public\n");
+    }
     ensure!(
         read_bytes(text.as_bytes()).is_clean(),
         "the name does not pass the app specification"
@@ -26,14 +29,14 @@ fn document(name: &str) -> anyhow::Result<String> {
     Ok(text)
 }
 
-pub(super) fn init(dir: &Path, name: Option<&str>) -> anyhow::Result<()> {
+pub(super) fn init(dir: &Path, name: Option<&str>, public: bool) -> anyhow::Result<()> {
     let dir = dir
         .canonicalize()
         .context("open an existing project directory")?;
     let name = name
         .or_else(|| dir.file_name()?.to_str())
         .context("give the app a name with --name")?;
-    let text = document(name)?;
+    let text = document(name, public)?;
     let folder = dir.join(".works");
     if folder.try_exists()? {
         ensure!(
@@ -46,8 +49,14 @@ pub(super) fn init(dir: &Path, name: Option<&str>) -> anyhow::Result<()> {
     create_file(&dir.join(DOCUMENT), text.as_bytes(), false)
 }
 
-pub(super) fn create(dir: &Path, name: &str, here: bool, git: bool) -> anyhow::Result<()> {
-    let text = document(name)?;
+pub(super) fn create(
+    dir: &Path,
+    name: &str,
+    here: bool,
+    git: bool,
+    public: bool,
+) -> anyhow::Result<()> {
+    let text = document(name, public)?;
     if here {
         ensure!(
             fs::read_dir(dir)?.next().is_none(),

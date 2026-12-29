@@ -199,10 +199,10 @@ def main():
         runpy.run_path(str(args.fixture))["exercise"](home, binary, None)
         root = Path(home)
         uploads = sorted((root / "storage").rglob("upl_*.tar.zst"))
-        assert len(uploads) == 3
+        assert len(uploads) == 4
         for i, archive in enumerate(uploads):
             verify(binary, archive, root / f"static-{i}")
-        print("Static checkout, generated recipe and HTTP passed for all three uploads.")
+        print("Static checkout, generated recipe and HTTP passed for all four uploads.")
         print("BuildKit was intercepted. No container image was built or deployed.")
 
 

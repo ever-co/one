@@ -103,6 +103,20 @@ Use `ever one deploy https://github.com/OWNER/REPOSITORY --plan` to review a tru
 
 For a signed, digest-pinned container with explicit public access and no extra service requirements, configure the usual One connection (`ONE_URL` and `ONE_API_KEY`) and run `ever one install URL --publisher-key publisher.pem --target tgt_ID --dry-run`. This checks the signed package and asks One for a deployment plan. Review the plan before running without `--dry-run`. One retains its normal confirmation and target policy checks. A plan alone proves no deployment. Private gateway routing, managed services and worker deployment require separate runtime support.
 
+### Deploy a new folder to a chosen target
+
+Create a static App that explicitly allows public access. Use `--public` only for files intended for everyone. The flag changes the App document. It never uploads anything. To adopt a prebuilt site instead, run `ever one app init --public` in its folder and make sure `.ever/` is ignored.
+
+```sh
+ever one app new notebook --public --no-git
+cd notebook
+ever one deploy --app-project example --target tgt_ID --plan
+ever one deploy --app-project example --target tgt_ID
+ever one status
+```
+
+Supply the slug of an existing One App project and a target in that workspace. Review the project, development environment, target and public HTTP route before confirming. For automation, use `--plan --json`, review the result and pass its exact `--approve-plan sha256:…` on the next call. A different file, target or setting requires a new plan. One creates the resource and records a link on this machine. A subsequent `ever one deploy` in the same folder uses that link. If the resource already exists with different settings, inspect it and link it explicitly. The existing `deploy --project` command for Zero keeps its original meaning.
+
 ### Install into an existing App project
 
 For a public static release you can name the project and target together. One plans a web process on port 8080, a public HTTP route and a resource in the project's unprotected development environment. The platform controls the route. No external hostname is promised. Select a healthy workspace node, a Kubernetes cluster or a GitOps target. The target needs a working builder, registry and workload adapter. GitOps needs an observer for readiness.
@@ -146,6 +160,6 @@ You need a server with upload support in both the build controller and the build
 
 From the repository root, run `python3 scripts/test-app-install.py /path/to/ever-one --router /path/to/ever`. The test uses an isolated home, a disposable publisher, a loopback browser endpoint and a local deployment API fixture. It needs no cloud credentials. Use `scripts/test-app-dev.py` with the same arguments to exercise the development gateway, file refresh and clean shutdown. Run `scripts/test-app-link.py` the same way with `zstd` available to inspect the archive and check placement, approval, status and repeat uploads. On Linux with the PostgreSQL server tools on PATH, run `scripts/test-app-link-server.py` as an ordinary user for the real control plane. It starts a disposable database and One server with a test target and inspects the normalized archives in storage.
 
-On Linux with unprivileged user and network namespaces and `bwrap`, run `python3 scripts/test-static-upload-runtime.py /path/to/ever-one` for the same server scenario plus the build and HTTP checks. This test passes three normalized archives through the real checkout and static detection code. It intercepts BuildKit at image export, verifies the generated recipe and runs One's static server in an isolated network namespace. A successful result here still needs a container build and target test.
+On Linux with unprivileged user and network namespaces and `bwrap`, run `python3 scripts/test-static-upload-runtime.py /path/to/ever-one` for the same server scenario plus the build and HTTP checks. This test passes four normalized archives through the real checkout and static detection code. It intercepts BuildKit at image export, verifies the generated recipe and runs One's static server in an isolated network namespace. A successful result here still needs a container build and target test.
 
 For the opt-in public GitHub test, run `python3 scripts/test-public-app-install.py /path/to/ever-one /path/to/publisher.pem --router /path/to/ever`. The test checks the example key fingerprint before use.
