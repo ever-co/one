@@ -1947,6 +1947,7 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "ever-one-account-api",
+ "ever-one-app-release",
  "ever-one-core",
  "hex",
  "serde",
@@ -3444,8 +3445,11 @@ name = "ever-one-plugin-edge-cloud"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "ever-app-package",
  "ever-one-account-api",
+ "ever-one-app-release",
  "ever-one-core",
+ "ever-one-crypto",
  "ever-one-db",
  "ever-one-edge-cloud-api",
  "ever-one-plugin-api",
@@ -3465,7 +3469,9 @@ dependencies = [
  "ever-app-package",
  "ever-one-account-api",
  "ever-one-app-document",
+ "ever-one-app-release",
  "ever-one-core",
+ "ever-one-crypto",
  "ever-one-edge-cloud-api",
  "ever-one-outbound",
  "ever-one-plugin-api",

@@ -28,6 +28,8 @@ time = { workspace = true }
 reqwest = { workspace = true, features = ["multipart"] }
 
 [dev-dependencies]
+ever-one-app-release = { workspace = true }
+ever-one-crypto = { workspace = true }
 axum = { workspace = true }
 tokio = { workspace = true }
 ever-one-core = { workspace = true }

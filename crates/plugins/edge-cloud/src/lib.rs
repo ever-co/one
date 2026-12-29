@@ -49,18 +49,47 @@ pub struct Subject {
     pub release_id: String,
 }
 
-/// The immutable output of server-side signature verification. The verifier
-/// checks the full public key and signature against workspace trust policy.
+/// Signature-verified facts from re-reading both artifacts under the workspace's trust policy.
+/// No public constructor accepts digest strings.
 #[derive(Clone)]
 pub struct VerifiedRelease {
-    /// SHA-256 digest of the complete signed attachment.
-    pub envelope: String,
-    /// SHA-256 digest of the trusted publisher's public DER.
-    pub publisher: String,
-    /// Signed S6 manifest digest.
-    pub manifest: String,
-    /// SHA-256 digest of the source document bytes.
-    pub document: String,
+    envelope: String,
+    publisher: String,
+    manifest: String,
+    document: String,
+    retained: String,
+}
+
+impl VerifiedRelease {
+    /// Bind an incoming edge release to the previously retained package.
+    /// The caller resolves the keys and source from the workspace. Check both
+    /// releases against the workspace policy independently before calling this.
+    ///
+    /// # Errors
+    /// Refuses an unrelated app, an incompatible form or a missing prior version.
+    pub fn pair(
+        release: &ever_one_app_release::Authenticated,
+        retained: &ever_one_app_release::Authenticated,
+    ) -> Result<Self, Error> {
+        let next = release.details();
+        let old = retained.details();
+        if release.repository() != retained.repository()
+            || next.config.name != old.config.name
+            || next.digest == old.digest
+            || [next, old]
+                .iter()
+                .any(|a| !matches!(a.config.form.name(), "static" | "worker"))
+        {
+            return Err(Error::Conflict("cannot establish the previous app release"));
+        }
+        Ok(Self {
+            envelope: release.envelope_digest().to_owned(),
+            publisher: release.publisher_digest().to_owned(),
+            manifest: next.digest.clone(),
+            document: release.document_digest().to_owned(),
+            retained: old.digest.clone(),
+        })
+    }
 }
 
 /// Facts from the trusted release verifier, workspace policy and installation.
@@ -74,8 +103,6 @@ pub struct Evidence {
     pub previous_release: String,
     /// The release is still accepted by the workspace and signature-verified.
     pub verified: VerifiedRelease,
-    /// Digest of the previous package re-read from server-side storage.
-    pub retained_digest: String,
     /// All required rights, quotas, settings and plan checks passed.
     pub ready: bool,
     /// Private route and external denial probes have succeeded.
@@ -169,7 +196,7 @@ impl Controller {
             || e.verified.envelope != p.release
             || e.verified.publisher != p.publisher
             || e.verified.document != p.document
-            || e.retained_digest != p.rollback
+            || e.verified.retained != p.rollback
             || i64::try_from(p.ledger).is_err()
             || !e.ready
             || !e.private

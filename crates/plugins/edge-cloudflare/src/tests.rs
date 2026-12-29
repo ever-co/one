@@ -8,6 +8,53 @@ use time::OffsetDateTime;
 use fixture::{Case, Fixture, VERSION, package, parts, plan};
 
 #[tokio::test]
+async fn signed_static_and_worker_releases_are_bound_to_the_approved_attachment() {
+    use ever_one_app_release::{Source, seal, verify};
+    use ever_one_crypto::ecdsa;
+    let url = "https://github.com/acme/paper";
+    let source = Source::parse(url).unwrap();
+    let (key, pem) = ecdsa::generate_p256().unwrap();
+    for worker in [false, true] {
+        let w = package(
+            worker,
+            if worker {
+                b"export default {}"
+            } else {
+                b"ready"
+            },
+        );
+        let mut bytes = seal(&w, url, "v1.0.0", None, &key).unwrap();
+        let release = verify(&source, Some("v1.0.0"), &bytes, &pem).unwrap();
+        let mut p = plan(&w);
+        p.release = release.envelope_digest().to_owned();
+        p.publisher = release.publisher_digest().to_owned();
+        let f = Fixture::new(&p, Case::Ok).await;
+
+        bytes.push(b'\n');
+        let changed = verify(&source, None, &bytes, &pem).unwrap();
+        assert!(p.checked_package(&changed).is_err());
+        for case in 0..3 {
+            let mut other = p.clone();
+            let field = match case {
+                0 => &mut other.publisher,
+                1 => &mut other.package,
+                _ => &mut other.document,
+            };
+            *field = other.rollback.clone();
+            assert!(other.checked_package(&release).is_err());
+        }
+        assert_eq!(f.world.log.lock().unwrap().borrowed, 0);
+        let package = p.checked_package(&release).unwrap();
+        let session = f.session(&p, EdgeUse::Write("run")).await.unwrap();
+        let uploaded = session.code_upload(package).await.unwrap();
+        assert_eq!(uploaded.version, VERSION);
+        let log = f.world.log.lock().unwrap();
+        assert_eq!(log.posts.len(), if worker { 1 } else { 4 });
+        assert!(log.posts.last().unwrap().1.contains(&p.hash().unwrap()));
+    }
+}
+
+#[tokio::test]
 async fn disconnected_accounts_and_incomplete_rollback_plans_never_contact_the_provider() {
     let w = package(false, b"ready");
     let mut p = plan(&w);

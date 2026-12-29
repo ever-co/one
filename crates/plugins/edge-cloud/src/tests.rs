@@ -2,7 +2,6 @@
 
 #![allow(clippy::unwrap_used, reason = "Assertions over isolated fixtures")]
 
-use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
@@ -26,7 +25,39 @@ fn digest(ch: char) -> String {
     format!("sha256:{}", ch.to_string().repeat(64))
 }
 
+fn signed(url: &str, version: &str) -> ever_one_app_release::Authenticated {
+    use ever_app_package::{PackageBuild, PackageFile, PackageForm, PackageInput, write_package};
+    use ever_one_app_release::{Source, seal, verify};
+    use ever_one_crypto::ecdsa;
+    let (key, pem) = ecdsa::generate_p256().unwrap();
+    let w = write_package(PackageInput {
+        name: "paper",
+        version,
+        form: PackageForm::Static,
+        commit: Some("0123456789abcdef0123456789abcdef01234567"),
+        build: PackageBuild { strategy: "prebuilt".into(), ..PackageBuild::default() },
+        spec: b"kind: app\nname: paper\nspec:\n  appSpecVersion: 2\n  runtime:\n    form: static\n    static:\n      dir: public\n",
+        worker: vec![], assets: vec![PackageFile::new("index.html", version.as_bytes())],
+        marks: vec![], migrations: vec![], image: None, tools: None,
+    }).unwrap();
+    let signed = seal(&w, url, version, None, &key).unwrap();
+    verify(&Source::parse(url).unwrap(), Some(version), &signed, &pem).unwrap()
+}
+
+const PAPER: &str = "https://github.com/acme/paper";
+
+#[test]
+fn previous_artifact_must_be_a_distinct_release_from_the_same_source() {
+    let candidate = signed(PAPER, "2.0.0");
+    let other = signed("https://github.com/different/paper", "1.0.0");
+    assert!(VerifiedRelease::pair(&candidate, &other).is_err());
+    assert!(VerifiedRelease::pair(&candidate, &candidate).is_err());
+    let retained = signed(PAPER, "1.0.0");
+    assert!(VerifiedRelease::pair(&candidate, &retained).is_ok());
+}
+
 struct World {
+    artifact: ever_one_app_release::Authenticated,
     facts: Mutex<Evidence>,
     customer: SqlitePool,
     subject: Subject,
@@ -189,6 +220,8 @@ async fn setup() -> (Arc<World>, Controller) {
         .fetch_one(&customer)
         .await
         .unwrap();
+    let artifact = signed(PAPER, "2.0.0");
+    let verified = VerifiedRelease::pair(&artifact, &signed(PAPER, "1.0.0")).unwrap();
     let plan = UploadPlan {
         workspace,
         connection: "acc".into(),
@@ -204,14 +237,14 @@ async fn setup() -> (Arc<World>, Controller) {
         gateway_version: "latest".into(),
         deployment: "old-deployment".into(),
         version: "old-version".into(),
-        rollback: digest('b'),
+        rollback: verified.retained.clone(),
         ledger: 1,
         settings: digest('a'),
-        release: digest('c'),
-        publisher: digest('d'),
+        release: verified.envelope.clone(),
+        publisher: verified.publisher.clone(),
         report: digest('e'),
-        document: digest('f'),
-        package: digest('1'),
+        document: verified.document.clone(),
+        package: verified.manifest.clone(),
         max_assets: 20,
         max_asset_bytes: 4096,
         max_code_bytes: 4096,
@@ -225,16 +258,11 @@ async fn setup() -> (Arc<World>, Controller) {
         release_id: "release-1".into(),
     };
     let world = Arc::new(World {
+        artifact,
         facts: Mutex::new(Evidence {
             plan,
             previous_release: "old".into(),
-            verified: VerifiedRelease {
-                envelope: digest('c'),
-                publisher: digest('d'),
-                manifest: digest('1'),
-                document: digest('f'),
-            },
-            retained_digest: digest('b'),
+            verified,
             ready: true,
             private: true,
             checked_at: now,
@@ -293,12 +321,9 @@ async fn approved_upload_has_a_durable_receipt_and_is_never_replayed() {
     let s = EdgeSession::open(&*w, &edge, &w.person, &c, &p, WRITE)
         .await
         .unwrap();
-    s.code_upload(Package {
-        manifest: &[],
-        blobs: &BTreeMap::new(),
-    })
-    .await
-    .unwrap();
+    s.code_upload(p.checked_package(&w.artifact).unwrap())
+        .await
+        .unwrap();
     let restart = w.controller().await;
     assert_eq!(
         restart.outcome(&w.person, &hash).await.unwrap(),
@@ -445,9 +470,9 @@ async fn approval_requires_the_right_person_and_current_facts() {
             .await
             .is_err()
     );
-    w.facts.lock().unwrap().retained_digest = digest('0');
+    w.facts.lock().unwrap().verified.retained = digest('0');
     assert!(c.check(&w.person, &p, WRITE, Phase::Open).await.is_err());
-    w.facts.lock().unwrap().retained_digest = p.rollback.clone();
+    w.facts.lock().unwrap().verified.retained = p.rollback.clone();
     sqlx::query("UPDATE records SET state='claimed' WHERE kind='script'")
         .execute(&w.customer)
         .await
