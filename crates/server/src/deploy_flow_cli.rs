@@ -193,7 +193,7 @@ pub(crate) fn exit_codes_help() -> String {
 #[derive(Clone, clap::Args)]
 #[command(group(
     ArgGroup::new("what")
-        .required(true)
+        .required(false)
         .multiple(true)
         .args(["repository", "dir", "resource", "project"])
 ))]
@@ -203,6 +203,7 @@ pub(crate) fn exit_codes_help() -> String {
     reason = "one field per command-line switch"
 )]
 pub(crate) struct DeployArgs {
+    /// Omit this argument in a linked static App folder to deploy the checked assets.
     /// The repository (`https://host/owner/name`, `host:owner/name`) or an image reference
     /// (`registry/name:tag`): detected, planned, created and followed (spec 083). Or a resource
     /// (`res_…`): deployed through its pipeline (spec 031), or with `--dir` given that folder.
@@ -330,6 +331,8 @@ pub(crate) struct DeployArgs {
 /// What `ever-one deploy` was asked to do.
 #[derive(Debug)]
 pub(crate) enum Mode {
+    /// A v2 static App in the current folder.
+    App,
     /// A repository or an image through the deploy flow (spec 083).
     Flow,
     /// A resource through its pipeline, or a Zero project (spec 031).
@@ -431,6 +434,18 @@ pub(crate) fn mode(args: &DeployArgs) -> Result<Mode, String> {
         }
         None => args.resource.clone(),
     };
+    if resource.is_none() && args.project.is_none() {
+        let options_ok = pipeline_flags(args).is_empty()
+            && args.git_ref.is_none()
+            && args.environment.is_none()
+            && flow_flags(args)
+                .iter()
+                .all(|name| matches!(*name, "--plan" | "--yes"));
+        if options_ok && Path::new(".works/works.yml").is_file() {
+            return Ok(Mode::App);
+        }
+        return Err("give a repository, project or resource, or run deploy [--plan] [--yes] [--json] in an App folder".to_owned());
+    }
     let flow = flow_flags(args);
     if !flow.is_empty() {
         return Err(format!(
@@ -1880,6 +1895,7 @@ pub(crate) async fn command(args: DeployArgs) -> i32 {
     let mut stderr = std::io::stderr();
     match mode(&args) {
         Ok(Mode::Flow) => {}
+        Ok(Mode::App) => return crate::app_link::deploy(args.plan, args.yes, args.json).await,
         Ok(Mode::Pipeline(pipeline)) => return crate::deployments_cli::deploy(pipeline).await,
         Ok(Mode::Folder(options)) => return crate::deploy_dir::deploy(options).await,
         Err(why) => {

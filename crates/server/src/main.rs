@@ -36,6 +36,7 @@ mod actions;
 mod app;
 mod app_author;
 mod app_dev;
+mod app_link;
 mod app_release;
 mod apps;
 mod build_cli;
@@ -431,6 +432,10 @@ enum Command {
     Install(Box<app_release::Install>),
     /// Run a local static App behind the One gateway and refresh its files on save.
     Dev(app_dev::Dev),
+    /// Link a static App folder to an existing One upload resource.
+    Link(app_link::Link),
+    /// Check the linked resource, target placement and last release of this App.
+    Status(app_link::Status),
     /// Ever One Apps (spec 021): check app manifests (`ever-app.json`) and render an app into the
     /// `fleet-v1` repository layout. No database. Exit codes: 0 done, 1 a problem, 2 an error.
     Apps {
@@ -522,6 +527,8 @@ async fn run() -> anyhow::Result<()> {
             | Command::Platform { .. }
             | Command::Provision { .. }
             | Command::App { .. }
+            | Command::Link(_)
+            | Command::Status(_)
             | Command::Dev(_)
             | Command::Install(_)
             | Command::Apps { .. }
@@ -568,6 +575,12 @@ async fn run() -> anyhow::Result<()> {
     }
     if let Command::App { action } = cli.command {
         std::process::exit(app_author::command(action).await);
+    }
+    if let Command::Link(args) = cli.command {
+        std::process::exit(app_link::link(args).await);
+    }
+    if let Command::Status(args) = cli.command {
+        std::process::exit(app_link::status(args).await);
     }
     if let Command::Dev(args) = cli.command {
         std::process::exit(app_dev::command(args).await);
@@ -972,6 +985,8 @@ async fn run() -> anyhow::Result<()> {
         | Command::Platform { .. }
         | Command::Provision { .. }
         | Command::App { .. }
+        | Command::Link(_)
+        | Command::Status(_)
         | Command::Dev(_)
         | Command::Install(_)
         | Command::Apps { .. }

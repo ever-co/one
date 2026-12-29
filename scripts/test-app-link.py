@@ -1,0 +1,140 @@
+"""Exercise One's linked folder commands and source upload API locally. Requires Git and zstd."""
+import argparse
+import http.server
+import io
+import json
+import os
+from pathlib import Path
+import subprocess
+import tarfile
+import tempfile
+import threading
+
+RESOURCE = "res_01ARZ3NDEKTSV4RRFFQ69G5FAV"
+UPLOAD = "upl_01ARZ3NDEKTSV4RRFFQ69G5FAX"
+
+
+def exercise(directory, binary, router):
+    root = Path(directory)
+    requests = []
+    archives = []
+    resource = {
+        "id": RESOURCE, "name": "paper", "project_id": "project-fixture",
+        "environment_id": "env_fixture", "environment": "development", "kind": "app",
+        "spec": {"build": {"strategy": "static", "output_dir": "public"}, "source": {"kind": "none"}},
+        "placement": {"target": "tgt_fixture", "pool": "blue"},
+        "generation": 4, "observed_generation": 4, "status": {"phase": "running"},
+    }
+
+    class Control(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *_):
+            pass
+
+        def do_POST(self):
+            assert self.headers["Authorization"] == "Bearer local-fixture"
+            body = self.rfile.read(int(self.headers["Content-Length"]))
+            requests.append(self.path)
+            if self.path == f"/v1/sources/resources/{RESOURCE}/uploads":
+                archives.append(body)
+                result = {"id": UPLOAD, "resource": RESOURCE, "status": "checking"}
+            else:
+                data = json.loads(body)["input"]
+                if self.path == "/v1/actions/resources.get":
+                    assert data == {"resource": RESOURCE}
+                    result = resource
+                elif self.path == "/v1/actions/sources.upload_get":
+                    assert data == {"upload": UPLOAD}
+                    result = {"id": UPLOAD, "status": "ready", "resource": RESOURCE, "stripped": None}
+                elif self.path == "/v1/actions/resources.update":
+                    assert data["resource"] == RESOURCE and data["expected_generation"] == 4
+                    assert data["spec"]["source"] == {"kind": "upload", "upload_id": UPLOAD}
+                    assert data["spec"]["build"] == resource["spec"]["build"]
+                    resource.update(generation=5, spec=data["spec"])
+                    result = resource
+                else:
+                    self.send_error(404)
+                    return
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(json.dumps(result).encode())
+
+    app = root / "paper"
+    env = {k: os.environ[k] for k in ("PATH", "SystemRoot", "TEMP", "TMP") if k in os.environ}
+    env.update(HOME=directory, USERPROFILE=directory, PATH=str(binary.parent) + os.pathsep + env["PATH"])
+    command = [str(router), "one"] if router else [str(binary)]
+    subprocess.run(command + ["app", "new", "paper", "--no-git"], cwd=root, env=env, check=True)
+    subprocess.run(["git", "init", "-q", "--template=", "-b", "main"], cwd=app, env=env, check=True)
+
+    def invoke(*args, expected=0):
+        proc = subprocess.run(command + list(args) + ["--json"], cwd=app, env=env,
+                              stdin=subprocess.DEVNULL, capture_output=True, timeout=25, text=True)
+        assert proc.returncode == expected, (args, proc.returncode, proc.stderr, proc.stdout)
+        return json.loads(proc.stdout)
+
+    with http.server.HTTPServer(("127.0.0.1", 0), Control) as server:
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            env.update(ONE_URL=f"http://127.0.0.1:{server.server_port}", ONE_API_KEY="local-fixture")
+            assert invoke("status", expected=1)["state"] == "unlinked"
+            assert invoke("deploy", "--plan", expected=6)["state"] == "unlinked"
+            assert not requests
+            assert invoke("link", RESOURCE, expected=6)["state"] == "approval_required"
+            assert not (app / ".ever/link.json").exists()
+            doc = app / ".works/works.yml"
+            private = doc.read_text()
+            public = private + "  access:\n    default: public\n"
+            doc.write_text(public)
+            assert invoke("link", RESOURCE)["state"] == "linked"
+            assert "local-fixture" not in (app / ".ever/link.json").read_text()
+            assert invoke("status")["ready"]
+            resource["status"]["phase"] = "degraded"
+            assert not invoke("status", expected=1)["ready"]
+            resource["status"]["phase"] = "running"
+            doc.write_text(private)
+            assert invoke("deploy", "--yes", expected=6)["state"] == "approval_required"
+            doc.write_text(public)
+            other = root / "other"
+            other.mkdir()
+            env.update(HOME=str(other), USERPROFILE=str(other))
+            assert invoke("deploy", "--yes", expected=2)["state"] == "error"
+            env.update(HOME=directory, USERPROFILE=directory)
+            (app / ".env").write_text("private fixture")
+            (app / "unrelated.txt").write_text("not shipped")
+            (app / ".ever/secrets.env").write_text("private fixture")
+            plan = invoke("deploy", "--plan")
+            assert plan["state"] == "planned" and plan["files"] == 3
+            assert invoke("deploy", expected=6)["state"] == "approval_required"
+            assert not archives
+            actual = invoke("deploy", "--yes")
+            assert actual["state"] == "source_updated" and actual["content"] == plan["content"]
+            lagging = invoke("status", expected=1)
+            assert lagging["generation"] == 5 and not lagging["ready"]
+            assert lagging["observedGeneration"] == 4 and lagging["state"] == "running"
+            resource["observed_generation"] = 5
+            assert invoke("status")["ready"]
+            assert invoke("deploy", "--yes")["state"] == "unchanged"
+            resource["placement"]["pool"] = "other"
+            assert invoke("deploy", "--yes", expected=2)["state"] == "error"
+            assert len(archives) == 1 and requests.count("/v1/actions/resources.update") == 1
+            tar = subprocess.run(["zstd", "-d", "-q", "-c"], input=archives[0], capture_output=True, check=True)
+            with tarfile.open(fileobj=io.BytesIO(tar.stdout)) as uploaded:
+                names = uploaded.getnames()
+                assert sorted(names) == [".works/works.yml", "public/ever-app.css",
+                                         "public/health.json", "public/index.html"]
+                for name in names:
+                    assert uploaded.extractfile(name).read() == (app / name).read_bytes()
+            print("Link, plan, approval, upload, status, idempotency, changed placement and file selection passed.")
+        finally:
+            server.shutdown()
+            thread.join(timeout=3)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("binary", type=Path)
+    parser.add_argument("--router", type=Path)
+    args = parser.parse_args()
+    with tempfile.TemporaryDirectory(prefix="one-link-app-") as home:
+        exercise(home, args.binary.resolve(), args.router and args.router.resolve())

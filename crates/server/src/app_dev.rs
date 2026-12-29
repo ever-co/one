@@ -29,13 +29,23 @@ pub(crate) struct Dev {
 }
 
 pub(crate) struct Snapshot {
-    name: String,
-    files: BTreeMap<String, Bytes>,
+    pub(crate) document: Vec<u8>,
+    pub(crate) public_access: bool,
+    pub(crate) standard_output: bool,
+    pub(crate) name: String,
+    pub(crate) files: BTreeMap<String, Bytes>,
     index: bool,
 }
 
 impl Snapshot {
-    pub(crate) fn new(name: String, files: Vec<(String, Vec<u8>)>, index: bool) -> Result<Self> {
+    pub(crate) fn new(
+        document: Vec<u8>,
+        public_access: bool,
+        standard_output: bool,
+        name: String,
+        files: Vec<(String, Vec<u8>)>,
+        index: bool,
+    ) -> Result<Self> {
         let files = files
             .into_iter()
             .map(|(path, bytes)| (path, Bytes::from(bytes)))
@@ -44,7 +54,14 @@ impl Snapshot {
             files.contains_key("index.html"),
             "the static app needs index.html"
         );
-        Ok(Self { name, files, index })
+        Ok(Self {
+            document,
+            public_access,
+            standard_output,
+            name,
+            files,
+            index,
+        })
     }
 
     fn lookup(&self, path: &str) -> Option<LocalAsset> {
@@ -75,7 +92,7 @@ impl Snapshot {
     }
 }
 
-fn check_secrets(root: &Path) -> Result<()> {
+pub(crate) fn check_secrets(root: &Path) -> Result<()> {
     // No files from .ever are loaded. Refuse a secrets file in version control.
     if !root.join(".ever/secrets.env").try_exists()? {
         return Ok(());
@@ -135,7 +152,14 @@ pub(crate) async fn serve_package(
     files: BTreeMap<String, Bytes>,
     index: bool,
 ) -> Result<(Running, String)> {
-    let fixed = Snapshot { name, files, index };
+    let fixed = Snapshot {
+        document: Vec::new(),
+        public_access: false,
+        standard_output: false,
+        name,
+        files,
+        index,
+    };
     start(0, Arc::new(move |path| fixed.lookup(path))).await
 }
 

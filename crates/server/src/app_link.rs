@@ -1,0 +1,479 @@
+//! Folder commands for existing, explicitly placed static resources.
+//! Only the selected public files and App document ever enter this upload.
+mod upload;
+
+use std::io::{IsTerminal as _, Read as _, Write as _};
+use std::path::Path;
+use std::process::{Command, Stdio};
+
+use anyhow::{Context as _, Result, ensure};
+use ever_one_resources_api::ids;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use sha2::{Digest as _, Sha256};
+
+use crate::app_dev::Snapshot;
+use crate::resources_cli::invoke;
+
+const LINK: &str = ".ever/link.json";
+
+#[derive(Debug, clap::Args)]
+pub(crate) struct Link {
+    /// Existing explicitly placed One resource (res_…).
+    resource: String,
+    #[arg(long)]
+    json: bool,
+}
+
+#[derive(Debug, clap::Args)]
+pub(crate) struct Status {
+    #[arg(long)]
+    json: bool,
+}
+
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+struct Binding {
+    schema: u8,
+    app: String,
+    platform: String,
+    resource: String,
+    project: String,
+    environment: String,
+    target: String,
+    /// Pin the full placement including pool, constraints and configuration outside source.
+    settings: String,
+}
+
+fn platform() -> Result<String> {
+    let value = std::env::var("ONE_URL").context("provide ONE_URL and ONE_API_KEY")?;
+    let parsed = url::Url::parse(&value).ok().context("invalid ONE_URL")?;
+    ensure!(
+        (parsed.scheme() == "https"
+            || (parsed.scheme() == "http"
+                && matches!(parsed.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"))))
+            && parsed.username().is_empty()
+            && parsed.password().is_none()
+            && parsed.query().is_none()
+            && parsed.fragment().is_none(),
+        "use an HTTPS platform URL or local loopback"
+    );
+    Ok(parsed.to_string().trim_end_matches('/').to_owned())
+}
+
+fn output(json: bool, value: &Value) -> Result<()> {
+    let mut out = std::io::stdout().lock();
+    if json {
+        writeln!(out, "{value}")?;
+    } else {
+        for key in [
+            "name",
+            "state",
+            "resource",
+            "project",
+            "environment",
+            "target",
+            "release",
+            "content",
+            "files",
+            "generation",
+            "observedGeneration",
+            "ready",
+        ] {
+            if let Some(v) = value.get(key).filter(|v| !v.is_null()) {
+                let text = v.as_str().map_or_else(|| v.to_string(), str::to_owned);
+                writeln!(out, "{key:12} {text}")?;
+            }
+        }
+        if let Some(next) = value["next"].as_str() {
+            writeln!(out, "Next: {next}")?;
+        }
+    }
+    Ok(())
+}
+
+fn finish(result: Result<i32>, json: bool) -> i32 {
+    match result {
+        Ok(code) => code,
+        Err(error) => {
+            if json {
+                let _ = output(
+                    true,
+                    &json!({"state":"error","reason":error.to_string(),"code":2}),
+                );
+            } else {
+                let _ = writeln!(std::io::stderr(), "ever-one: {error}");
+            }
+            2
+        }
+    }
+}
+
+fn protected_path() -> Result<()> {
+    let directory = Path::new(".ever");
+    if let Ok(meta) = directory.symlink_metadata() {
+        ensure!(
+            meta.is_dir() && !meta.is_symlink(),
+            ".ever must be a regular directory"
+        );
+    }
+    let root = std::env::current_dir()?.canonicalize()?;
+    if root.ancestors().any(|dir| dir.join(".git").exists()) {
+        let ignored = Command::new("git")
+            .args([
+                "-c",
+                "core.fsmonitor=false",
+                "check-ignore",
+                "--quiet",
+                "--",
+                LINK,
+            ])
+            .env_remove("GIT_DIR")
+            .env_remove("GIT_INDEX_FILE")
+            .env_remove("GIT_WORK_TREE")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()?;
+        ensure!(
+            ignored.success(),
+            "keep .ever/ ignored and untracked before linking"
+        );
+    }
+    Ok(())
+}
+
+/// Record the binding outside the checkout too. Copying an ignored file into a fresh
+/// project must never select a remote resource for an unattended deploy.
+fn approval(binding: &Binding) -> Result<std::path::PathBuf> {
+    let path = std::env::current_dir()?.canonicalize()?;
+    let mut hash = Sha256::new();
+    hash.update(path.as_os_str().as_encoded_bytes());
+    hash.update([0]);
+    hash.update(serde_json::to_vec(binding)?);
+    let home = std::env::home_dir()
+        .filter(|h| h.is_absolute())
+        .context("cannot find the user home directory")?;
+    Ok(home
+        .join(".ever")
+        .join("approved-links")
+        .join(hex::encode(hash.finalize())))
+}
+
+fn read() -> Result<Binding> {
+    protected_path()?;
+    let path = Path::new(LINK);
+    ensure!(
+        path.symlink_metadata()?.is_file(),
+        "use a regular link file"
+    );
+    let mut data = Vec::new();
+    std::fs::File::open(path)?
+        .take(8193)
+        .read_to_end(&mut data)?;
+    ensure!(data.len() <= 8192, "oversized link file");
+    let binding: Binding = serde_json::from_slice(&data)
+        .ok()
+        .context("invalid .ever/link.json")?;
+    ensure!(
+        binding.schema == 1 && platform()? == binding.platform,
+        "platform differs from the folder link"
+    );
+    Ok(binding)
+}
+
+async fn get(id: &str) -> Result<Value> {
+    ensure!(
+        ids::is_id(id, ids::RESOURCE),
+        "expected a One resource id (res_…)"
+    );
+    let (ok, resource) = invoke("resources.get", &json!({"resource":id}))
+        .await
+        .map_err(|_| {
+            anyhow::anyhow!("could not read the resource; check ONE_URL and ONE_API_KEY")
+        })?;
+    ensure!(
+        ok && resource["id"] == id && resource["deleted_at"].is_null(),
+        "resource is unavailable"
+    );
+    Ok(resource)
+}
+
+fn field(value: &Value) -> Result<String> {
+    Ok(value
+        .as_str()
+        .filter(|s| {
+            !s.is_empty()
+                && s.len() <= 160
+                && s.bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || b"-_.".contains(&c))
+        })
+        .context("missing or invalid resource field")?
+        .to_owned())
+}
+
+fn bind(app: &Snapshot, resource: &Value, platform: String) -> Result<Binding> {
+    ensure!(
+        resource["name"] == app.name && resource["kind"] == "app",
+        "link the matching App resource"
+    );
+    let mut spec = resource["spec"].clone();
+    let source = spec
+        .as_object_mut()
+        .context("missing resource spec")?
+        .remove("source");
+    ensure!(
+        source.is_none_or(|s| matches!(s["kind"].as_str(), Some("upload" | "none")))
+            && spec["image"].is_null(),
+        "the resource already builds from another source"
+    );
+    ensure!(
+        spec["build"]["strategy"] == "static"
+            && spec["build"]["output_dir"] == "public"
+            && spec["build"]["commands"].is_null()
+            && app.standard_output,
+        "both app and resource must serve prebuilt public/ files"
+    );
+    let placement = &resource["placement"];
+    let settings = json!([spec, placement, resource["environment_id"]]);
+    Ok(Binding {
+        schema: 1,
+        app: app.name.clone(),
+        platform,
+        resource: field(&resource["id"])?,
+        project: field(&resource["project_id"])?,
+        environment: field(&resource["environment"])?,
+        target: field(&placement["target"])?,
+        settings: hex::encode(Sha256::digest(serde_json::to_vec(&settings)?)),
+    })
+}
+
+fn report(binding: &Binding, resource: &Value) -> Value {
+    json!({"name":binding.app, "resource":binding.resource, "project":binding.project,
+           "environment":binding.environment, "target":binding.target,
+           "generation":resource["generation"].as_i64(),
+           "release":field(&resource["current_release_id"]).ok()})
+}
+
+async fn snapshot() -> Result<Snapshot> {
+    let root = std::env::current_dir()?;
+    crate::app_dev::check_secrets(&root)?;
+    tokio::task::spawn_blocking(move || crate::app_author::preview(&root)).await?
+}
+
+async fn connect(args: &Link) -> Result<i32> {
+    let app = snapshot().await?;
+    protected_path()?;
+    let url = platform()?;
+    let resource = get(&args.resource).await?;
+    let binding = bind(&app, &resource, url)?;
+    if !app.public_access {
+        output(
+            args.json,
+            &json!({"state":"approval_required","name":app.name,
+            "next":"Use a gateway for a private app. Only link an explicitly public static app to a public resource."}),
+        )?;
+        return Ok(6);
+    }
+    if Path::new(LINK).try_exists()? {
+        ensure!(
+            read()? == binding,
+            "folder is already linked to different settings"
+        );
+    } else {
+        std::fs::create_dir_all(".ever")?;
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(LINK)?;
+        file.write_all(&serde_json::to_vec_pretty(&binding)?)?;
+        file.sync_all()?;
+    }
+    let marker = approval(&binding)?;
+    std::fs::create_dir_all(marker.parent().context("missing link profile")?)?;
+    if !marker.try_exists()? {
+        std::fs::OpenOptions::new()
+            .create_new(true)
+            .write(true)
+            .open(marker)?;
+    }
+    let mut result = report(&binding, &resource);
+    result["state"] = json!("linked");
+    result["next"] = json!("ever one deploy --plan");
+    output(args.json, &result)?;
+    Ok(0)
+}
+
+pub(crate) async fn link(args: Link) -> i32 {
+    finish(connect(&args).await, args.json)
+}
+
+async fn linked(app: &Snapshot) -> Result<(Binding, Value)> {
+    let binding = read()?;
+    ensure!(
+        approval(&binding)?
+            .symlink_metadata()
+            .is_ok_and(|m| m.is_file() && m.len() == 0),
+        "link this App on this computer with ever one link <resource>"
+    );
+    ensure!(
+        binding.app == app.name,
+        "this link belongs to a different app"
+    );
+    let resource = get(&binding.resource).await?;
+    ensure!(
+        bind(app, &resource, platform()?)? == binding,
+        "resource settings or placement changed; review the link"
+    );
+    Ok((binding, resource))
+}
+
+async fn inspect(json: bool) -> Result<i32> {
+    let app = snapshot().await?;
+    if !Path::new(LINK).try_exists()? {
+        output(
+            json,
+            &json!({"name":app.name,"state":"unlinked","next":"ever one link <resource>"}),
+        )?;
+        return Ok(1);
+    }
+    let (binding, resource) = linked(&app).await?;
+    let mut result = report(&binding, &resource);
+    let phase = field(&resource["status"]["phase"]).unwrap_or_else(|_| "unknown".to_owned());
+    let ready = phase == "running"
+        && resource["generation"].is_i64()
+        && resource["generation"] == resource["observed_generation"];
+    result["ready"] = json!(ready);
+    result["observedGeneration"] = json!(resource["observed_generation"].as_i64());
+    result["state"] = json!(phase);
+    result["next"] = if ready {
+        json!("ever one deploy --plan")
+    } else {
+        json!(format!("ever one resources get {}", binding.resource))
+    };
+    output(json, &result)?;
+    Ok(i32::from(!ready))
+}
+
+pub(crate) async fn status(args: Status) -> i32 {
+    finish(inspect(args.json).await, args.json)
+}
+
+fn already_uploaded(binding: &Binding, resource: &Value, digest: &str) -> bool {
+    let Some(id) = resource["spec"]["source"]["upload_id"].as_str() else {
+        return false;
+    };
+    let path = receipt(binding, id);
+    std::fs::symlink_metadata(&path).is_ok_and(|m| m.is_file() && m.len() == 64)
+        && std::fs::read(path).is_ok_and(|data| data == digest.as_bytes())
+}
+
+fn receipt(binding: &Binding, upload: &str) -> std::path::PathBuf {
+    let name = hex::encode(Sha256::digest(format!("{}:{upload}", binding.resource)));
+    Path::new(".ever").join(format!("upload-{name}"))
+}
+
+async fn apply(plan: bool, yes: bool, json: bool) -> Result<i32> {
+    let app = snapshot().await?;
+    if !Path::new(LINK).try_exists()? {
+        if plan || yes || json || !std::io::stdin().is_terminal() {
+            output(
+                json,
+                &json!({"state":"unlinked","name":app.name,"files":app.files.len(),
+                "next":"ever one link <resource>"}),
+            )?;
+            return Ok(6);
+        }
+        let mut line = String::new();
+        write!(std::io::stderr(), "One resource to link (res_…): ")?;
+        std::io::stderr().flush()?;
+        std::io::stdin().read_line(&mut line)?;
+        let code = connect(&Link {
+            resource: line.trim().to_owned(),
+            json: false,
+        })
+        .await?;
+        if code != 0 {
+            return Ok(code);
+        }
+    }
+    let (binding, mut resource) = linked(&app).await?;
+    let mut result = report(&binding, &resource);
+    result["files"] = json!(app.files.len());
+    if !app.public_access || binding.environment.eq_ignore_ascii_case("production") {
+        result["state"] = json!("approval_required");
+        result["next"] = json!(
+            "This route needs explicit public access and a non-production resource. Use an App gateway for private access."
+        );
+        output(json, &result)?;
+        return Ok(6);
+    }
+    let generation = resource["generation"]
+        .as_i64()
+        .context("missing resource generation")?;
+    let archive = upload::Archive::prepare(app).await?;
+    result["content"] = json!(format!("sha256:{}", archive.digest));
+    if already_uploaded(&binding, &resource, &archive.digest) {
+        result["state"] = json!("unchanged");
+        result["next"] = json!("ever one status");
+        output(json, &result)?;
+        return Ok(0);
+    }
+    result["state"] = json!("planned");
+    result["next"] = json!("ever one deploy");
+    if plan || !json {
+        output(json, &result)?;
+    }
+    if plan {
+        return Ok(0);
+    }
+    let question = format!(
+        "Upload the checked static files for {} to {} on {} ({})?",
+        binding.app, binding.resource, binding.target, binding.environment
+    );
+    let approved = crate::discovery_cli::confirmed(
+        yes,
+        std::io::stdin().is_terminal(),
+        &question,
+        &mut std::io::stdin().lock(),
+        &mut std::io::stderr(),
+    )
+    .unwrap_or(false);
+    if !approved {
+        result["state"] = json!("approval_required");
+        result["next"] = json!("Review the plan in a terminal before continuing.");
+        output(json, &result)?;
+        return Ok(6);
+    }
+    let digest = archive.digest.clone();
+    let upload = archive.upload(&binding).await?;
+    resource["spec"]["source"] = json!({"kind":"upload","upload_id":upload});
+    let (ok, updated) = invoke(
+        "resources.update",
+        &json!({
+            "resource":binding.resource, "spec":resource["spec"], "expected_generation":generation
+        }),
+    )
+    .await
+    .map_err(|_| anyhow::anyhow!("could not confirm the source update; check ever one status"))?;
+    ensure!(
+        ok && updated["id"] == binding.resource && updated["spec"]["source"]["upload_id"] == upload,
+        "source update was not confirmed; inspect the resource before trying again"
+    );
+    if let Ok(mut file) = std::fs::OpenOptions::new()
+        .create_new(true)
+        .write(true)
+        .open(receipt(&binding, &upload))
+    {
+        let _ = file.write_all(digest.as_bytes());
+    }
+    result["state"] = json!("source_updated");
+    result["generation"] = json!(updated["generation"].as_i64());
+    result["next"] = json!("ever one status");
+    output(json, &result)?;
+    Ok(0)
+}
+
+pub(crate) async fn deploy(plan: bool, yes: bool, json: bool) -> i32 {
+    finish(apply(plan, yes, json).await, json)
+}

@@ -93,7 +93,7 @@ fn checked_document(root: &Path, key: Option<&[u8]>) -> anyhow::Result<(Vec<u8>,
 
 /// Read the same files and apply the same publication checks without signing or writing anything.
 pub(crate) fn preview(root: &Path) -> anyhow::Result<crate::app_dev::Snapshot> {
-    let (_, doc) = checked_document(root, None)?;
+    let (document, doc) = checked_document(root, None)?;
     let spec = &doc["spec"];
     ensure!(
         spec["runtime"]["form"] == "static",
@@ -108,6 +108,9 @@ pub(crate) fn preview(root: &Path) -> anyhow::Result<crate::app_dev::Snapshot> {
     };
     let files = budget.folder(root, &config["dir"])?;
     crate::app_dev::Snapshot::new(
+        document,
+        spec["access"]["default"] == "public",
+        config["dir"] == "public",
         doc["name"].as_str().context("missing app name")?.to_owned(),
         files,
         config["notFound"] == "index",

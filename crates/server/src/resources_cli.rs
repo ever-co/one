@@ -693,7 +693,9 @@ fn plan_lines(body: &Value) -> Vec<String> {
 pub(crate) async fn invoke(name: &str, input: &Value) -> anyhow::Result<(bool, Value)> {
     let url = std::env::var("ONE_URL").context("ONE_URL is not set")?;
     let key = std::env::var("ONE_API_KEY").context("ONE_API_KEY is not set")?;
-    let response = reqwest::Client::new()
+    let response = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .build()?
         .post(format!("{}/v1/actions/{name}", url.trim_end_matches('/')))
         .json(&json!({ "input": input }))
         .bearer_auth(key)

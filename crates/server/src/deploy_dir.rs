@@ -98,6 +98,9 @@ pub(crate) fn pack(dir: &Path, include_dotenv: bool, out: &Path) -> anyhow::Resu
         .sort_by_file_name(std::cmp::Ord::cmp)
         .filter_entry(move |entry| {
             let name = entry.file_name().to_string_lossy();
+            if entry.depth() != 0 && name.eq_ignore_ascii_case(".ever") {
+                return false;
+            }
             let is_dir = entry.file_type().is_some_and(|t| t.is_dir());
             if is_dir {
                 name != ".git"
@@ -221,7 +224,9 @@ struct Refused(String);
 /// Uploads the archive; the upload's view once it is received.
 async fn upload(packed: &Packed, resource: &str) -> anyhow::Result<Result<Value, Refused>> {
     let (url, key) = platform()?;
-    let http = reqwest::Client::new();
+    let http = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .build()?;
     let file = tokio::fs::File::open(&packed.archive)
         .await
         .context("the archive")?;
@@ -318,6 +323,32 @@ async fn validated(upload: &str) -> anyhow::Result<Result<Value, Refused>> {
     }
 }
 
+/// Validate a frozen App snapshot using the ordinary source upload contract.
+/// The caller separately checks placement, approval, and the original generation.
+pub(crate) async fn upload_checked_app(archive: &Path, resource: &str) -> anyhow::Result<String> {
+    let packed = Packed {
+        size_bytes: std::fs::metadata(archive)?.len(),
+        archive: archive.to_owned(),
+        paths: Vec::new(),
+        content_bytes: 0,
+    };
+    anyhow::ensure!(packed.size_bytes <= DIRECT_MAX, "expected a direct upload");
+    let received = upload(&packed, resource)
+        .await
+        .map_err(|_| anyhow::anyhow!("could not upload the App"))?
+        .map_err(|_| anyhow::anyhow!("the platform refused the App upload"))?;
+    let id = received["id"].as_str().context("missing upload id")?;
+    let ready = validated(id)
+        .await
+        .map_err(|_| anyhow::anyhow!("App upload validation did not complete"))?
+        .map_err(|_| anyhow::anyhow!("the platform refused this archive"))?;
+    anyhow::ensure!(
+        ready["resource"] == resource && ready["id"] == id && ready["stripped"].is_null(),
+        "unexpected upload identity or stripped directory"
+    );
+    Ok(id.to_owned())
+}
+
 /// Points the resource's source at the upload: a new generation of its spec.
 async fn set_source(
     resource: &str,
@@ -373,6 +404,9 @@ async fn detection(options: &Options, out: &mut String) -> Value {
 }
 
 async fn run(options: &Options, out: &mut String) -> anyhow::Result<Result<Value, Refused>> {
+    if options.dir.join(".works/works.yml").is_file() {
+        crate::app_dev::check_secrets(&options.dir)?;
+    }
     let detected = detection(options, out).await;
     let scratch = std::env::temp_dir().join(format!("ever-one-deploy-{}", ulid::Ulid::new()));
     std::fs::create_dir_all(&scratch).context("a temporary folder")?;
@@ -490,6 +524,8 @@ mod tests {
             ("Dockerfile", "FROM scratch\n"),
             (".git/config", "[core]\n"),
             (".git/HEAD", "ref: refs/heads/main\n"),
+            (".ever/link.json", "local only"),
+            (".ever/secrets.env", "local only"),
             (".env", "SECRET=1\n"),
             (".env.local", "SECRET=2\n"),
             (".envrc", "use nix\n"),
@@ -577,7 +613,11 @@ mod tests {
         for want in [".env", ".env.local", "config/.env.production"] {
             assert!(files.iter().any(|f| f == want), "{want}: {files:?}");
         }
-        assert!(files.iter().all(|f| !f.starts_with(".git/")));
+        assert!(
+            files
+                .iter()
+                .all(|f| !f.starts_with(".git/") && !f.starts_with(".ever/"))
+        );
         let _ = std::fs::remove_file(out);
     }
 
