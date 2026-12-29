@@ -67,12 +67,18 @@ export EVER_TEST_GATEWAY="${CARGO_TARGET_DIR:-$PWD/target}/debug/ever-app-gatewa
 cargo test --locked -p ever-one-plugin-app-gateway install::local::tests -- --ignored --test-threads=1
 ```
 
-Both cases use a private socket for the candidate and a real gateway process.
-One starts with ordinary member access. The other requests wider rights and
-uses an isolated approvals test double to exercise pending, withdrawn and
-consumed decisions. Each checks ordinary traffic before and after the signed
-test, publication, policy confirmation, recovery and restart. These cases do
-not verify an upgrade that shares a route with a live release.
+All three cases use a private socket for the candidate and a real gateway process.
+One starts with ordinary member access. Another requests wider rights and uses
+an isolated approvals test double to exercise pending, withdrawn and consumed
+decisions. A third creates and verifies a signed container release, then uses
+the release workflow with an isolated target fixture. It checks loss of the
+placement lease before staging and after both probes pass. A retry must pass
+fresh checks before publication.
+
+Each case checks ordinary traffic before and after the signed test, publication,
+policy confirmation, recovery and restart. The fixture runs a local HTTP
+service in place of pulling a container image. These cases do not verify an
+upgrade that shares a route with a live release.
 
 ## Receive local restrictions
 
