@@ -511,21 +511,46 @@ async fn check_removal(entry: &Path, admin: &str, version: u64) {
     .expect("the issued policy reached the real gateway");
 }
 
+enum Scenario {
+    Members,
+    AdditionalRights,
+    SignedContainer,
+}
+
 /// Run explicitly with administrator-pinned development binaries and a
 /// disposable PostgreSQL fixture. No HTTP listener is exposed on TCP.
 #[tokio::test]
 #[ignore = "requires unprivileged Linux, EVER_TEST_GATEWAY, EVER_TEST_CADDY and isolated PostgreSQL"]
 async fn first_claim_and_restart_through_actual_gateway_and_private_caddy() {
-    install_and_promote(false).await;
+    install_and_promote(Scenario::Members).await;
 }
 
 #[tokio::test]
 #[ignore = "requires unprivileged Linux, EVER_TEST_GATEWAY, EVER_TEST_CADDY and isolated PostgreSQL"]
 async fn a_new_private_app_waits_for_a_release_specific_decision() {
-    install_and_promote(true).await;
+    install_and_promote(Scenario::AdditionalRights).await;
 }
 
-async fn install_and_promote(wider: bool) {
+#[tokio::test]
+#[ignore = "requires unprivileged Linux, EVER_TEST_GATEWAY, EVER_TEST_CADDY and isolated PostgreSQL"]
+async fn signed_container_first_install_rechecks_the_lease_before_publication() {
+    install_and_promote(Scenario::SignedContainer).await;
+}
+
+fn probe_hub() -> ever_one_app_gateway_link::probe::ProbeHub {
+    // The test host's virtual clock can jump backwards by a few seconds
+    // under load. Exercise a five-second-old order within its real one-minute
+    // lifetime. The gateway still rejects every order dated in its future.
+    ever_one_app_gateway_link::probe::ProbeHub::with_clock(Arc::new(|| {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs()
+            .saturating_sub(5)
+    }))
+}
+
+async fn install_and_promote(scenario: Scenario) {
     let mut c = fixture();
     c.program = std::env::var("EVER_TEST_GATEWAY").unwrap().into();
     c.caddy = std::env::var("EVER_TEST_CADDY").unwrap().into();
@@ -539,16 +564,7 @@ async fn install_and_promote(wider: bool) {
         .unwrap();
     let listener = bind(&c.link);
     let upstream = bind(&c.app.as_ref().unwrap().path);
-    // The test host's virtual clock can jump backwards by a few seconds
-    // under load. Exercise a five-second-old order within its real one-minute
-    // lifetime. The gateway still rejects every order dated in its future.
-    let hub = ever_one_app_gateway_link::probe::ProbeHub::with_clock(Arc::new(|| {
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_secs()
-            .saturating_sub(5)
-    }));
+    let hub = probe_hub();
     let controls = GatewayControls::new();
     controls
         .install(Arc::new(Control::new(pool.clone(), Arc::default())))
@@ -602,7 +618,15 @@ async fn install_and_promote(wider: bool) {
     })
     .await
     .expect("final installer checks");
-    staged::private_probe(pool, &installer, &hub, wish, upstream, &entry, wider).await;
+    match scenario {
+        Scenario::SignedContainer => {
+            staged::signed_container(pool, &installer, &hub, wish, upstream, &entry).await;
+        }
+        Scenario::Members | Scenario::AdditionalRights => {
+            let wider = matches!(scenario, Scenario::AdditionalRights);
+            staged::private_probe(pool, &installer, &hub, wish, upstream, &entry, wider).await;
+        }
+    }
     let version = local_removal(pool, &installer, &c, &entry, &admin).await;
     node.shutdown().await;
     let restarted = LocalNode::new(c.clone()).unwrap();

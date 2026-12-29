@@ -1,6 +1,7 @@
-//! Installer → publisher review → signed probe → promotion. Only the
-//! external approvals service is a test double. No test creates an app row,
-//! writes a policy, or hands an order directly to the gateway.
+//! Installer → publisher review → signed probe → promotion. No test creates
+//! an app row, writes a policy, or hands an order directly to the gateway.
+//! The additional-rights scenario supplies its own approvals service.
+//! The signed container scenario supplies its own target and lease.
 use ever_one_app_gateway_api::{
     Access, AppPublisher, AppRef, AppRoute, AppSignIn, AppUpstream, DefaultAccess, GatewayWish,
     ProbeCall, ProbeMethod, Published, apps::ReleaseReview,
@@ -14,6 +15,9 @@ use std::sync::{Arc, Mutex};
 use tokio::sync::mpsc;
 
 use super::{Duration, EXAMPLE, Installer, Path, UnixListener, request, sleep, timeout};
+
+mod signed;
+pub(super) use signed::signed_container;
 
 #[derive(Default)]
 struct Decision {
@@ -152,13 +156,13 @@ async fn promoted(pool: &PgPool, wish: &GatewayWish, version: u64) {
 
 fn staged_server(
     upstream: UnixListener,
-    active: Arc<Inbox>,
+    active: Option<Arc<Inbox>>,
 ) -> (mpsc::Receiver<bool>, tokio::task::JoinHandle<()>) {
     let (tx, rx) = tokio::sync::mpsc::channel(2);
     let router = axum::Router::new().route(
         "/health.json",
         axum::routing::get(move |headers: axum::http::HeaderMap| async move {
-            {
+            if let Some(active) = active {
                 let mut decision = active.0.lock().unwrap();
                 if decision.revoke_in_flight {
                     decision.revoke_in_flight = false;
@@ -224,7 +228,7 @@ pub(super) async fn private_probe(
     };
     assert!(probe.call(&call).await.is_err());
     call.version = release.envelope;
-    let (mut rx, app) = staged_server(upstream, inbox.clone());
+    let (mut rx, app) = staged_server(upstream, Some(inbox.clone()));
 
     still_private(entry, &mut rx).await;
     assert!(matches!(probe.call(&call).await.unwrap().status, 401 | 403));

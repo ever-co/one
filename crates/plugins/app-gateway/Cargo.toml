@@ -47,5 +47,7 @@ sha2 = { workspace = true }
 hex = { workspace = true }
 
 [dev-dependencies]
+ever-one-app-release = { workspace = true, features = ["testing"] }
+ever-one-deploy-api = { workspace = true }
 ever-one-programs = { workspace = true, features = ["harness"] }
 tower = { workspace = true, features = ["util"] }
