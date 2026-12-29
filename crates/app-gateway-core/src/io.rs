@@ -419,6 +419,8 @@ pub struct AuditLine {
 /// The answer to one [`Need`].
 #[derive(Debug, Clone)]
 pub enum Answered {
+    /// The locally enrolled administrator cannot be restricted remotely.
+    Protected,
     /// The administrator bound to an unused recovery code.
     Recovery(Option<String>),
     /// The account's durable recovery attempt budget was exhausted.

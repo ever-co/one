@@ -137,6 +137,7 @@ impl Shell {
         } else {
             None
         };
+        let browser = matches!(event, Event::Request(_));
         let mut completing = None;
         let (event, claim) = match (self.enrollment.get(), event) {
             (Some(node), Event::Request(head)) if !node.claimed() => {
@@ -193,19 +194,31 @@ impl Shell {
             }
             let mut answers = Vec::with_capacity(needs.len());
             for need in &needs {
-                if matches!(
-                    need,
+                let revokes = match need {
                     Need::Store {
                         op: StoreOp::RecoveryUse { .. },
                         ..
-                    }
-                ) && completing.is_none()
+                    } => true,
+                    Need::Store {
+                        op: StoreOp::PolicyPut { ends, .. },
+                        ..
+                    } => !ends.is_empty(),
+                    _ => false,
+                };
+                if revokes
+                    && completing.is_none()
                     && let Some(node) = self.enrollment.get()
                 {
                     // Finish any concurrent reads before invalidating cached
                     // sessions. Never wait for a submitted body exclusively.
                     drop(active.take());
                     completing = Some(node.access.write().await);
+                    if browser && !node.claimed() {
+                        // The server owner reopened setup while this request
+                        // was in flight. Its administrator is no longer valid.
+                        answers.push(Answered::Stale);
+                        continue;
+                    }
                     // A client may disconnect while SQLite commits. Evict
                     // first so no old cache entry can survive an ambiguous
                     // outcome. A failed write just reloads the durable rows.
