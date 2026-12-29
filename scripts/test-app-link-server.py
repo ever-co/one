@@ -262,6 +262,36 @@ def scenario(root, env, origin, binary, router):
     print("Signed upload passed. Verified approval, refusal, signed bytes and idempotency.")
     print("Real One build and deployment controllers reached ready twice with test executors.")
 
+    # A new release can also request a resource in an existing development project.
+    app = root
+    other = api("/v1/projects", {"name": "new-destination", "kind": "app"})
+    options = ["install", repo, "--publisher-key", "publisher.pem", "--release-file", "public.json",
+               "--project", other["slug"], "--target", target["id"]]
+    invalid = options.copy()
+    invalid[invalid.index("public.json")] = "private.json"
+    assert invoke(*invalid, "--dry-run", expected=2)["status"] == "refused"
+    auto = invoke(*options, "--dry-run")
+    assert auto["status"] == "planned" and auto["environment"] == "development"
+    assert auto["create"]["placement"]["target"] == target["id"]
+    assert auto["create"]["spec"]["processes"][0]["ports"][0]["port"] == 8080
+    assert invoke(*options, *wrong, expected=2)["status"] == "refused"
+    assert invoke(*options, expected=6)["status"] == "approval_required"
+    def placed():
+        return invoke("resources", "list", "--project", other["slug"], "--env", "development")
+    assert placed() == []
+    approval = ["--approve-plan", auto["planHash"]]
+    created = invoke(*options, *approval)
+    assert created["status"] == "ready" and created["ready"]
+    assert created["target"] == target["id"] and created["environment"] == "development"
+    rows = placed()
+    assert len(rows) == 1 and rows[0]["id"] == created["resource"]
+    assert rows[0]["current_release_id"] == created["release"]
+    assert rows[0]["observed_generation"] == created["generation"]
+    replay = invoke(*options, *approval)
+    assert replay["status"] == "unchanged" and replay["deployment"] == created["deployment"]
+    assert len(placed()) == 1
+    print("New public development resource, reviewed plan, rollout and repeat passed.")
+
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)

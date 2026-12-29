@@ -53,14 +53,17 @@ pub(crate) struct Install {
     /// Install and serve a static app on loopback (default for static apps).
     #[arg(long, conflicts_with = "target")]
     local: bool,
-    /// One target id for a digest-pinned container. Uses the normal deploy plan.
+    /// One target for a pinned container, or with --project for a public static release.
     #[arg(long, value_name = "ID")]
     target: Option<String>,
+    /// Existing App project slug. Creates a public static resource in development after confirmation.
+    #[arg(long, requires = "target")]
+    project: Option<String>,
     /// Existing non-production static resource for the signed public files.
     #[arg(long, value_name = "ID", conflicts_with_all = ["local", "target", "remember_publisher"])]
     resource: Option<String>,
-    /// Confirm only the exact --resource plan hash from a previous dry run.
-    #[arg(long, requires = "resource", conflicts_with = "dry_run")]
+    /// Confirm only an exact static resource plan hash from a previous dry run.
+    #[arg(long, conflicts_with = "dry_run")]
     approve_plan: Option<String>,
     /// Verify and report a plan. Never install, start a server or create resources.
     #[arg(long)]
@@ -289,17 +292,25 @@ async fn run(args: &Install) -> Result<i32> {
         "version": app.config.version, "form": app.config.form.name(), "image": app.image,
         "assets": app.assets.len(), "target": args.target.as_deref().unwrap_or("local"),
     });
-    compatible(&app, args.target.is_some())?;
-    if let Some(target) = &args.target {
-        return deploy(args, target, &app).await;
-    }
-    if let Some(resource) = &args.resource {
+    let placement = match (&args.resource, &args.target, &args.project) {
+        (Some(id), None, None) => Some(crate::app_link::Destination::Resource(id)),
+        (None, Some(target), Some(project)) => {
+            Some(crate::app_link::Destination::Project { project, target })
+        }
+        _ => None,
+    };
+    ensure!(
+        placement.is_some() || args.approve_plan.is_none(),
+        "--approve-plan requires --resource or --project with --target"
+    );
+    compatible(&app, args.target.is_some() && placement.is_none())?;
+    if let Some(destination) = placement {
         compatible_spec(&app.spec, true)?;
         report["attachment"] = json!(format!("sha256:{}", hex::encode(Sha256::digest(&bytes))));
         let snapshot = app.snapshot();
         return crate::app_link::install(
             snapshot,
-            resource,
+            destination,
             crate::app_link::Delivery {
                 provenance: Some(report),
                 receipts: profile(&source)?.join("uploads"),
@@ -309,6 +320,9 @@ async fn run(args: &Install) -> Result<i32> {
             },
         )
         .await;
+    }
+    if let Some(target) = &args.target {
+        return deploy(args, target, &app).await;
     }
     if args.dry_run {
         report["status"] = json!("verified");

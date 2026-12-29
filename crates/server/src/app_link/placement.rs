@@ -1,0 +1,238 @@
+//! Explicit placement for an unlisted, public static release. No ambient default target.
+//! An existing project owns the development environment. The platform owns creation, the
+//! build, any route and the rollout. Creating a project, paying for capacity or granting
+//! access is outside this flow.
+use std::io::IsTerminal as _;
+
+use anyhow::{Context as _, Result, ensure};
+use ever_one_resources_api::model::valid_resource_name;
+use serde_json::{Value, json};
+use sha2::{Digest as _, Sha256};
+
+use super::{Confirmation, Delivery, Snapshot, bind, field, get, invoke, platform, send};
+
+async fn request(action: &str, body: Value) -> Result<Value> {
+    let (ok, data) = invoke(action, &body).await.map_err(|_| {
+        anyhow::anyhow!("could not confirm {action}; inspect the project before retrying")
+    })?;
+    ensure!(
+        ok,
+        "platform refused {action}; check project, target and permissions"
+    );
+    Ok(data)
+}
+
+fn hash(value: &Value) -> Result<String> {
+    Ok(hex::encode(Sha256::digest(serde_json::to_vec(value)?)))
+}
+
+struct Destination {
+    project: String,
+    environment: String,
+    target: String,
+    template: Value,
+    kind: String,
+    target_hash: String,
+    existing: Option<String>,
+}
+
+impl Destination {
+    async fn read(project: &str, target: &str, app: &Snapshot, release: &Value) -> Result<Self> {
+        ensure!(
+            valid_resource_name(&app.name),
+            "the release needs a valid resource name"
+        );
+        ensure!(
+            !project.is_empty()
+                && project.len() <= 100
+                && project
+                    .bytes()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-'),
+            "expected the app project's slug"
+        );
+        ensure!(
+            target.starts_with("tgt_") && field(&json!(target)).is_ok(),
+            "expected a One target id"
+        );
+        let project_view = request("projects.get", json!({"slug": project})).await?;
+        ensure!(
+            project_view["kind"] == "app" && project_view["slug"] == project,
+            "select an existing One app project"
+        );
+        let envs = request("resources.environments.list", json!({"project":project})).await?;
+        let env = envs
+            .as_array()
+            .and_then(|list| {
+                list.iter().find(|e| {
+                    e["name"] == "development"
+                        && e["kind"] == "development"
+                        && e["protected"] == false
+                })
+            })
+            .context("an unprotected development environment is required")?;
+        let dest = request("compute.targets.get", json!({"target":target})).await?;
+        let kind = field(&dest["kind"])?;
+        ensure!(
+            dest["id"] == target
+                && dest["scope"] == "workspace"
+                && ((matches!(kind.as_str(), "node" | "kubernetes" | "gitops")
+                    && dest["health"] == "healthy")
+                    || (kind == "fake"
+                        && matches!(
+                            url::Url::parse(&platform()?)?.host_str(),
+                            Some("localhost" | "127.0.0.1" | "[::1]")
+                        ))),
+            "select a healthy workspace node, Kubernetes cluster or GitOps target"
+        );
+        let target_hash = hash(&json!([
+            dest["id"],
+            dest["kind"],
+            dest["config"],
+            dest["created_at"]
+        ]))?;
+        let origin = hash(&json!([
+            release["repository"],
+            release["publisherFingerprint"]
+        ]))?;
+        let template = json!({
+            "project":project, "environment":"development", "kind":"app", "name":app.name,
+            "labels":{"app-origin":&origin[..40]}, "placement":{"target":target},
+            "spec":{"build":{"strategy":"static","output_dir":"public","spa":app.index},
+                "source":{"kind":"none"},
+                "processes":[{"name":"web","ports":[{"name":"http","port":8080,"expose":"public"}]}],
+                "routes":[{"name":"web","process":"web","port":"http"}]}
+        });
+        let rows = request(
+            "resources.list",
+            json!({
+                "project":project,"environment":"development","limit":500
+            }),
+        )
+        .await?;
+        let resources = rows.as_array().context("missing resources")?;
+        let existing = resources
+            .iter()
+            .find(|r| r["name"] == app.name)
+            .map(|r| field(&r["id"]))
+            .transpose()?;
+        ensure!(
+            existing.is_some() || resources.len() < 500,
+            "select an existing resource explicitly"
+        );
+        Ok(Self {
+            project: field(&env["project_id"])?,
+            environment: field(&env["id"])?,
+            target: target.to_owned(),
+            template,
+            kind,
+            target_hash,
+            existing,
+        })
+    }
+
+    fn check(&self, resource: &Value) -> Result<()> {
+        ensure!(
+            resource["project_id"] == self.project
+                && resource["environment_id"] == self.environment
+                && resource["environment"] == "development"
+                && resource["placement"] == self.template["placement"]
+                && resource["labels"]["app-origin"] == self.template["labels"]["app-origin"],
+            "a different resource or placement already uses this name; inspect it before using --resource"
+        );
+        let mut current = resource["spec"].clone();
+        ensure!(current.is_object(), "missing resource settings");
+        current["source"] = json!({"kind":"none"});
+        ensure!(
+            current == self.template["spec"],
+            "the existing resource has custom settings; inspect it before using --resource"
+        );
+        Ok(())
+    }
+}
+
+pub(super) async fn install(
+    app: Snapshot,
+    project: &str,
+    target: &str,
+    mut delivery: Delivery<'_>,
+) -> Result<i32> {
+    let origin = platform()?;
+    let release = delivery
+        .provenance
+        .as_mut()
+        .context("missing release details")?;
+    let dest = Destination::read(project, target, &app, release).await?;
+    release["targetKind"] = json!(dest.kind);
+    release["projectSlug"] = json!(project);
+    release["placementHash"] = json!(dest.target_hash);
+    release["exposure"] = json!("public HTTP on port 8080");
+    if let Some(id) = &dest.existing {
+        let resource = get(id).await?;
+        dest.check(&resource)?;
+        let binding = bind(&app, &resource, origin)?;
+        return send(app, binding, resource, &delivery).await;
+    }
+    let key = hash(&json!([
+        "one-static-create-v1",
+        origin,
+        dest.project,
+        dest.environment,
+        dest.target,
+        dest.target_hash,
+        dest.template,
+        release
+    ]))?;
+    let pin = format!("sha256:{key}");
+    let confirmed = match delivery.confirmation {
+        Confirmation::Reviewed(expected) => {
+            ensure!(
+                expected.is_none_or(|value| value == pin),
+                "release or destination changed; review a fresh dry run"
+            );
+            expected.is_some()
+        }
+        Confirmation::Linked(_) | Confirmation::Created => false,
+    };
+    let mut report = release.clone();
+    report["planHash"] = json!(pin);
+    report["state"] = json!("planned");
+    report["project"] = json!(dest.project);
+    report["platform"] = json!(origin);
+    report["environment"] = json!("development");
+    report["create"] = dest.template.clone();
+    report["next"] = json!("Confirm creation and deployment with --approve-plan after review.");
+    if delivery.plan || !delivery.json {
+        delivery.show(&report)?;
+    }
+    if delivery.plan {
+        return Ok(0);
+    }
+    if !crate::discovery_cli::confirmed(
+        confirmed,
+        !delivery.json && std::io::stdin().is_terminal(),
+        &format!(
+            "Create and deploy public App {} in {project}/development on {target}?",
+            app.name
+        ),
+        &mut std::io::stdin().lock(),
+        &mut std::io::stderr(),
+    )
+    .unwrap_or(false)
+    {
+        report["state"] = json!("approval_required");
+        delivery.show(&report)?;
+        return Ok(6);
+    }
+    let mut input = dest.template.clone();
+    input["request_key"] = json!(key);
+    let created = request("resources.create", input).await?;
+    let resource = get(&field(&created["id"])?).await?;
+    dest.check(&resource)?;
+    ensure!(
+        resource["generation"] == 1 && resource["spec"] == dest.template["spec"],
+        "new resource changed before upload; review the destination"
+    );
+    let binding = bind(&app, &resource, origin)?;
+    delivery.confirmation = Confirmation::Created;
+    send(app, binding, resource, &delivery).await
+}

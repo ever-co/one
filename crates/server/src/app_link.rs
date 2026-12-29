@@ -1,5 +1,6 @@
 //! Folder commands for existing, explicitly placed static resources.
 //! Only the selected public files and App document ever enter this upload.
+mod placement;
 mod rollout;
 mod upload;
 
@@ -75,9 +76,13 @@ fn output(json: bool, value: &Value) -> Result<()> {
             "package",
             "publisherFingerprint",
             "resource",
+            "platform",
             "project",
             "environment",
             "target",
+            "targetKind",
+            "projectSlug",
+            "exposure",
             "deployment",
             "build",
             "release",
@@ -380,7 +385,13 @@ fn receipt(root: &Path, binding: &Binding, upload: &str) -> std::path::PathBuf {
     root.join(format!("upload-{name}"))
 }
 
+pub(crate) enum Destination<'a> {
+    Resource(&'a str),
+    Project { project: &'a str, target: &'a str },
+}
+
 pub(crate) enum Confirmation<'a> {
+    Created,
     Linked(bool),
     Reviewed(Option<&'a str>),
 }
@@ -413,7 +424,11 @@ impl Delivery<'_> {
     }
 }
 
-pub(crate) async fn install(app: Snapshot, id: &str, delivery: Delivery<'_>) -> Result<i32> {
+pub(crate) async fn install(
+    app: Snapshot,
+    destination: Destination<'_>,
+    delivery: Delivery<'_>,
+) -> Result<i32> {
     ensure!(
         app.public_access && app.standard_output,
         "expected public assets in public/"
@@ -424,6 +439,12 @@ pub(crate) async fn install(app: Snapshot, id: &str, delivery: Delivery<'_>) -> 
         Ok::<_, anyhow::Error>(app)
     })
     .await??;
+    let id = match destination {
+        Destination::Resource(id) => id,
+        Destination::Project { project, target } => {
+            return placement::install(app, project, target, delivery).await;
+        }
+    };
     let resource = get(id).await?;
     let binding = bind(&app, &resource, url)?;
     send(app, binding, resource, &delivery).await
@@ -496,6 +517,7 @@ async fn send(
     }
     result["state"] = json!("planned");
     let yes = match delivery.confirmation {
+        Confirmation::Created => true,
         Confirmation::Linked(yes) => {
             result["next"] = json!("ever one deploy");
             yes
@@ -512,7 +534,8 @@ async fn send(
             expected.is_some()
         }
     };
-    if delivery.plan || !delivery.json {
+    if delivery.plan || (!delivery.json && !matches!(delivery.confirmation, Confirmation::Created))
+    {
         delivery.show(&result)?;
     }
     if delivery.plan {
