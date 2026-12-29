@@ -168,6 +168,7 @@ impl Core {
                 decided,
                 Passed {
                     who: None,
+                    preview: None,
                     cookie: None,
                 },
             )
@@ -286,7 +287,13 @@ impl Core {
         let from = self.with_origins((policy, app, flow.now), |rules| {
             route::check_origin(&asked, rules)
         });
+        let mut preview = None;
         match from {
+            Ok(())
+                if who.is_none() && !decided.token_only && !asks_the_app && looked_at.is_none() =>
+            {
+                preview = self.preview_identity(flow, head, app);
+            }
             Ok(()) => {}
             // On a public route the request goes on, as nobody (S2 section 2, step 4).
             Err(_) if open => who = None,
@@ -294,6 +301,7 @@ impl Core {
         }
         Ok(Passed {
             who,
+            preview,
             cookie: cookies.forward,
         })
     }
@@ -336,7 +344,7 @@ impl Core {
             .collect();
         let who = passed.who.as_ref();
         let who = who.map(|(session, roles)| (session, roles.as_slice()));
-        let identity = self.identity(flow, app, who)?;
+        let identity = self.identity(flow, app, who, passed.preview.as_ref())?;
         let host = self.settings.profile.authority(&app.host);
         let mut add = |name: &str, value: String| fields.push((name.to_owned(), value.into()));
         if let Some(cookie) = passed.cookie {
@@ -520,6 +528,8 @@ impl Core {
 
 /// A request that may go to the app.
 struct Passed {
+    /// Test data for an isolated development App only. Has no session.
+    preview: Option<(crate::Person, Vec<String>)>,
     /// The person and their roles; nothing for `nobody`.
     who: Option<(Session, Vec<String>)>,
     /// The app's own cookies.

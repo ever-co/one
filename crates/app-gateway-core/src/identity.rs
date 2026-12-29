@@ -73,6 +73,7 @@ impl Core {
         flow: &Flow,
         app: &App,
         who: Option<(&Session, &[String])>,
+        preview: Option<&(crate::Person, Vec<String>)>,
     ) -> Go<String> {
         if let crate::Event::Probe(order) = &flow.event {
             let Some((release, expires)) = order.service_release() else {
@@ -108,14 +109,17 @@ impl Core {
             roles: who.map_or_else(Vec::new, |(_, roles)| roles.to_vec()),
         };
         let key = self.signing_key(flow)?;
-        if let Some(token) = self.tokens.get(&wanted)
+        if preview.is_none()
+            && let Some(token) = self.tokens.get(&wanted)
             && flow.now.saturating_sub(token.made_at) < REUSED
             && self.keys.holds(&token.key)
         {
             return Ok(token.text.clone());
         }
         let now = flow.now.div_euclid(1000);
-        let person = who.map(|(session, _)| &session.person);
+        let person = who
+            .map(|(session, _)| &session.person)
+            .or_else(|| preview.map(|(person, _)| person));
         let email = person.and_then(|p| p.email.as_deref());
         let claims = Claims {
             iss: self.origin(&self.settings.home),
@@ -127,7 +131,10 @@ impl Core {
             email_verified: email.and(person).map(|p| p.email_verified),
             name: person.and_then(|p| p.name.as_deref()),
             picture: person.and_then(|p| p.picture.as_deref()),
-            roles: who.map_or(&[], |(_, roles)| roles),
+            roles: who
+                .map(|(_, roles)| roles)
+                .or_else(|| preview.map(|(_, roles)| roles.as_slice()))
+                .unwrap_or_default(),
             wks: &self.settings.workspace,
             env: &app.environment,
             sid: who.map(|(session, _)| session.sid.as_str()),
@@ -137,6 +144,10 @@ impl Core {
             jti: flow.random("jti").to_string(),
         };
         let text = token(flow, &key, &claims)?;
+        // A test person has no session. Never cache their token under the visitor key.
+        if preview.is_some() {
+            return Ok(text);
+        }
         if self.tokens.len() >= MOST {
             self.tokens.clear();
         }

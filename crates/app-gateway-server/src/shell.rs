@@ -62,6 +62,7 @@ pub mod recovery;
 pub struct Shell {
     enrollment: std::sync::OnceLock<crate::store::Enrollment>,
     core: Mutex<Core>,
+    preview: Option<tokio::sync::watch::Receiver<ever_one_app_gateway_core::PreviewPerson>>,
     store: Store,
     vault: Vault,
     /// The keys as the store had them when a signature last needed one.
@@ -84,12 +85,28 @@ impl Shell {
         Self {
             enrollment: std::sync::OnceLock::new(),
             core: Mutex::new(Core::new(settings)),
+            preview: None,
             store,
             vault,
             keys: tokio::sync::Mutex::new(KeyTable::default()),
             random: SystemRandom::new(),
             last_policy: Mutex::new(None),
         }
+    }
+
+    /// Create an isolated development gateway with a new in-memory store.
+    /// Only loopback requests to the local worker may receive a test identity.
+    ///
+    /// # Errors
+    /// The ephemeral store could not be initialized.
+    pub async fn preview(
+        settings: Settings,
+        vault: Vault,
+        selection: tokio::sync::watch::Receiver<ever_one_app_gateway_core::PreviewPerson>,
+    ) -> Result<Self, crate::store::StoreError> {
+        let mut shell = Self::new(settings, Store::ephemeral().await?, vault);
+        shell.preview = Some(selection);
+        Ok(shell)
     }
 
     /// Activate the private setup interlock before starting any listeners.
@@ -144,7 +161,17 @@ impl Shell {
         self.random
             .fill(&mut random)
             .map_err(|_| ShellError::Random)?;
-        let (mut flow, mut step) = self.core().start(event, now, random);
+        let (mut flow, mut step) = match (&self.preview, event) {
+            (Some(selection), Event::Request(head)) if self.enrollment.get().is_none() => {
+                let person = if selection.has_changed().is_ok() {
+                    *selection.borrow()
+                } else {
+                    ever_one_app_gateway_core::PreviewPerson::Visitor
+                };
+                self.core().start_preview(head, person, now, random)
+            }
+            (_, event) => self.core().start(event, now, random),
+        };
         let mut rounds: u8 = 0;
         loop {
             let needs = match step {

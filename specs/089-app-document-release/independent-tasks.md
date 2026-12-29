@@ -10,6 +10,8 @@ The checks below apply to [this profile](independent-releases.md). A checked tas
 - [x] Build the uploaded static files into a fresh OCI image in an isolated guest, push both requested tags and require the Kubernetes runtime to pull the matching digest. Check all signed bytes through Pod and Service addresses.
 - [x] Start the private gateway and Caddy on private Linux sockets with a pinned executable. Verify the first administrator, a signed probe, anonymous denial and restart.
 - [x] Check a cloud update against HTTP fixtures, PostgreSQL and a simulated private observer. Cover lost replies, wrong version, lease loss and a failed live proof.
+- [x] Switch the local worker among an administrator, a member and a visitor. Verify identity signatures with the gateway key set and ensure cross-origin requests remain anonymous.
+- [ ] Add custom test groups, a local switch page and the remaining local service fixtures.
 - [x] Compare framework, start and port with 33 existing build and deploy fixtures. Refuse an ambiguous stack, monorepo or unknown layout. Verify a Zero static output and require explicit acceptance of a private proposal.
 - [ ] Extend the detector to multi-component drafts, build-adapter compatibility, commented provider JSON, managed catalog suggestions and complete target capability comparison.
 - [x] Check server group selection, ambiguity and changed membership before provisioning or uploading in the CLI fixture. Verify that changing the group selector changes the plan.

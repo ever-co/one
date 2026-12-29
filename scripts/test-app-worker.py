@@ -41,10 +41,20 @@ def exercise(home, binary, runtime, router):
             addr = urlsplit(ready["url"])
             assert addr.hostname.endswith(".localhost")
 
-            def fetch(path, host=addr.netloc):
+            def fetch(path, host=addr.netloc, more=None):
+                if path == "keys":
+                    home = f"apps.localhost:{addr.port}"
+                    con = http.client.HTTPConnection("127.0.0.1", addr.port, timeout=4)
+                    try:
+                        con.request("GET", "/.well-known/ever-apps/jwks.json", headers={"Host": home})
+                        res = con.getresponse()
+                        assert res.status == 200
+                        return f"http://{home}", json.loads(res.read())["keys"]
+                    finally:
+                        con.close()
                 connection = http.client.HTTPConnection("127.0.0.1", addr.port, timeout=4)
                 try:
-                    connection.request("GET", path, headers={"Host": host})
+                    connection.request("GET", path, headers={"Host": host, **(more or {})})
                     response = connection.getresponse()
                     if response.status == 200:
                         assert "default-src 'self'" in response.getheader("content-security-policy", "")
@@ -94,6 +104,61 @@ export default {
         eventually(lambda: fetch("/")[0] >= 500)
         entry.write_text(updated)
         eventually(lambda: fetch("/") == (200, "café".encode()))
+        # The worker must be able to verify the gateway signature with a trusted key.
+        # Only pass the public key set, never a deployment credential or the raw identity.
+        origin, keys = fetch("keys")
+        probe = """
+export default {
+  async fetch(req) {
+    const decode = value => Uint8Array.from(atob(value.replace(/-/g,"+").replace(/_/g,"/")), c=>c.charCodeAt(0));
+    const read = value => JSON.parse(new TextDecoder().decode(decode(value)));
+    const [header, payload, signature] = req.headers.get("X-Ever-Identity").split(".");
+    const h = read(header);
+    const jwk = TRUSTED_KEYS.find(key => key.kid === h.kid);
+    const alg = {name:"ECDSA", namedCurve:"P-256", hash:"SHA-256"};
+    if (!jwk || h.typ !== "ever-identity+jwt" || h.alg !== "ES256") return new Response("wrong key");
+    const key = await crypto.subtle.importKey("jwk", jwk, alg, false, ["verify"]);
+    if (!await crypto.subtle.verify(alg, key, decode(signature), new TextEncoder().encode(header+"."+payload)))
+      return new Response("bad signature");
+    const claims = read(payload);
+    const now = Math.floor(Date.now()/1000);
+    if (claims.iss !== TRUSTED_ORIGIN || claims.aud !== "app:app_local:local" || claims.wks !== "wks_local" ||
+        claims.env !== "local" || claims.nbf > now || claims.exp <= now || "sid" in claims)
+      return new Response("wrong scope");
+    return Response.json({name:claims.name, kind:claims.kind, sub:claims.sub, roles:claims.roles});
+  }
+};
+"""
+        entry.write_text(probe.replace("TRUSTED_KEYS", json.dumps(keys)).replace("TRUSTED_ORIGIN", json.dumps(origin)))
+        visitor = {"kind": "nobody", "sub": "nobody", "roles": []}
+
+        def identity(headers=None):
+            code, body = fetch("/", more=headers)
+            if code == 200 and body.startswith(b"{"):
+                return json.loads(body)
+            return None
+
+        eventually(lambda: identity() == visitor)
+        select = ["dev", "as", "Ana", "--dir", "clock", "--json"]
+        for key, value in [("EVER_APP_TOKEN", "test-only"), ("EVER_ENVIRONMENT", "production"),
+                           ("EVER_SERVICES_URL", "https://service.invalid")]:
+            invoke(*select, expected=2, settings={**env, key: value})
+        assert json.loads(invoke(*select))["person"] == "Ana"
+        eventually(lambda: (identity() or {}).get("name") == "Ana")
+        ana = identity()
+        assert ana["sub"] == "per_ana" and "admin" in ana["roles"] and ana["kind"] == "person"
+        assert identity({"Origin": "https://example.invalid"}) == visitor
+        assert identity({"Sec-Fetch-Site": "cross-site"}) == visitor
+        assert identity() == ana
+        invoke("dev", "--dir", "clock", "as", "ben")
+        eventually(lambda: (identity() or {}).get("name") == "Ben")
+        assert identity()["roles"] == ["user"]
+        invoke("dev", "as", "visitor", "--dir", "clock")
+        eventually(lambda: identity() == visitor)
+        invoke(*select)
+        eventually(lambda: identity() == ana)
+        entry.write_text(updated)
+        eventually(lambda: fetch("/") == (200, "café".encode()))
 
     invoke("app", "keygen", "--out", "publisher.der")
     # The shared package accepts ASCII JS. Exercise a literal in dev, then
@@ -115,7 +180,7 @@ export default {
     with serving("app", "run", "clock") as fetch:
         assert fetch("/") == (200, "café".encode())
     assert json.loads(invoke("app", "versions", "clock", "--json"))["versions"][0]["current"]
-    print("Worker starter, reload, pause, recovery, isolated HTTP, signature and offline run passed.")
+    print("Worker starter, reload, pause, recovery, signed test people, isolated HTTP, signature and offline run passed.")
 
 
 if __name__ == "__main__":

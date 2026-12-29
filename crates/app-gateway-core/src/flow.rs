@@ -47,6 +47,7 @@ pub(crate) type Go<T> = Result<T, Stop>;
 /// One event on its way.
 pub struct Flow {
     pub(crate) event: Event,
+    pub(crate) preview: crate::PreviewPerson,
     pub(crate) now: Millis,
     pub(crate) policy: Option<Arc<dyn Policy>>,
     /// The revision of the policy that this copy of the program knew when the event began. Another event may
@@ -69,6 +70,7 @@ impl Flow {
     ) -> Self {
         Self {
             event,
+            preview: crate::PreviewPerson::Visitor,
             now,
             policy,
             known: 0,

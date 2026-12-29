@@ -132,10 +132,23 @@ pub(crate) async fn serve(
 ) -> Result<()> {
     use serde_json::json;
     use std::io::Write as _;
+    let selection = root.map(super::people::Selection::for_folder).transpose()?;
+    let (writer, reader) = tokio::sync::watch::channel(
+        selection
+            .as_ref()
+            .map(super::people::Selection::current)
+            .unwrap_or_default(),
+    );
     let mut runtime = linux::Runtime::new()?;
     runtime.load(&bundle.config).await?;
     let (listener, host, url) = super::reserve(port).await?;
-    let running = super::gateway::worker(listener, &host, runtime.socket()).await?;
+    let running = super::gateway::worker(
+        listener,
+        &host,
+        runtime.socket(),
+        selection.as_ref().map(|_| reader),
+    )
+    .await?;
     report["url"] = json!(url);
     report["status"] = json!("serving");
     report["gateway"] = json!("local");
@@ -154,6 +167,9 @@ pub(crate) async fn serve(
                     break Err(anyhow::anyhow!("worker stopped unexpectedly"));
                 }
                 let Some(root)=root else {continue};
+                if let Some(selection)=&selection {
+                    writer.send_replace(selection.current());
+                }
                 let next=reload(root).await.filter(|b|b.name==bundle.name);
                 if let Some(next)=next{
                     if !paused && next.config==bundle.config {continue;}

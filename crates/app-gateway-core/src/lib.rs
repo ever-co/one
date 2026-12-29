@@ -62,6 +62,7 @@ mod local;
 mod own;
 mod pages;
 mod policy;
+mod preview;
 pub mod probe;
 mod recovery;
 mod request;
@@ -92,6 +93,7 @@ pub use pages::{Unanswered, unanswered};
 pub use policy::{
     App, AppState, Lifetimes, Person, Place, PlainFields, Policy, PublicRoute, Rights, Upstream,
 };
+pub use preview::PreviewPerson;
 pub use session::{Handoff, Session, SessionKind};
 pub use text::Hash;
 
@@ -218,7 +220,18 @@ impl Core {
 
     /// Begins an event. `now` and `random` stay the same until it ends.
     pub fn start(&mut self, event: Event, now: Millis, random: [u8; 64]) -> (Flow, Step) {
+        self.begin(event, now, random, PreviewPerson::Visitor)
+    }
+
+    fn begin(
+        &mut self,
+        event: Event,
+        now: Millis,
+        random: [u8; 64],
+        preview: PreviewPerson,
+    ) -> (Flow, Step) {
         let mut flow = Flow::new(event, now, random, self.policy.clone());
+        flow.preview = preview;
         flow.known = self.known.revision;
         let step = self.go(&mut flow);
         (flow, step)

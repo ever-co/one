@@ -1,5 +1,6 @@
 //! Local development using checked static files or isolated worker modules.
 mod gateway;
+mod people;
 pub(crate) mod worker;
 
 use std::collections::BTreeMap;
@@ -18,15 +19,26 @@ use tokio::{net::TcpListener, sync::watch};
 
 #[derive(Debug, clap::Args)]
 pub(crate) struct Dev {
+    #[command(subcommand)]
+    action: Option<DevAction>,
     /// Folder containing .works/works.yml.
-    #[arg(long, default_value = ".")]
+    #[arg(long, global = true, default_value = ".")]
     dir: PathBuf,
     /// Loopback port. Defaults to a free port.
     #[arg(long, default_value_t = 0)]
     port: u16,
     /// Print one machine-readable readiness record.
-    #[arg(long)]
+    #[arg(long, global = true)]
     json: bool,
+}
+
+#[derive(Debug, clap::Subcommand)]
+enum DevAction {
+    /// Select a built-in test person for the local worker preview.
+    As {
+        #[arg(value_enum, ignore_case = true)]
+        name: people::Name,
+    },
 }
 
 pub(crate) struct Snapshot {
@@ -162,6 +174,14 @@ pub(crate) async fn serve_package(fixed: Snapshot) -> Result<(Running, String)> 
 async fn run(args: &Dev) -> Result<()> {
     let root = args.dir.canonicalize().context("open the App directory")?;
     check_secrets(&root)?;
+    if let Some(DevAction::As { name }) = args.action {
+        ensure!(args.port == 0, "dev as does not start a listener");
+        ensure!(
+            crate::app_author::preview_worker(&root)?.is_some(),
+            "test people require a worker App"
+        );
+        return people::Selection::for_folder(&root)?.select(name, args.json);
+    }
     if let Some(bundle) = crate::app_author::preview_worker(&root)? {
         return worker::serve(
             bundle,

@@ -134,6 +134,16 @@ ever one dev
 
 Open the printed URL for a JSON response and try `/health.json`. Edit `dist/index.js` and refresh. Invalid code pauses the preview until a valid edit is saved. The starter needs no package install or build step. For a framework project, run its trusted build separately and put the prebuilt ES modules in the output directory named by the entry path.
 
+To exercise a local worker as different people, keep `ever one dev` running. Open another terminal in the same folder and run one of these commands. Refresh after the next reload.
+
+```sh
+ever one dev as Ana
+ever one dev as Ben
+ever one dev as Visitor
+```
+
+Ana has the sample administrator role. Ben is a user. Visitor is anonymous and is the initial setting. One remembers the choice per folder under your home directory. Add `--dir PATH` to select the project from elsewhere. Start without deployment credentials, a remote environment or a services URL. The preview has its own temporary keys and a signed local policy. The gateway signs a short-lived identity for each test person in environment `local`. No browser session, workspace membership or account is created. Static files and installed releases never receive a test person. Custom groups and live service grants are outside this preview.
+
 Signed workers use the same `ever one install URL` and `ever one app run NAME` commands. Verification, listing and saving with `--no-run` work without the runtime. The shared package format requires ASCII JavaScript. Enable ASCII output in your bundler for strings containing non-ASCII characters. Only run code from publishers you trust. A valid signature identifies a publisher. It cannot certify what a program does.
 
 One builds its own runtime configuration. It supplies the modules and a private Unix listener inside an isolated environment, with no inherited application credentials, project directory or external networking. The browser only connects to the loopback gateway. The gateway restricts browser content to the same origin and filters worker response headers. This preview supports up to 256 JavaScript modules totaling 10 MiB. Additional asset bindings, service bindings, custom limits, external calls, redirects, cookies and login flows need a different profile. The local process runs without a cloud account and does not activate a Cloudflare version.
@@ -251,6 +261,6 @@ From the repository root, run `python3 scripts/test-app-install.py /path/to/ever
 
 On Linux with unprivileged user and network namespaces and `bwrap`, run `python3 scripts/test-static-upload-runtime.py /path/to/ever-one` for the same server scenario plus the build and HTTP checks. This test passes four normalized archives through the real checkout and static detection code. It intercepts BuildKit at image export, verifies the generated recipe and runs One's static server in an isolated network namespace. A successful result here still needs a container build and target test.
 
-For the worker test, run `python3 scripts/test-app-worker.py /path/to/ever-one /path/to/workerd --router /path/to/ever`. It checks starter responses, module reload, invalid edits, isolation, local release signing and offline launch.
+For the worker test, run `python3 scripts/test-app-worker.py /path/to/ever-one /path/to/workerd --router /path/to/ever`. It checks starter responses, module reload, invalid edits, isolated execution, signed test people with the gateway public keys, origin checks, local release signing and offline launch.
 
 For the opt-in public GitHub test, run `python3 scripts/test-public-app-install.py /path/to/ever-one /path/to/publisher.pem --router /path/to/ever`. The test checks the example key fingerprint before use.

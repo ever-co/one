@@ -58,11 +58,17 @@ fn settings(signer: &Es256Signer, port: u16) -> Settings {
     }
 }
 
-fn offer(signer: &Es256Signer, host: &str, app: &str, port: u16) -> Result<(Offer, Document)> {
+fn offer(
+    signer: &Es256Signer,
+    host: &str,
+    app: &str,
+    port: u16,
+    preview: bool,
+) -> Result<(Offer, Document)> {
     let now = OffsetDateTime::now_utc()
         .replace_nanosecond(0)?
         .format(&Rfc3339)?;
-    let policy = serde_json::to_vec(&json!({
+    let mut policy = json!({
         "protocol": 1, "gateway": GATEWAY, "version": 1, "issuedAt": now,
         "staleAfter": "P7D", "refuseAfter": "P30D", "workspace": WORKSPACE, "owner": OWNER,
         "apps": [{
@@ -72,7 +78,19 @@ fn offer(signer: &Es256Signer, host: &str, app: &str, port: u16) -> Result<(Offe
             "grants": [],
         }],
         "people": [], "groups": [],
-    }))?;
+    });
+    if preview {
+        policy["apps"][0]["environment"] = json!("local");
+        policy["people"] = json!([
+            {"id":"per_ana","status":"active","groups":["admins","members"]},
+            {"id":"per_ben","status":"active","groups":["members"]},
+        ]);
+        policy["apps"][0]["grants"] = json!([
+            {"subject":"per_ana","role":"admin"},
+            {"subject":"per_ben","role":"user"},
+        ]);
+    }
+    let policy = serde_json::to_vec(&policy)?;
     let digest = format!("sha256:{}", hex::encode(Sha256::digest(&policy)));
     let head = serde_json::to_vec(&json!({
         "gateway": GATEWAY, "kind": "policy", "parts": [digest],
@@ -98,13 +116,17 @@ async fn prepare(
     app: &str,
     port: u16,
     apps: Apps,
+    selection: Option<tokio::sync::watch::Receiver<ever_one_app_gateway_core::PreviewPerson>>,
 ) -> Result<Serve> {
     let signer = Es256Signer::generate()?.1;
     let settings = settings(&signer, listener.local_addr()?.port());
     let vault = Vault::read(GATEWAY, &Vault::new_line("k1")?)?;
-    let shell = Arc::new(Shell::new(settings, Store::ephemeral().await?, vault));
+    let (policy_offer, mut doc) = offer(&signer, host, app, port, selection.is_some())?;
+    let shell = Arc::new(match selection {
+        None => Shell::new(settings, Store::ephemeral().await?, vault),
+        Some(selection) => Shell::preview(settings, vault, selection).await?,
+    });
     let clock = system_clock();
-    let (policy_offer, mut doc) = offer(&signer, host, app, port)?;
     match shell
         .event(Event::Policy(policy_offer), clock(), &mut doc)
         .await?
@@ -134,6 +156,7 @@ pub(super) async fn worker(
     listener: TcpListener,
     host: &str,
     path: std::path::PathBuf,
+    selection: Option<tokio::sync::watch::Receiver<ever_one_app_gateway_core::PreviewPerson>>,
 ) -> Result<Running> {
     let serve = prepare(
         &listener,
@@ -141,6 +164,7 @@ pub(super) async fn worker(
         "app_local",
         listener.local_addr()?.port(),
         Apps::Inner(path),
+        selection,
     )
     .await?;
     Ok(
@@ -156,6 +180,7 @@ pub(super) async fn start(listener: TcpListener, host: &str, site: LocalSite) ->
         &site.app,
         site.port,
         Apps::Host("127.0.0.1".to_owned()),
+        None,
     )
     .await?;
     Ok(tokio::time::timeout(Duration::from_secs(10), serve.start_local(listener, site)).await??)
