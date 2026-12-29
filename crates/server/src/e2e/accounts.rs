@@ -730,12 +730,17 @@ async fn connected_snapshots_are_workspace_scoped_read_only_discovery_items() {
         .call(Method::GET, &format!("/v1/discovery/items/{item_id}"), None)
         .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
-    for (action, input) in [
+    for (action, input, reason) in [
         (
             "accounts.adopt_server",
             json!({"item":item_id,"method":"connect"}),
+            "not_adoptable",
         ),
-        ("accounts.imports.plan", json!({"item":item_id})),
+        (
+            "accounts.imports.plan",
+            json!({"item":item_id}),
+            "no_importer",
+        ),
     ] {
         let (status, why) = alice
             .call(
@@ -744,7 +749,13 @@ async fn connected_snapshots_are_workspace_scoped_read_only_discovery_items() {
                 Some(json!({"input":input})),
             )
             .await;
-        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{action} {why}");
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{action} {why}");
+        assert!(
+            why["detail"]
+                .as_str()
+                .is_some_and(|s| s.starts_with(reason)),
+            "{action} {why}"
+        );
     }
     assert_eq!(
         shared().calls(ws).len(),

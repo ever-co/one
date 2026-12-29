@@ -1,5 +1,6 @@
-//! One authenticated GET per page. The caller budgets each step separately,
-//! including the instance pages, which return a continuation but no snapshots.
+//! Each step makes one authenticated GET. The first public page combines the
+//! instance step with the first snapshot step so a probe also checks child access.
+//! Each subsequent page reserves one request.
 
 use std::collections::BTreeSet;
 use std::num::NonZeroU64;

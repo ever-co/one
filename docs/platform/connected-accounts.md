@@ -765,14 +765,14 @@ the server's plugin configuration and retain the other settings.
 }
 ```
 
-Check `ever-one accounts providers` for `cloud.snapshot` on your chosen connector. After
+Check `ever-one accounts providers --json` for `cloud.snapshot` under your connector's `kinds`. After
 enabling this option, verify existing connections to refresh their readable kinds. Replace
 `acc_ID` and the provider in these examples with your connection ID and source.
 
 ```sh
 ever-one accounts verify acc_ID
 ever-one accounts scan acc_ID
-ever-one discover items --source account.digitalocean:acc_ID --kind cloud.snapshot
+ever-one discover items --source account.digitalocean:acc_ID --kind cloud.snapshot --json
 ```
 
 Read the same saved inventory with

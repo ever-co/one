@@ -1202,6 +1202,25 @@ mod tests {
     }
 
     #[test]
+    fn connected_snapshot_filter_reads_the_named_account_as_json() {
+        assert_eq!(
+            call(&[
+                "items",
+                "--source",
+                "account.digitalocean:acc_ID",
+                "--kind",
+                "cloud.snapshot",
+                "--json"
+            ]),
+            (
+                "discovery.items.list",
+                json!({"source": "account.digitalocean:acc_ID", "kind": "cloud.snapshot"}),
+                Shape::Json
+            )
+        );
+    }
+
+    #[test]
     fn adopt_takes_items_and_names_them_one_by_one() {
         let parsed = Adopt::try_parse_from(["adopt", "dsi_1", "dsi_2", "--yes"]).unwrap();
         assert_eq!(parsed.args.items, ["dsi_1", "dsi_2"]);
