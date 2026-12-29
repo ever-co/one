@@ -91,6 +91,7 @@ async fn browser_decision_applies_only_to_the_reviewed_app_route() {
         environment_id,
         program,
         package: format!("sha256:{}", "a".repeat(64)),
+        envelope: format!("sha256:{}", "b".repeat(64)),
     };
     let route = AppRoute {
         app: AppRef {
@@ -120,7 +121,11 @@ async fn browser_decision_applies_only_to_the_reviewed_app_route() {
     let review = apps.review(&route, release.clone()).await.unwrap();
     let id = review.request.unwrap();
     assert_eq!(
-        apps.review(&route, release).await.unwrap().request.as_ref(),
+        apps.review(&route, release.clone())
+            .await
+            .unwrap()
+            .request
+            .as_ref(),
         Some(&id)
     );
     let publisher = review.publishers.get().unwrap();
@@ -131,6 +136,7 @@ async fn browser_decision_applies_only_to_the_reviewed_app_route() {
     let (status, detail) = owner.call(Method::GET, &path, None).await;
     assert_eq!(status, StatusCode::OK, "{detail}");
     assert_eq!(detail["payload"]["host"], route.host);
+    assert_eq!(detail["payload"]["envelope"], release.envelope);
     let answer = json!({"decision":"approve", "version":detail["version"],
         "payload_hash":detail["payload_hash"], "bound_to":detail["bound_to"]});
     let key = full_key(&mut owner).await;
@@ -166,4 +172,89 @@ async fn browser_decision_applies_only_to_the_reviewed_app_route() {
             .unwrap();
     assert_eq!(saved.0, serde_json::to_value(&route.access).unwrap());
     assert_eq!(saved.1, None);
+    check_private_probes(pool, apps.as_ref(), route, release, &gateway).await;
+}
+
+/// Use the real role-scoped provider with an installed-gateway report fixture.
+/// Actual challenge/response over HTTP runs in the gateway server test suite.
+async fn check_private_probes(
+    pool: &sqlx::PgPool,
+    apps: &dyn ever_one_app_gateway_api::AppPublisher,
+    mut route: AppRoute,
+    release: ReleaseReview,
+    gateway: &str,
+) {
+    use ever_one_app_gateway_api::{Form, GatewayMode, GatewayWish, Place, ProbeCall, ProbeMethod};
+    route.host = "private.apps.example.com".into();
+    route.app.app.push_str("_private");
+    route.resource = Some("res_private".to_owned());
+    route.upstream = AppUpstream::Port(8080);
+    route.access = Access::default();
+    route.rights = Vec::new();
+    let policy_key: Value = sqlx::query_scalar(
+        "SELECT public_jwk FROM p_app_gateway.policy_keys
+         WHERE workspace_id=$1 AND state='signing'",
+    )
+    .bind(route.app.workspace.to_string())
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    let mut wish = GatewayWish {
+        gateway: gateway.to_owned(),
+        workspace: route.app.workspace,
+        target: route.target.clone(),
+        home_host: "home.apps.example.com".into(),
+        form: Form::Server,
+        place: Place::Yours,
+        mode: GatewayMode::On,
+        digest: format!("sha256:{}", "c".repeat(64)),
+        policy_key,
+    };
+    let mut malformed = release.clone();
+    malformed.envelope = "floating".to_owned();
+    assert!(apps.review(&route, malformed).await.is_err());
+    let bound = apps.review(&route, release.clone()).await.unwrap();
+    assert!(bound.request.is_none());
+    let publisher = bound.publishers.get().unwrap();
+    assert!(publisher.private_probes(&wish).await.is_err());
+    sqlx::query(
+        "UPDATE p_app_gateway.gateways SET confirmed_version=policy_version, last_seen_at=now(),
+         report=$2, control_key_jwk=$3 WHERE id=$1",
+    )
+    .bind(gateway)
+    .bind(json!({"policy":{"stored":1},"program":{"digest":wish.digest}}))
+    .bind(&wish.policy_key)
+    .execute(pool)
+    .await
+    .unwrap();
+    assert!(apps.private_probes(&wish).await.is_err());
+    let probes = publisher
+        .private_probes(&wish)
+        .await
+        .unwrap()
+        .get()
+        .unwrap();
+    let mut call = ProbeCall {
+        app: route.app.clone(),
+        version: release.package,
+        path: "/healthz".into(),
+        method: ProbeMethod::Get,
+        signed_in: true,
+    };
+    assert!(probes.call(&call).await.is_err());
+    call.version = release.envelope;
+    call.path = "/unapproved".to_owned();
+    assert!(probes.call(&call).await.is_err());
+    wish.digest = format!("sha256:{}", "d".repeat(64));
+    assert!(publisher.private_probes(&wish).await.is_err());
+    wish.digest = format!("sha256:{}", "c".repeat(64));
+    wish.gateway = "gtw_wrong".to_owned();
+    assert!(publisher.private_probes(&wish).await.is_err());
+    wish.gateway = gateway.to_owned();
+    sqlx::query("UPDATE p_app_gateway.gateways SET removed_at=now() WHERE id=$1")
+        .bind(gateway)
+        .execute(pool)
+        .await
+        .unwrap();
+    assert!(publisher.private_probes(&wish).await.is_err());
 }

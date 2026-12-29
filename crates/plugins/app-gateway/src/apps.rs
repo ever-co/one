@@ -433,6 +433,7 @@ struct Change {
 #[derive(Clone)]
 pub struct Publisher {
     records: ApprovalRecords,
+    probes: ever_one_app_gateway_link::probe::ProbeHub,
     scope: Option<review::Scope>,
     pool: PgPool,
     backends: SecretsBackends,
@@ -442,6 +443,14 @@ pub struct Publisher {
 }
 
 impl Publisher {
+    pub(crate) fn with_probes(
+        mut self,
+        probes: ever_one_app_gateway_link::probe::ProbeHub,
+    ) -> Self {
+        self.probes = probes;
+        self
+    }
+
     pub(crate) fn with_records(mut self, records: ApprovalRecords) -> Self {
         self.records = records;
         self
@@ -462,6 +471,7 @@ impl Publisher {
             keys: Arc::default(),
             scope: None,
             records: ApprovalRecords::default(),
+            probes: ever_one_app_gateway_link::probe::ProbeHub::default(),
             signed,
             starter,
         }
@@ -521,6 +531,13 @@ impl AppPublisher for Publisher {
         release: ReleaseReview,
     ) -> Result<ReviewedApp, OneError> {
         review::bind(self, route, release).await
+    }
+
+    async fn private_probes(
+        &self,
+        wish: &ever_one_app_gateway_api::GatewayWish,
+    ) -> Result<ever_one_app_gateway_api::AppProbes, OneError> {
+        review::probes(self, wish).await
     }
 
     async fn publish(

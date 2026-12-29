@@ -162,9 +162,11 @@ impl Plugin for AppGatewayPlugin {
                 .register(Arc::new(apps::review::Rights))
                 .map_err(|e| PluginError::init(MANIFEST.id, e))?;
         }
+        let probes = ever_one_app_gateway_link::probe::ProbeHub::default();
         if let Some(slot) = r.get::<GatewayApps>() {
             let publisher =
                 apps::Publisher::new(pool.clone(), backends, Arc::clone(&signed), starter)
+                    .with_probes(probes.clone())
                     .with_records(
                         r.get::<ever_one_approvals_api::ApprovalRecords>()
                             .unwrap_or_default(),
@@ -178,7 +180,7 @@ impl Plugin for AppGatewayPlugin {
             // The gateways were installed with One's public origin: their requests name it.
             if let Some(public) = r.get::<PublicUrl>() {
                 if let Some(link) = LinkApi::new(slot, &public.0) {
-                    let _ = self.link.set(link);
+                    let _ = self.link.set(link.with_probes(probes));
                 } else {
                     tracing::warn!(
                         "app-gateway: the public URL is no origin; the link answers nothing"

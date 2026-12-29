@@ -132,6 +132,8 @@ pub struct ReleaseReview {
     pub program: String,
     /// Digest of the verified package in the immutable release plan.
     pub package: String,
+    /// Digest of the exact signed attachment, also used in private health orders.
+    pub envelope: String,
 }
 
 /// A publisher restricted to one reviewed route. A pending question may
@@ -157,6 +159,20 @@ pub trait AppPublisher: Send + Sync {
     ) -> Result<ReviewedApp, OneError> {
         Err(OneError::NotConfigured(
             "gateway release review unavailable".into(),
+        ))
+    }
+
+    /// Create a provider for health checks on one reviewed private release.
+    /// The caller holds the deployment lease and supplies the installed gateway.
+    ///
+    /// # Errors
+    /// An unreviewed route, pending permissions, or a stale gateway.
+    async fn private_probes(
+        &self,
+        _wish: &crate::GatewayWish,
+    ) -> Result<crate::AppProbes, OneError> {
+        Err(OneError::NotConfigured(
+            "private release checks unavailable".into(),
         ))
     }
 

@@ -228,7 +228,13 @@ async fn revisions(records: &Records, pool: &PgPool, mut q: Question) {
         .await
         .unwrap();
     assert_eq!(grant(records, pool, &q, &t).await, Consumption::Denied);
+    assert!(!records.approved(&t, &q).await.unwrap());
+    let mut different = q.clone();
+    different.bound_to = format!("sha256:{}", "e".repeat(64));
+    assert!(!records.approved(&next, &different).await.unwrap());
+    assert!(records.approved(&next, &q).await.unwrap());
     assert_eq!(grant(records, pool, &q, &next).await, Consumption::Granted);
+    assert!(!records.approved(&next, &q).await.unwrap());
 
     let t = ask(records, pool, &q).await;
     let mut reject = yes(&t, &q);

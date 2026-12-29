@@ -15,18 +15,26 @@ expose private apps through this plugin.
 ### Reviewing a release
 
 The trusted deployment program calls `AppPublisher::review` with the verified route,
-release digest, real environment ID and program ID. It keeps the returned scoped
+package and signed attachment digests, real environment ID and program ID. It keeps the returned scoped
 publisher for this stage. When an App requests wider rights, the response names
 a pending question. People with the required environment permission can read
 `GET /v1/approvals/inbox/{id}` and decide from a browser session. See the
 [review protocol](../../../specs/090-app-services/plan.md).
 
+While holding the deployment lease, call `private_probes` on that publisher with
+the trusted installation settings. It checks the program digest and policy against
+a report received in the last five minutes and checks any wider permissions
+without consuming them. The authenticated gateway link delivers single-use
+orders for that attachment and those health paths only. A timeout, restart or
+missing report leaves the release unverified. Keep the link and in-flight orders
+on the same process. No new public health route is required.
+
 Use the scoped publisher and the question ID for promotion. The publisher checks
 the specific gateway, route, previous grants and signed release, then consumes the
 decision through the approval service before signing. Each plugin writes
 through its own database role. If signing fails after consumption, request a
-fresh decision before repeating the change. An ID alone gives no rights. A pending sign-in change holds the new version off the route. Other pending
-changes retain the old access policy until approval.
+fresh decision before repeating the change. An ID alone gives no rights. A pending
+sign-in change holds the new version off the route. Other pending changes retain the old access policy until approval.
 
 Run `cargo test -p ever-one-plugin-app-gateway -p ever-one-app-gateway-link`
 with `DATABASE_URL` set to a disposable PostgreSQL instance for the database

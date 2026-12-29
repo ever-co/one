@@ -163,6 +163,13 @@ pub trait Approvals: Send + Sync {
     /// Invalid question or failure to commit the record.
     async fn open(&self, question: &Question) -> Result<Ticket, OneError>;
 
+    /// Check the exact question for a private preflight without spending or
+    /// invalidating the grant. This never authorizes publication.
+    ///
+    /// # Errors
+    /// Unknown kind, missing record or unavailable storage.
+    async fn approved(&self, ticket: &Ticket, question: &Question) -> Result<bool, OneError>;
+
     /// Consume once and commit before handing authority to another plugin.
     /// On an indeterminate outcome, do not apply the effect.
     ///

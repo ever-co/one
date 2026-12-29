@@ -29,6 +29,7 @@ impl ApprovalKind for Rights {
                     .as_str()
                     .is_some_and(|s| !s.is_empty() && !s.chars().any(char::is_control))
             })
+            || !payload["envelope"].as_str().is_some_and(pinned)
             || !payload["route"].as_str().is_some_and(pinned)
             || !payload["wider"]
                 .as_array()
@@ -69,6 +70,7 @@ fn question(
         program: Some(release.program.clone()),
         bound_to: release.package.clone(),
         payload: json!({
+            "envelope":release.envelope,
             "app":route.app.app, "gateway":gateway, "host":route.host, "target":route.target,
             "route":digest(&to_json(route)?)?, "rights":rights, "wider":wider,
             "agreed":before.and_then(|r| r.hash.as_ref()),
@@ -115,6 +117,76 @@ impl Scope {
     }
 }
 
+/// Supply only the staged route and signed envelope from the review, never a
+/// destination from a health request. A decision is spent only on publication.
+pub(super) async fn probes(
+    publisher: &Publisher,
+    wish: &ever_one_app_gateway_api::GatewayWish,
+) -> Result<ever_one_app_gateway_api::AppProbes, OneError> {
+    let scope = publisher
+        .scope
+        .as_ref()
+        .ok_or_else(|| OneError::forbidden("review the release before probing"))?;
+    let route = &scope.route;
+    scope.check(route, &wish.gateway)?;
+    let mut conn = publisher.pool.acquire().await.map_err(|e| db_error(&e))?;
+    let active: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM p_app_gateway.gateways
+          WHERE id=$1 AND form='server' AND removed_at IS NULL
+            AND workspace_id=$2 AND target_id=$3 AND control_key_jwk IS NOT NULL
+            AND confirmed_version=policy_version AND confirmed_version>0
+            AND report #>> '{program,digest}'=$4
+            AND report #> '{policy,stored}'=to_jsonb(policy_version)
+            AND last_seen_at > now() - interval '5 minutes')",
+    )
+    .bind(&wish.gateway)
+    .bind(route.app.workspace.to_string())
+    .bind(&route.target)
+    .bind(&wish.digest)
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(|e| db_error(&e))?;
+    if !active {
+        return Err(OneError::forbidden(
+            "the installed gateway has not recently confirmed this policy and program",
+        ));
+    }
+    let before = agreed(&mut conn, &scope.gateway, &route.app).await?;
+    if let (_, Some((_, proposal))) = settle(route, before.clone(), None)? {
+        let ticket = scope
+            .ticket
+            .as_ref()
+            .ok_or_else(|| OneError::forbidden("review new rights before probing"))?;
+        let q = question(
+            route,
+            &scope.release,
+            &scope.gateway,
+            before.as_ref(),
+            &proposal,
+        )?;
+        if !scope.records.get()?.approved(ticket, &q).await? {
+            return Err(OneError::forbidden("approve the release before probing"));
+        }
+    }
+    let owner = crate::owner::of(&mut conn).await?;
+    let backend = crate::keys::backend(&publisher.backends)?;
+    let ready = publisher
+        .keys
+        .ready(&mut conn, backend.as_ref(), route.app.workspace)
+        .await?
+        .ok_or_else(|| OneError::forbidden("missing policy key"))?;
+    let stage = ever_one_app_gateway_link::probe::ApprovedStage {
+        wish,
+        owner: &owner,
+        version: &scope.release.envelope,
+        route,
+    };
+    let provider = publisher.probes.bind(stage, ready.signer)?;
+    let slot = ever_one_app_gateway_api::AppProbes::new();
+    slot.install(provider)?;
+    Ok(slot)
+}
+
 pub(super) async fn bind(
     publisher: &Publisher,
     route: &AppRoute,
@@ -122,6 +194,7 @@ pub(super) async fn bind(
 ) -> Result<ReviewedApp, OneError> {
     if publisher.scope.is_some()
         || !pinned(&release.package)
+        || !pinned(&release.envelope)
         || !release.environment_id.starts_with("env_")
         || ever_one_programs::ProgramId::parse(&release.program).is_err()
     {

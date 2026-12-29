@@ -231,6 +231,13 @@ impl Approvals for Records {
         Ok(ticket)
     }
 
+    async fn approved(&self, ticket: &Ticket, q: &Question) -> Result<bool, OneError> {
+        let mut tx = self.pool.begin().await.map_err(pg)?;
+        let result = self.evaluate(&mut tx, ticket, q, false).await?;
+        tx.commit().await.map_err(pg)?;
+        Ok(result == Consumption::Granted)
+    }
+
     async fn claim(&self, ticket: &Ticket, q: &Question) -> Result<Consumption, OneError> {
         let mut tx = self.pool.begin().await.map_err(pg)?;
         let outcome = self.consume(&mut tx, ticket, q).await?;
@@ -351,8 +358,20 @@ impl Approvals for Records {
         ticket: &Ticket,
         q: &Question,
     ) -> Result<Consumption, OneError> {
+        self.evaluate(tx, ticket, q, true).await
+    }
+}
+
+impl Records {
+    async fn evaluate(
+        &self,
+        tx: &mut Transaction<'_, Postgres>,
+        ticket: &Ticket,
+        q: &Question,
+        consume: bool,
+    ) -> Result<Consumption, OneError> {
         let rule = self.kinds.review(q)?;
-        let r = read(tx, q.workspace, &ticket.id, true).await?;
+        let r = read(tx, q.workspace, &ticket.id, consume).await?;
         if r.state != "approved"
             || r.kind != q.kind
             || r.subject != q.subject
@@ -362,7 +381,9 @@ impl Approvals for Records {
             return Ok(Consumption::Denied);
         }
         if r.expires_at <= time::OffsetDateTime::now_utc() {
-            self.transition(tx, q.workspace, &r, "expired").await?;
+            if consume {
+                self.transition(tx, q.workspace, &r, "expired").await?;
+            }
             return Ok(Consumption::Denied);
         }
         if r.payload_hash != ticket.payload_hash
@@ -371,7 +392,9 @@ impl Approvals for Records {
             || r.bound_to != q.bound_to
             || !r.matches(&rule)
         {
-            self.transition(tx, q.workspace, &r, "void").await?;
+            if consume {
+                self.transition(tx, q.workspace, &r, "void").await?;
+            }
             return Ok(Consumption::Denied);
         }
         let valid: bool = sqlx::query_scalar(
@@ -389,7 +412,9 @@ impl Approvals for Records {
         if !valid {
             return Ok(Consumption::Denied);
         }
-        self.transition(tx, q.workspace, &r, "used").await?;
+        if consume {
+            self.transition(tx, q.workspace, &r, "used").await?;
+        }
         Ok(Consumption::Granted)
     }
 }
