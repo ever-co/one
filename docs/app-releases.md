@@ -226,6 +226,23 @@ With this configuration, a GET or HEAD for a matching file serves that file. A d
 
 This local profile accepts up to 4,096 asset files totaling 10 MiB. Use at most 100 exact paths or trailing `/*` patterns. The dev server reloads files and modules together. An installed release keeps its signed snapshot across restarts.
 
+## Work offline or with a coding agent
+
+Both starters include a short `AGENTS.md`. These commands work without an account, provider or AI service.
+
+```sh
+ever one app guide show
+ever one app guide check
+ever one app guide write
+ever one prompt build --idea "A team checklist"
+```
+
+`show` prints the authoring guide bundled with this CLI. `check` checks the project's `AGENTS.md` before CI runs the app. Keep this file within 150 lines. Use inline Markdown links to project files such as `[Overview](README.md)`. This offline check supports plain relative file paths, without spaces, anchors, external URLs or symlinks. It checks the starter format and does not render general Markdown. Add `--dir PATH` and `--json` to `check` or `write` for automation.
+
+`write` saves a local copy in `.ever/agents/authoring.md`. It never overwrites different content. If the file exists, `check` also compares it with this version of the CLI. Keep edits separately when refreshing it. An app with an SDK should follow the guidance for its exact SDK version.
+
+`prompt build` prints a request you can review and give to a coding agent. Omit `--idea` or give a short non-confidential phrase. The prompt asks for local tests and stops before any new grant, signing or deployment. The command itself launches no agent and reads no app or workspace configuration.
+
 ## Publish the app
 
 ```sh
@@ -334,6 +351,8 @@ You need a server with upload support in both the build controller and the build
 
 From the repository root, `python3 scripts/test-app-draft.py /path/to/ever-one` compares draft results with the existing detector fixtures and expected Dockerfiles. Add `--router /path/to/ever` and put the directory containing the matching One executable on PATH to exercise the router.
 
+
+Use `python3 scripts/test-app-guide.py /path/to/ever-one --router /path/to/ever` on Linux to check both starter guides, dead links, preservation of edits, the printed build instructions and the local preview.
 
 From the repository root, run `python3 scripts/test-app-install.py /path/to/ever-one --router /path/to/ever`. The test uses an isolated home, a disposable publisher, a loopback browser endpoint and a local deployment API fixture. It needs no cloud credentials. Use `scripts/test-app-dev.py` with the same arguments to exercise the development gateway, file refresh and clean shutdown. Run `scripts/test-app-link.py` the same way with `zstd` available to inspect the archive and check placement, approval, status and repeat uploads. On Linux with the PostgreSQL server tools on PATH, run `scripts/test-app-link-server.py` as an ordinary user for the real control plane. It starts a disposable database and One server with a test target and inspects the normalized archives in storage.
 

@@ -2,6 +2,7 @@
 
 The checks below apply to [this profile](independent-releases.md). A checked task describes the tested scope on the feature branch.
 
+- [x] Read the bundled guide, check both starter instruction files, reject a broken local link, preserve edited copies and follow printed build steps through local HTTP without deployment.
 - [x] Exercise static and worker authorship, signed local installation, verified offline reopening, updates and history.
 - [x] Verify offline archive and restore, export into a clean profile, preserved history, refused overwrites, changed contents and duplicate names.
 - [x] Install an unlisted public GitHub release from a clean profile. Check the first-use prompt, remembered key, exact package digest, browser response and shutdown.

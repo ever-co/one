@@ -118,10 +118,7 @@ fn create_worker(dir: &Path, text: &str) -> anyhow::Result<()> {
             "README.md",
             "# Worker App\n\nEdit `dist/index.js` and run `ever one dev`. Use a trusted workerd executable in ONE_APP_WORKERD with Bubblewrap on Linux x86-64 or WSL. The local worker has no outbound network. Run `ever one app check` before signing. Keep your private key outside this directory.\n",
         ),
-        (
-            "AGENTS.md",
-            "Run ever one app check after editing. Only prebuilt JavaScript modules belong in dist/. Check the root and /health.json. Ask before changing access, signing or deploying.\n",
-        ),
+        ("AGENTS.md", super::guide::STARTER),
         (
             ".gitignore",
             ".ever/\n.env*\n*.der\n*.pem\n*.key\never-app-release.json\n",
@@ -158,10 +155,7 @@ fn create_static(dir: &Path, name: &str, text: &str) -> anyhow::Result<()> {
                 "# {title}\n\nEdit public/index.html and open it locally. Run ever-one app check to validate .works/works.yml. Publish only public files under public/. Keep your signing key outside this project. See ever-one app pack --help to sign the release attachment.\n"
             ),
         ),
-        (
-            "AGENTS.md",
-            "Run ever-one app check before and after changes. Keep public assets in public/. Check health.json and the page in a browser. Stop before changing access, signing, publishing or deploying.\n",
-        ),
+        ("AGENTS.md", super::guide::STARTER),
         (
             ".gitignore",
             ".ever/\n.env*\n*.der\n*.pem\n*.key\never-app-release.json\n",

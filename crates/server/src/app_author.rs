@@ -2,6 +2,8 @@
 //! No platform login, repository checkout, build command or install hook is needed.
 
 mod draft;
+mod guide;
+pub(crate) use guide::Prompt;
 mod pack;
 pub(crate) use pack::{check_upload, preview, preview_worker};
 mod starter;
@@ -21,6 +23,11 @@ const SPEC_LIMIT: u64 = 256 * 1024;
 
 #[derive(Debug, Subcommand)]
 pub(crate) enum Action {
+    /// Read, save or verify offline project guidance.
+    Guide {
+        #[command(subcommand)]
+        action: guide::Guide,
+    },
     /// List healthy workspace targets, optionally limited to a server group.
     Targets {
         #[arg(long)]
@@ -153,6 +160,7 @@ pub(crate) async fn command(action: Action) -> i32 {
 
 fn run(action: Action) -> anyhow::Result<i32> {
     let report = match action {
+        Action::Guide { action } => return action.command(),
         Action::List { json, archived } => {
             return crate::app_release::library::list(json, archived);
         }

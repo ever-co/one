@@ -423,6 +423,11 @@ enum Command {
         #[command(subcommand)]
         action: provision::Action,
     },
+    /// Print offline instructions for a coding agent without running the agent.
+    Prompt {
+        #[command(subcommand)]
+        action: app_author::Prompt,
+    },
     /// Create, check and package an App from a shared .works/works.yml document.
     App {
         #[command(subcommand)]
@@ -508,11 +513,11 @@ async fn run() -> anyhow::Result<()> {
             if e.use_stderr()
                 && std::env::args_os()
                     .nth(1)
-                    .is_some_and(|a| a == "install" || a == "app") =>
+                    .is_some_and(|a| a == "install" || a == "app" || a == "prompt") =>
         {
             writeln!(
                 std::io::stderr(),
-                "Invalid app arguments. See 'ever one app --help' or 'ever one install --help'."
+                "Invalid app arguments. See 'ever one app --help', 'ever one install --help' or 'ever one prompt --help'."
             )?;
             std::process::exit(e.exit_code());
         }
@@ -526,6 +531,7 @@ async fn run() -> anyhow::Result<()> {
             | Command::DbRoles { .. }
             | Command::Platform { .. }
             | Command::Provision { .. }
+            | Command::Prompt { .. }
             | Command::App { .. }
             | Command::Link(_)
             | Command::Status(_)
@@ -572,6 +578,9 @@ async fn run() -> anyhow::Result<()> {
         let text = platform::command(action)?;
         writeln!(std::io::stdout(), "{text}")?;
         return Ok(());
+    }
+    if let Command::Prompt { action } = cli.command {
+        return action.print();
     }
     if let Command::App { action } = cli.command {
         std::process::exit(app_author::command(action).await);
@@ -984,6 +993,7 @@ async fn run() -> anyhow::Result<()> {
         | Command::PlacementPolicy { .. }
         | Command::Platform { .. }
         | Command::Provision { .. }
+        | Command::Prompt { .. }
         | Command::App { .. }
         | Command::Link(_)
         | Command::Status(_)
