@@ -13,6 +13,7 @@ The checks below apply to [this profile](independent-releases.md). A checked tas
 - [x] Switch the local worker among an administrator, a member and a visitor. Verify identity signatures with the gateway key set and ensure cross-origin requests remain anonymous.
 - [x] Check static files beside worker modules, binary data, explicit route precedence, both fallbacks, reload, invalid folders and immutable signed offline restarts.
 - [x] Compare the private worker binding with the gateway public keys. Check issuer restrictions, refused administrative routes and fresh keys on restart.
+- [x] Exercise a bundled TypeScript App SDK in the isolated worker. Verify guest, member and administrator rights through the signed gateway and check their isolation on install and restart.
 - [x] Check the local echo fixture, including class restrictions, a simulated function request, streamed responses, hot reload and rejection of an install that would need a live model.
 - [ ] Add custom test groups, a local switch page and the remaining local service fixtures.
 - [x] Compare framework, start and port with 33 existing build and deploy fixtures. Refuse an ambiguous stack, monorepo or unknown layout. Verify a Zero static output and require explicit acceptance of a private proposal.

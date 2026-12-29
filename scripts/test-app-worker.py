@@ -12,7 +12,57 @@ import time
 from urllib.parse import urlsplit
 
 
-def exercise(home, binary, runtime, router):
+def exercise_sdk(home, sdk, invoke, serving, eventually):
+    """Use a prebuilt, dependency-free ESM bundle supplied by the app SDK workspace."""
+    repo = "https://github.com/acme/roles"
+    invoke("app", "new", "roles", "--template", "worker", "--no-git")
+    modules = home / "roles/dist"
+    (modules / "app-sdk.mjs").write_bytes(sdk.read_bytes())
+    (modules / "index.js").write_text("""
+import { withApp } from "./app-sdk.mjs";
+export default {
+  fetch: withApp(async (request, {identity, app}) => {
+    const path = new URL(request.url).pathname;
+    if (path === "/admin") await app.requireRole(request, "admin");
+    if (path === "/member") await app.requireRole(request, "user");
+    return Response.json({kind: identity.kind, sub: identity.sub, roles: identity.roles,
+                          environment: identity.env, local: app.config.local});
+  })
+};
+""")
+    with serving("dev", "--dir", "roles") as fetch:
+        def who():
+            status, body = fetch("/")
+            assert status == 200, status
+            return json.loads(body)
+        visitor = who()
+        assert visitor == {"kind":"nobody", "sub":"nobody", "roles":[], "environment":"local", "local":True}
+        assert fetch("/admin")[0] == 403
+        assert fetch("/member")[0] == 403
+        invoke("dev", "as", "Ben", "--dir", "roles")
+        eventually(lambda: who()["sub"] == "per_ben")
+        assert fetch("/member")[0] == 200
+        assert fetch("/admin")[0] == 403
+        invoke("dev", "as", "Ana", "--dir", "roles")
+        eventually(lambda: who()["sub"] == "per_ana")
+        assert fetch("/admin")[0] == 200
+        assert fetch("/admin", more={"Sec-Fetch-Site":"cross-site"})[0] == 403
+    invoke("app", "keygen", "--out", "publisher.der")
+    invoke("app", "pack", "--dir", "roles", "--repository", repo, "--tag", "v1.0.0",
+           "--key", "publisher.der", "--commit", "e"*40)
+    with serving("install", repo, "--publisher-key", "publisher.pem", "--remember-publisher",
+                 "--release-file", "ever-app-release.json") as fetch:
+        assert fetch("/admin")[0] == 403
+        assert fetch("/member")[0] == 403
+        person = json.loads(fetch("/")[1])
+        assert person == {**visitor, "environment":"development", "local":False}
+    with serving("app", "run", "roles") as fetch:
+        assert fetch("/admin")[0] == 403
+        assert json.loads(fetch("/")[1]) == person
+    print("Bundled App SDK verified signed identities and role checks in dev, install and offline restart.")
+
+
+def exercise(home, binary, runtime, router, sdk=None):
     repo = "https://github.com/acme/clock"
     env = dict(PATH=str(binary.parent) + os.pathsep + os.environ["PATH"], HOME=str(home),
                ONE_APP_WORKERD=str(runtime))
@@ -76,6 +126,9 @@ def exercise(home, binary, runtime, router):
             if time.monotonic() > deadline:
                 raise RuntimeError("local worker did not reach expected state")
             time.sleep(.2)
+
+    if sdk:
+        return exercise_sdk(home, sdk, invoke, serving, eventually)
 
     invoke("app", "new", "clock", "--template", "worker", "--no-git")
     invoke("app", "check", "clock/.works/works.yml")
@@ -313,7 +366,8 @@ if __name__ == "__main__":
     parser.add_argument("binary", type=Path)
     parser.add_argument("workerd", type=Path)
     parser.add_argument("--router", type=Path)
+    parser.add_argument("--sdk", type=Path, help="Run the separate bundled App SDK integration test")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="one-worker-test-") as directory:
         exercise(Path(directory), args.binary.resolve(), args.workerd.resolve(),
-                 args.router and args.router.resolve())
+                 args.router and args.router.resolve(), args.sdk and args.sdk.resolve())
