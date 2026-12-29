@@ -13,6 +13,14 @@ use serde_json::{Value, json};
 use super::{App, Client, app_with, unique};
 
 mod fleet;
+#[cfg(all(
+    unix,
+    feature = "plugin-builds",
+    feature = "plugin-builder-fake",
+    feature = "plugin-registry-fake",
+    feature = "plugin-vcs-fake",
+))]
+mod install;
 mod observer;
 mod operator;
 mod preview;
