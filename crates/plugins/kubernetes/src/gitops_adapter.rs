@@ -15,7 +15,8 @@
 //!   registered app the resource is, byte for byte what `ever-one apps render` writes, under the
 //!   command's ownership rule; nothing is removed, and a removal is refused.
 //! - **observe** reads the latest proposal: open → `pending`, condition `proposed`; merged → with
-//!   an observer, what the observer cluster runs; without one, `unknown` with condition
+//!   an observer, verify the release label and actual container images of a flat workload's
+//!   Deployment and replica set against the proposal; without one, `unknown` with condition
 //!   `delivered` (merged at its commit): Ever One never marks it running on faith (decision 29).
 //! - **destroy** proposes the removal of the resource's files the same way.
 //! - **withdraw** (a rollout canceled or failed before its change request was merged) closes the
@@ -84,6 +85,9 @@ struct Proposal {
     id: String,
     key: String,
     workload: String,
+    /// The platform release ID for a flat rollout. Earlier rows, operations without a platform
+    /// release, fleet and operator proposals use the short workload hash (or `removal`).
+    release: String,
     branch: String,
     commit_sha: Option<String>,
     number: Option<i64>,
@@ -108,13 +112,14 @@ fn host(e: OneError) -> TargetError {
 }
 
 const PROPOSAL_COLUMNS: &str =
-    "id, idempotency_key, workload, branch, commit_sha, number, url, state, merge_sha";
+    "id, idempotency_key, workload, release, branch, commit_sha, number, url, state, merge_sha";
 
 fn proposal(r: &sqlx::postgres::PgRow) -> Result<Proposal, sqlx::Error> {
     Ok(Proposal {
         id: r.try_get("id")?,
         key: r.try_get("idempotency_key")?,
         workload: r.try_get("workload")?,
+        release: r.try_get("release")?,
         branch: r.try_get("branch")?,
         commit_sha: r.try_get("commit_sha")?,
         number: r.try_get("number")?,
@@ -312,10 +317,11 @@ impl GitopsAdapter {
         target: &TargetRow,
         subject: &Subject,
         workload: Option<&Workload>,
+        release_id: Option<&str>,
         key: &IdempotencyKey,
         summary: &str,
     ) -> Result<bool, TargetError> {
-        let p = self.place(target, subject).await?;
+        let mut p = self.place(target, subject).await?;
         let resumed = self.by_key(&target.id, key.as_str()).await?;
         if let Some(row) = &resumed
             && (row.number.is_some() || row.state == "no-change")
@@ -325,6 +331,16 @@ impl GitopsAdapter {
         self.wait_for_open(&p, target, subject, key).await?;
         let base = self.head(&p).await?;
         let fleet = p.target.layout == FLEET_V1;
+        // A flat rollout names its platform release on the Deployment and route objects.
+        // Reuse the proposal's original identity on retries. Fleet files remain the registered
+        // app's exact render, and operator objects follow their own readiness contract.
+        if !fleet && workload.is_some_and(|w| w.cluster_objects.is_empty()) {
+            p.cx.release = resumed
+                .as_ref()
+                .map_or(release_id, |r| Some(r.release.as_str()))
+                .filter(|id| id.starts_with("rel_"))
+                .map(str::to_owned);
+        }
         // An attached database is its files in the fleet's databases folder.
         let attach = workload.filter(|w| fleet && fleet_attach::cluster_of(w).is_some());
         let ours = match workload {
@@ -353,7 +369,7 @@ impl GitopsAdapter {
             self.flat_change(&p, &base, subject, &ours).await?
         };
         // The workload hash without its algorithm (`sha256:`), which a branch name cannot hold.
-        let release = workload.map_or_else(
+        let fallback = workload.map_or_else(
             || "removal".to_owned(),
             |w| {
                 w.hash()
@@ -363,11 +379,12 @@ impl GitopsAdapter {
                     .collect()
             },
         );
+        let release = p.cx.release.as_deref().unwrap_or(&fallback);
         let fresh = resumed.is_none();
         let row = match resumed {
             Some(row) => row,
             None => {
-                self.insert(target, subject, key, workload, &release, files.is_empty())
+                self.insert(target, subject, key, workload, release, files.is_empty())
                     .await?
             }
         };
@@ -393,7 +410,7 @@ impl GitopsAdapter {
             Some(step) => format!("{summary}\n\n{step}"),
             None => summary,
         };
-        self.commit_and_open(&p, &row, fresh, &base, &files, &release, &summary)
+        self.commit_and_open(&p, &row, fresh, &base, &files, release, &summary)
             .await?;
         Ok(false)
     }
@@ -893,11 +910,19 @@ impl GitopsAdapter {
         nothing: bool,
     ) -> Result<Proposal, TargetError> {
         let id = proposal_id();
+        // ULIDs share their timestamp prefix. Use the random suffix for a platform release.
+        let suffix = if release.starts_with("rel_") {
+            release
+                .get(release.len().saturating_sub(8)..)
+                .unwrap_or(release)
+        } else {
+            &release[..release.len().min(8)]
+        };
         let branch = format!(
             "ever-one/{}/{}-{}",
             names::label_value(&subject.environment),
             names::resource_name(&subject.resource),
-            &release[..release.len().min(8)]
+            names::label_value(suffix)
         );
         let workload = workload.map(Workload::canonical_json).unwrap_or_default();
         let state = if nothing { "no-change" } else { "open" };
@@ -926,6 +951,7 @@ impl GitopsAdapter {
             id,
             key: key.as_str().to_owned(),
             workload,
+            release: release.to_owned(),
             branch,
             commit_sha: None,
             number: None,
@@ -1146,6 +1172,11 @@ impl WorkloadTarget for GitopsAdapter {
 
     fn capabilities(&self, target: &TargetRow) -> Capabilities {
         let mut caps = target.capabilities.clone();
+        // A flat workload exposes a TCP port through a ClusterIP Service. HTTP alone
+        // does not satisfy placement for that port, even on an internal-only App.
+        if target.config[gitops::LAYOUT_KEY] == "flat" && !target.fleet_layout() {
+            caps.protocols.tcp = true;
+        }
         caps.protocols.http = true;
         caps.public_ingress = true;
         caps.route_api = Some("ingress".into());
@@ -1184,7 +1215,7 @@ impl WorkloadTarget for GitopsAdapter {
 
     async fn apply(
         &self,
-        _cx: &TargetCx,
+        cx: &TargetCx,
         target: &TargetRow,
         plan: &Plan,
         key: IdempotencyKey,
@@ -1194,6 +1225,7 @@ impl WorkloadTarget for GitopsAdapter {
                 target,
                 &plan.subject,
                 Some(&plan.desired),
+                cx.release.as_deref(),
                 &key,
                 &plan.summary(),
             )
@@ -1234,13 +1266,31 @@ impl WorkloadTarget for GitopsAdapter {
 
     async fn observe(
         &self,
-        _cx: &TargetCx,
+        cx: &TargetCx,
         target: &TargetRow,
         subject: &Subject,
     ) -> Result<Observed, TargetError> {
         let p = self.place(target, subject).await?;
         for mut row in self.history(&target.id, subject).await? {
             self.refresh(&p, &mut row).await?;
+            // A rollout must not fall through to a previously merged proposal of the same
+            // workload after the reviewer closes this one. Ordinary observations still find
+            // what is live. Older proposals, operator and fleet files carry a workload hash.
+            if let Some(expected) = &cx.release
+                && row.release.starts_with("rel_")
+            {
+                if &row.release != expected {
+                    return Err(TargetError::Invalid(format!(
+                        "the latest GitOps proposal names a different release than {expected}"
+                    )));
+                }
+                if !matches!(row.state.as_str(), "open" | "merged") {
+                    return Err(TargetError::Invalid(format!(
+                        "the GitOps proposal for {expected} was {} and not merged",
+                        row.state
+                    )));
+                }
+            }
             match row.state.as_str() {
                 "open" if !row.workload.is_empty() => {
                     let message = format!(
@@ -1303,9 +1353,16 @@ impl WorkloadTarget for GitopsAdapter {
         subject: &Subject,
         key: IdempotencyKey,
     ) -> Result<(), TargetError> {
-        self.propose(target, subject, None, &key, "Remove the resource's files.")
-            .await
-            .map(|_| ())
+        self.propose(
+            target,
+            subject,
+            None,
+            None,
+            &key,
+            "Remove the resource's files.",
+        )
+        .await
+        .map(|_| ())
     }
 
     /// Closes the subject's open change request with `why` and marks its proposal `superseded`
@@ -1313,7 +1370,7 @@ impl WorkloadTarget for GitopsAdapter {
     /// delivered and is left to the rollout's undo (`false`).
     async fn withdraw(
         &self,
-        _cx: &TargetCx,
+        cx: &TargetCx,
         target: &TargetRow,
         subject: &Subject,
         why: &str,
@@ -1323,11 +1380,19 @@ impl WorkloadTarget for GitopsAdapter {
             .history(&target.id, subject)
             .await?
             .into_iter()
-            .find(|r| r.state == "open")
+            .find(|r| r.state == "open" || cx.release.as_ref() == Some(&r.release))
         else {
             return Ok(false);
         };
         self.refresh(&p, &mut row).await?;
+        // A reviewer already rejected this proposal, or a later rollout has taken its place.
+        // Do not close another release or propose an undo for files that never reached main.
+        if let Some(expected) = &cx.release
+            && row.release.starts_with("rel_")
+            && (&row.release != expected || matches!(row.state.as_str(), "closed" | "superseded"))
+        {
+            return Ok(true);
+        }
         if row.state != "open" {
             return Ok(false);
         }
@@ -1356,7 +1421,7 @@ impl WorkloadTarget for GitopsAdapter {
         target: &TargetRow,
         subject: &Subject,
     ) -> Result<ExportArtifacts, TargetError> {
-        let p = self.place(target, subject).await?;
+        let mut p = self.place(target, subject).await?;
         let latest = self
             .history(&target.id, subject)
             .await?
@@ -1364,6 +1429,9 @@ impl WorkloadTarget for GitopsAdapter {
             .find(|r| !r.workload.is_empty())
             .ok_or_else(|| TargetError::Invalid("nothing was proposed for this resource".into()))?;
         let workload: Workload = serde_json::from_str(&latest.workload).map_err(transient)?;
+        if latest.release.starts_with("rel_") {
+            p.cx.release = Some(latest.release);
+        }
         // A `fleet-v1` target's files are the render's, named from the repository's root.
         let (files, folder) =
             if p.target.layout == FLEET_V1 && fleet_attach::cluster_of(&workload).is_some() {
@@ -1434,12 +1502,18 @@ impl GitopsAdapter {
             .await
             .map_err(transient)?
             .ok_or_else(|| TargetError::Invalid(format!("the observer `{observer}` is gone")))?;
-        let row = TargetRow::new(&cluster.target_id, TargetKind::Kubernetes, &cluster.name);
-        let mut live = crate::adapter::KubernetesTarget::new(Arc::new(
-            crate::connection::Attached(self.0.clone()),
-        ))
-        .observe(&TargetCx::new(), &row, subject)
-        .await?;
+        let target = TargetRow::new(&cluster.target_id, TargetKind::Kubernetes, &cluster.name);
+        let adapter = crate::adapter::KubernetesTarget::new(Arc::new(crate::connection::Attached(
+            self.0.clone(),
+        )));
+        let mut live = if row.release.starts_with("rel_") {
+            let desired = serde_json::from_str(&row.workload).map_err(transient)?;
+            adapter
+                .observe_proposal(&target, subject, &p.cx.namespace, &row.release, &desired)
+                .await?
+        } else {
+            adapter.observe(&TargetCx::new(), &target, subject).await?
+        };
         for process in &mut live.processes {
             process.conditions.push(delivered.clone());
         }

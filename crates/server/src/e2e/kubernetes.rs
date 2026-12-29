@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 use super::{App, Client, app_with, unique};
 
 mod fleet;
+mod observer;
 mod operator;
 mod preview;
 
@@ -865,6 +866,8 @@ async fn a_gitops_target_names_a_repository_its_connection_reads() {
         .cloned()
         .expect("the registry lists the GitOps target");
     assert_eq!(row["kind"], "gitops", "{row}");
+    assert_eq!(row["health"], "healthy", "the attached branch was read");
+    observer::check_branch_health(&app, &mut alice, &id).await;
     let (_, listed) = alice.call(Method::GET, "/v1/kubernetes/gitops", None).await;
     assert_eq!(listed["targets"][0]["id"], id.as_str(), "{listed}");
 

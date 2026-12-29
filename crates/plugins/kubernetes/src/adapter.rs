@@ -1350,6 +1350,7 @@ fn observe_process(
     deployment: &Value,
     sets: &[&Value],
     pods: &[&Value],
+    proposal: Option<&Proposal<'_>>,
 ) -> Option<ProcessObserved> {
     let name = deployment["metadata"]["labels"][label::PROCESS]
         .as_str()?
@@ -1431,7 +1432,7 @@ fn observe_process(
             message: None,
         });
     }
-    Some(ProcessObserved {
+    let mut observed = ProcessObserved {
         name,
         spec_hash: annotation_of(deployment, annotation::SPEC_HASH),
         template_hash: template,
@@ -1443,7 +1444,11 @@ fn observe_process(
         last_exit: facts.last_exit,
         state,
         conditions,
-    })
+    };
+    if let Some(proposal) = proposal {
+        proposal.verify(deployment, new_set.copied(), &mut observed);
+    }
+    Some(observed)
 }
 
 /// What an operator runs for `applied` (spec 035 / H14 decision 11): each process of the applied
@@ -1556,6 +1561,109 @@ async fn observe_place(place: &Place, subject: &Subject) -> Result<Observed, Tar
     if let Some(applied) = applied.filter(|w| !w.cluster_objects.is_empty()) {
         return observe_operator(place, subject, &applied).await;
     }
+    observe_processes(place, subject, None).await
+}
+
+/// A merged `GitOps` request identifies the desired release. The cluster may still be serving an
+/// older release or may have drifted from the image named in the Deployment's annotations.
+struct Proposal<'a> {
+    release: &'a str,
+    workload: &'a Workload,
+}
+
+impl Proposal<'_> {
+    fn verify(&self, deployment: &Value, set: Option<&Value>, observed: &mut ProcessObserved) {
+        if observed.state != ProcessState::Running || self.matches(deployment, set, observed) {
+            return;
+        }
+        observed.state = ProcessState::Pending;
+        observed.ready_replicas = 0;
+        observed.conditions = vec![Condition {
+            kind: "ready".into(),
+            status: false,
+            reason: Some("waiting-for-release".into()),
+            message: Some(format!("waiting for the observed release {}", self.release)),
+        }];
+    }
+
+    fn matches(&self, deployment: &Value, set: Option<&Value>, observed: &ProcessObserved) -> bool {
+        let Some(process) = self
+            .workload
+            .processes
+            .iter()
+            .find(|p| p.name == observed.name)
+        else {
+            return false;
+        };
+        let image = format!(
+            "{}/{}@{}",
+            process.image.registry, process.image.repository, process.image.digest
+        );
+        let container = names::dns_safe(&process.name);
+        let template = ever_one_deploy_api::workload_target::template_hash(process);
+        let current = |obj: &Value| {
+            obj["metadata"]["generation"]
+                .as_i64()
+                .is_some_and(|generation| {
+                    generation > 0
+                        && obj["status"]["observedGeneration"].as_i64() >= Some(generation)
+                })
+                && obj["spec"]["template"]["spec"]["containers"]
+                    .as_array()
+                    .is_some_and(|containers| {
+                        containers
+                            .iter()
+                            .any(|c| c["name"] == container && c["image"] == image)
+                    })
+        };
+        deployment["metadata"]["labels"][label::RELEASE] == self.release
+            && observed.image_digest.as_deref() == Some(process.image.digest.as_str())
+            && observed.template_hash.as_deref() == Some(&template)
+            && current(deployment)
+            && (process.replicas == 0
+                || set.is_some_and(|set| {
+                    template_annotation(set, annotation::TEMPLATE_HASH) == observed.template_hash
+                        && observed.ready_replicas >= process.replicas
+                        && deployment["metadata"]["uid"].as_str().is_some_and(|uid| {
+                            set["metadata"]["ownerReferences"]
+                                .as_array()
+                                .is_some_and(|owners| {
+                                    owners
+                                        .iter()
+                                        .any(|r| r["controller"] == true && r["uid"] == uid)
+                                })
+                        })
+                        && current(set)
+                }))
+    }
+}
+
+impl KubernetesTarget {
+    /// Spec 028 decision 29. A flat `GitOps` observer reads the objects in the proposal's
+    /// namespace. It has no direct-apply journal and never writes to the cluster.
+    pub(crate) async fn observe_proposal(
+        &self,
+        target: &TargetRow,
+        subject: &Subject,
+        namespace: &str,
+        release: &str,
+        workload: &Workload,
+    ) -> Result<Observed, TargetError> {
+        let place = self.place(target, subject).await?;
+        if place.cx.namespace != namespace {
+            return Err(TargetError::Invalid(
+                "the observer does not cover the proposal's namespace".into(),
+            ));
+        }
+        observe_processes(&place, subject, Some(Proposal { release, workload })).await
+    }
+}
+
+async fn observe_processes(
+    place: &Place,
+    subject: &Subject,
+    proposal: Option<Proposal<'_>>,
+) -> Result<Observed, TargetError> {
     let ns = &place.cx.namespace;
     let deployments = list(place, &format!("/apis/apps/v1/namespaces/{ns}/deployments")).await?;
     if deployments.is_empty() {
@@ -1571,7 +1679,7 @@ async fn observe_place(place: &Place, subject: &Subject) -> Result<Observed, Tar
         let of = |o: &&Value| o["metadata"]["labels"][label::PROCESS].as_str() == Some(process);
         let sets: Vec<&Value> = sets.iter().filter(of).collect();
         let pods: Vec<&Value> = pods.iter().filter(of).collect();
-        if let Some(observed) = observe_process(d, &sets, &pods) {
+        if let Some(observed) = observe_process(d, &sets, &pods, proposal.as_ref()) {
             processes.push(observed);
         }
     }
@@ -1585,7 +1693,11 @@ async fn observe_place(place: &Place, subject: &Subject) -> Result<Observed, Tar
             if let Some(name) = item["metadata"]["labels"][label::ROUTE].as_str() {
                 routes.push(PartObserved {
                     name: name.to_owned(),
-                    hash: annotation_of(&item, annotation::PART_HASH),
+                    hash: annotation_of(&item, annotation::PART_HASH).filter(|_| {
+                        proposal
+                            .as_ref()
+                            .is_none_or(|p| item["metadata"]["labels"][label::RELEASE] == p.release)
+                    }),
                 });
             }
         }
@@ -2192,6 +2304,55 @@ mod tests {
     use serde_json::json;
 
     use super::{Entry, drifted, inventory_lines, is_paused, parse_inventory, warn_stop_first};
+
+    #[test]
+    fn a_gitops_observer_checks_the_current_replica_set_and_its_owner() {
+        use super::{Proposal, observe_process, owner, standard};
+        let subject = Subject::new(ever_one_core::WorkspaceId::new(), "prj_1", "env_1", "res_1");
+        let mut cx = standard::Context::new("one-test", owner(&subject));
+        cx.release = Some("rel_1".into());
+        let workload: Workload = serde_json::from_value(json!({"processes":[{
+            "name":"web", "replicas":1, "image":{
+                "registry":"r.test", "repository":"static", "digest":format!("sha256:{}", "a".repeat(64))
+            }
+        }]})).unwrap();
+        let expected = Proposal {
+            release: "rel_1",
+            workload: &workload,
+        };
+        let mut deployment = standard::render(&workload, &cx).unwrap().objects()[0]
+            .body
+            .clone();
+        let revision = "deployment.kubernetes.io/revision";
+        deployment["metadata"]["uid"] = json!("d1");
+        deployment["metadata"]["annotations"][revision] = json!("2");
+        deployment["metadata"]["generation"] = json!(2);
+        deployment["status"] = json!({"observedGeneration": 2});
+        let set = json!({
+            "metadata":{
+                "generation": 1, "annotations":{revision:"2"},
+                "ownerReferences":[{"controller":true,"uid":"d1"}]
+            },
+            "spec":{"template":deployment["spec"]["template"]},
+            "status":{"observedGeneration":1, "replicas":1, "readyReplicas":1}
+        });
+        let mut old = set.clone();
+        old["metadata"]["annotations"][revision] = json!("1");
+        old["status"]["replicas"] = json!(0);
+        let state = |current: &serde_json::Value| {
+            observe_process(&deployment, &[&old, current], &[], Some(&expected))
+                .unwrap()
+                .state
+        };
+        assert_eq!(state(&set), ProcessState::Running);
+        let mut foreign = set.clone();
+        foreign["metadata"]["ownerReferences"][0]["uid"] = json!("other");
+        assert_eq!(state(&foreign), ProcessState::Pending);
+        let mut changed = set;
+        changed["spec"]["template"]["spec"]["containers"][0]["image"] =
+            json!("r.test/static:other");
+        assert_eq!(state(&changed), ProcessState::Pending);
+    }
 
     /// Spec 035 / H14: the namespace an apply uses, which a database's host names: one per
     /// project environment (a per-ref instance its own), or the one a person prepared.

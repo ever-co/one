@@ -138,6 +138,9 @@ fn metadata(route: &Route, cx: &Context) -> Value {
         labels.insert(k, Value::String(v));
     }
     labels.insert(label::ROUTE.into(), json!(names::label_value(&route.name)));
+    if let Some(release) = &cx.release {
+        labels.insert(label::RELEASE.into(), json!(names::label_value(release)));
+    }
     json!({
         "name": route_object_name(route, cx),
         "namespace": cx.namespace,
@@ -361,8 +364,10 @@ mod tests {
         };
         let mut issued = cx();
         issued.tls = Tls::ClusterIssuer("letsencrypt".into());
+        issued.release = Some("rel_1".into());
         let ingress = &render(&w, &issued, &nginx).unwrap()[0];
         assert_eq!(ingress["kind"], "Ingress");
+        assert_eq!(ingress["metadata"]["labels"][label::RELEASE], "rel_1");
         assert_eq!(ingress["spec"]["ingressClassName"], "nginx");
         assert_eq!(ingress["spec"]["rules"][0]["host"], "shop.acme.com");
         assert_eq!(
@@ -392,6 +397,7 @@ mod tests {
         upstream.tls = Tls::UpstreamTerminated;
         let plain = &render(&w, &upstream, &nginx).unwrap()[0];
         assert!(plain["spec"].get("tls").is_none());
+        assert!(plain["metadata"]["labels"].get(label::RELEASE).is_none());
         assert_eq!(
             ingress["metadata"]["annotations"][annotation::PART_HASH],
             route_hash(&w.routes[0])
