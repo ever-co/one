@@ -12,6 +12,8 @@ use super::Op;
 
 #[cfg(test)]
 mod delivery;
+pub(super) mod queue;
+use queue::Placement;
 
 pub(super) const MAX_SECONDS: u32 = 31 * 86_400;
 const SECOND: i64 = 1_000_000;
@@ -161,6 +163,8 @@ fn key_owner(caller: &str) -> Option<&str> {
 struct Quote {
     caller: String,
     #[serde(default)]
+    queued_delivery: bool,
+    #[serde(default)]
     approval: Option<Approval>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     agent_limits: Option<AgentLimits>,
@@ -203,6 +207,9 @@ impl Quote {
             "nanoUsdPerSecond": self.rate.to_string(), "subtotalNanoUsd":self.maximum.to_string(),
             "taxNanoUsd":"0", "totalNanoUsd": self.maximum.to_string(), "autoRenew":false,
         });
+        if self.queued_delivery {
+            queue::describe(&mut reply);
+        }
         if self.kind == Kind::Snapshot {
             reply["nanoUsdPerGiBSecond"] = json!(self.storage_rate().to_string());
             reply["logicalGiB"] = json!(self.disk());
@@ -231,6 +238,8 @@ struct Lease {
     quote: Quote,
     start: i64,
     stop: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    placement: Option<Placement>,
 }
 
 impl Lease {
@@ -243,6 +252,9 @@ impl Lease {
     }
 
     fn state(&self, now: i64) -> &'static str {
+        if let Some(state) = self.undelivered() {
+            return state;
+        }
         match self.quote.kind {
             Kind::Vm if now >= self.end() + RECOVERY => "expired",
             Kind::Vm if now >= self.end() => "stopped",
@@ -255,6 +267,9 @@ impl Lease {
     }
 
     fn billed(&self, now: i64) -> u64 {
+        if self.undelivered().is_some() {
+            return 0;
+        }
         let elapsed = now.min(self.end()).saturating_sub(self.start).max(0);
         elapsed.unsigned_abs().div_ceil(SECOND.unsigned_abs())
     }
@@ -268,6 +283,13 @@ impl Lease {
     }
 
     fn exposure(&self, now: i64) -> u64 {
+        if let Some(state) = self.undelivered() {
+            return if state == "queued" {
+                self.quote.maximum
+            } else {
+                0
+            };
+        }
         if now < self.end() {
             // A capture has a known size at delivery. Release the excess upper bound.
             self.rate() * u64::from(self.quote.seconds)
@@ -286,8 +308,8 @@ impl Lease {
         let held = self.exposure(now).saturating_sub(accrued);
         let mut result = json!({
             "id":self.id,"operationId":self.generation,"mode":"simulation",
-            "size":self.quote.size,"state":self.state(now),"startedAt":timestamp(self.start)?,
-            "deadline":timestamp(self.deadline())?, "currency":"USD","rateVersion":self.quote.version,
+            "size":self.quote.size,"state":self.state(now),
+            "currency":"USD","rateVersion":self.quote.version,
             "billedSeconds":billed,"accruedNanoUsd":accrued.to_string(),"heldNanoUsd":held.to_string(),
             "releasedNanoUsd":(self.quote.maximum-accrued-held).to_string(),
             "nanoUsdPerSecond":self.rate().to_string(),
@@ -308,6 +330,17 @@ impl Lease {
         if self.quote.kind == Kind::Snapshot {
             result["gib"] = json!(self.quote.disk());
         }
+        if let Some(placement) = &self.placement {
+            placement.describe(&mut result)?;
+            if self.undelivered().is_some() {
+                if let Some(stop) = self.stop {
+                    result["endedAt"] = json!(timestamp(stop)?);
+                }
+                return Ok(result);
+            }
+        }
+        result["startedAt"] = json!(timestamp(self.start)?);
+        result["deadline"] = json!(timestamp(self.deadline())?);
         if now >= self.end() {
             result["endedAt"] = json!(timestamp(self.end())?);
             if self.quote.kind == Kind::Vm {
@@ -329,7 +362,7 @@ struct Period {
 /// quantities so a second straddling midnight never appears on both sides.
 fn periods(leases: &[Lease], now: i64) -> Result<Vec<Value>, OneError> {
     let mut months = BTreeMap::<String, Period>::new();
-    for lease in leases {
+    for lease in leases.iter().filter(|l| l.undelivered().is_none()) {
         let mut cursor = lease.start;
         let until = now.min(lease.end());
         while cursor < until {
@@ -389,6 +422,8 @@ struct Receipt {
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
 pub(super) struct Simulation {
+    #[serde(skip)]
+    pub(super) queued_delivery: bool,
     // Installation policy comes from the current host, never from a saved journal.
     #[serde(skip)]
     pub(super) agent_approval: bool,
@@ -474,8 +509,8 @@ impl Simulation {
     pub(super) fn opened(&mut self, operation: &str) -> Result<(OffsetDateTime, Value), OneError> {
         let lease = self
             .leases
-            .last()
-            .filter(|l| l.generation == operation)
+            .iter()
+            .find(|l| l.generation == operation && l.undelivered().is_none())
             .ok_or_else(|| OneError::internal("missing new simulation interval"))?;
         let deadline =
             OffsetDateTime::from_unix_timestamp_nanos(i128::from(lease.deadline()) * 1000)
@@ -560,6 +595,11 @@ impl Simulation {
         // A manager can still reject a stale request. A replacement policy
         // requires a fresh quote and a new human decision before any commitment.
         if !(deciding && input["decision"] == "reject") {
+            if q.queued_delivery != self.queued_delivery {
+                return Err(OneError::conflict(
+                    "delivery mode changed, request a new quote",
+                ));
+            }
             if q.agent_limits != self.agent_limits {
                 return Err(OneError::conflict(
                     "agent limits changed, request a new quote",
@@ -647,7 +687,7 @@ impl Simulation {
             .filter(|l| key_owner(&l.quote.caller) == Some(owner))
         {
             exposure += lease.exposure(now);
-            if now < lease.end() {
+            if lease.active(now) {
                 active += 1;
             }
         }
@@ -699,7 +739,7 @@ impl Simulation {
         self.leases
             .iter()
             .rev()
-            .find(|r| r.id == id && r.quote.kind == kind)
+            .find(|r| r.id == id && r.quote.kind == kind && r.visible_resource())
             .ok_or_else(|| OneError::not_found("simulated resource"))
     }
 
@@ -710,7 +750,7 @@ impl Simulation {
                 only(input, &["sourceId", "gib"])?;
                 let source = self.find(field(input, "sourceId")?, Kind::Vm)?;
                 let disk = source.quote.size;
-                if source.state(now) == "expired"
+                if !matches!(source.state(now), "ready" | "stopped")
                     || positive(input, "gib", 4096)? < source.quote.disk()
                 {
                     return Err(OneError::invalid(
@@ -790,6 +830,7 @@ impl Simulation {
         };
         let q = Quote {
             caller: caller.to_owned(),
+            queued_delivery: self.queued_delivery,
             approval: ((self.agent_approval || self.agent_limits.is_some())
                 && !caller.starts_with("user:"))
             .then_some(Approval::Required),
@@ -827,6 +868,11 @@ impl Simulation {
             .ok_or_else(|| OneError::not_found("unknown or consumed quote"))?;
         if q.expires <= now || q.version != VERSION {
             return Err(OneError::conflict("quote expired, request a new quote"));
+        }
+        if q.queued_delivery != self.queued_delivery {
+            return Err(OneError::conflict(
+                "delivery mode changed, request a new quote",
+            ));
         }
         // Reject unreviewed automation quotes issued before the policy changed.
         // Turning the setting off also cannot bypass a prior rejection.
@@ -889,6 +935,7 @@ impl Simulation {
             quote: q.clone(),
             start: now,
             stop: None,
+            placement: self.queued_delivery.then(|| Placement::new(now)),
         };
         let result = lease.view(now)?;
         self.leases.push(lease);
@@ -902,10 +949,14 @@ impl Simulation {
             .leases
             .iter_mut()
             .rev()
-            .find(|r| r.id == id && r.quote.kind == kind)
+            .find(|r| r.id == id && r.quote.kind == kind && r.visible_resource())
             .ok_or_else(|| OneError::not_found("simulated resource"))?;
-        if now >= lease.end() || lease.stop.is_some() {
+        if !lease.active(now) {
             return Err(OneError::conflict("this interval has already ended"));
+        }
+        if lease.waiting() {
+            lease.release(now, true);
+            return lease.view(now);
         }
         lease.stop = Some(now.max(lease.start));
         lease.view(now)
@@ -946,7 +997,7 @@ impl Simulation {
                     .leases
                     .iter()
                     .rev()
-                    .filter(|r| r.quote.kind == kind && seen.insert(&r.id))
+                    .filter(|r| r.quote.kind == kind && r.visible_resource() && seen.insert(&r.id))
                     .map(|r| r.view(now))
                     .collect::<Result<Vec<_>, _>>()?;
                 return Ok(Outcome::read(json!({"mode":"simulation","items":items})));

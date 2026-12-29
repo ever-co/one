@@ -3,6 +3,7 @@
 
 pub(crate) mod events;
 mod model;
+pub(crate) mod placement;
 #[cfg(test)]
 mod tests;
 
@@ -348,6 +349,9 @@ impl Action for SimulationAction {
         if matches!(self.route.op, Op::Catalog) {
             let mut catalog = model::catalog(deps.settings.rental_simulation);
             if deps.settings.rental_simulation {
+                if deps.settings.rental_queued_delivery {
+                    model::queue::describe(&mut catalog);
+                }
                 catalog["agentApprovalRequired"] = json!(self.review_required());
                 if let Some(limits) = self.limits() {
                     catalog["agentLimits"] = limits.view();
@@ -430,6 +434,7 @@ async fn execute(
         .map_err(OneError::internal)?
         .unwrap_or_default();
     state.agent_approval = deps.settings.rental_agent_approval;
+    state.queued_delivery = deps.settings.rental_queued_delivery;
     state.agent_limits = deps.settings.rental_agent_limits;
     // The order may have queued behind another writer. Recheck the key after
     // acquiring the journal lock, even on a replay. Stop and cancel stay usable.
@@ -448,6 +453,14 @@ async fn execute(
             .await?;
     }
     let now = events::clock(&mut tx).await?;
+    // A worker can have persisted delivery without acknowledging it yet.
+    // Under the same lock, first account for any time already delivered.
+    if let Op::Stop(kind) = route.op
+        && let Some(id) = input["id"].as_str()
+        && let Some(operation) = state.waiting_resource(kind, id)
+    {
+        placement::reconcile(&mut tx, &workspace, &mut state, &operation, now).await?;
+    }
     let result = state.execute(&identity, route.op, input, now)?;
     if result.changed {
         events::record(
@@ -456,6 +469,7 @@ async fn execute(
             &mut state,
             route.op,
             &result.response,
+            &cx.principal,
             now,
         )
         .await?;

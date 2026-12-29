@@ -1444,7 +1444,12 @@ impl App {
 /// ran it too, and the test counted a verification still under way in the other run as missing
 /// (`e2e::accounts::the_nightly_verification_…`: "5 instead of 6").
 /// The deadline test observes expiry before two concurrent worker attempts.
-const RUN_BY_HAND: [&str; 2] = ["accounts.verify_all", "compute.finish_simulation"];
+const RUN_BY_HAND: [&str; 4] = [
+    "accounts.verify_all",
+    "compute.place_simulation",
+    "compute.confirm_simulation",
+    "compute.finish_simulation",
+];
 
 impl App {
     /// Runs queued jobs until none is due, except the kinds tests run by hand ([`RUN_BY_HAND`]).

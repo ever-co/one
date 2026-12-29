@@ -6,9 +6,13 @@ import {
   availableOrders,
   canCommit,
   commitRequest,
+  currentDelivery,
   decisionRequest,
+  deliverySummary,
+  intervalDates,
   machineSizes,
   maxSeconds,
+  pendingUsage,
   quoteBody,
   resourcePath,
   simulationEnabled,
@@ -231,6 +235,141 @@ test("untrusted, incomplete or incompatible quotes cannot be reviewed", () => {
     { intent: { ...pending.intent, imageId: "" } },
   ])
     assert.throws(() => reviewRow(change));
+});
+
+const delivery = { queuedDelivery: true, placementWindowSeconds: 120 };
+const waiting = {
+  state: "queued",
+  queuedAt: "2026-01-01T10:00:00Z",
+  placementDeadline: "2026-01-01T10:02:00Z",
+  heldNanoUsd: "42000",
+  accruedNanoUsd: "0",
+  releasedNanoUsd: "0",
+  billedSeconds: 0,
+};
+
+test("all five operations show the quoted delivery window without changing the order body", () => {
+  assert.equal(deliverySummary(catalog), undefined);
+  assert.ok(currentDelivery(catalog));
+  assert.ok(currentDelivery({ ...catalog, queuedDelivery: false }));
+  for (const [action, source] of [
+    ["vm", undefined],
+    ["runner", undefined],
+    ["snapshot", vm],
+    ["start", vm],
+    ["restore", snapshot],
+  ]) {
+    const order = { action, source };
+    const intent = quoteBody({ ...catalog, ...delivery }, order, options);
+    const quote = { ...delivery, operation: action === "vm" ? "create" : action, intent };
+    const row = reviewRow(quote);
+    assert.match(row.delivery, /120 s placement window/);
+    assert.match(row.delivery, /holds simulated credit/);
+    assert.match(row.delivery, /Usage starts on delivery/);
+    assert.ok(currentDelivery({ ...catalog, ...delivery }, row.delivery));
+    assert.deepEqual(
+      commitRequest(order, { ...pending, ...quote }, "retry"),
+      commitRequest(order, pending, "retry"),
+    );
+  }
+});
+
+test("a manager cannot approve a changed delivery mode or window", () => {
+  const row = reviewRow(delivery);
+  const other = { ...delivery, placementWindowSeconds: 90 };
+  const queued = { ...catalog, ...delivery };
+  assert.equal(decisionRequest(row, "approve", [row], 0, queued).body.maxNanoUsd, "42000");
+  for (const stale of [catalog, { ...catalog, ...other }]) {
+    assert.throws(() => decisionRequest(row, "approve", [row], 0, stale), /queue changed/);
+    assert.equal(decisionRequest(row, "reject", [row], 0, stale).body.decision, "reject");
+  }
+  for (const latest of [reviewRow(), reviewRow(other)]) {
+    assert.throws(() => decisionRequest(row, "approve", [latest], 0, queued), /queue changed/);
+  }
+  for (const malformed of [
+    { queuedDelivery: true },
+    { placementWindowSeconds: 120 },
+    { ...delivery, queuedDelivery: "true" },
+    ...[0, -1, 0.1, "120", NaN].map((placementWindowSeconds) => ({
+      ...delivery,
+      placementWindowSeconds,
+    })),
+  ]) {
+    assert.throws(() => reviewRow(malformed), /placement window/);
+    assert.equal(currentDelivery({ ...catalog, ...malformed }, row.delivery), false);
+  }
+});
+
+test("waiting orders show holds, remain polled after the placement deadline and restrict actions", () => {
+  for (const [resource, action] of [
+    [vm, "stop"],
+    [runner, "cancel"],
+    [snapshot, undefined],
+  ]) {
+    const row = { ...resource, ...waiting };
+    assert.deepEqual(timeBoundary(row), {
+      label: "Placement deadline",
+      at: waiting.placementDeadline,
+      active: true,
+    });
+    assert.deepEqual(intervalDates(row), [
+      { label: "Queued", at: waiting.queuedAt },
+      { label: "Placement deadline", at: waiting.placementDeadline },
+    ]);
+    assert.deepEqual(pendingUsage(row), {
+      label: "Waiting for delivery",
+      detail: "Held $0.000042",
+    });
+    assert.equal(stopAction(row), action);
+    assert.deepEqual(availableOrders(row), []);
+  }
+  assert.deepEqual(intervalDates({ state: "queued", queuedAt: "invalid" }), []);
+  assert.ok(timeBoundary({ state: "queued" }).active);
+  assert.equal(timeBoundary({ ...waiting, placementDeadline: "invalid" }).at, undefined);
+});
+
+test("unsuccessful placement reports a release without a fictitious start or usage deadline", () => {
+  for (const state of ["failed", "cancelled"]) {
+    const row = {
+      ...runner,
+      ...waiting,
+      state,
+      endedAt: waiting.placementDeadline,
+      releasedNanoUsd: "42000",
+      heldNanoUsd: "0",
+    };
+    assert.deepEqual(intervalDates(row), [
+      { label: "Queued", at: waiting.queuedAt },
+      { label: "Ended", at: row.endedAt },
+    ]);
+    assert.equal(pendingUsage(row).detail, "Released $0.000042");
+    assert.equal(timeBoundary(row).active, false);
+    assert.equal(stopAction(row), undefined);
+    assert.deepEqual(availableOrders(row), []);
+  }
+});
+
+test("usage time begins on delivery and old immediate intervals retain their dates", () => {
+  const row = {
+    ...runner,
+    startedAt: "2026-01-01T10:00:35Z",
+    deadline: "2026-01-01T10:01:35Z",
+  };
+  const immediate = [
+    { label: "Started", at: row.startedAt },
+    { label: "Until", at: row.deadline },
+  ];
+  assert.deepEqual(intervalDates(row), immediate);
+  const delivered = { ...waiting, ...row };
+  assert.deepEqual(intervalDates(delivered), [
+    { label: "Queued", at: waiting.queuedAt },
+    ...immediate,
+  ]);
+  assert.equal(timeBoundary(delivered).at, row.deadline);
+  const cancelled = { ...delivered, state: "cancelled", endedAt: "2026-01-01T10:00:40Z" };
+  assert.equal(intervalDates(cancelled).at(-1).at, cancelled.endedAt);
+  for (const interval of [row, delivered, cancelled])
+    assert.equal(pendingUsage(interval), undefined);
 });
 
 test("early stop replaces the original deadline and terminal rows stop polling", () => {

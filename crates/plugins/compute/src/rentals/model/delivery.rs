@@ -101,6 +101,7 @@ impl Host {
                 quote: order.quote.clone(),
                 start: self.now,
                 stop: None,
+                placement: None,
             };
             self.disks.insert(
                 order.id.clone(),

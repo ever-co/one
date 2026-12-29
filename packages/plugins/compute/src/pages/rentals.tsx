@@ -36,11 +36,15 @@ import {
   type Catalog,
   canCommit,
   commitRequest,
+  currentDelivery,
   decisionRequest,
+  deliverySummary,
+  intervalDates,
   machineSizes,
   maxSeconds,
   type Order,
   paths,
+  pendingUsage,
   type Quote,
   quoteBody,
   type Rental,
@@ -71,7 +75,7 @@ function QuoteDialog(props: {
   catalog: Catalog;
   order: Order;
   close: () => void;
-  saved: (kind: Rental["kind"]) => void;
+  saved: (row: Rental) => void;
 }) {
   // Pin this selection through live list updates. The server verifies source generation at commit.
   const order = props.order;
@@ -86,10 +90,11 @@ function QuoteDialog(props: {
   const [jobRef, setJobRef] = createSignal("");
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal("");
-  const [quote, setQuote] = createSignal<Quote>();
+  const [quote, setQuote] = createSignal<Quote & { delivery?: string }>();
   const [expired, setExpired] = createSignal(false);
   const [retry, setRetry] = createSignal(false);
   const eligible = () => canCommit(props.catalog, can("compute:manage"), can("compute:spend"));
+  const changed = () => !retry() && !currentDelivery(props.catalog, quote()?.delivery);
   let expiry: ReturnType<typeof setTimeout> | undefined;
   let requestKey = "";
   const controller = new AbortController();
@@ -125,10 +130,12 @@ function QuoteDialog(props: {
         setError("This quote is unavailable or expired. Request a new quote.");
         return;
       }
+      // Check the bound terms before rendering and again if the catalog refreshes.
+      const delivery = deliverySummary(result);
       requestKey = "";
       setExpired(false);
       expiry = setTimeout(() => setExpired(true), remaining);
-      setQuote(result);
+      setQuote({ ...result, delivery });
     } catch (e) {
       setError(problemMessage(e));
     } finally {
@@ -138,7 +145,7 @@ function QuoteDialog(props: {
 
   async function submit() {
     const current = quote();
-    if (!current || busy() || !eligible()) return;
+    if (!current || busy() || !eligible() || changed()) return;
     if (!retry() && Date.parse(current.expiresAt) <= Date.now()) {
       setExpired(true);
       return;
@@ -152,7 +159,7 @@ function QuoteDialog(props: {
         idempotencyKey: requestKey,
         signal: controller.signal,
       });
-      if (!controller.signal.aborted) props.saved(row.kind);
+      if (!controller.signal.aborted) props.saved(row);
     } catch (e) {
       setError(problemMessage(e));
       setRetry(true);
@@ -281,6 +288,10 @@ function QuoteDialog(props: {
               <p>
                 {usd(q().nanoUsdPerSecond)} / second · {usd(q().nanoUsdPerSecond, 3600)} / hour
               </p>
+              <Show when={q().delivery}>{(terms) => <p>{terms()}</p>}</Show>
+              <Show when={changed()}>
+                <Alert tone="danger">Delivery terms changed. Edit and request a new quote.</Alert>
+              </Show>
               <p class="text-xs text-muted-foreground">
                 {q().rateVersion} ·{" "}
                 {expired() ? "Quote expired" : `Valid until ${formatDateTime(q().expiresAt)}`}
@@ -304,7 +315,7 @@ function QuoteDialog(props: {
             <Show when={eligible()}>
               <Button
                 loading={busy()}
-                disabled={expired() && !retry()}
+                disabled={(expired() && !retry()) || changed()}
                 onClick={() => void submit()}
               >
                 {retry() ? "Retry request" : titles[order.action]}
@@ -405,18 +416,33 @@ function UsageHistory(props: { usage: ReturnType<typeof usageView> }) {
                     <p class="text-xs text-muted-foreground">Operation {row.operationId}</p>
                   </div>
                   <div class="space-y-1 text-xs text-muted-foreground">
-                    <p>Started {formatDateTime(row.startedAt)}</p>
-                    <p>
-                      {row.endedAt
-                        ? `Ended ${formatDateTime(row.endedAt)}`
-                        : `Until ${formatDateTime(row.deadline)}`}
-                    </p>
+                    <For each={intervalDates(row)}>
+                      {(date) => (
+                        <p>
+                          {date.label} {formatDateTime(date.at)}
+                        </p>
+                      )}
+                    </For>
                   </div>
                   <div class="space-y-1 sm:text-right">
-                    <p>
-                      {usd(row.accruedNanoUsd)} · {row.billedSeconds} s
-                    </p>
-                    <p class="text-xs text-muted-foreground">Held {usd(row.heldNanoUsd)}</p>
+                    <Show
+                      when={pendingUsage(row)}
+                      fallback={
+                        <>
+                          <p>
+                            {usd(row.accruedNanoUsd)} · {row.billedSeconds} s
+                          </p>
+                          <p class="text-xs text-muted-foreground">Held {usd(row.heldNanoUsd)}</p>
+                        </>
+                      }
+                    >
+                      {(pending) => (
+                        <>
+                          <p>{pending().label}</p>
+                          <p class="text-xs text-muted-foreground">{pending().detail}</p>
+                        </>
+                      )}
+                    </Show>
                   </div>
                 </li>
               )}
@@ -429,7 +455,7 @@ function UsageHistory(props: { usage: ReturnType<typeof usageView> }) {
 }
 
 /** Only mounted on the active tab for this manager in this workspace. Keep failures local. */
-function ApprovalQueue(props: { refresh: number }) {
+function ApprovalQueue(props: { refresh: number; catalog: Catalog }) {
   const controller = new AbortController();
   const { signal } = controller;
   const [confirmation, setConfirmation] = createSignal<Confirmation>();
@@ -467,6 +493,9 @@ function ApprovalQueue(props: { refresh: number }) {
           <div>
             <dt class="font-medium">{row.operation}</dt>
             <dd>{row.terms}</dd>
+            <Show when={row.delivery}>
+              <dd>{row.delivery}</dd>
+            </Show>
           </div>
           <Show when={row.limits}>
             <div>
@@ -491,7 +520,7 @@ function ApprovalQueue(props: { refresh: number }) {
       run: async () => {
         if (signal.aborted) return;
         try {
-          const request = decisionRequest(row, decision, queue.latest, Date.now());
+          const request = decisionRequest(row, decision, queue.latest, Date.now(), props.catalog);
           await api.post(request.path, request.body, { signal });
           if (!signal.aborted) toast("Simulation decision saved", { tone: "success" });
         } catch (error) {
@@ -539,6 +568,12 @@ function ApprovalQueue(props: { refresh: number }) {
                     <div class="min-w-0 space-y-1 [overflow-wrap:anywhere]">
                       <p class="font-medium">{row.operation}</p>
                       <p>{row.terms}</p>
+                      <Show when={row.delivery}>
+                        <p class="max-w-prose text-xs text-muted-foreground">{row.delivery}</p>
+                      </Show>
+                      <Show when={!currentDelivery(props.catalog, row.delivery)}>
+                        <p>Delivery terms changed. A new quote is required.</p>
+                      </Show>
                       <Show when={row.limits}>
                         <p class="text-xs tabular-nums text-muted-foreground">{row.limits}</p>
                       </Show>
@@ -563,7 +598,11 @@ function ApprovalQueue(props: { refresh: number }) {
                       >
                         {row.approval === "approved" ? "Revoke approval" : "Reject"}
                       </Button>
-                      <Show when={row.approval === "pending"}>
+                      <Show
+                        when={
+                          row.approval === "pending" && currentDelivery(props.catalog, row.delivery)
+                        }
+                      >
                         <Button
                           size="sm"
                           aria-label={`Approve quote ${row.quoteId}`}
@@ -623,7 +662,10 @@ function TeamRentals() {
     const label = action === "stop" ? "Stop VM" : "Cancel runner";
     setConfirmation({
       title: `${label}?`,
-      description: `End simulated usage for ${row.id}. No real resources are affected.`,
+      description:
+        row.state === "queued"
+          ? `Cancel the request for ${row.id} and release unused simulated credit. If delivery has already started, this ends usage.`
+          : `End simulated usage for ${row.id}. No real resources are affected.`,
       action: label,
       failure: "Could not end the simulation",
       run: async () => {
@@ -775,14 +817,26 @@ function TeamRentals() {
                               </p>
                             </div>
                             <div class="space-y-1 tabular-nums sm:ml-auto sm:text-right">
-                              <p>
-                                {usd(row.accruedNanoUsd)} · {row.billedSeconds} / {row.seconds} s
-                              </p>
+                              <Show
+                                when={pendingUsage(row)}
+                                fallback={
+                                  <p>
+                                    {usd(row.accruedNanoUsd)} · {row.billedSeconds} / {row.seconds}{" "}
+                                    s
+                                  </p>
+                                }
+                              >
+                                {(pending) => <p>{pending().detail ?? pending().label}</p>}
+                              </Show>
                               <Show when={timeBoundary(row)}>
                                 {(boundary) => (
-                                  <p class="text-xs text-muted-foreground">
-                                    {boundary().label} {formatDateTime(boundary().at)}
-                                  </p>
+                                  <Show when={boundary().at}>
+                                    {(at) => (
+                                      <p class="text-xs text-muted-foreground">
+                                        {boundary().label} {formatDateTime(at())}
+                                      </p>
+                                    )}
+                                  </Show>
                                 )}
                               </Show>
                             </div>
@@ -824,7 +878,7 @@ function TeamRentals() {
                 {(_accountId) => (
                   <TabPanel value="approvals" class="mt-4">
                     <Show when={activeTab() === "approvals"}>
-                      <ApprovalQueue refresh={queueVersion()} />
+                      <ApprovalQueue refresh={queueVersion()} catalog={view().catalog} />
                     </Show>
                   </TabPanel>
                 )}
@@ -837,11 +891,13 @@ function TeamRentals() {
                 order={current}
                 catalog={view().catalog}
                 close={() => setOrder(undefined)}
-                saved={(kind) => {
+                saved={(row) => {
                   setOrder(undefined);
-                  setTab(kind);
+                  setTab(row.kind);
                   refetch();
-                  toast("Simulation updated", { tone: "success" });
+                  toast(row.state === "queued" ? "Simulation queued" : "Simulation updated", {
+                    tone: "success",
+                  });
                 }}
               />
             )}

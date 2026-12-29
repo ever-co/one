@@ -1035,3 +1035,411 @@ async fn restore_and_runner_actions_agree_with_the_console_routes() {
         2
     );
 }
+
+// The assembled app shares a job table across tests. The test harness keeps all
+// three simulator jobs for these explicit calls, including the fallback attempt.
+const PLACE: &str = "compute.place_simulation";
+const CONFIRM: &str = "compute.confirm_simulation";
+const FINISH: &str = "compute.finish_simulation";
+
+async fn queued_simulator() -> Option<App> {
+    app_with(
+        "http://localhost:8970",
+        json!({"compute":{"rental_simulation":true,"rental_queued_delivery":true}}),
+    )
+    .await
+}
+
+fn instant(value: &Value) -> time::OffsetDateTime {
+    time::OffsetDateTime::parse(
+        value.as_str().unwrap(),
+        &time::format_description::well_known::Rfc3339,
+    )
+    .unwrap()
+}
+
+struct Delivery<'a> {
+    app: &'a App,
+    workspace: &'a str,
+    operation: &'a str,
+    id: &'a str,
+}
+
+impl<'a> Delivery<'a> {
+    async fn queued(app: &'a App, workspace: &'a str, quote: &Value, lease: &'a Value) -> Self {
+        assert_eq!(quote["queuedDelivery"], true);
+        assert_eq!(quote["placementWindowSeconds"], 120);
+        assert_eq!(lease["state"], "queued");
+        for key in ["startedAt", "deadline", "endedAt"] {
+            assert!(lease.get(key).is_none(), "{key}");
+        }
+        assert_eq!(lease["heldNanoUsd"], quote["totalNanoUsd"]);
+        assert_eq!(lease["releasedNanoUsd"], "0");
+        assert_eq!(lease["accruedNanoUsd"], "0");
+        assert_eq!(lease["billedSeconds"], 0);
+        let queued = instant(&lease["queuedAt"]);
+        let deadline = instant(&lease["placementDeadline"]);
+        assert_eq!(deadline - queued, time::Duration::seconds(120));
+        let order = Self {
+            app,
+            workspace,
+            operation: lease["operationId"].as_str().unwrap(),
+            id: lease["id"].as_str().unwrap(),
+        };
+        let times = order.jobs(PLACE).await;
+        assert_eq!(times.len(), 2);
+        let now: time::OffsetDateTime = sqlx::query_scalar("SELECT clock_timestamp()")
+            .fetch_one(app.inspect())
+            .await
+            .unwrap();
+        assert!(times[0] <= now);
+        assert_eq!(times[1], deadline);
+        order.assert_unplaced().await;
+        order
+    }
+
+    fn payload(&self) -> Value {
+        json!({"workspace":self.workspace,"operation":self.operation})
+    }
+
+    async fn jobs(&self, kind: &str) -> Vec<time::OffsetDateTime> {
+        let jobs: Vec<(Value, time::OffsetDateTime)> = sqlx::query_as(
+            "SELECT payload,run_at FROM one_job
+             WHERE kind=$1 AND payload->>'operation'=$2 ORDER BY run_at",
+        )
+        .bind(kind)
+        .bind(self.operation)
+        .fetch_all(self.app.inspect())
+        .await
+        .unwrap();
+        jobs.into_iter()
+            .map(|(payload, at)| {
+                assert_eq!(payload, self.payload());
+                at
+            })
+            .collect()
+    }
+
+    async fn run(&self, kind: &str) {
+        let handler = self.app.jobs.handler(kind).unwrap();
+        let result = handler.run(self.payload()).await;
+        assert!(
+            matches!(result, ever_one_plugin_api::JobOutcome::Done),
+            "{kind} {result:?}"
+        );
+    }
+
+    async fn receipts(&self) -> Vec<(String, i64)> {
+        sqlx::query_as(
+            "SELECT resource_id,started_us FROM p_compute.rental_placements
+             WHERE workspace_id=$1 AND operation_id=$2",
+        )
+        .bind(self.workspace)
+        .bind(self.operation)
+        .fetch_all(self.app.inspect())
+        .await
+        .unwrap()
+    }
+
+    async fn events(&self) -> Vec<(String, Value)> {
+        sqlx::query_as(
+            "SELECT event_type,data FROM one_outbox
+             WHERE topic=$1 AND data->>'operationId'=$2
+               AND event_type IN ('compute.simulation_opened','compute.simulation_closed')
+             ORDER BY seq",
+        )
+        .bind(format!("compute:{}", self.workspace))
+        .bind(self.operation)
+        .fetch_all(self.app.inspect())
+        .await
+        .unwrap()
+    }
+
+    async fn assert_unplaced(&self) {
+        assert!(self.receipts().await.is_empty());
+        assert!(self.events().await.is_empty());
+        assert!(self.jobs(CONFIRM).await.is_empty());
+        assert!(self.jobs(FINISH).await.is_empty());
+    }
+
+    async fn assert_released(&self, row: &Value, state: &str, quote: &Value) {
+        assert_eq!(row["state"], state);
+        assert!(row["endedAt"].is_string());
+        assert!(row.get("startedAt").is_none());
+        assert!(row.get("deadline").is_none());
+        assert_eq!(row["billedSeconds"], 0);
+        assert_eq!(row["accruedNanoUsd"], "0");
+        assert_eq!(row["heldNanoUsd"], "0");
+        assert_eq!(row["releasedNanoUsd"], quote["totalNanoUsd"]);
+        self.assert_unplaced().await;
+    }
+}
+
+/// Losing the first response and retrying through another client or worker cannot
+/// duplicate the placement, shift the start time or put queue time on the meter.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn queued_delivery_replays_one_assignment_and_meters_from_the_receipt() {
+    let Some(app) = queued_simulator().await else {
+        return;
+    };
+    let (mut owner, workspace, _) = team_owner(&app, "queued-retry").await;
+    let catalog = get(&mut owner, "/v1/compute/rentals/catalog").await;
+    assert_eq!(catalog["queuedDelivery"], true);
+    assert_eq!(catalog["placementWindowSeconds"], 120);
+    let quote = post(&mut owner, QUOTE, vm(600), StatusCode::OK).await;
+    let input = confirm(&quote, "queued-retry");
+    let mut twin = owner.twin();
+    let (queued, replay) = tokio::join!(
+        post(&mut owner, VMS, input.clone(), StatusCode::OK),
+        post(&mut twin, CREATE, json!({"input":input}), StatusCode::OK)
+    );
+    assert_eq!(queued, replay);
+    let order = Delivery::queued(&app, &workspace, &quote, &queued).await;
+    let path = format!("{VMS}/{}", order.id);
+    assert_eq!(get(&mut owner, &path).await, queued);
+    assert_eq!(get(&mut owner, VMS).await["items"], json!([queued]));
+    let usage = get(&mut owner, USAGE).await;
+    assert_usage(&usage, 1);
+    assert_eq!(usage["items"], json!([queued]));
+    assert_eq!(usage["periods"], json!([]));
+
+    // This sample is from the same clock as the worker. Even a small delay
+    // in the queue must move the entire 600-second interval forward.
+    let before: time::OffsetDateTime = sqlx::query_scalar("SELECT clock_timestamp()")
+        .fetch_one(app.inspect())
+        .await
+        .unwrap();
+    tokio::join!(order.run(PLACE), order.run(PLACE));
+    let receipts = order.receipts().await;
+    assert_eq!(receipts.len(), 1);
+    assert_eq!(receipts[0].0, order.id);
+    let started =
+        time::OffsetDateTime::from_unix_timestamp_nanos(i128::from(receipts[0].1) * 1000).unwrap();
+    assert!(started >= before && started > instant(&queued["queuedAt"]));
+    assert!(order.events().await.is_empty());
+    assert!(order.jobs(FINISH).await.is_empty());
+    assert_eq!(order.jobs(CONFIRM).await.len(), 1);
+
+    // Re-deliver the confirmation and the original placement after the
+    // acknowledgment was lost. The HTTP receipt stays stable across retries.
+    tokio::join!(order.run(CONFIRM), order.run(CONFIRM));
+    order.run(PLACE).await;
+    assert_eq!(post(&mut owner, VMS, input, StatusCode::OK).await, queued);
+    assert_eq!(order.receipts().await, receipts);
+    assert_eq!(order.jobs(PLACE).await.len(), 2);
+    assert_eq!(order.jobs(CONFIRM).await.len(), 1);
+    let delivered = get(&mut owner, &path).await;
+    assert_eq!(delivered["state"], "ready");
+    for key in ["operationId", "queuedAt", "placementDeadline"] {
+        assert_eq!(delivered[key], queued[key]);
+    }
+    assert_eq!(instant(&delivered["startedAt"]), started);
+    let deadline = started + time::Duration::seconds(600);
+    assert_eq!(instant(&delivered["deadline"]), deadline);
+    assert_eq!(order.jobs(FINISH).await, [deadline]);
+    let events = order.events().await;
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].0, "compute.simulation_opened");
+    assert_eq!(events[0].1["at"], delivered["startedAt"]);
+    assert_eq!(events[0].1["billedSeconds"], 0);
+
+    // The full capacity ceiling is held while a snapshot waits. Confirmation
+    // releases the unused half after the driver reports the 32 GiB disk.
+    let quote = post(
+        &mut owner,
+        QUOTE,
+        json!({"kind":"snapshot","gib":64,"seconds":600,"region":"test-1","sourceId":order.id}),
+        StatusCode::OK,
+    )
+    .await;
+    let queued = tool(
+        &mut owner,
+        1,
+        "compute__snapshots__create",
+        confirm(&quote, "queued-copy"),
+    )
+    .await;
+    let copy = Delivery::queued(&app, &workspace, &quote, &queued).await;
+    let copies = "/v1/compute/snapshots";
+    assert_eq!(get(&mut owner, copies).await["items"], json!([queued]));
+    copy.run(PLACE).await;
+    copy.run(CONFIRM).await;
+    let snapshot = get(&mut owner, &format!("{copies}/{}", copy.id)).await;
+    assert_eq!(snapshot["state"], "ready");
+    assert_eq!(snapshot["gib"], 32);
+    assert_eq!(snapshot["releasedNanoUsd"], "134400");
+    assert_usage(&get(&mut owner, USAGE).await, 2);
+}
+
+/// Both cancellation entry points must fence a delayed assignment. Retry the
+/// stop and both scheduled deliveries against the same operation.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn stopping_queued_machines_and_runners_releases_the_entire_hold() {
+    let Some(app) = queued_simulator().await else {
+        return;
+    };
+    let (mut owner, workspace, _) = team_owner(&app, "queued-cancel").await;
+    let runners = "/v1/compute/runners";
+    let job = json!({"kind":"runner","region":"test-1","seconds":600,"size":"c8",
+        "repository":"example/repo","jobRef":"queued-ci"});
+    for (path, intent, command) in [(VMS, vm(600), "stop"), (runners, job, "cancel")] {
+        let q = post(&mut owner, QUOTE, intent, StatusCode::OK).await;
+        let queued = post(
+            &mut owner,
+            path,
+            confirm(&q, &format!("admit-{command}")),
+            StatusCode::OK,
+        )
+        .await;
+        let order = Delivery::queued(&app, &workspace, &q, &queued).await;
+        assert_eq!(get(&mut owner, path).await["items"], json!([queued]));
+        let resource = format!("{path}/{}", order.id);
+        let stop = format!("{resource}/{command}");
+        let input = json!({"requestKey":format!("queued-{command}")});
+        let cancelled = post(&mut owner, &stop, input.clone(), StatusCode::OK).await;
+        tokio::join!(order.run(PLACE), order.run(PLACE));
+        assert_eq!(
+            post(&mut owner, &stop, input, StatusCode::OK).await,
+            cancelled
+        );
+        assert_eq!(get(&mut owner, &resource).await, cancelled);
+        order.assert_released(&cancelled, "cancelled", &q).await;
+    }
+    let report = get(&mut owner, USAGE).await;
+    assert_usage(&report, 2);
+    assert_eq!(report["periods"], json!([]));
+    assert_eq!(report["availableNanoUsd"], report["limitNanoUsd"]);
+}
+
+/// A durable placement wins even if the worker has not confirmed it. Exercise
+/// that ordering first, then race the first assignment against the stop.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn stop_racing_assignment_settles_only_a_recorded_delivery() {
+    let Some(app) = queued_simulator().await else {
+        return;
+    };
+    let (mut owner, workspace, _) = team_owner(&app, "queued-settle").await;
+    for (attempt, assigned) in [(1, true), (2, false)] {
+        let q = post(&mut owner, QUOTE, vm(600), StatusCode::OK).await;
+        let queued = post(
+            &mut owner,
+            VMS,
+            confirm(&q, &format!("assign-vm-{attempt}")),
+            StatusCode::OK,
+        )
+        .await;
+        let order = Delivery::queued(&app, &workspace, &q, &queued).await;
+        if assigned {
+            order.run(PLACE).await;
+            assert_eq!(order.receipts().await.len(), 1);
+            assert!(order.events().await.is_empty());
+            assert_eq!(order.jobs(CONFIRM).await.len(), 1);
+        }
+
+        let input = json!({"requestKey":format!("assign-stop-{attempt}")});
+        let stop = format!("{VMS}/{}/stop", order.id);
+        let (ended, ()) = tokio::join!(
+            post(&mut owner, &stop, input.clone(), StatusCode::OK),
+            order.run(PLACE)
+        );
+        let receipts = order.receipts().await;
+        if receipts.is_empty() {
+            assert!(!assigned);
+            order.assert_released(&ended, "cancelled", &q).await;
+        } else {
+            assert_eq!(receipts.len(), 1);
+            assert_eq!(ended["state"], "stopped");
+            assert_eq!(
+                instant(&ended["startedAt"]).unix_timestamp_nanos(),
+                i128::from(receipts[0].1) * 1000
+            );
+            assert_eq!(ended["heldNanoUsd"], "0");
+            let events = order.events().await;
+            assert_eq!(events.len(), 2);
+            assert_eq!(events[0].0, "compute.simulation_opened");
+            assert_eq!(events[0].1["at"], ended["startedAt"]);
+            assert_eq!(events[1].0, "compute.simulation_closed");
+            assert_eq!(events[1].1["at"], ended["endedAt"]);
+            for key in ["billedSeconds", "accruedNanoUsd", "releasedNanoUsd"] {
+                assert_eq!(events[1].1[key], ended[key]);
+            }
+            tokio::join!(order.run(CONFIRM), order.run(CONFIRM));
+            assert_eq!(order.events().await, events);
+        }
+        assert_eq!(post(&mut owner, &stop, input, StatusCode::OK).await, ended);
+        let report = get(&mut owner, USAGE).await;
+        assert_usage(&report, attempt);
+        assert_eq!(report["items"][0], ended);
+    }
+}
+
+/// The manager's approval does not let a paused key place a queued machine.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn paused_key_before_placement_releases_agent_and_team_budgets() {
+    let Some(app) = app_with(
+        "http://localhost:8970",
+        json!({"compute":{"rental_simulation":true,"rental_queued_delivery":true,
+            "rental_agent_limits":{"per_order_nano_usd":1_800_000,"budget_nano_usd":2_000_000,
+                "max_concurrent":2,"max_seconds":600}}}),
+    )
+    .await
+    else {
+        return;
+    };
+    let (mut owner, workspace, _) = team_owner(&app, "queued-paused").await;
+    let issued = post(
+        &mut owner,
+        "/v1/account/api-keys",
+        json!({"name":"queued-order","scopes":["compute:read","compute:manage","compute:spend"]}),
+        StatusCode::CREATED,
+    )
+    .await;
+    let mut agent = keyed(&app, issued["key"].as_str().unwrap());
+    let id = issued["id"].as_str().unwrap();
+    let q = post(&mut agent, QUOTE, vm(600), StatusCode::OK).await;
+    let path = format!("{VMS}/quotes/{}", q["quoteId"].as_str().unwrap());
+    post(
+        &mut agent,
+        &format!("{path}/request"),
+        json!({}),
+        StatusCode::OK,
+    )
+    .await;
+    post(
+        &mut owner,
+        &format!("{path}/decide"),
+        json!({"decision":"approve","maxNanoUsd":q["totalNanoUsd"]}),
+        StatusCode::OK,
+    )
+    .await;
+    let queued = post(
+        &mut agent,
+        VMS,
+        confirm(&q, "paused-assignment"),
+        StatusCode::OK,
+    )
+    .await;
+    assert!(!queued.to_string().contains(id));
+    let order = Delivery::queued(&app, &workspace, &q, &queued).await;
+    let before = get(&mut owner, USAGE).await;
+    assert_eq!(before["agentBudget"]["committedNanoUsd"], q["totalNanoUsd"]);
+    let (status, _) = owner
+        .call(
+            Method::POST,
+            &format!("/v1/account/api-keys/{id}:pause"),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    order.run(PLACE).await;
+    order.run(PLACE).await;
+    let failed = get(&mut owner, &format!("{VMS}/{}", order.id)).await;
+    order.assert_released(&failed, "failed", &q).await;
+    let after = get(&mut owner, USAGE).await;
+    assert_usage(&after, 1);
+    assert!(!after.to_string().contains(id));
+    assert_eq!(after["items"], json!([failed]));
+    assert_eq!(after["availableNanoUsd"], after["limitNanoUsd"]);
+    assert_eq!(after["agentBudget"]["committedNanoUsd"], "0");
+    assert_eq!(after["agentBudget"]["active"], 0);
+}

@@ -15,7 +15,12 @@ interface AgentLimits {
   maxSeconds: number;
 }
 
-export interface Catalog {
+interface Delivery {
+  queuedDelivery?: boolean;
+  placementWindowSeconds?: number;
+}
+
+export interface Catalog extends Delivery {
   enabled: boolean;
   agentApprovalRequired?: boolean;
   agentLimits?: AgentLimits;
@@ -39,6 +44,11 @@ export interface Rental {
   gib?: number;
   billedSeconds: number;
   accruedNanoUsd: string;
+  heldNanoUsd?: string;
+  releasedNanoUsd?: string;
+  queuedAt?: string;
+  placementDeadline?: string;
+  startedAt?: string;
   deadline?: string | null;
   endedAt?: string;
   recoverUntil?: string;
@@ -72,10 +82,10 @@ export interface Usage {
     committedNanoUsd: string;
     availableNanoUsd: string;
   };
-  items: (Rental & { startedAt: string; heldNanoUsd: string })[];
+  items: (Rental & { heldNanoUsd: string })[];
 }
 
-export interface Quote {
+export interface Quote extends Delivery {
   mode: string;
   quoteId: string;
   rateVersion: string;
@@ -130,6 +140,24 @@ export function simulationEnabled(catalog: Catalog): boolean {
 
 export function canCommit(catalog: Catalog, manage: boolean, spend: boolean) {
   return manage && (catalog.agentLimits === undefined || spend);
+}
+
+/** Older installations deliver immediately and omit both fields. */
+export function deliverySummary(terms: Delivery) {
+  const { queuedDelivery, placementWindowSeconds: seconds } = terms;
+  if ((queuedDelivery === undefined || queuedDelivery === false) && seconds === undefined)
+    return undefined;
+  if (queuedDelivery !== true || !seconds || !Number.isSafeInteger(seconds) || seconds < 1)
+    throw new Error("Invalid placement window");
+  return `Queued delivery · ${seconds} s placement window. Placing the order holds simulated credit. Usage starts on delivery.`;
+}
+
+export function currentDelivery(catalog: Catalog, description?: string) {
+  try {
+    return deliverySummary(catalog) === description;
+  } catch {
+    return false;
+  }
 }
 
 export function approvalsEnabled(
@@ -208,6 +236,7 @@ export function approvalRows(queue: ApprovalList) {
       !/^\d+$/.test(required(nanoUsdPerSecond))
     )
       throw new Error("Invalid simulation quote");
+    const delivery = deliverySummary(quote);
     return {
       quoteId: required(quote.quoteId),
       approval,
@@ -217,6 +246,7 @@ export function approvalRows(queue: ApprovalList) {
       expiresAt: quote.expiresAt,
       totalNanoUsd,
       maximum: usd(totalNanoUsd),
+      ...(delivery ? { delivery } : {}),
       ...(quote.agentLimits === undefined ? {} : { limits: limitSummary(quote.agentLimits) }),
     };
   });
@@ -229,6 +259,7 @@ export function decisionRequest(
   decision: "approve" | "reject",
   latest: ApprovalRow[] | null | undefined,
   now: number,
+  catalog?: Catalog,
 ) {
   const current = latest?.find((item) => item.quoteId === row.quoteId);
   if (
@@ -238,6 +269,8 @@ export function decisionRequest(
     current.requester !== row.requester ||
     current.operation !== row.operation ||
     current.terms !== row.terms ||
+    current.delivery !== row.delivery ||
+    (decision === "approve" && catalog && !currentDelivery(catalog, row.delivery)) ||
     current.limits !== row.limits ||
     current.expiresAt !== row.expiresAt
   )
@@ -250,12 +283,47 @@ export function decisionRequest(
   };
 }
 
+function timestamp(at?: string | null) {
+  return at && Number.isFinite(Date.parse(at)) ? at : undefined;
+}
+
 /** Stopped VMs have a separate recovery window. An early stop supersedes the initial deadline. */
 export function timeBoundary(row: Rental) {
+  // Only the server can settle an overdue request. Keep polling until it does.
+  if (row.state === "queued")
+    return { label: "Placement deadline", at: timestamp(row.placementDeadline), active: true };
   if (row.state === "stopped" && row.recoverUntil)
-    return { label: "Recover until", at: row.recoverUntil, active: true };
-  if (row.endedAt) return { label: "Ended", at: row.endedAt, active: false };
-  if (row.deadline) return { label: "Until", at: row.deadline, active: true };
+    return { label: "Recover until", at: timestamp(row.recoverUntil), active: true };
+  if (row.endedAt) return { label: "Ended", at: timestamp(row.endedAt), active: false };
+  if (row.deadline) return { label: "Until", at: timestamp(row.deadline), active: true };
+}
+
+/** A queued or undelivered interval has no start time or usage deadline. */
+export function intervalDates(row: Rental) {
+  const dates: { label: string; at: string }[] = [];
+  function add(label: string, value?: string | null) {
+    const at = timestamp(value);
+    if (at) dates.push({ label, at });
+  }
+  add("Queued", row.queuedAt);
+  add("Started", row.startedAt);
+  if (row.endedAt) add("Ended", row.endedAt);
+  else if (row.state === "queued") add("Placement deadline", row.placementDeadline);
+  else add("Until", row.deadline);
+  return dates;
+}
+
+export function pendingUsage(row: Rental) {
+  if (row.state === "queued")
+    return {
+      label: "Waiting for delivery",
+      detail: row.heldNanoUsd && `Held ${usd(row.heldNanoUsd)}`,
+    };
+  if (row.queuedAt && !row.startedAt && (row.state === "failed" || row.state === "cancelled"))
+    return {
+      label: row.state === "failed" ? "Delivery failed" : "Cancelled before delivery",
+      detail: row.releasedNanoUsd && `Released ${usd(row.releasedNanoUsd)}`,
+    };
 }
 
 /** Retain all nine decimal places when needed, even for a single second of storage. */
@@ -368,6 +436,6 @@ export function availableOrders(source: Rental): Order[] {
 }
 
 export function stopAction(row: Rental): "stop" | "cancel" | undefined {
-  if (row.kind === "vm" && row.state === "ready") return "stop";
-  if (row.kind === "runner" && row.state === "running") return "cancel";
+  if (row.kind === "vm" && (row.state === "ready" || row.state === "queued")) return "stop";
+  if (row.kind === "runner" && (row.state === "running" || row.state === "queued")) return "cancel";
 }

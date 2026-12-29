@@ -20,9 +20,23 @@ The database serializes changes on a bounded workspace journal. Read and quote r
 
 VM and runner time rounds a final fractional second up once per interval. Stop and cancellation release unused exposure. Completed usage stays in the simulation's cumulative budget. A snapshot quotes an upper size and settles against logical disk size. Bound stored history and key length. Do not copy simulator records into real orders or financial statements.
 
+### Queued placement
+
+`compute.rental_queued_delivery` defaults to false. With simulation enabled, the catalog and new quotes advertise the optional 120-second window. Bind the mode to the quote, including approvals. Keep the original receipt on retry. Older journals imply immediate delivery. Use the same configuration for API and workers.
+
+| Transition | Transaction under the workspace lock |
+| --- | --- |
+| Accept create, restart, CI job, capture or restore | Reserve the entire quote and a concurrency slot. Store the actor IDs in the journal. Enqueue `compute.place_simulation` now and at the cutoff. Expose `queuedAt` and `placementDeadline`. Omit runtime timestamps. |
+| Attempt placement | Preflight the actor's current role and session or key outside the lock. Match the reserved actor under lock, repeat the strict key scope check and check current policy, source generation and database time. One `p_compute.rental_placements` row per workspace and operation fixes the resource and start time. Enqueue `compute.confirm_simulation` with that write. |
+| Confirm or recover a receipt | Match both IDs and require `queuedAt <= startedAt < placementDeadline`. Open the interval once using the recorded start, even after expiry. Release any excess snapshot ceiling. The cutoff job can complete a lost confirmation. |
+| No placement | On denial, stale input or timeout mark the pending operation `failed`. Before placement, a VM stop or runner cancellation marks it `cancelled`. Set `endedAt`, release all exposure and omit usage events. Retain the prior VM after a failed restart. |
+| Concurrent stop | Read the placement receipt before cancelling. If present, confirm it and apply the ordinary stop under one lock. A replay cannot reassign the operation. |
+
+Worker payloads carry only workspace and operation IDs. A queued record past its cutoff retains the hold until a worker determines the outcome. Current status comes from resource reads and usage. Never infer failure solely from a late acknowledgement. Keep the simulator enabled while draining reservations, even if switching back to immediate delivery.
+
 ### Interval events
 
-The accepting transaction adds one `compute.simulation_opened` message to the workspace compute topic, marks the operation pending in its journal and schedules one `compute.finish_simulation` job at the deadline. The job carries only the workspace and operation IDs. Explicit stop and cancellation publish `compute.simulation_closed` and clear the pending marker immediately in the same transaction. On natural expiry the worker does this under the same workspace lock. A lost worker acknowledgement, replayed commitment or late job cannot append a duplicate close. A restart gets a distinct operation ID. Older intervals with no marker stay silent.
+The transaction that confirms delivery adds one `compute.simulation_opened` message to the workspace compute topic, marks the operation pending in its journal and schedules one `compute.finish_simulation` job at the deadline. Immediate delivery does this during acceptance. Explicit stop and cancellation of a delivered resource publish `compute.simulation_closed` and clear the pending marker immediately in the same transaction. On natural expiry the worker does this under the same workspace lock. A lost worker acknowledgement, replayed commitment or late job cannot append a duplicate close. A restart gets a distinct operation ID. Older intervals with no marker stay silent.
 
 The event time is the effective start or end. Consumers should deduplicate delivery by event ID, group by operation ID and use the latest amounts for that interval. Never sum two cumulative values for the same operation. Omit caller, input, quote, request key and repository details. The worker may lag while disabled or offline. It cannot change the approved duration, reach a host, charge a card or create a ledger entry.
 
@@ -90,8 +104,9 @@ Exclude queue time. In the 600-second c4 case, deliver after 30 seconds, stop
 after 61 more and verify 183,000 nano-USD accrued and 1,617,000 released.
 Restart the same disk under a fresh operation and verify its marker. Restore a
 point-in-time copy to a distinct disk. A new job attempt gets no previous job data.
-Keep this exercise in the test build. The HTTP simulator continues to model
-instant delivery and stores no guest bytes.
+Keep the independent host and disk exercise in the test build. Both HTTP delivery
+modes store only metadata. The queued simulator shares one database with its
+receipt table, so it cannot establish recovery across a real host outage.
 
 ## Gates for real service
 

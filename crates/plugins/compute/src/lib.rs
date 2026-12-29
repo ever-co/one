@@ -232,6 +232,11 @@ const MIGRATIONS: &[Migration] = &[
         name: "rental_simulations",
         sql: include_str!("../migrations/20261229010000_rental_simulations.sql"),
     },
+    Migration {
+        version: 20_261_229_050_000,
+        name: "rental_placements",
+        sql: include_str!("../migrations/20261229050000_rental_placements.sql"),
+    },
 ];
 
 const TEAM: &str = "_team";
@@ -257,6 +262,8 @@ const DEFAULT_SANDBOX: &str = "node:vm";
 struct Settings {
     /// Opt in to the compute simulator. It has no provider or payment credentials.
     rental_simulation: bool,
+    /// Simulate placement and confirmation as separate durable jobs.
+    rental_queued_delivery: bool,
     /// Require a signed-in manager to review automated orders in the simulator.
     rental_agent_approval: bool,
     /// Strict simulation review, with one budget for all of a member's keys in the team.
@@ -284,6 +291,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             rental_simulation: false,
+            rental_queued_delivery: false,
             rental_agent_approval: false,
             rental_agent_limits: None,
             agent_image: "ghcr.io/ever-co/ever-one-runner:latest".into(),
@@ -899,6 +907,15 @@ impl Plugin for ComputePlugin {
                 ];
                 if d.settings.rental_simulation {
                     handlers.push(Arc::new(rentals::events::Finish(d.pool.clone())));
+                    // Finish existing reservations even after switching back to immediate delivery.
+                    handlers.push(Arc::new(rentals::placement::Place::new(
+                        d.pool.clone(),
+                        d.tenancy.clone(),
+                        d.settings.rental_queued_delivery,
+                        d.settings.rental_agent_approval,
+                        d.settings.rental_agent_limits,
+                    )));
+                    handlers.push(Arc::new(rentals::placement::Confirm(d.pool.clone())));
                 }
                 handlers
             })

@@ -76,6 +76,7 @@ pub(super) async fn record(
     state: &mut Simulation,
     op: Op,
     response: &Value,
+    actor: &ever_one_core::Principal,
     now: i64,
 ) -> Result<(), OneError> {
     if !matches!(op, Op::Commit(_) | Op::Stop(_)) {
@@ -84,24 +85,36 @@ pub(super) async fn record(
     let operation = response["operationId"]
         .as_str()
         .ok_or_else(|| OneError::internal("missing simulation operation"))?;
-    if matches!(op, Op::Commit(_)) {
-        let (deadline, data) = state.opened(operation)?;
-        let payload = json!({"workspace":workspace,"operation":operation});
-        enqueue_job(tx, &JobSpec::at(JOB, payload, deadline))
-            .await
-            .map_err(OneError::from)?;
-        publish(tx, workspace, OPENED, data).await?;
+    if matches!(op, Op::Commit(_)) && state.reservation(operation).is_some() {
+        let cutoff = state.bind_dispatch(operation, actor)?;
+        super::placement::enqueue(tx, workspace, operation, cutoff).await?;
+    } else if matches!(op, Op::Commit(_)) {
+        open(tx, workspace, state, operation).await?;
     } else if let Some(data) = state.closed(operation, now)? {
         publish(tx, workspace, CLOSED, data).await?;
     }
     Ok(())
 }
 
+pub(super) async fn open(
+    tx: &mut PgConnection,
+    workspace: &str,
+    state: &mut Simulation,
+    operation: &str,
+) -> Result<(), OneError> {
+    let (deadline, data) = state.opened(operation)?;
+    let payload = json!({"workspace":workspace,"operation":operation});
+    enqueue_job(tx, &JobSpec::at(JOB, payload, deadline))
+        .await
+        .map_err(OneError::from)?;
+    publish(tx, workspace, OPENED, data).await
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Due {
-    workspace: WorkspaceId,
-    operation: String,
+pub(super) struct Due {
+    pub(super) workspace: WorkspaceId,
+    pub(super) operation: String,
 }
 
 pub(crate) struct Finish(pub(crate) PgPool);

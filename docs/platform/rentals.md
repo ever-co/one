@@ -19,7 +19,19 @@ Use synthetic repository names and job references. Simulation records are saved 
 3. Confirm to create a simulated VM. Check its ID and accrued usage. Stop it to release the remaining simulated charge. You can start the same ID again at its original size for up to 72 hours after stopping.
 4. To keep a separate simulated disk version, select the VM and request a snapshot. Specify a storage ceiling large enough for the entire source disk. Restore a ready snapshot to create a separate VM with a disk at least as large as the original disk.
 
-There is no shell or file content in the simulator. The VM starts immediately and the clock keeps running while you are away. Reload the list to check a deadline. An expired simulation remains visible in the history.
+There is no shell or file content in the simulator. By default the VM starts immediately. Once it starts, the clock keeps running while you are away. Reload the list to check a deadline. An expired simulation remains visible in the history.
+
+## Try queued delivery
+
+To rehearse a delay between accepting an order and delivering it, add `"rental_queued_delivery": true` alongside `"rental_simulation": true` in the compute settings. Restart the API and workers with the same configuration. Run the workers throughout the exercise. The catalog and each new quote show `queuedDelivery: true` and `placementWindowSeconds: 120`. Request a fresh quote if the operator changes the delivery mode.
+
+1. Save the original order's `id`, `operationId` and request key. A `queued` receipt reserves the full maximum. The queue counts toward the concurrency limit. Waiting accrues zero usage.
+2. Check **Usage** for the operation or call the corresponding `get` command or MCP tool. Match the operation ID as well as the resource ID. Retrying the original order returns its initial receipt. It cannot tell you whether delivery has finished.
+3. Wait for a `ready` VM or snapshot, or a `running` runner, before using it. A short job can already be complete by the next check. The usage clock starts at `startedAt`. For example, waiting 30 seconds for a c4 VM and then running it for 61 seconds accrues 183,000 nano-USD.
+
+The worker must record delivery before `placementDeadline`, 120 seconds after `queuedAt`. If it misses that window or the request loses authorization before placement, the operation fails and releases the hold. A worker outage can delay reporting and release. A queued row past its deadline may still have a delivery receipt awaiting confirmation. Keep checking the same operation and avoid ordering a replacement.
+
+You can stop a queued VM or cancel a queued runner. Before placement, cancellation releases the full hold. After placement, it settles the elapsed seconds. A failed or cancelled restart leaves the previous stopped VM in **Machines**. Check **Usage** for the restart attempt. A queued snapshot has no cancel action.
 
 Teams with `compute:read` can follow `compute.simulation_opened` and `compute.simulation_closed` on their compute topic. Match each interval by `operationId`. A restart keeps the VM ID and starts a new interval. The amounts in these events are cumulative for that interval. A stop or cancellation closes it immediately. On expiry the worker may report the close later. Use the event's `at` time and check the usage report for current totals. Delivery delays never add billable seconds.
 
@@ -183,6 +195,6 @@ The Usage tab and the `periods` array group accrued usage by UTC calendar month,
 In the API, `accruedNanoUsd` is the cost of the month alone. Add `openingRemainderNanoUsd` from the last active month to determine `wholeCents` and the new `remainderNanoUsd`. For example, if December ends with 9,999,000 nano-USD and January adds 3,000, the January row shows one whole cent and carries 2,000 nano-USD forward. These are simulated amounts. No invoice is created.
 
 - VMs and snapshot retention run for up to 31 days per order. CI jobs run for up to six hours. Elapsed time rounds up once to the next second. A zero-length interval costs zero.
-- The snapshot quote shows the maximum for your chosen GiB limit. Confirmation checks the full maximum against simulated credit and holds only the cost of the original disk size. Restoring preserves the original copy.
+- The snapshot quote shows the maximum for your chosen GiB limit. A queued capture holds that full amount. Delivery releases the difference between the maximum and the cost of retaining the original disk size. Restoring preserves the original copy.
 - The example budget is shared across the team's simulation history. Completed usage and remaining holds both count. There are at most 256 saved intervals per team, including restarts. Up to 32 unexpired quotes per caller and 256 per team can be outstanding. Use a dedicated test workspace for extended trials.
 - A simulated hold or charge never affects the [billing wallet or invoices](/billing). Connecting an external provider remains a separate operation with its own charges and permissions.
