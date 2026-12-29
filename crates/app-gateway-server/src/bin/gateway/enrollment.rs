@@ -1,6 +1,6 @@
 //! The private node parent owns both ends of this command channel. One
 //! bounded line per command, no filesystem listener and no reset operation.
-use super::{Failed, ReachArg, ServeArgs, system_clock};
+use super::{Failed, ServeArgs, system_clock};
 use ever_one_app_gateway_server::store::{Enrollment, StoreError};
 use serde::Deserialize;
 use serde_json::json;
@@ -9,7 +9,7 @@ use tokio::io::{AsyncBufReadExt as _, AsyncReadExt as _, AsyncWriteExt as _, Buf
 pub(super) fn check(args: &ServeArgs) -> Result<(), Failed> {
     #[cfg(target_os = "linux")]
     if !nix::unistd::geteuid().is_root()
-        && matches!(args.reach, ReachArg::Node)
+        && matches!(args.reach, super::ReachArg::Node)
         && args.keys.as_os_str() == "-"
         && args.store.starts_with("file:")
         && args.front.starts_with("socket:")
