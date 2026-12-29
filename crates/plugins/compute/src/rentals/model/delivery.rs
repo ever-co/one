@@ -228,6 +228,17 @@ fn lost_acknowledgement_preserves_one_disk_one_hold_and_the_delivery_time() {
     assert_eq!(receipt["releasedNanoUsd"], "1617000");
     assert_eq!(receipt["heldNanoUsd"], "0");
 
+    // Rebuild usage from confirmed delivery, independently of the immediate API
+    // simulator. The original controller admission time is not a delivery receipt.
+    let confirmed = Simulation {
+        leases: vec![reload(observed)],
+        ..Simulation::default()
+    };
+    let usage = confirmed.usage(stopped_at).unwrap();
+    assert_eq!(usage["accruedNanoUsd"], "183000");
+    assert_eq!(usage["periods"][0]["vmNanoUsd"], "183000");
+    assert_eq!(usage["items"][0], receipt);
+
     let next = restart(&mut controller, host.now, &first);
     host.ensure(TEAM, &next).unwrap();
     assert_eq!(next.id, first.id);
@@ -357,9 +368,16 @@ fn one_runner_attempt_uses_one_clean_disk_and_excludes_queue_time() {
     };
     let first = admit(&mut controller, T, Order::Runner, job("build-1"));
     host.advance(60);
-    host.ensure(TEAM, &first).unwrap();
+    let delivery = host.now;
+    assert_eq!(host.ensure(TEAM, &first).unwrap().accrued(delivery), 0);
     *host.access(TEAM, &first.generation).unwrap() = Some("first job".into());
-    host.advance(125);
+    host.advance(1);
+    let first_second = host.now;
+    assert_eq!(
+        host.ensure(TEAM, &first).unwrap().accrued(first_second),
+        6_000
+    );
+    host.advance(124);
     let now = host.now;
     assert!(host.access(TEAM, &first.generation).is_none());
     assert_eq!(host.ensure(TEAM, &first).unwrap().accrued(now), 750_000);
