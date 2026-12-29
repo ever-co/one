@@ -663,9 +663,12 @@ impl Store {
                 self.handoffs.insert(handoff.hash, (**handoff).clone());
                 Answered::Done
             }
-            StoreOp::FirstClaim { .. } | StoreOp::LocalAdmin { .. } | StoreOp::ProbeUse { .. } => {
-                Answered::Stale
-            }
+            StoreOp::RecoveryNotices => Answered::RecoveryNotices(Vec::new()),
+            StoreOp::RecoveryLookup { .. } => Answered::Recovery(None),
+            StoreOp::RecoveryUse { .. }
+            | StoreOp::FirstClaim { .. }
+            | StoreOp::LocalAdmin { .. }
+            | StoreOp::ProbeUse { .. } => Answered::Stale,
             StoreOp::ProbeAudit => Answered::Done,
             StoreOp::HandoffTake { hash } => {
                 Answered::Handoff(self.handoffs.remove(hash).map(Box::new))
@@ -762,6 +765,9 @@ fn told(answer: &Answered) -> Value {
         Answered::Done => json!("done"),
         Answered::Stale => json!("stale"),
         Answered::Away => json!("away"),
+        Answered::Recovery(person) => json!({ "recovery": person.is_some() }),
+        Answered::RecoveryLimited => json!("recovery limited"),
+        Answered::RecoveryNotices(rows) => json!({ "notices": rows.len() }),
         Answered::Session(found) => json!({ "session": found }),
         Answered::Handoff(found) => json!({ "handoff": found }),
         Answered::Keys(table) => json!({ "keys": table }),

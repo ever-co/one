@@ -19,13 +19,15 @@ pub(crate) enum Counted {
     Handoff,
     /// Trying a first-administrator invitation.
     Claim,
+    /// First-administrator code redemption.
+    Recovery,
 }
 
 impl Counted {
     pub(crate) const fn a_minute(self) -> u32 {
         match self {
             Self::Handoff => 30,
-            Self::Claim => 10,
+            Self::Claim | Self::Recovery => 10,
         }
     }
 }

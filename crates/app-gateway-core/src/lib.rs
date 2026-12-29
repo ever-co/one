@@ -63,6 +63,7 @@ mod own;
 mod pages;
 mod policy;
 pub mod probe;
+mod recovery;
 mod request;
 mod session;
 #[cfg(test)]
@@ -72,6 +73,7 @@ mod text;
 use std::collections::HashMap;
 use std::sync::Arc;
 
+pub use claim::claim_link;
 pub use document::{KeptPolicy, Offer, Part, Pin, Reach, Refusal, Refusals};
 pub use flow::Flow;
 pub use io::{
@@ -234,6 +236,7 @@ impl Core {
     fn go(&mut self, flow: &mut Flow) -> Step {
         let end = match &flow.event {
             Event::Request(head) => self.request(flow, head),
+            Event::Recover(head) => self.recover(flow, head),
             Event::Claim { head, fingerprint } => self.first_claim(flow, head, fingerprint),
             Event::StillOpen(open) => self.still_open(flow, open),
             Event::Policy(offer) => self.take_policy(flow, offer),
@@ -261,7 +264,7 @@ impl Core {
 /// How a refusal reaches whoever waits for this event.
 fn said(flow: &Flow, code: Code) -> Decision {
     match &flow.event {
-        Event::Request(head) | Event::Claim { head, .. } => {
+        Event::Request(head) | Event::Claim { head, .. } | Event::Recover(head) => {
             let page = head.wants_a_page();
             Decision::Answer(refuse(code, &flow.request_id(), page, Vec::new()))
         }

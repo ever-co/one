@@ -55,6 +55,9 @@ pub enum ShellError {
     Rounds,
 }
 
+#[cfg(target_os = "linux")]
+pub mod recovery;
+
 /// One copy of the program: its core, and what answers the core.
 pub struct Shell {
     enrollment: std::sync::OnceLock<crate::store::Enrollment>,
@@ -102,10 +105,6 @@ impl Shell {
             .map_err(|_| crate::store::StoreError::Changed)
     }
 
-    pub(crate) fn locked(&self) -> bool {
-        self.enrollment.get().is_some_and(|node| !node.claimed())
-    }
-
     /// Carries one event to its decision.
     ///
     /// # Errors
@@ -116,6 +115,12 @@ impl Shell {
         now: Millis,
         outside: &mut impl Outside,
     ) -> Result<Decision, ShellError> {
+        let mut active = if let Some(node) = self.enrollment.get() {
+            Some(node.access.read().await)
+        } else {
+            None
+        };
+        let mut completing = None;
         let (event, claim) = match (self.enrollment.get(), event) {
             (Some(node), Event::Request(head)) if !node.claimed() => {
                 let receipt = (head.method == "POST").then_some(node);
@@ -127,7 +132,8 @@ impl Shell {
                     receipt,
                 )
             }
-            (Some(node), Event::Probe(_)) if !node.claimed() => {
+            (Some(node), Event::Request(head)) => (Event::enrolled(head, &node.home), None),
+            (Some(node), Event::Probe(_) | Event::StillOpen(_)) if !node.claimed() => {
                 return Ok(Decision::End {
                     code: "app_not_ready",
                 });
@@ -160,8 +166,35 @@ impl Shell {
             }
             let mut answers = Vec::with_capacity(needs.len());
             for need in &needs {
+                if matches!(
+                    need,
+                    Need::Store {
+                        op: StoreOp::RecoveryUse { .. },
+                        ..
+                    }
+                ) && completing.is_none()
+                    && let Some(node) = self.enrollment.get()
+                {
+                    // Finish any concurrent reads before invalidating cached
+                    // sessions. Never wait for a submitted body exclusively.
+                    drop(active.take());
+                    completing = Some(node.access.write().await);
+                    // A client may disconnect while SQLite commits. Evict
+                    // first so no old cache entry can survive an ambiguous
+                    // outcome. A failed write just reloads the durable rows.
+                    self.core().forget_sessions();
+                }
                 let answer = if rounds > ROUNDS {
                     Answered::Away
+                } else if matches!(need, Need::Body { .. }) && self.enrollment.get().is_some() {
+                    // Bound the caller's wait, never interrupt a durable
+                    // operation between commit and local cache invalidation.
+                    tokio::time::timeout(
+                        std::time::Duration::from_secs(8),
+                        self.need(need, outside),
+                    )
+                    .await
+                    .unwrap_or(Answered::Away)
                 } else {
                     self.need(need, outside).await
                 };

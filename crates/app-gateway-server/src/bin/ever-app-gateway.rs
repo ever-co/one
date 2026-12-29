@@ -54,6 +54,9 @@ struct Program {
 enum Command {
     /// Serves one gateway.
     Serve(Box<ServeArgs>),
+    /// End every session and reopen first-administrator setup on this server.
+    #[cfg(target_os = "linux")]
+    Recover(enrollment::Recover),
     /// Verifies an isolated cluster deployment, without a gateway identity, store or keys.
     CheckIsolation(isolation::Check),
     /// Writes the `OpenAPI` file of the gateway's own actions.
@@ -145,6 +148,8 @@ enum ReachArg {
 fn main() -> ExitCode {
     let program = Program::parse();
     match program.command {
+        #[cfg(target_os = "linux")]
+        Command::Recover(command) => command.run(),
         Command::CheckIsolation(check) => check.run(),
         Command::Openapi => {
             let mut out = std::io::stdout().lock();
@@ -260,6 +265,8 @@ async fn serve(args: ServeArgs) -> Result<(), Failed> {
     } else {
         None
     };
+    #[cfg(target_os = "linux")]
+    let _owner = enrollment::listen(&shell, &front, admin.is_some())?;
     let serve = Serve {
         shell,
         limits: Limits::default(),

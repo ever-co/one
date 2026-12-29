@@ -36,7 +36,8 @@ fn every_local_action_is_in_the_file_and_nothing_else() {
         .into_iter()
         .map(|(method, path)| (method.to_owned(), path.to_owned()))
         .collect();
-    assert_eq!(actions.len(), 6, "the six actions of decision 66");
+    assert_eq!(actions.len(), 7, "including fresh-admin recovery notices");
+    assert!(actions.contains(&("GET".into(), "/.ever/admin/v1/recovery".into())));
     assert_eq!(operations(&file), actions);
 
     // Each change takes a body that says no to fields it does not know, as the core does.

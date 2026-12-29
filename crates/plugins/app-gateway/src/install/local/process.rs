@@ -221,6 +221,7 @@ impl Running {
         timeout(WAIT, async {
             disk::dependencies(c)?;
             connect(&self.gateway, &self.front).await?;
+            connect(&self.gateway, &self.front.with_file_name("admin.sock")).await?;
             connect(&self.edge, &self.inner).await?;
             let mut socket = connect(&self.edge, &self.entry).await?;
             let request = format!(

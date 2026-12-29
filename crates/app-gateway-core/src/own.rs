@@ -79,6 +79,7 @@ enum Does {
     SignOut,
     WithdrawKey,
     ShowPolicy,
+    ShowRecovery,
     Accept,
     Confirm,
     RemovePerson,
@@ -104,7 +105,7 @@ const fn own(
 }
 
 /// Every address of the gateway itself.
-pub(crate) const ADDRESSES: [Own; 11] = [
+pub(crate) const ADDRESSES: [Own; 12] = [
     own(
         ("GET", "/authorize"),
         At::Home,
@@ -154,6 +155,13 @@ pub(crate) const ADDRESSES: [Own; 11] = [
         Needs::FreshAdmin,
         Body::None,
         Does::ShowPolicy,
+    ),
+    own(
+        ("GET", "/.ever/admin/v1/recovery"),
+        At::Home,
+        Needs::FreshAdmin,
+        Body::None,
+        Does::ShowRecovery,
     ),
     own(
         ("POST", "/.ever/admin/v1/policy/accept"),
@@ -276,6 +284,7 @@ impl Core {
             }
             Does::WithdrawKey => self.withdraw(flow, who(session)?, &body)?,
             Does::ShowPolicy => local::shown(flow)?,
+            Does::ShowRecovery => crate::recovery::notices(flow)?,
             Does::Accept => self.accept_openings(flow, who(session)?, &body)?,
             Does::Confirm => self.set_confirm(flow, who(session)?, &body)?,
             Does::RemovePerson => self.remove_person(flow, who(session)?, &body)?,

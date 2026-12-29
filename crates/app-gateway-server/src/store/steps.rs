@@ -55,6 +55,7 @@ const fn only_looks(op: &StoreOp) -> bool {
         op,
         StoreOp::SessionGet { .. }
             | StoreOp::LocalAdmin { .. }
+            | StoreOp::RecoveryNotices
             | StoreOp::KeysGet
             | StoreOp::PolicyGet { .. }
             | StoreOp::PolicyRefusals
@@ -97,6 +98,40 @@ macro_rules! steps {
 
             async fn enrollment(on:&mut Connection,op:&StoreOp)->Did<Answered>{
                 match op {
+                    StoreOp::RecoveryNotices=>{
+                        let sql="SELECT at,action FROM gtw_audit WHERE action IN ('admin.recover.code','admin.recover.host') \
+                            ORDER BY number DESC LIMIT 32";
+                        let rows=sqlx::query_as::<_,(i64,String)>(sql).fetch_all(on).await?;
+                        let events=rows.into_iter().map(|(at,action)| Ok((count(at,"gtw_audit")?,action))).collect::<Did<Vec<_>>>()?;
+                        Ok(Answered::RecoveryNotices(events))
+                    }
+                    StoreOp::RecoveryLookup{hash,at}=>{
+                        let now=number(*at,"gtw_enrollment")?;
+                        let since=now.saturating_sub(900_000);
+                        let guard="UPDATE gtw_enrollment SET recovery_since=CASE WHEN recovery_since IS NULL OR recovery_since<=$1 THEN $2 ELSE recovery_since END, \
+                            recovery_attempts=CASE WHEN recovery_since IS NULL OR recovery_since<=$1 THEN 1 ELSE recovery_attempts+1 END \
+                            WHERE one=1 AND person IS NOT NULL AND (recovery_since IS NULL OR recovery_since<=$1 OR recovery_attempts<5)";
+                        if sqlx::query(guard).bind(since).bind(now).execute(&mut *on).await?.rows_affected()!=1 {
+                            return Ok(Answered::RecoveryLimited)
+                        }
+                        let sql="SELECT r.person FROM gtw_recovery r JOIN gtw_enrollment e ON e.person=r.person \
+                            WHERE r.hash=$1 AND r.used_at IS NULL";
+                        let person=sqlx::query_scalar(sql).bind(&hash.0[..]).fetch_optional(on).await?;
+                        Ok(Answered::Recovery(person))
+                    }
+                    StoreOp::RecoveryUse{hash,session,revision}=>{
+                        if session.kind!=SessionKind::Home || session.person.source!="local-admin" {
+                            return Ok(Answered::Stale)
+                        }
+                        let sql="UPDATE gtw_recovery SET used_at=$1 WHERE hash=$2 AND used_at IS NULL AND person=$3 \
+                            AND EXISTS (SELECT 1 FROM gtw_enrollment WHERE person=$3) \
+                            AND EXISTS (SELECT 1 FROM gtw_policy WHERE one=1 AND revision=$4)";
+                        let changed=sqlx::query(sql).bind(number(session.signed_in_at,"gtw_recovery")?).bind(&hash.0[..])
+                            .bind(&session.person.id).bind(number(*revision,"gtw_policy")?).execute(&mut *on).await?;
+                        if changed.rows_affected()!=1{return Ok(Answered::Stale)}
+                        end_sessions(&mut *on,&Who::Person(session.person.id.clone())).await?;
+                        put_session(on,session,None).await
+                    }
                     StoreOp::LocalAdmin { hash } => {
                         let sql = "SELECT 1 FROM gtw_enrollment a JOIN gtw_sessions s ON s.person=a.person \
                                    WHERE s.hash=$1 AND s.kind='home'";
@@ -138,7 +173,8 @@ macro_rules! steps {
                     StoreOp::SessionPut { session, replaces } => {
                         put_session(on, session, replaces.as_ref()).await
                     }
-                    StoreOp::FirstClaim { .. } | StoreOp::LocalAdmin { .. } => enrollment(on, op).await,
+                    StoreOp::RecoveryNotices | StoreOp::RecoveryLookup { .. } | StoreOp::RecoveryUse { .. }
+                    | StoreOp::FirstClaim { .. } | StoreOp::LocalAdmin { .. } => enrollment(on, op).await,
                     StoreOp::SessionSeen { hash, at, ends_at } => {
                         let sql =
                             "UPDATE gtw_sessions SET seen_at = $2, ends_at = $3 WHERE hash = $1";

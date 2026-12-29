@@ -385,6 +385,11 @@ impl Core {
         audit: crate::io::AuditLine,
     ) -> Go<bool> {
         let op = match &flow.event {
+            crate::Event::Recover(head) => StoreOp::RecoveryUse {
+                session: Box::new(session.clone()),
+                hash: self.recovery_hash(flow, head)?,
+                revision: flow.known,
+            },
             crate::Event::Claim { .. } => StoreOp::FirstClaim {
                 claim: Box::new(crate::claim::hashes(flow)?),
                 session: Box::new(session.clone()),
@@ -398,9 +403,14 @@ impl Core {
         let mut lines = vec![audit];
         if matches!(flow.event, crate::Event::Claim { .. }) {
             lines.push(flow.audit(&session.person.id, None, "admin.claim"));
+        } else if matches!(flow.event, crate::Event::Recover(_)) {
+            lines.push(flow.audit(&session.person.id, None, "admin.recover.code"));
         }
         let written = flow.write(op, lines)?;
         if written {
+            if matches!(flow.event, crate::Event::Recover(_)) {
+                self.forget(&Who::Person(session.person.id.clone()));
+            }
             self.remember(session, flow.now);
         }
         Ok(written)

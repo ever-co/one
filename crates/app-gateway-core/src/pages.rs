@@ -167,18 +167,29 @@ pub fn unanswered(why: Unanswered, request: &str, head: Option<&Head>) -> Reply 
 
 /// A page. `inside` is HTML.
 pub(crate) fn page(status: u16, request: &str, title: &str, inside: &str) -> Reply {
+    styled_page(status, request, title, inside, STYLE)
+}
+
+/// Keep every character visible on narrow screens without inserting
+/// whitespace into a selected code. Only this page needs that rule.
+pub(crate) fn recovery_codes(request: &str, inside: &str) -> Reply {
+    let style = [STYLE, "ol code{overflow-wrap:anywhere;user-select:all}"].concat();
+    styled_page(200, request, "Save your recovery codes", inside, &style)
+}
+
+fn styled_page(status: u16, request: &str, title: &str, inside: &str, style: &str) -> Reply {
     let title = html(title);
     let mut fields = own_fields(request, "text/html; charset=utf-8");
     let policy = format!(
         "default-src 'none'; style-src 'sha256-{}'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
-        csp_hash(STYLE)
+        csp_hash(style)
     );
     fields.push(("Content-Security-Policy".into(), policy.into()));
     fields.push(("X-Frame-Options".into(), "DENY".into()));
     fields.push(("Cross-Origin-Opener-Policy".into(), "same-origin".into()));
     let body = format!(
         "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\">\
-         <title>{title}</title><style>{STYLE}</style></head><body><main><h1>{title}</h1>{inside}</main></body></html>"
+         <title>{title}</title><style>{style}</style></head><body><main><h1>{title}</h1>{inside}</main></body></html>"
     );
     Reply {
         status,
