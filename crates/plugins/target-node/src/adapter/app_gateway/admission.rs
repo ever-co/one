@@ -273,7 +273,7 @@ impl Scope {
             route: json!(routes[0]),
         };
         let state = EdgeState {
-            generation: super::super::now_micros(),
+            generation: super::super::generation(0),
             http_routes: routes,
             l4_routes: vec![],
             certificates,

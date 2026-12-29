@@ -4,8 +4,8 @@
 //! - **One workload at a time.** `apply` sends the node a state **scoped** to the workload
 //!   ([`compile::scope`]): every process of it, nothing of the others on the node, which the agent
 //!   leaves as they are. `destroy` is the same with no process.
-//! - **Generations** are the time of the send, in microseconds: a later state of a workload is a
-//!   later generation, and the agent refuses an older one.
+//! - **Generations** follow the send time in microseconds and increase within this process
+//!   even when the clock steps back. The agent still refuses earlier generations.
 //! - **Once per key.** `apply` is a task on the node, journalled by its key. Before sending, the
 //!   adapter asks the node about the key (`task.status`): a key that already succeeded is a
 //!   replay and nothing is sent; one still running is waited for; a new one is sent and waited
@@ -18,6 +18,7 @@
 //!   yet); one of another definition is the process's `previous`.
 
 use std::collections::BTreeSet;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use async_trait::async_trait;
@@ -87,6 +88,36 @@ fn now_micros() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| u64::try_from(d.as_micros()).unwrap_or(u64::MAX))
+}
+
+// A clock correction between apply and destroy must not reverse their order.
+// Only the local controller's recorded refresh state can supply a floor. A
+// refusal from the agent never authorizes overwriting a competing writer.
+fn generation(floor: u64) -> u64 {
+    static LAST: AtomicU64 = AtomicU64::new(0);
+    issue_generation(&LAST, now_micros(), floor)
+}
+
+fn issue_generation(last: &AtomicU64, sample: u64, floor: u64) -> u64 {
+    let mut previous = last.load(Ordering::Relaxed);
+    loop {
+        let next = sample.max(previous.max(floor).saturating_add(1));
+        match last.compare_exchange_weak(previous, next, Ordering::Relaxed, Ordering::Relaxed) {
+            Ok(_) => return next,
+            Err(current) => previous = current,
+        }
+    }
+}
+
+#[test]
+fn generation_survives_equal_times_clock_steps_and_refreshes() {
+    let last = AtomicU64::new(0);
+    assert_eq!(issue_generation(&last, 5_000_000, 0), 5_000_000);
+    assert_eq!(issue_generation(&last, 5_000_000, 0), 5_000_001);
+    assert_eq!(issue_generation(&last, 3_000_000, 0), 5_000_002);
+    assert_eq!(issue_generation(&last, 4_000_000, 5_000_008), 5_000_009);
+    assert_eq!(issue_generation(&last, 4_000_001, 0), 5_000_010);
+    assert_eq!(issue_generation(&last, 6_000_000, 0), 6_000_000);
 }
 
 /// A key for a read (`observe`, `task.status`): reads are not journalled, any fresh key does.
@@ -501,7 +532,7 @@ impl NodeTarget {
                 &users,
                 &ports,
                 target.workspace.is_none(),
-                now_micros(),
+                generation(0),
             )
             .await
             .map_err(TargetError::Invalid)?;
@@ -657,7 +688,7 @@ impl NodeTarget {
             if !changed && !force {
                 return Ok(false);
             }
-            state.generation = now_micros().max(read.saturating_add(1));
+            state.generation = generation(read);
             let link = self.link(&target).await?;
             let key = IdempotencyKey::derived(&format!(
                 "edge-refresh:{target_id}:{scope}:{}",
@@ -746,7 +777,7 @@ impl NodeTarget {
         Ok(NodeState {
             inline_volumes: compile::inline_volumes(workload),
             volumes: compile::volumes(subject, workload, holds),
-            generation: now_micros(),
+            generation: generation(0),
             networks: if processes.is_empty() {
                 Vec::new()
             } else {
