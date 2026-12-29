@@ -117,7 +117,7 @@ impl Linode {
         &self,
         cx: &AccountCx<'_>,
         suffix: &str,
-    ) -> Result<reqwest::Response, AccountError> {
+    ) -> Result<(reqwest::Response, String), AccountError> {
         let token = cx
             .credential
             .get("token")
@@ -139,7 +139,17 @@ impl Linode {
             .map_err(|_| AccountError::Transient("Linode did not answer".into()))?;
         // Never echo an error body. It can contain private account data or credentials.
         Err(match response.status().as_u16() {
-            200 => return Ok(response),
+            200 => {
+                let id = account_id(response.headers())?;
+                if let Some(expected) = cx.credential.external_id()
+                    && normalize_id(expected)? != id
+                {
+                    return Err(AccountError::Unauthorized(
+                        "the token identifies a different Linode account".into(),
+                    ));
+                }
+                return Ok((response, id));
+            }
             401 => AccountError::Unauthorized("Linode refused the token".into()),
             403 => AccountError::Forbidden {
                 kind: kinds::SERVER.into(),
@@ -173,12 +183,18 @@ async fn decode<T: serde::de::DeserializeOwned>(
 
 // Linode returns the account UUID on authenticated requests. Unlike a token, this
 // remains stable across rotations. No access to account contact or billing data is needed.
-fn account_id(response: &reqwest::Response) -> Result<String, AccountError> {
-    let identity = response
-        .headers()
-        .get("x-customer-uuid")
+fn account_id(headers: &reqwest::header::HeaderMap) -> Result<String, AccountError> {
+    let values = headers.get_all("x-customer-uuid");
+    let mut ids = values.iter();
+    let identity = ids
+        .next()
         .and_then(|h| h.to_str().ok())
+        .filter(|_| ids.next().is_none())
         .unwrap_or_default();
+    normalize_id(identity)
+}
+
+fn normalize_id(identity: &str) -> Result<String, AccountError> {
     let segments: Vec<_> = identity.split('-').map(str::len).collect();
     let compact = identity.replace('-', "");
     if !matches!(segments.as_slice(), [8, 4, 4, 16] | [8, 4, 4, 4, 12] | [32])
@@ -266,9 +282,14 @@ fn invalid_page() -> AccountError {
 }
 
 impl Instances {
-    // Carry the result count into the next page. Incomplete listings must not mark
-    // earlier discoveries gone when machines appear or disappear during a scan.
-    fn listing(self, requested: u32, total: Option<u32>) -> Result<ListPage, AccountError> {
+    // Keep the result count and account pinned across pages even for a caller without
+    // a saved identity. Neither is sent back to the API in the next request.
+    fn listing(
+        self,
+        requested: u32,
+        total: Option<u32>,
+        account: &str,
+    ) -> Result<ListPage, AccountError> {
         let expected_pages = self.results.div_ceil(PAGE_SIZE);
         if requested == 0
             || self.page != requested
@@ -291,7 +312,8 @@ impl Instances {
                 .into_iter()
                 .map(Instance::object)
                 .collect::<Result<_, _>>()?,
-            next: (self.page < self.pages).then(|| format!("{}:{}", self.page + 1, self.results)),
+            next: (self.page < self.pages)
+                .then(|| format!("{}:{}:{account}", self.page + 1, self.results)),
             calls: 1,
         })
     }
@@ -339,9 +361,9 @@ impl AccountProvider for Linode {
     }
 
     async fn verify(&self, cx: &AccountCx<'_>) -> Result<Verified, AccountError> {
-        let response = self.read(cx, "?page=1&page_size=100").await?;
+        let (_, external_id) = self.read(cx, "?page=1&page_size=100").await?;
         Ok(Verified {
-            external_id: account_id(&response)?,
+            external_id,
             external_name: "Linode account".into(),
             ..Verified::default()
         })
@@ -358,21 +380,27 @@ impl AccountProvider for Linode {
                 "Linode lists servers only".into(),
             ));
         }
-        let (page, total) = if let Some(cursor) = page {
+        let (page, total, expected) = if let Some(cursor) = page {
+            let (cursor, account) = cursor.rsplit_once(':').ok_or_else(invalid_page)?;
             let (page, total) = cursor.split_once(':').ok_or_else(invalid_page)?;
             let page = page.parse::<u32>().map_err(|_| invalid_page())?;
             let total = total.parse::<u32>().map_err(|_| invalid_page())?;
-            if page < 2 || page > total.div_ceil(PAGE_SIZE) {
+            if page < 2 || page > total.div_ceil(PAGE_SIZE) || normalize_id(account)? != account {
                 return Err(invalid_page());
             }
-            (page, Some(total))
+            (page, Some(total), Some(account))
         } else {
-            (1, None)
+            (1, None, None)
         };
-        let response = self
+        let (response, account) = self
             .read(cx, &format!("?page={page}&page_size={PAGE_SIZE}"))
             .await?;
-        decode::<Instances>(response).await?.listing(page, total)
+        if expected.is_some_and(|id| id != account) {
+            return Err(invalid_page());
+        }
+        decode::<Instances>(response)
+            .await?
+            .listing(page, total, &account)
     }
 
     async fn describe(
@@ -392,7 +420,8 @@ impl AccountProvider for Linode {
         if id.to_string() != native_id {
             return Err(invalid());
         }
-        let instance: Instance = decode(self.read(cx, &format!("/{id}")).await?).await?;
+        let (response, _) = self.read(cx, &format!("/{id}")).await?;
+        let instance: Instance = decode(response).await?;
         if instance.id != id {
             return Err(invalid());
         }

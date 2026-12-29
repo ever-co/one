@@ -18,11 +18,12 @@
 //! (H59 decision 17). Objects become items here ([`item_of`]): facts through the kind's
 //! allow-list, tags whose key looks like a secret cut to their key, links to the other objects.
 
+use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use ever_one_account_api::{
-    AccountError, AccountProvider, AccountScan, Credential, ProviderObject,
+    AccountError, AccountProvider, AccountScan, Credential, ListPage, ProviderObject,
 };
 use ever_one_core::{OneError, Principal, WorkspaceId};
 use ever_one_discovery_api::inventory::{
@@ -315,6 +316,40 @@ pub(crate) async fn run(
     Ok(inventory)
 }
 
+// One guard per kind and scan. A repeated ID can hide a missing object even if the
+// provider reports the expected page count and total. Keep opaque cursors out of notes.
+#[derive(Default)]
+struct ListingGuard {
+    ids: BTreeSet<String>,
+    cursors: BTreeSet<String>,
+}
+
+impl ListingGuard {
+    fn accept(
+        &mut self,
+        kind: &str,
+        listed: &ListPage,
+        remaining: usize,
+    ) -> Result<(), &'static str> {
+        if let Some(next) = &listed.next
+            && (next.is_empty() || !self.cursors.insert(next.clone()))
+        {
+            return Err("the provider returned an empty or repeated page token");
+        }
+        for object in listed
+            .objects
+            .iter()
+            .filter(|o| o.kind == kind)
+            .take(remaining)
+        {
+            if object.native_id.is_empty() || !self.ids.insert(key_of(kind, &object.native_id)) {
+                return Err("the provider returned an empty or repeated object ID");
+            }
+        }
+        Ok(())
+    }
+}
+
 /// Lists one kind to its last page (or a limit), adding its items.
 #[allow(
     clippy::too_many_arguments,
@@ -341,6 +376,8 @@ async fn list_kind(
         ));
     };
     let mut page: Option<String> = None;
+    let mut guard = ListingGuard::default();
+    let kind_start = items.len();
     let mut waited = false;
     let mut retries = 0;
     loop {
@@ -392,6 +429,13 @@ async fn list_kind(
                     )
                     .await;
                 }
+                if let Err(note) =
+                    guard.accept(kind, &listed, MAX_ITEMS.saturating_sub(items.len()))
+                {
+                    items.truncate(kind_start);
+                    *found = 0;
+                    return Ok(KindEnd::with(ProbeStatus::Failed, note));
+                }
                 for object in listed.objects {
                     if object.kind != kind {
                         continue;
@@ -404,13 +448,7 @@ async fn list_kind(
                     *found += 1;
                 }
                 match listed.next {
-                    Some(next) if Some(&next) != page.as_ref() => page = Some(next),
-                    Some(_) => {
-                        return Ok(KindEnd::with(
-                            ProbeStatus::Failed,
-                            "the provider answered the same page twice",
-                        ));
-                    }
+                    Some(next) => page = Some(next),
                     None => return Ok(KindEnd::ok()),
                 }
             }
@@ -459,6 +497,9 @@ async fn list_kind(
                 ));
             }
             Err(e @ (AccountError::NotFound | AccountError::Invalid(_))) => {
+                // Discard partial results if a later page fails identity or shape checks.
+                items.truncate(kind_start);
+                *found = 0;
                 return Ok(KindEnd::with(
                     ProbeStatus::Failed,
                     &credential
@@ -578,11 +619,64 @@ pub(crate) async fn ask_discovery(
 
 #[cfg(test)]
 mod tests {
-    use ever_one_account_api::{ObjectLink, ProviderObject, kinds};
+    use ever_one_account_api::{ListPage, ObjectLink, ProviderObject, kinds};
     use ever_one_discovery_api::State;
     use serde_json::json;
 
-    use super::{item_of, tag_of};
+    use super::{ListingGuard, item_of, tag_of};
+
+    fn page(ids: &[&str], next: Option<&str>) -> ListPage {
+        ListPage {
+            objects: ids
+                .iter()
+                .map(|id| ProviderObject::new(kinds::SERVER, id, id))
+                .collect(),
+            next: next.map(str::to_owned),
+            calls: 1,
+        }
+    }
+
+    #[test]
+    fn a_repeated_id_fails_only_the_current_listing_even_across_nonadjacent_pages() {
+        let mut guard = ListingGuard::default();
+        let first = page(&["1", "2"], Some("second"));
+        let last = page(&["5", "1"], None);
+        assert!(guard.accept(kinds::SERVER, &first, 6).is_ok());
+        assert!(
+            guard
+                .accept(kinds::SERVER, &page(&["3", "4"], Some("last")), 4)
+                .is_ok()
+        );
+        assert!(guard.accept(kinds::SERVER, &last, 2).is_err());
+        assert!(
+            ListingGuard::default()
+                .accept(kinds::SERVER, &last, 2)
+                .is_ok()
+        );
+        for ids in [&["1", "1"], &["1", ""], &["x y", "x_y"]] {
+            assert!(
+                ListingGuard::default()
+                    .accept(kinds::SERVER, &page(ids, None), 2)
+                    .is_err()
+            );
+        }
+    }
+
+    #[test]
+    fn an_opaque_cursor_cycle_is_rejected_without_echoing_its_value() {
+        let mut guard = ListingGuard::default();
+        for cursor in ["sensitive-1", "sensitive-2"] {
+            assert!(
+                guard
+                    .accept(kinds::SERVER, &page(&[], Some(cursor)), 20)
+                    .is_ok()
+            );
+        }
+        let note = guard
+            .accept(kinds::SERVER, &page(&["1"], Some("sensitive-1")), 20)
+            .unwrap_err();
+        assert!(!note.contains("sensitive"));
+    }
 
     #[test]
     fn an_object_becomes_an_item_with_allowed_facts_cut_tags_and_links() {

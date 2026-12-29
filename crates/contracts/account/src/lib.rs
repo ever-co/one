@@ -155,7 +155,10 @@ pub struct ConnectMethod {
 
 /// A credential: values by field name. `Debug` prints the field names only, never a value.
 #[derive(Clone, Default, PartialEq, Eq)]
-pub struct Credential(BTreeMap<String, SecretValue>);
+pub struct Credential {
+    fields: BTreeMap<String, SecretValue>,
+    external_id: Option<String>,
+}
 
 impl fmt::Debug for Credential {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -179,36 +182,53 @@ impl Credential {
 
     /// Sets the field `name`.
     pub fn insert(&mut self, name: &str, value: SecretValue) {
-        self.0.insert(name.to_owned(), value);
+        self.fields.insert(name.to_owned(), value);
+    }
+
+    /// Pin the provider identity verified for this connection. The binding is call metadata,
+    /// separate from the fields stored in a secrets backend. Older connections can lack an ID.
+    pub fn bind_external_id(&mut self, external_id: &str) {
+        if self.external_id.is_none() && !external_id.trim().is_empty() {
+            self.external_id = Some(external_id.to_owned());
+        }
+    }
+
+    /// The verified account ID, if available. A provider returning identity on each response
+    /// can check this before handing any inventory to discovery.
+    #[must_use]
+    pub fn external_id(&self) -> Option<&str> {
+        self.external_id.as_deref()
     }
 
     /// The field `name`.
     #[must_use]
     pub fn get(&self, name: &str) -> Option<&SecretValue> {
-        self.0.get(name)
+        self.fields.get(name)
     }
 
     /// The field names, sorted.
     #[must_use]
     pub fn names(&self) -> Vec<&str> {
-        self.0.keys().map(String::as_str).collect()
+        self.fields.keys().map(String::as_str).collect()
     }
 
     /// Every field, sorted by name.
     pub fn fields(&self) -> impl Iterator<Item = (&str, &SecretValue)> {
-        self.0.iter().map(|(name, value)| (name.as_str(), value))
+        self.fields
+            .iter()
+            .map(|(name, value)| (name.as_str(), value))
     }
 
     /// How many fields it has.
     #[must_use]
     pub fn len(&self) -> usize {
-        self.0.len()
+        self.fields.len()
     }
 
     /// Whether it has no field.
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
+        self.fields.is_empty()
     }
 
     /// `text` with every value of this credential (of 4 characters or more) replaced by
@@ -217,7 +237,7 @@ impl Credential {
     #[must_use]
     pub fn redact(&self, text: &str) -> String {
         let mut out = text.to_owned();
-        for value in self.0.values() {
+        for value in self.fields.values() {
             let value = value.expose();
             if value.len() >= 4 && out.contains(value) {
                 out = out.replace(value, REDACTED);
@@ -814,6 +834,21 @@ mod tests {
             "bad token <redacted> given"
         );
         assert_eq!(credential.redact("nothing here"), "nothing here");
+    }
+
+    #[test]
+    fn account_identity_is_pinned_outside_credential_fields() {
+        let mut credential = Credential::new().with("token", "fixture");
+        credential.bind_external_id("");
+        assert_eq!(credential.external_id(), None);
+        credential.bind_external_id("account-one");
+        credential.bind_external_id("account-two");
+        assert_eq!(credential.clone().external_id(), Some("account-one"));
+        assert!(!format!("{credential:?}").contains("account-one"));
+        assert_eq!(credential.names(), vec!["token"]);
+        assert_eq!(credential.fields().count(), 1);
+        assert_eq!(credential.len(), 1);
+        assert!(credential.get("external_id").is_none());
     }
 
     #[test]

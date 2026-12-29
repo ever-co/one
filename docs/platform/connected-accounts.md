@@ -943,9 +943,10 @@ The plugin calls only the [instance list](https://techdocs.akamai.com/linode-api
 and [instance detail](https://techdocs.akamai.com/linode-api/reference/get-linode-instance) endpoints
 at `api.linode.com`. It verifies the account using the provider's
 [`X-Customer-UUID` response header](https://techdocs.akamai.com/linode-api/reference/response-headers).
-A missing or malformed ID blocks connection. A new token for the same account preserves this
-identity without requiring billing access. The discovery source is `account.linode`. A partial
-page or a changed total during pagination leaves the scan incomplete, preserving earlier items.
+A missing, repeated or malformed ID blocks connection. The plugin checks this header again on
+every page and instance read. A new token for the same account preserves this identity without
+requiring billing access. The discovery source is `account.linode`. If an identity changes,
+a page is incomplete, a server repeats or a total changes, the scan leaves earlier items intact.
 
 ### OVHcloud Public Cloud
 

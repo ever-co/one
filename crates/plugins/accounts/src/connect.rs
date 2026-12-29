@@ -92,6 +92,7 @@ pub(crate) async fn open(deps: &Deps, connection: &Connection) -> Result<Credent
         })?;
         credential.insert(field, value);
     }
+    credential.bind_external_id(&connection.external_id);
     Ok(credential)
 }
 
@@ -223,9 +224,9 @@ pub(crate) async fn check(
     provider: &Arc<dyn AccountProvider>,
     workspace: WorkspaceId,
     connection: &str,
-    credential: &Credential,
+    credential: &mut Credential,
 ) -> Result<(Verified, Probed), (AccountError, String)> {
-    let clean = |e: AccountError| {
+    let clean = |credential: &Credential, e: AccountError| {
         let text = credential.redact(&e.to_string());
         (e, text)
     };
@@ -236,13 +237,18 @@ pub(crate) async fn check(
     .await
     {
         Ok(Ok(verified)) => verified,
-        Ok(Err(e)) => return Err(clean(e)),
+        Ok(Err(e)) => return Err(clean(credential, e)),
         Err(_) => {
-            return Err(clean(AccountError::Transient(
-                "the provider did not answer in time".into(),
-            )));
+            return Err(clean(
+                credential,
+                AccountError::Transient("the provider did not answer in time".into()),
+            ));
         }
     };
+    // Pin first probes too. A saved binding takes precedence. Providers with a stable
+    // identity on every response can check it, even when a token has been rotated.
+    credential.bind_external_id(&verified.external_id);
+    let credential = &*credential;
     let kinds = provider.capabilities();
     let started = Instant::now();
     let mut probed = Probed::default();
@@ -265,7 +271,7 @@ pub(crate) async fn check(
             match answer {
                 Ok(Ok(_)) => probed.readable.push(kind.to_owned()),
                 Ok(Err(AccountError::Unauthorized(why))) => {
-                    return Err(clean(AccountError::Unauthorized(why)));
+                    return Err(clean(credential, AccountError::Unauthorized(why)));
                 }
                 Ok(Err(AccountError::Forbidden { .. } | AccountError::Unsupported(_))) => {
                     probed.missing.push(kind.to_owned());
@@ -394,13 +400,13 @@ pub(crate) async fn connect(
         .providers
         .get(&input.provider)
         .ok_or_else(|| errors::invalid(&format!("no account provider `{}`", input.provider)))?;
-    let (method, credential, name) = credential_of(provider.as_ref(), input)?;
+    let (method, mut credential, name) = credential_of(provider.as_ref(), input)?;
 
     check_limit(deps, workspace).await?;
 
     // 2–3. Verify and probe, nothing written yet.
     let id = ids::connection();
-    let (verified, probed) = check(&provider, workspace, &id, &credential)
+    let (verified, probed) = check(&provider, workspace, &id, &mut credential)
         .await
         .map_err(|(e, clean)| errors::from_provider(&e, &clean))?;
     if probed.readable.is_empty() {
@@ -592,8 +598,8 @@ pub(crate) async fn reverify(
             &format!("the `{}` provider is not installed", connection.provider),
         )
     })?;
-    let credential = open(deps, connection).await?;
-    let outcome = match check(&provider, workspace, &connection.id, &credential).await {
+    let mut credential = open(deps, connection).await?;
+    let outcome = match check(&provider, workspace, &connection.id, &mut credential).await {
         Ok((_, probed)) => {
             if calls == Calls::CountAfter {
                 store::count(&deps.pool, &connection.id, probed.calls + 1).await?;
@@ -808,13 +814,14 @@ pub(crate) async fn mark_erased(deps: &Deps, connection: &Connection) -> Result<
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
+    use std::sync::Arc;
 
     use ever_one_account_api::{
-        AccountCx, AccountError, AccountProvider, ConnectMethod, Described, Family, Field,
-        ListPage, Method, RateBudget, Verified,
+        AccountCx, AccountError, AccountProvider, ConnectMethod, Credential, Described, Family,
+        Field, ListPage, Method, RateBudget, Verified,
     };
 
-    use super::{ConnectInput, credential_of};
+    use super::{ConnectInput, WorkspaceId, check, credential_of};
 
     struct Two;
 
@@ -880,14 +887,18 @@ mod tests {
             }
         }
         async fn verify(&self, _cx: &AccountCx<'_>) -> Result<Verified, AccountError> {
-            Ok(Verified::default())
+            Ok(Verified {
+                external_id: "fixture-one".into(),
+                ..Verified::default()
+            })
         }
         async fn list(
             &self,
-            _cx: &AccountCx<'_>,
+            cx: &AccountCx<'_>,
             _kind: &str,
             _page: Option<&str>,
         ) -> Result<ListPage, AccountError> {
+            assert!(cx.credential.external_id().is_some());
             Ok(ListPage::default())
         }
         async fn describe(
@@ -932,5 +943,25 @@ mod tests {
         assert!(credential_of(&Two, input(Some("oauth"), &[("token", "t")])).is_err());
         let big = "x".repeat(super::MAX_FIELD_BYTES + 1);
         assert!(credential_of(&Two, input(None, &[("token", &big)])).is_err());
+    }
+
+    #[tokio::test]
+    async fn probes_bind_verified_identity_without_replacing_legacy_bindings() {
+        let provider: Arc<dyn AccountProvider> = Arc::new(Two);
+        let workspace = WorkspaceId::new();
+        let mut credential = Credential::new().with("token", "fixture-token");
+        credential.bind_external_id("");
+        for _ in 0..2 {
+            check(&provider, workspace, "acc_local", &mut credential)
+                .await
+                .unwrap();
+            assert_eq!(credential.external_id(), Some("fixture-one"));
+        }
+        let mut legacy = Credential::new().with("token", "fixture-token");
+        legacy.bind_external_id("legacy-placeholder");
+        check(&provider, workspace, "acc_local", &mut legacy)
+            .await
+            .unwrap();
+        assert_eq!(legacy.external_id(), Some("legacy-placeholder"));
     }
 }

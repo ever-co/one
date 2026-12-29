@@ -14,11 +14,12 @@ use ever_one_account_api::{AccountCx, AccountError, AccountProvider, Credential,
 use ever_one_core::WorkspaceId;
 use serde_json::{Value, json};
 
-use super::{INSTANCES, Linode, enabled};
+use super::{INSTANCES, Linode, account_id, enabled};
 
 const FIRST: &str = "page=1&page_size=100";
 const TOKEN: &str = "stand-in-only";
 const ACCOUNT: &str = "ACE11111-2222-3333-BBBB444444444444";
+const OTHER: &str = "ACE22222-2222-3333-BBBB444444444444";
 
 fn instance(id: u64) -> Value {
     json!({
@@ -40,6 +41,14 @@ fn page(data: &[Value], number: u32, results: u32) -> Recording {
     answer
 }
 
+fn detail(id: u64, guest: Value) -> Recording {
+    let mut answer = Recording::get(&format!("{INSTANCES}/{id}"), "", guest);
+    answer
+        .headers
+        .insert("X-Customer-UUID".into(), ACCOUNT.into());
+    answer
+}
+
 struct Fixture {
     server: RecordingStandIn,
     provider: Arc<Linode>,
@@ -51,7 +60,7 @@ impl Fixture {
         let server = RecordingStandIn::start(vec![
             page(&(1..=100).map(instance).collect::<Vec<_>>(), 1, 101),
             page(&[instance(101)], 2, 101),
-            Recording::get(&format!("{INSTANCES}/1"), "", instance(1)),
+            detail(1, instance(1)),
         ])
         .await
         .unwrap();
@@ -119,7 +128,8 @@ async fn rotating_the_token_keeps_the_account_even_when_there_are_no_guests() {
     let before = f.provider.verify(&f.cx(&cred)).await.unwrap();
     assert_eq!(before.external_id, "ace1111122223333bbbb444444444444");
     f.server.require_bearer("replacement-fixture");
-    let new = Credential::new().with("token", "replacement-fixture");
+    let mut new = Credential::new().with("token", "replacement-fixture");
+    new.bind_external_id(&before.external_id);
     f.server.answer(page(&[], 1, 0));
     let after = f.provider.verify(&f.cx(&new)).await.unwrap();
     assert_eq!(before, after);
@@ -143,6 +153,89 @@ async fn rotating_the_token_keeps_the_account_even_when_there_are_no_guests() {
             Err(AccountError::Invalid(_))
         ));
     }
+}
+
+#[test]
+fn multiple_customer_headers_cannot_prove_an_identity() {
+    let mut headers = reqwest::header::HeaderMap::new();
+    headers.append("x-customer-uuid", ACCOUNT.parse().unwrap());
+    headers.append("x-customer-uuid", OTHER.parse().unwrap());
+    assert!(matches!(
+        account_id(&headers),
+        Err(AccountError::Invalid(_))
+    ));
+}
+
+#[tokio::test]
+async fn every_successful_response_must_identify_the_saved_account() {
+    let f = Fixture::new().await;
+    let mut cred = f.credential();
+    cred.bind_external_id(OTHER);
+    let cx = f.cx(&cred);
+    for error in [
+        f.provider.verify(&cx).await.unwrap_err(),
+        f.provider.list(&cx, kinds::SERVER, None).await.unwrap_err(),
+        f.provider
+            .describe(&cx, kinds::SERVER, "1", false)
+            .await
+            .unwrap_err(),
+    ] {
+        assert!(matches!(error, AccountError::Unauthorized(_)));
+        let text = error.to_string();
+        assert!(!text.contains(ACCOUNT) && !text.contains(OTHER) && !text.contains(TOKEN));
+    }
+
+    f.server
+        .answer(Recording::get(&format!("{INSTANCES}/1"), "", instance(1)));
+    assert!(matches!(
+        f.provider.describe(&cx, kinds::SERVER, "1", false).await,
+        Err(AccountError::Invalid(_))
+    ));
+}
+
+#[tokio::test]
+async fn a_later_page_requires_the_original_identity_even_without_a_stored_binding() {
+    let f = Fixture::new().await;
+    let mut cred = f.credential();
+    let first = f
+        .provider
+        .list(&f.cx(&cred), kinds::SERVER, None)
+        .await
+        .unwrap();
+    let next = first.next.as_deref().unwrap();
+    let mut answer = page(&[instance(101)], 2, 101);
+    answer.headers.clear();
+    f.server.answer(answer);
+    assert!(matches!(
+        f.provider
+            .list(&f.cx(&cred), kinds::SERVER, Some(next))
+            .await,
+        Err(AccountError::Invalid(_))
+    ));
+    let mut answer = page(&[instance(101)], 2, 101);
+    answer
+        .headers
+        .insert("X-Customer-UUID".into(), OTHER.into());
+    f.server.answer(answer);
+    assert!(matches!(
+        f.provider
+            .list(&f.cx(&cred), kinds::SERVER, Some(next))
+            .await,
+        Err(AccountError::Invalid(_))
+    ));
+    cred.bind_external_id(ACCOUNT);
+    assert!(matches!(
+        f.provider
+            .list(&f.cx(&cred), kinds::SERVER, Some(next))
+            .await,
+        Err(AccountError::Unauthorized(_))
+    ));
+    assert!(
+        f.requests()
+            .iter()
+            .skip(1)
+            .all(|r| r.query == "page=2&page_size=100")
+    );
 }
 
 #[tokio::test]
@@ -187,8 +280,7 @@ async fn describe_matches_identity_and_only_returns_server_facts() {
     guest["ipv4"] = json!(["127.0.0.1", "10.1.2.3"]);
     guest["ipv6"] = json!("2600:3c03::/64");
     guest["status"] = json!("offline");
-    f.server
-        .answer(Recording::get(&format!("{INSTANCES}/2"), "", guest));
+    f.server.answer(detail(2, guest));
     let stopped = f
         .provider
         .describe(&cx, kinds::SERVER, "2", false)
@@ -196,8 +288,7 @@ async fn describe_matches_identity_and_only_returns_server_facts() {
         .unwrap();
     assert_eq!(stopped.object.state.as_str(), "stopped");
     assert!(stopped.details.get("ipv4").is_none() && stopped.details.get("ipv6").is_none());
-    f.server
-        .answer(Recording::get(&format!("{INSTANCES}/1"), "", instance(2)));
+    f.server.answer(detail(1, instance(2)));
     assert!(matches!(
         f.provider.describe(&cx, kinds::SERVER, "1", false).await,
         Err(AccountError::Invalid(_))
@@ -222,8 +313,9 @@ async fn partial_or_changing_inventory_cannot_be_a_complete_listing() {
             Err(AccountError::Invalid(_))
         ));
     }
+    let drifted = "2:102:ace1111122223333bbbb444444444444";
     assert!(matches!(
-        f.provider.list(&cx, kinds::SERVER, Some("2:102")).await,
+        f.provider.list(&cx, kinds::SERVER, Some(drifted)).await,
         Err(AccountError::Invalid(_))
     ));
 }
