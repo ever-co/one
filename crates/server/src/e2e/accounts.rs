@@ -319,6 +319,12 @@ async fn preview_requires_connect_access_and_leaves_no_inventory_or_credential()
     let key = super::personal_key(&mut owner, json!(["accounts:read"])).await;
     let path = "/v1/accounts/preview";
     let body = json!({"provider":"fixture","fields":{"token":token}});
+    let mut malformed = body.clone();
+    malformed["fields"][token.as_str()] = json!(true);
+    let (status, headers, bytes) = owner.call_raw(Method::POST, path, Some(malformed)).await;
+    assert!(status.is_client_error());
+    assert_eq!(headers["cache-control"], "no-store");
+    assert!(!String::from_utf8_lossy(&bytes).contains(&token));
     let (status, _) = super::keyed(&app, &key)
         .call(Method::POST, path, Some(body.clone()))
         .await;
