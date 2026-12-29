@@ -26,6 +26,7 @@ use crate::{Deps, pg, targets::Http};
 #[derive(Clone, Copy, Serialize)]
 enum Op {
     Catalog,
+    Usage,
     Quote,
     List(Kind),
     Get(Kind),
@@ -57,7 +58,7 @@ impl Route {
 
     fn method(&self) -> &'static str {
         match self.op {
-            Op::List(_) | Op::Get(_) | Op::Catalog => "get",
+            Op::List(_) | Op::Get(_) | Op::Catalog | Op::Usage => "get",
             _ => "post",
         }
     }
@@ -67,7 +68,7 @@ impl Route {
         let key = json!({"type":"string","minLength":8,"maxLength":80,
             "description":"Use a distinct request key for each intent. Reuse it for retries."});
         let (required, props) = match self.op {
-            Op::Catalog | Op::List(_) => (json!([]), json!({})),
+            Op::Catalog | Op::Usage | Op::List(_) => (json!([]), json!({})),
             Op::Get(_) => (json!(["id"]), json!({"id":id})),
             Op::Stop(_) => (
                 json!(["id", "requestKey"]),
@@ -109,6 +110,12 @@ const ROUTES: &[Route] = &[
         "/rentals/catalog",
         Op::Catalog,
         "Check whether the compute simulator is enabled and list its test rates.",
+    ),
+    Route::new(
+        "compute.rentals.usage",
+        "/rentals/usage",
+        Op::Usage,
+        "Inspect simulated team usage, remaining test credit and the history of every interval.",
     ),
     Route::new(
         "compute.rentals.quote",

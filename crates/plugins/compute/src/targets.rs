@@ -2236,8 +2236,8 @@ mod tests {
         let actions = described();
         let doc = serde_json::to_value(openapi(&actions).unwrap()).unwrap();
         let paths = doc["paths"].as_object().unwrap();
-        // The simulator adds twelve paths, three with both GET and POST.
-        assert_eq!(paths.len(), 37);
+        // The simulator adds thirteen paths, three with both GET and POST.
+        assert_eq!(paths.len(), 38);
         for (method, path, name) in super::ROUTES
             .iter()
             .copied()

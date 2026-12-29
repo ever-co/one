@@ -10,6 +10,7 @@ import {
   simulationEnabled,
   stopAction,
   timeBoundary,
+  usageView,
   usd,
 } from "./rentals.ts";
 
@@ -60,6 +61,37 @@ test("dollars preserve nanodollars, large integers and exact hourly rates", () =
   assert.equal(usd("10000000"), "$0.01");
   assert.equal(usd("9007199254740993"), "$9007199.254740993");
   assert.equal(usd("2778", 3600), "$0.0100008");
+});
+
+test("usage keeps every restart and displays server totals without rounding to cents", () => {
+  const usage = {
+    mode: "simulation",
+    currency: "USD",
+    asOf: "2026-01-03T00:00:00Z",
+    limitNanoUsd: "1000000000",
+    accruedNanoUsd: "6007",
+    heldNanoUsd: "3000",
+    availableNanoUsd: "999990993",
+    items: [
+      { ...vm, operationId: "op_restart", accruedNanoUsd: "3000" },
+      { ...snapshot, operationId: "op_copy", accruedNanoUsd: "7" },
+      { ...vm, operationId: "op_first", accruedNanoUsd: "3000" },
+    ],
+  };
+  const view = usageView(usage);
+  assert.deepEqual(view.totals, [
+    { label: "Accrued", value: "$0.000006007" },
+    { label: "Held", value: "$0.000003" },
+    { label: "Available", value: "$0.999990993" },
+  ]);
+  assert.equal(view.limit, "$1.00");
+  assert.deepEqual(
+    view.intervals.map((row) => row.operationId),
+    ["op_restart", "op_copy", "op_first"],
+  );
+  assert.equal(usageView(null), null);
+  assert.equal(usageView({ ...usage, mode: "live" }), null);
+  assert.equal(usageView({ ...usage, currency: "EUR" }), null);
 });
 
 test("new quotes only contain fields appropriate to their resource", () => {

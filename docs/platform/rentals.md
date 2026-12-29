@@ -36,6 +36,7 @@ Read the quote. Set `QUOTE_ID` to its `quoteId` and `LIMIT` to the maximum you a
 ever-one rentals create --quote-id "$QUOTE_ID" --max-nano-usd "$LIMIT" --request-key demo-vm-01 --yes --json
 ever-one rentals list --json
 ever-one rentals get "$VM_ID" --json
+ever-one rentals usage --json
 ever-one rentals stop "$VM_ID" --request-key demo-stop-01 --yes
 ever-one rentals quote --kind vm --operation start --source-id "$VM_ID" --size c4 --seconds 60
 ever-one rentals start --quote-id "$START_QUOTE" --max-nano-usd "$START_LIMIT" --request-key demo-start-01 --yes
@@ -67,6 +68,7 @@ Use the same credential and workspace to estimate and confirm. For REST, prepend
 | Operation | REST | MCP tool |
 |---|---|---|
 | Catalog and quote | `GET /rentals/catalog`, `POST /rentals/quote` | `compute__rentals__catalog`, `compute__rentals__quote` |
+| Team usage | `GET /rentals/usage` | `compute__rentals__usage` |
 | VM | `POST /rentals`, `POST /rentals/{id}/start`, `POST /rentals/{id}/stop` | `compute__rentals__create`, `compute__rentals__start`, `compute__rentals__stop` |
 | CI job | `POST /runners`, `POST /runners/{id}/cancel` | `compute__runners__create`, `compute__runners__cancel` |
 | Disk copy | `POST /snapshots`, `POST /snapshots/{id}/restore` | `compute__snapshots__create`, `compute__snapshots__restore` |
@@ -81,6 +83,10 @@ A one-second estimate uses this MCP request.
 To accept a quote send its `quoteId`, a `requestKey` and `maxNanoUsd` as strings. Supply a resource ID in the REST path only. For stop or cancel use `requestKey` and pass `id` as an argument when using actions or MCP. After a lost response retry the identical request with the same key. This returns the original receipt. Use the get operation to read current state. Changed inputs under a used key conflict.
 
 ## Limits and usage
+
+Open **Usage** or run `ever-one rentals usage` to see the simulated team balance at a single point in time. Accrued usage plus the remaining holds plus available credit equals the test budget. Each restart adds another interval with the same VM ID and a new operation ID.
+
+The JSON response splits total accrued usage into whole cents and a remainder in nano-USD. For example, 3,334 seconds across two c4 intervals at 3,000 nano-USD per second totals 10,002,000 nano-USD. That is one cent plus 2,000 nano-USD. The simulator preserves that remainder across intervals and never rounds a job up to a cent.
 
 - VMs and snapshot retention run for up to 31 days per order. CI jobs run for up to six hours. Elapsed time rounds up once to the next second. A zero-length interval costs zero.
 - The snapshot quote shows the maximum for your chosen GiB limit. Confirmation checks the full maximum against simulated credit and holds only the cost of the original disk size. Restoring preserves the original copy.

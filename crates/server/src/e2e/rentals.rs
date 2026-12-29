@@ -8,6 +8,7 @@ use super::{App, Client, app, app_with, keyed, personal_key, team_owner, tool};
 
 const VMS: &str = "/v1/compute/rentals";
 const QUOTE: &str = "/v1/compute/rentals/quote";
+const USAGE: &str = "/v1/compute/rentals/usage";
 const CREATE: &str = "/v1/actions/compute.rentals.create";
 
 async fn simulator() -> Option<App> {
@@ -56,6 +57,28 @@ fn named<'a>(list: &'a Value, name: &str) -> Option<&'a Value> {
         .find(|item| item["name"] == name)
 }
 
+/// Reconcile the interval details and totals from one response, even as the clock advances.
+fn assert_usage(report: &Value, intervals: usize) {
+    const NANOS_PER_CENT: u64 = 10_000_000;
+    let amount = |entry: &Value, key: &str| entry[key].as_str().unwrap().parse::<u64>().unwrap();
+    assert_eq!(report["mode"], "simulation");
+    assert_eq!(report["currency"], "USD");
+    assert!(report["asOf"].is_string());
+    let items = report["items"].as_array().unwrap();
+    assert_eq!(items.len(), intervals);
+    for key in ["heldNanoUsd", "accruedNanoUsd"] {
+        let total = items.iter().map(|item| amount(item, key)).sum::<u64>();
+        assert_eq!(amount(report, key), total);
+    }
+    let accrued = amount(report, "accruedNanoUsd");
+    assert_eq!(
+        accrued + amount(report, "heldNanoUsd") + amount(report, "availableNanoUsd"),
+        amount(report, "limitNanoUsd")
+    );
+    assert_eq!(amount(report, "wholeCents"), accrued / NANOS_PER_CENT);
+    assert_eq!(amount(report, "remainderNanoUsd"), accrued % NANOS_PER_CENT);
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn default_installation_advertises_only_the_disabled_catalog() {
     let Some(app) = app().await else { return };
@@ -67,12 +90,15 @@ async fn default_installation_advertises_only_the_disabled_catalog() {
     assert!(named(&list, "compute__rentals__catalog").is_some());
     for name in [
         "compute__rentals__quote",
+        "compute__rentals__usage",
         "compute__rentals__create",
         "compute__runners__create",
         "compute__snapshots__create",
     ] {
         assert!(named(&list, name).is_none(), "{name}");
     }
+    let (status, _) = owner.call(Method::GET, USAGE, None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
     post(&mut owner, QUOTE, vm(1), StatusCode::NOT_FOUND).await;
     post(
         &mut owner,
@@ -105,6 +131,7 @@ async fn read_only_quote_is_non_binding_and_scoped_to_its_caller() {
     assert!(named(&list, "compute__rentals__create").is_none());
     let actions = get(&mut reader, "/v1/actions").await;
     assert!(named(&actions, "compute.rentals.quote").is_some());
+    assert!(named(&actions, "compute.rentals.usage").is_some());
     assert!(named(&actions, "compute.rentals.create").is_none());
 
     let q = tool(&mut reader, 2, "compute__rentals__quote", vm(1)).await;
@@ -113,6 +140,8 @@ async fn read_only_quote_is_non_binding_and_scoped_to_its_caller() {
     assert_eq!(q["totalNanoUsd"], "3000");
     assert_eq!(q["autoRenew"], false);
     assert!(q["expiresAt"].is_string());
+    let usage = tool(&mut reader, 4, "compute__rentals__usage", json!({})).await;
+    assert_usage(&usage, 0);
     let order = confirm(&q, "reader-01");
     post(&mut reader, VMS, order.clone(), StatusCode::FORBIDDEN).await;
     post(
@@ -305,6 +334,11 @@ async fn concurrent_commit_replays_across_clients_and_stays_inside_the_team() {
     .await;
     assert_eq!(previous, ended);
     assert_eq!(get(&mut owner, &path).await["state"], "ready");
+    let usage = get(&mut agent, USAGE).await;
+    assert_usage(&usage, 2);
+    assert_eq!(usage["items"][0]["operationId"], running["operationId"]);
+    assert_eq!(usage["items"][1], ended);
+    assert_usage(&get(&mut outsider, USAGE).await, 0);
 
     let log: Vec<(String, Value)> = sqlx::query_as(
         "SELECT actor->>'kind',data FROM one_audit
@@ -468,6 +502,20 @@ async fn restore_and_runner_actions_agree_with_the_console_routes() {
     )
     .await;
     assert_eq!(replay, cancelled);
+    let jobs = get(&mut owner, "/v1/compute/runners").await;
+    assert_eq!(jobs["items"], json!([cancelled]));
+    let usage = post(
+        &mut owner,
+        "/v1/actions/compute.rentals.usage",
+        json!({"input":{}}),
+        StatusCode::OK,
+    )
+    .await;
+    assert_usage(&usage, 4);
+    assert_eq!(usage["items"][0], cancelled);
+    assert_eq!(usage["items"][1]["id"], restored["id"]);
+    assert_eq!(usage["items"][2]["id"], source);
+    assert_eq!(usage["items"][3]["id"], guest["id"]);
     assert_eq!(
         get(&mut owner, VMS).await["items"]
             .as_array()

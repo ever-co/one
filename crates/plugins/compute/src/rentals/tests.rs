@@ -266,6 +266,54 @@ fn unused_quote_limits_are_per_credential_and_expire() {
 }
 
 #[test]
+fn usage_history_counts_each_generation_and_carries_subcent_amounts() {
+    let mut s = Simulation::default();
+    let empty = invoke(&mut s, "compute.rentals.usage", json!({}), NOW);
+    assert_eq!(empty["availableNanoUsd"], "100000000000");
+    assert_eq!(empty["items"], json!([]));
+    let first = invoke(&mut s, "compute.rentals.quote", vm(3600), NOW);
+    let guest = invoke(
+        &mut s,
+        "compute.rentals.create",
+        confirm(&first, "first-vm"),
+        NOW,
+    );
+    let t = NOW + 3333 * SEC;
+    let at = invoke(&mut s, "compute.rentals.usage", json!({}), t);
+    assert_eq!(at["accruedNanoUsd"], "9999000");
+    assert_eq!(at["wholeCents"], "0");
+    assert_eq!(at["heldNanoUsd"], "801000");
+    assert_eq!(at["availableNanoUsd"], "99989200000");
+    invoke(
+        &mut s,
+        "compute.rentals.stop",
+        json!({"id":guest["id"],"requestKey":"stop-this"}),
+        t,
+    );
+    let q = invoke(
+        &mut s,
+        "compute.rentals.quote",
+        json!({
+            "kind":"vm","region":"test-1","operation":"start","sourceId":guest["id"],"size":"c4","seconds":1
+        }),
+        t,
+    );
+    let next = invoke(&mut s, "compute.rentals.start", confirm(&q, "next-vm-1"), t);
+    let done = invoke(&mut s, "compute.rentals.usage", json!({}), t + SEC);
+    assert_eq!(done["wholeCents"], "1");
+    assert_eq!(done["remainderNanoUsd"], "2000");
+    assert_eq!(done["accruedNanoUsd"], "10002000");
+    assert_eq!(done["availableNanoUsd"], "99989998000");
+    assert_eq!(done["heldNanoUsd"], "0");
+    assert_eq!(done["items"][0]["operationId"], next["operationId"]);
+    assert_eq!(done["items"][1]["operationId"], guest["operationId"]);
+    assert_eq!(
+        invoke(&mut s, "compute.rentals.usage", json!({}), t + SEC),
+        done
+    );
+}
+
+#[test]
 fn active_reservations_compete_for_one_budget() {
     let mut s = Simulation::default();
     let mut intent = vm(2_678_400);

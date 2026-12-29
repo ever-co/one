@@ -34,6 +34,18 @@ export interface Rental {
   recoverUntil?: string;
 }
 
+/** Latest interval first. Starting a VM again reuses its resource ID but changes operationId. */
+export interface Usage {
+  mode: string;
+  currency: string;
+  asOf: string;
+  limitNanoUsd: string;
+  accruedNanoUsd: string;
+  heldNanoUsd: string;
+  availableNanoUsd: string;
+  items: (Rental & { startedAt: string; heldNanoUsd: string })[];
+}
+
 export interface Quote {
   mode: string;
   quoteId: string;
@@ -76,6 +88,21 @@ export function usd(nano: string, units = 1): string {
   const digits = (BigInt(nano) * BigInt(units)).toString().padStart(10, "0");
   const fraction = digits.slice(-9).replace(/0+$/, "").padEnd(2, "0");
   return `$${digits.slice(0, -9)}.${fraction}`;
+}
+
+/** The resource lists omit earlier intervals. Only the server can report the team's totals. */
+export function usageView(usage: Usage | null) {
+  if (usage?.mode !== "simulation" || usage.currency !== "USD") return null;
+  return {
+    totals: [
+      { label: "Accrued", value: usd(usage.accruedNanoUsd) },
+      { label: "Held", value: usd(usage.heldNanoUsd) },
+      { label: "Available", value: usd(usage.availableNanoUsd) },
+    ],
+    limit: usd(usage.limitNanoUsd),
+    asOf: usage.asOf,
+    intervals: usage.items,
+  };
 }
 
 export function maxSeconds(order: Order): number {

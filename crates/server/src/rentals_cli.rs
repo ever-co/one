@@ -43,6 +43,8 @@ pub(crate) enum Preview {
 pub(crate) enum Rentals {
     /// Show simulated capacity and rates.
     Catalog,
+    /// Show simulated usage, remaining budget and every VM, runner and snapshot interval.
+    Usage,
     /// Estimate a simulated VM, runner or snapshot without creating it.
     ///
     /// Try `ever-one rentals quote --kind vm --size c4 --seconds 600`.
@@ -268,6 +270,7 @@ impl Preview {
             Self::Rentals { action, json } => (
                 match action {
                     Rentals::Catalog => ("compute.rentals.catalog", json!({})),
+                    Rentals::Usage => ("compute.rentals.usage", json!({})),
                     Rentals::Quote(args) => ("compute.rentals.quote", args.input()?),
                     Rentals::Create(args) => ("compute.rentals.create", args.input()?),
                     Rentals::List => ("compute.rentals.list", json!({})),
@@ -417,6 +420,10 @@ mod tests {
         assert_eq!(
             parse("rentals catalog").unwrap(),
             ("compute.rentals.catalog", json!({}), false)
+        );
+        assert_eq!(
+            parse("rentals usage --json").unwrap(),
+            ("compute.rentals.usage", json!({}), true)
         );
         for family in ["rentals", "runners", "snapshots"] {
             let (name, body, _) = parse(&format!("{family} list")).unwrap();

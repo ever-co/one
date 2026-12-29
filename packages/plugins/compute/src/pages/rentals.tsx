@@ -41,6 +41,8 @@ import {
   simulationEnabled,
   stopAction,
   timeBoundary,
+  type Usage,
+  usageView,
   usd,
 } from "../rentals";
 import { topics } from "../shared";
@@ -309,11 +311,63 @@ function QuoteDialog(props: {
 
 async function inventory() {
   const catalog = await api.get<Catalog>(`${base}/rentals/catalog`);
-  if (!simulationEnabled(catalog)) return { catalog, rows: [] };
-  const pages = await Promise.all(
-    Object.values(paths).map((path) => api.get<{ items: Rental[] }>(`${base}/${path}`)),
+  if (!simulationEnabled(catalog)) return { catalog, rows: [], usage: null };
+  // Usage can be unavailable during an upgrade. Keep stop and cancel available.
+  const [usage, ...pages] = await Promise.all([
+    api
+      .get<Usage>(`${base}/rentals/usage`)
+      .then(usageView)
+      .catch(() => null),
+    ...Object.values(paths).map((path) => api.get<{ items: Rental[] }>(`${base}/${path}`)),
+  ]);
+  return { catalog, rows: pages.flatMap((page) => page.items), usage };
+}
+
+function UsageHistory(props: { usage: ReturnType<typeof usageView> }) {
+  const names = { vm: "VM", runner: "CI runner", snapshot: "Snapshot" };
+  return (
+    <Show when={props.usage}>
+      {(usage) => (
+        <>
+          <p class="text-sm text-muted-foreground">
+            Each VM restart opens a new interval. The simulator sets aside part of your budget for
+            active intervals and releases any unused amount when they end.
+          </p>
+          <ul class="mt-4 divide-y divide-border" aria-label="Simulation intervals">
+            <For
+              each={usage().intervals}
+              fallback={<li class="py-4 text-sm">No simulated usage yet</li>}
+            >
+              {(row) => (
+                <li class="grid gap-3 py-4 text-sm tabular-nums sm:grid-cols-4 sm:gap-6">
+                  <div class="space-y-1 break-all sm:col-span-2">
+                    <p class="font-medium">
+                      {names[row.kind]} · {row.id}
+                    </p>
+                    <p class="text-xs text-muted-foreground">Operation {row.operationId}</p>
+                  </div>
+                  <div class="space-y-1 text-xs text-muted-foreground">
+                    <p>Started {formatDateTime(row.startedAt)}</p>
+                    <p>
+                      {row.endedAt
+                        ? `Ended ${formatDateTime(row.endedAt)}`
+                        : `Until ${formatDateTime(row.deadline)}`}
+                    </p>
+                  </div>
+                  <div class="space-y-1 sm:text-right">
+                    <p>
+                      {usd(row.accruedNanoUsd)} · {row.billedSeconds} s
+                    </p>
+                    <p class="text-xs text-muted-foreground">Held {usd(row.heldNanoUsd)}</p>
+                  </div>
+                </li>
+              )}
+            </For>
+          </ul>
+        </>
+      )}
+    </Show>
   );
-  return { catalog, rows: pages.flatMap((page) => page.items) };
 }
 
 function TeamRentals() {
@@ -383,10 +437,36 @@ function TeamRentals() {
                 simulations.
               </p>
             </Show>
+            <Show
+              when={view().usage}
+              fallback={
+                <p class="mb-4 text-sm text-muted-foreground">
+                  Simulation usage is unavailable. Refresh to try again.
+                </p>
+              }
+            >
+              {(usage) => (
+                <div class="mb-6 space-y-3">
+                  <dl class="grid gap-2 sm:grid-cols-3 sm:gap-4">
+                    <For each={usage().totals}>
+                      {(total) => (
+                        <div class="flex flex-wrap justify-between gap-1 sm:flex-col">
+                          <dt class="text-sm text-muted-foreground">{total.label}</dt>
+                          <dd class="font-medium tabular-nums">{total.value}</dd>
+                        </div>
+                      )}
+                    </For>
+                  </dl>
+                  <p class="text-xs text-muted-foreground tabular-nums">
+                    Simulation budget {usage().limit} USD · Updated {formatDateTime(usage().asOf)}
+                  </p>
+                </div>
+              )}
+            </Show>
             <Tabs
               value={tab()}
               onChange={setTab}
-              tabs={tabs.map(({ value, label }) => ({ value, label }))}
+              tabs={[...tabs, { value: "usage", label: "Usage" }]}
             >
               <For each={tabs}>
                 {({ value, label }) => (
@@ -473,6 +553,9 @@ function TeamRentals() {
                   </TabPanel>
                 )}
               </For>
+              <TabPanel value="usage" class="mt-4">
+                <UsageHistory usage={view().usage} />
+              </TabPanel>
             </Tabs>
           </Section>
           <Show when={order()} keyed>

@@ -14,6 +14,7 @@ pub(super) const MAX_SECONDS: u32 = 31 * 86_400;
 const SECOND: i64 = 1_000_000;
 const SNAP_RATE: u64 = 7;
 const LIMIT: u64 = 100_000_000_000; // $100 in simulated credit
+const CENT: u64 = 10_000_000;
 const RECOVERY: i64 = 72 * 3600 * SECOND;
 const VERSION: &str = "simulation-1";
 
@@ -179,9 +180,13 @@ impl Lease {
         }
     }
 
+    fn accrued(&self, now: i64) -> u64 {
+        self.billed(now) * self.rate()
+    }
+
     fn view(&self, now: i64) -> Result<Value, OneError> {
         let billed = self.billed(now);
-        let accrued = billed * self.rate();
+        let accrued = self.accrued(now);
         let held = self.exposure(now).saturating_sub(accrued);
         let mut result = json!({
             "id":self.id,"operationId":self.generation,"mode":"simulation",
@@ -301,6 +306,35 @@ fn runner(input: &Value) -> Result<Size, OneError> {
 }
 
 impl Simulation {
+    // At most 256 intervals at a bounded price and duration fit well within u64.
+    // Use this same exposure for admission and for the balance seen by every client.
+    fn exposure(&self, now: i64) -> u64 {
+        self.leases.iter().map(|lease| lease.exposure(now)).sum()
+    }
+
+    fn usage(&self, now: i64) -> Result<Value, OneError> {
+        let exposure = self.exposure(now);
+        let accrued: u64 = self.leases.iter().map(|lease| lease.accrued(now)).sum();
+        // Preserve previous generations. A restart is a new metered interval, even
+        // though the Machines tab should still show just one VM.
+        let items = self
+            .leases
+            .iter()
+            .rev()
+            .map(|lease| lease.view(now))
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(json!({
+            "mode":"simulation","currency":"USD","asOf":timestamp(now)?,
+            "limitNanoUsd":LIMIT.to_string(),
+            "accruedNanoUsd":accrued.to_string(),
+            "heldNanoUsd":(exposure - accrued).to_string(),
+            "availableNanoUsd":LIMIT.saturating_sub(exposure).to_string(),
+            "wholeCents":(accrued / CENT).to_string(),
+            "remainderNanoUsd":(accrued % CENT).to_string(),
+            "items":items
+        }))
+    }
+
     fn find(&self, id: &str, kind: Kind) -> Result<&Lease, OneError> {
         self.leases
             .iter()
@@ -451,7 +485,7 @@ impl Simulation {
         {
             return Err(OneError::conflict("job attempt already recorded"));
         }
-        let exposure = self.leases.iter().map(|r| r.exposure(now)).sum::<u64>();
+        let exposure = self.exposure(now);
         if exposure.saturating_add(q.maximum) > LIMIT || self.leases.len() >= 256 {
             return Err(OneError::conflict("workspace simulation limit reached"));
         }
@@ -507,6 +541,7 @@ impl Simulation {
     fn apply(&mut self, caller: &str, op: Op, input: Value, now: i64) -> Result<Outcome, OneError> {
         match op {
             Op::Catalog => return Ok(Outcome::read(catalog(true))),
+            Op::Usage => return Ok(Outcome::read(self.usage(now)?)),
             Op::Quote => {
                 return Ok(Outcome {
                     response: self.issue(caller, input, now)?,

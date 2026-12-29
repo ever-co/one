@@ -1018,6 +1018,29 @@ const fixtures: Record<string, unknown> = {
     sizes: [{ id: "c4", vcpu: 4, memoryGiB: 8, diskGiB: 32, nanoUsdPerSecond: "3000" }],
     snapshotNanoUsdPerGiBSecond: "7",
   },
+  "/v1/compute/rentals/usage": {
+    mode: "simulation",
+    currency: "USD",
+    asOf: "2026-01-03T00:00:30Z",
+    limitNanoUsd: "100000000000",
+    accruedNanoUsd: "90000",
+    heldNanoUsd: "1710000",
+    availableNanoUsd: "99998200000",
+    wholeCents: "0",
+    remainderNanoUsd: "90000",
+    items: [
+      {
+        id: "vm_test",
+        kind: "vm",
+        operationId: "op_test",
+        startedAt: "2026-01-03T00:00:00Z",
+        deadline: "2026-01-03T00:10:00Z",
+        billedSeconds: 30,
+        accruedNanoUsd: "90000",
+        heldNanoUsd: "1710000",
+      },
+    ],
+  },
   "/v1/compute/rentals": {
     items: [
       {
