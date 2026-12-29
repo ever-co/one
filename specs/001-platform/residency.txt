@@ -525,6 +525,17 @@ p_compute.rental_placements.operation_id text
 p_compute.rental_placements.resource_id text
 p_compute.rental_placements.started_us bigint
 p_compute.rental_placements.workspace_id text
+p_compute.rental_reservations.billed_seconds bigint
+p_compute.rental_reservations.committed_nano_usd bigint
+p_compute.rental_reservations.duration_seconds bigint
+p_compute.rental_reservations.maximum_nano_usd bigint
+p_compute.rental_reservations.operation_id text
+p_compute.rental_reservations.phase text
+p_compute.rental_reservations.quote_id text
+p_compute.rental_reservations.rate_nano_usd bigint
+p_compute.rental_reservations.rate_version text
+p_compute.rental_reservations.resource_id text
+p_compute.rental_reservations.workspace_id text
 p_compute.rental_simulations.journal jsonb
 p_compute.rental_simulations.workspace_id text
 p_compute.replicas.id text
