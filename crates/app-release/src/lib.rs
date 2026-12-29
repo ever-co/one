@@ -7,6 +7,7 @@ use base64::{Engine as _, engine::general_purpose::STANDARD};
 use bytes::Bytes;
 use ever_app_package::{PackageConfig, PackageForm, WrittenPackage, read_manifest, read_package};
 use ever_one_crypto::ecdsa;
+use ever_one_edge_cloud_api::{Package, ProviderError, UploadPlan};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest as _, Sha256};
@@ -220,6 +221,25 @@ pub struct Authenticated {
 }
 
 impl Authenticated {
+    /// Recheck the retained signed release against the entire approved identity.
+    /// The publisher key must come from the workspace's current trust policy.
+    ///
+    /// # Errors
+    /// Rejects any change in attachment, publisher, document or package.
+    pub fn edge_package(&self, plan: &UploadPlan) -> Result<Package<'_>, ProviderError> {
+        if plan.release != self.envelope_digest()
+            || plan.publisher != self.publisher_digest()
+            || plan.document != self.document_digest()
+            || plan.package != self.details().digest
+        {
+            return Err(ProviderError::Conflict("verified release changed"));
+        }
+        Ok(Package {
+            manifest: self.manifest(),
+            blobs: self.blobs(),
+        })
+    }
+
     /// Borrow the inspected document and artifact metadata.
     #[must_use]
     pub fn details(&self) -> &Details {

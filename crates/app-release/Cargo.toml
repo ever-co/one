@@ -19,6 +19,7 @@ bytes = { workspace = true }
 ever-app-package = { workspace = true }
 ever-one-app-document = { workspace = true }
 ever-one-crypto = { workspace = true }
+ever-one-edge-cloud-api = { workspace = true }
 hex = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

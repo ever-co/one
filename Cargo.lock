@@ -1623,6 +1623,7 @@ dependencies = [
  "ever-app-package",
  "ever-one-app-document",
  "ever-one-crypto",
+ "ever-one-edge-cloud-api",
  "hex",
  "serde",
  "serde_json",
@@ -1947,7 +1948,6 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "ever-one-account-api",
- "ever-one-app-release",
  "ever-one-core",
  "hex",
  "serde",

@@ -90,28 +90,6 @@ pub struct UploadPlan {
 }
 
 impl UploadPlan {
-    /// Recheck the retained signed release against the entire approved identity.
-    /// The publisher key must come from the workspace's current trust policy.
-    ///
-    /// # Errors
-    /// Rejects any change in attachment, publisher, document or package.
-    pub fn checked_package<'a>(
-        &self,
-        release: &'a ever_one_app_release::Authenticated,
-    ) -> Result<Package<'a>, ProviderError> {
-        if self.release != release.envelope_digest()
-            || self.publisher != release.publisher_digest()
-            || self.document != release.document_digest()
-            || self.package != release.details().digest
-        {
-            return Err(ProviderError::Conflict("verified release changed"));
-        }
-        Ok(Package {
-            manifest: release.manifest(),
-            blobs: release.blobs(),
-        })
-    }
-
     /// The approval hash and idempotency key for this operation.
     ///
     /// # Errors

@@ -32,7 +32,7 @@ async fn signed_static_and_worker_releases_are_bound_to_the_approved_attachment(
 
         bytes.push(b'\n');
         let changed = verify(&source, None, &bytes, &pem).unwrap();
-        assert!(p.checked_package(&changed).is_err());
+        assert!(changed.edge_package(&p).is_err());
         for case in 0..3 {
             let mut other = p.clone();
             let field = match case {
@@ -41,10 +41,10 @@ async fn signed_static_and_worker_releases_are_bound_to_the_approved_attachment(
                 _ => &mut other.document,
             };
             *field = other.rollback.clone();
-            assert!(other.checked_package(&release).is_err());
+            assert!(release.edge_package(&other).is_err());
         }
         assert_eq!(f.world.log.lock().unwrap().borrowed, 0);
-        let package = p.checked_package(&release).unwrap();
+        let package = release.edge_package(&p).unwrap();
         let session = f.session(&p, EdgeUse::Write("run")).await.unwrap();
         let uploaded = session.code_upload(package).await.unwrap();
         assert_eq!(uploaded.version, VERSION);

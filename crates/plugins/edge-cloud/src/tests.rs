@@ -321,7 +321,7 @@ async fn approved_upload_has_a_durable_receipt_and_is_never_replayed() {
     let s = EdgeSession::open(&*w, &edge, &w.person, &c, &p, WRITE)
         .await
         .unwrap();
-    s.code_upload(p.checked_package(&w.artifact).unwrap())
+    s.code_upload(w.artifact.edge_package(&p).unwrap())
         .await
         .unwrap();
     let restart = w.controller().await;
