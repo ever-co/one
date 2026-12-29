@@ -6,6 +6,8 @@
 //! switch is publication of the policy naming the checked, version-specific Service.
 
 mod admission;
+mod signed;
+pub use signed::SignedCluster;
 mod health;
 #[cfg(test)]
 mod tests;
@@ -287,7 +289,23 @@ impl PrivatePlan {
         probes: &AppProbes,
         publishers: &GatewayApps,
     ) -> Result<Published, TargetError> {
-        if !self.accepts(route) || approval.trim().is_empty() {
+        if approval.trim().is_empty() {
+            return Err(invalid("missing private approval identifier"));
+        }
+        self.promote_reviewed(route, Some(approval), probes, publishers)
+            .await
+    }
+
+    // Only the release-bound publisher can confirm that no wider rights
+    // require a new question. Never synthesize an approval identifier.
+    async fn promote_reviewed(
+        &self,
+        route: &AppRoute,
+        approval: Option<&str>,
+        probes: &AppProbes,
+        publishers: &GatewayApps,
+    ) -> Result<Published, TargetError> {
+        if !self.accepts(route) {
             return Err(invalid(
                 "private route is unapproved, public or not bound to the staged release",
             ));
@@ -336,7 +354,7 @@ impl PrivatePlan {
             ));
         }
         publisher
-            .publish(route, Some(approval))
+            .publish(route, approval)
             .await
             .map_err(|_| waiting("private policy publication failed"))
     }

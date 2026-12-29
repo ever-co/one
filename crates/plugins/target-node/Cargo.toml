@@ -16,6 +16,7 @@ workspace = true
 ever-one-plugin-api = { workspace = true }
 ever-one-deploy-api = { workspace = true }
 ever-one-app-gateway-api = { workspace = true }
+ever-one-app-release = { workspace = true }
 ever-one-node-proto = { workspace = true }
 ever-one-schedule-api = { workspace = true }
 ever-one-edge-api = { workspace = true }
@@ -52,5 +53,6 @@ ever-one-runner-agent = { workspace = true, optional = true }
 testing = ["dep:ever-one-runner-agent"]
 
 [dev-dependencies]
+ever-one-app-release = { workspace = true, features = ["testing"] }
 ever-one-runner-agent = { workspace = true }
 tokio = { workspace = true, features = ["rt", "macros", "time"] }

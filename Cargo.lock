@@ -1623,16 +1623,22 @@ name = "ever-one-app-release"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "async-trait",
  "base64 0.22.1",
  "bytes",
  "ever-app-package",
+ "ever-app-spec",
  "ever-one-app-document",
+ "ever-one-app-gateway-api",
+ "ever-one-core",
  "ever-one-crypto",
+ "ever-one-deploy-api",
  "ever-one-edge-cloud-api",
  "hex",
  "serde",
  "serde_json",
  "sha2",
+ "tokio",
 ]
 
 [[package]]
@@ -3839,6 +3845,7 @@ dependencies = [
  "axum",
  "base64 0.22.1",
  "ever-one-app-gateway-api",
+ "ever-one-app-release",
  "ever-one-audit",
  "ever-one-billing-api",
  "ever-one-core",
@@ -4974,6 +4981,7 @@ dependencies = [
  "axum",
  "base64 0.22.1",
  "ever-one-app-gateway-api",
+ "ever-one-app-release",
  "ever-one-core",
  "ever-one-db",
  "ever-one-deploy-api",

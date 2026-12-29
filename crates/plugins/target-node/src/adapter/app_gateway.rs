@@ -19,6 +19,8 @@
 //! need a separate version-specific upstream and are unsupported here.
 
 mod admission;
+mod signed;
+pub use signed::SignedNode;
 #[cfg(test)]
 mod tests;
 
@@ -398,8 +400,23 @@ impl PrivatePlan {
         probes: &AppProbes,
         publishers: &GatewayApps,
     ) -> Result<Published, TargetError> {
-        if approval.trim().is_empty()
-            || route.app != self.app
+        if approval.trim().is_empty() {
+            return Err(invalid("missing private approval identifier"));
+        }
+        self.promote_reviewed(route, Some(approval), probes, publishers)
+            .await
+    }
+
+    // Only the release-bound publisher can confirm that no wider rights
+    // require a new question. Never synthesize an approval identifier.
+    async fn promote_reviewed(
+        &self,
+        route: &AppRoute,
+        approval: Option<&str>,
+        probes: &AppProbes,
+        publishers: &GatewayApps,
+    ) -> Result<Published, TargetError> {
+        if route.app != self.app
             || route.target != self.target.id
             || route.resource.as_ref() != Some(&self.scopes[1].subject.resource)
             || route.upstream != AppUpstream::Port(self.port)
@@ -451,7 +468,7 @@ impl PrivatePlan {
             ));
         }
         publisher
-            .publish(route, Some(approval))
+            .publish(route, approval)
             .await
             .map_err(|_| waiting("private policy publication failed"))
     }

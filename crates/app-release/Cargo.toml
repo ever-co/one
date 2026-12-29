@@ -12,8 +12,16 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+testing = []
+
 [dependencies]
 anyhow = { workspace = true }
+async-trait = { workspace = true }
+ever-app-spec = { workspace = true }
+ever-one-app-gateway-api = { workspace = true }
+ever-one-core = { workspace = true }
+ever-one-deploy-api = { workspace = true }
 base64 = { workspace = true }
 bytes = { workspace = true }
 ever-app-package = { workspace = true }
@@ -24,3 +32,6 @@ hex = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sha2 = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt"] }

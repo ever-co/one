@@ -371,6 +371,60 @@ impl Test {
 }
 
 #[tokio::test]
+async fn signed_container_uses_its_reviewed_private_route_only() {
+    use ever_one_app_release::private::{
+        Destination,
+        testing::{Permit, container, document},
+    };
+    use ever_one_deploy_api::workload_target::TargetHealth;
+    let mut t = Test::new(false).await;
+    t.target.health = TargetHealth::Healthy;
+    let app = &t.app;
+    let release = container(&document(3000, "/health")).unwrap();
+    let make = || {
+        release
+            .private_container(Destination {
+                wish: &t.wish,
+                target: &t.target,
+                subject: &t.subject,
+                app,
+                name: "notes",
+                host: "notes.example.org",
+                program: "prg_install",
+            })
+            .unwrap()
+    };
+    let plan = t.adapter.signed_app(make(), &t.gateway).await.unwrap();
+    let expected = plan.proposal().route.clone();
+    assert_eq!(expected.access.roles, ["editor"]);
+    assert_eq!(plan.proposal().envelope, release.envelope_digest());
+    let permit = Permit::new(plan.proposal(), false);
+    let repeat = t.adapter.signed_app(make(), &t.gateway).await.unwrap();
+    assert_eq!(plan.proposal().hash(), repeat.proposal().hash());
+    let pending = plan
+        .review(Arc::new(permit.clone()), &permit.publishers().unwrap())
+        .await
+        .unwrap();
+    assert!(pending.question().is_none());
+    assert!(t.api.take().is_empty());
+    let staged = pending.stage().await.unwrap();
+    assert!(permit.gateway().app(app).is_none());
+
+    assert!(matches!(
+        staged.promote().await.unwrap(),
+        Published::Accepted { .. }
+    ));
+    assert_eq!(permit.gateway().app(app), Some(expected));
+    let calls = permit.gateway().probes();
+    assert_eq!(calls.len(), 2);
+    assert!(calls.iter().all(|p| p.version == release.envelope_digest()));
+    assert!(calls[0].signed_in && !calls[1].signed_in);
+    permit.expire();
+    assert!(staged.promote().await.is_err());
+    assert_eq!(permit.gateway().probes().len(), 2);
+}
+
+#[tokio::test]
 async fn each_tls_api_only_routes_to_gateway_and_requires_private_checks() {
     for ingress in [false, true] {
         let t = Test::new(ingress).await;

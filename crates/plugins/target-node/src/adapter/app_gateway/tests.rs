@@ -168,6 +168,70 @@ impl RouteNames for Domains {
     }
 }
 
+#[tokio::test]
+async fn signed_container_uses_its_reviewed_private_route_only() {
+    use ever_one_app_release::private::{
+        Destination,
+        testing::{Permit, container, document},
+    };
+    use ever_one_deploy_api::workload_target::TargetHealth;
+    let mut t = Fixture::new();
+    t.target.health = TargetHealth::Healthy;
+    let app = &t.route.app;
+    let release = container(&document(8080, "/ready")).unwrap();
+    let make = || {
+        release
+            .private_container(Destination {
+                wish: &t.wish,
+                target: &t.target,
+                subject: &t.subject,
+                app,
+                name: "notes",
+                host: "notes.example.com",
+                program: "prg_install",
+            })
+            .unwrap()
+    };
+    let plan = t
+        .adapter
+        .signed_app(make(), &t.gateway, &t.home)
+        .await
+        .unwrap();
+    let expected = plan.proposal().route.clone();
+    assert_eq!(expected.access.roles, ["editor"]);
+    assert_eq!(plan.proposal().envelope, release.envelope_digest());
+    let permit = Permit::new(plan.proposal(), true);
+    let repeat = t
+        .adapter
+        .signed_app(make(), &t.gateway, &t.home)
+        .await
+        .unwrap();
+    assert_eq!(plan.proposal().hash(), repeat.proposal().hash());
+    let pending = plan
+        .review(Arc::new(permit.clone()), &permit.publishers().unwrap())
+        .await
+        .unwrap();
+    assert_eq!(pending.question(), Some("ask_test"));
+    assert!(pending.stage().await.is_err());
+    assert_eq!(t.link.node.applies(), 0);
+    permit.grant();
+    let staged = pending.stage().await.unwrap();
+    assert!(permit.gateway().app(app).is_none());
+    t.link.node.refresh_edge().await;
+    assert!(matches!(
+        staged.promote().await.unwrap(),
+        Published::Accepted { .. }
+    ));
+    assert_eq!(permit.gateway().app(app), Some(expected));
+    let calls = permit.gateway().probes();
+    assert_eq!(calls.len(), 2);
+    assert!(calls.iter().all(|p| p.version == release.envelope_digest()));
+    assert!(calls[0].signed_in && !calls[1].signed_in);
+    permit.expire();
+    assert!(staged.promote().await.is_err());
+    assert_eq!(permit.gateway().probes().len(), 2);
+}
+
 struct Fixture {
     link: Arc<Linked>,
     domains: Arc<Domains>,

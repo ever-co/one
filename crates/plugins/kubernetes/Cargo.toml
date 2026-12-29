@@ -24,6 +24,7 @@ ever-one-crypto = { workspace = true }
 ever-one-outbound = { workspace = true }
 ever-one-deploy-api = { workspace = true }
 ever-one-app-gateway-api = { workspace = true }
+ever-one-app-release = { workspace = true }
 ever-one-resources-api = { workspace = true }
 ever-one-secrets-api = { workspace = true }
 ever-one-billing-api = { workspace = true }
@@ -58,5 +59,6 @@ utoipa = { workspace = true }
 testing = ["dep:base64"]
 
 [dev-dependencies]
+ever-one-app-release = { workspace = true, features = ["testing"] }
 ever-one-k8s-apply = { workspace = true, features = ["testing"] }
 base64 = { workspace = true }
