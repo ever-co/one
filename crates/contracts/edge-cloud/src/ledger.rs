@@ -32,7 +32,7 @@ pub struct LedgerCall<'a> {
 pub struct Reading {
     /// Database time, Unix seconds.
     pub now: i64,
-    /// Owner generation or zero on a read.
+    /// Owner generation, or zero for a plain ownership read.
     pub generation: u64,
     /// Lease expiry or zero on a read.
     pub until: i64,
@@ -87,6 +87,13 @@ UPDATE records SET release=?17, version=version+1
  RETURNING unixepoch() AS now, CAST(?16 AS INTEGER) AS fence,
  (SELECT until FROM leases WHERE scope=?13) AS until";
 
+// Confirm a lost settlement reply against the original generation, never a new
+// lease. A zero expiry means this observation authorizes no provider operation.
+const CONFIRM: &str = "
+SELECT unixepoch() AS now, fence, 0 AS until FROM leases
+ WHERE scope=?13 AND holder=?14 AND person=?15 AND place=?1 AND reason='upload'
+ AND fence=CAST(?16 AS INTEGER) AND EXISTS (SELECT 1 FROM owned)";
+
 /// The only supported account ledger operations. A driver cannot accept free-form SQL.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LedgerStatement {
@@ -98,6 +105,8 @@ pub enum LedgerStatement {
     Renew,
     /// Mark the verified candidate current under the same ownership and fence.
     Settle,
+    /// Read the exact successor record under the original holder. Never renew.
+    Confirm,
 }
 
 impl LedgerStatement {
@@ -109,6 +118,7 @@ impl LedgerStatement {
             Self::Claim => CLAIM,
             Self::Renew => RENEW,
             Self::Settle => SETTLE,
+            Self::Confirm => CONFIRM,
         };
         format!("{OWNED}{action}")
     }
@@ -116,7 +126,7 @@ impl LedgerStatement {
         match self {
             Self::Inspect => 12,
             Self::Claim => 15,
-            Self::Renew => 16,
+            Self::Renew | Self::Confirm => 16,
             Self::Settle => 17,
         }
     }

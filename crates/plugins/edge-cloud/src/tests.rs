@@ -122,6 +122,8 @@ impl CustomerLedger for World {
         assert_eq!(call.target, self.subject.target);
         // The customer's clock advances independently of the test host. In
         // particular a host adjustment must not make a new plan future-dated.
+        let lose_reply = call.statement == ever_one_edge_cloud_api::LedgerStatement::Settle
+            && *self.failure.lock().unwrap() == Some(traffic::Fault::LostSettlement);
         let statement = call.statement.sql().replace(
             "unixepoch()",
             "unixepoch((SELECT stamp FROM test_clock),'unixepoch')",
@@ -140,6 +142,9 @@ impl CustomerLedger for World {
                     generation: u64::try_from(fence).unwrap(),
                     until,
                 });
+        if lose_reply && result.is_some() {
+            return Err(Error::Unavailable);
+        }
         Ok(result)
     }
 }

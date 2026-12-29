@@ -39,6 +39,7 @@ fn read(value: &Value, operation: LedgerStatement) -> Result<Option<Reading>, Er
         || fence > safe.cast_unsigned()
         || match operation {
             LedgerStatement::Inspect => fence != 0 || until != 0,
+            LedgerStatement::Confirm => fence == 0 || until != 0,
             LedgerStatement::Claim | LedgerStatement::Renew | LedgerStatement::Settle => {
                 fence == 0 || !(1..=120).contains(&until.saturating_sub(now))
             }

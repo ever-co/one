@@ -16,6 +16,7 @@ pub(super) enum Fault {
     Preview,
     LostFence,
     ChangedLedger,
+    LostSettlement,
 }
 
 pub(super) async fn switch(
@@ -208,6 +209,14 @@ async fn uncertainty_or_drift_at_either_probe_keeps_the_script_reserved() {
                 _ => "live_reply",
             }
         );
+        assert!(
+            world
+                .controller()
+                .await
+                .reconcile_settlement(&world.person, &plan, "deployment-1")
+                .await
+                .is_err()
+        );
         assert_eq!(customer(&world).await.1, "old");
         world.expire().await;
         assert!(
@@ -215,6 +224,137 @@ async fn uncertainty_or_drift_at_either_probe_keeps_the_script_reserved() {
                 .check(&world.person, &plan, WRITE, Phase::Open)
                 .await
                 .is_err()
+        );
+    }
+}
+
+async fn interrupted_after_settlement() -> (std::sync::Arc<World>, UploadPlan) {
+    let (world, controller) = setup().await;
+    intend(&world);
+    *world.failure.lock().unwrap() = Some(Fault::LostSettlement);
+    let plan = world.approved(&controller).await;
+    let lender = CredentialLender::new();
+    lender.install(world.clone()).unwrap();
+    let edge = lender.bound_to("edge-cloud").unwrap();
+    let session = EdgeSession::open(&*world, &edge, &world.person, &controller, &plan, WRITE)
+        .await
+        .unwrap();
+    assert!(
+        session
+            .deploy(world.artifact.edge_package(&plan).unwrap())
+            .await
+            .is_err()
+    );
+    assert_eq!(customer(&world).await, (2, "release-1".into()));
+    assert_eq!(
+        controller
+            .outcome(&world.person, &plan.hash().unwrap())
+            .await
+            .unwrap(),
+        Outcome::Unknown
+    );
+    *world.failure.lock().unwrap() = None;
+    (world, plan)
+}
+
+#[tokio::test]
+#[ignore = "requires ONE_EDGE_TEST_SOCKET on an isolated PostgreSQL instance"]
+async fn recover_only_the_local_receipt_after_lost_customer_commit_reply() {
+    let (world, plan) = interrupted_after_settlement().await;
+    let hash = plan.hash().unwrap();
+    let before: (i64, i64) = sqlx::query_as("SELECT fence,until FROM leases")
+        .fetch_one(&world.customer)
+        .await
+        .unwrap();
+    world.expire().await;
+    assert!(
+        world
+            .controller()
+            .await
+            .reconcile_settlement(&world.person, &plan, "other-program")
+            .await
+            .is_err()
+    );
+    *world.failure.lock().unwrap() = Some(Fault::Public);
+    assert!(
+        world
+            .controller()
+            .await
+            .reconcile_settlement(&world.person, &plan, "deployment-1")
+            .await
+            .is_err()
+    );
+    assert_eq!(
+        world
+            .controller()
+            .await
+            .outcome(&world.person, &hash)
+            .await
+            .unwrap(),
+        Outcome::Unknown
+    );
+    *world.failure.lock().unwrap() = None;
+    let a = world.controller().await;
+    let b = world.controller().await;
+    let (a, b) = tokio::join!(
+        a.reconcile_settlement(&world.person, &plan, "deployment-1"),
+        b.reconcile_settlement(&world.person, &plan, "deployment-1")
+    );
+    assert_ne!(a.is_ok(), b.is_ok());
+    let expected = Outcome::Active(Deployment {
+        id: "live".into(),
+        version: "new-version".into(),
+    });
+    assert_eq!(a.or(b).unwrap(), expected);
+    assert_eq!(
+        world
+            .controller()
+            .await
+            .outcome(&world.person, &hash)
+            .await
+            .unwrap(),
+        expected
+    );
+    let after: (i64, i64) = sqlx::query_as("SELECT fence,until FROM leases")
+        .fetch_one(&world.customer)
+        .await
+        .unwrap();
+    assert_eq!(after, before);
+    assert_eq!(customer(&world).await, (2, "release-1".into()));
+}
+
+#[tokio::test]
+#[ignore = "requires ONE_EDGE_TEST_SOCKET on an isolated PostgreSQL instance"]
+async fn cannot_infer_a_settlement_from_a_successor_or_changed_generation() {
+    for statement in [
+        "UPDATE leases SET fence=fence+1",
+        "UPDATE leases SET holder='another'",
+        "UPDATE leases SET person='another'",
+        "UPDATE records SET release='different' WHERE kind='script'",
+        "UPDATE records SET version=version+1 WHERE kind='script'",
+        "UPDATE records SET state='other' WHERE kind='gateway'",
+    ] {
+        let (world, plan) = interrupted_after_settlement().await;
+        sqlx::query(sqlx::AssertSqlSafe(statement))
+            .execute(&world.customer)
+            .await
+            .unwrap();
+        assert!(
+            world
+                .controller()
+                .await
+                .reconcile_settlement(&world.person, &plan, "deployment-1")
+                .await
+                .is_err()
+        );
+        assert_eq!(
+            world
+                .controller()
+                .await
+                .outcome(&world.person, &plan.hash().unwrap())
+                .await
+                .unwrap(),
+            Outcome::Unknown
         );
     }
 }

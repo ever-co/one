@@ -18,8 +18,9 @@ The checks below apply to [this profile](independent-releases.md). A checked tas
 - [x] Compare framework, start and port with 33 existing build and deploy fixtures. Refuse an ambiguous stack, monorepo or unknown layout. Verify a Zero static output and require explicit acceptance of a private proposal.
 - [ ] Extend the detector to multi-component drafts, build-adapter compatibility, commented provider JSON, managed catalog suggestions and complete target capability comparison.
 - [x] Check server group selection, ambiguity and changed membership before provisioning or uploading in the CLI fixture. Verify that changing the group selector changes the plan.
-- [ ] Exercise the selected target on a real enrolled server with an approved release.
+- [x] Exercise group-only and explicit selection on a real agent in an isolated guest. Verify approval, image pull, Caddy responses and unchanged replay.
 - [ ] Install on an independently operated node and verify the external response. Exercise multiple replicas separately under the pool scheduler.
 - [ ] Test remote GitOps controller reconciliation, authenticated image transfer, attestation enforcement and ingress.
+- [x] Recover a lost settlement reply on a fresh controller. Repeat private checks, require the exact successor and original fence, commit once under contention and make no provider changes.
 - [ ] Connect the private edge probe service, reconcile interrupted writes, exercise recovery with a retained package and pass authorized live account tests before enablement.
 - [ ] Test first private installation, service grants, portability, data movement and revocation across supported targets.

@@ -16,6 +16,17 @@ impl Controller {
         usage: EdgeUse<'_>,
         phase: &Phase,
     ) -> Result<Reading, Error> {
+        self.read_ledger(e, actor, usage, phase, None).await
+    }
+
+    pub(super) async fn read_ledger(
+        &self,
+        e: &Evidence,
+        actor: &Principal,
+        usage: EdgeUse<'_>,
+        phase: &Phase,
+        prior: Option<u64>,
+    ) -> Result<Reading, Error> {
         let p = &e.plan;
         let mut args = vec![
             self.services.owner.clone(),
@@ -36,7 +47,16 @@ impl Controller {
             p.created.to_string(),
             e.checked_at.to_string(),
         ];
-        let operation = if let EdgeUse::Write(program) = usage {
+        let operation = if let Some(fence) = prior {
+            if !matches!(usage, EdgeUse::Read) || fence == 0 {
+                return Err(Error::Unauthorized);
+            }
+            args.push(format!("app:{}:{}", p.resource, p.environment));
+            args.push(self.holder.clone());
+            args.push(actor.account().ok_or(Error::Unauthorized)?.to_string());
+            args.push(fence.to_string());
+            LedgerStatement::Confirm
+        } else if let EdgeUse::Write(program) = usage {
             args.push(format!("app:{}:{}", p.resource, p.environment));
             args.push(self.holder.clone());
             args.push(actor.account().ok_or(Error::Unauthorized)?.to_string());

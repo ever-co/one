@@ -1,5 +1,7 @@
 //! One-way reservations for an already-owned private script. Each attempted
 //! traffic change survives loss of its worker or an ambiguous provider reply.
+mod reconcile;
+
 use crate::{
     Controller,
     store::{changed, db},

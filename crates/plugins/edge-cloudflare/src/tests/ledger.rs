@@ -11,6 +11,9 @@ pub(super) fn reply(case: Case, body: &[u8]) -> Value {
     if request["params"].as_array().unwrap().len() == 12 {
         row = json!({"now":400,"fence":0,"until":0});
     }
+    if request["sql"] == LedgerStatement::Confirm.sql() {
+        row = json!({"now":400,"fence":3,"until":0});
+    }
     let rows = match case {
         Case::LostLease => json!([]),
         Case::BadHashes => json!([row, row]),
@@ -31,7 +34,7 @@ fn call(p: &UploadPlan, statement: LedgerStatement) -> LedgerCall<'_> {
     let arity = match statement {
         LedgerStatement::Inspect => 12,
         LedgerStatement::Claim => 15,
-        LedgerStatement::Renew => 16,
+        LedgerStatement::Renew | LedgerStatement::Confirm => 16,
         LedgerStatement::Settle => 17,
     };
     let mut args = vec!["x".into(); arity];
@@ -63,6 +66,7 @@ async fn ledger_uses_a_new_scoped_loan_and_bound_parameters_for_each_statement()
         LedgerStatement::Claim,
         LedgerStatement::Renew,
         LedgerStatement::Settle,
+        LedgerStatement::Confirm,
     ];
     for op in statements {
         let reading = ledger.execute(call(&p, op)).await.unwrap().unwrap();
