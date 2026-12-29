@@ -105,11 +105,30 @@ struct Quote {
     size: Size,
     seconds: u32,
     rate: u64,
+    // Older simulation-1 rows predate the separate storage basis.
+    #[serde(default)]
+    disk_gib: Option<u32>,
+    #[serde(default)]
+    storage_unit_rate: Option<u64>,
     maximum: u64,
     version: String,
 }
 
 impl Quote {
+    fn disk(&self) -> u32 {
+        self.disk_gib.unwrap_or(match self.size {
+            Size::C4 => 32,
+            Size::C8 => 64,
+            Size::C16 => 128,
+            Size::C32 => 256,
+        })
+    }
+
+    fn storage_rate(&self) -> u64 {
+        // The original rate is part of the persisted format, independent of today's catalog.
+        self.storage_unit_rate.unwrap_or(7)
+    }
+
     fn response(&self, id: &str) -> Result<Value, OneError> {
         let mut reply = json!({
             "mode":"simulation","quoteId":id, "intent":self.intent, "operation":self.order,
@@ -118,8 +137,8 @@ impl Quote {
             "taxNanoUsd":"0", "totalNanoUsd": self.maximum.to_string(), "autoRenew":false,
         });
         if self.kind == Kind::Snapshot {
-            reply["nanoUsdPerGiBSecond"] = json!(SNAP_RATE.to_string());
-            reply["logicalGiB"] = json!(self.size.disk());
+            reply["nanoUsdPerGiBSecond"] = json!(self.storage_rate().to_string());
+            reply["logicalGiB"] = json!(self.disk());
         } else if self.kind == Kind::Vm {
             reply["recoverySeconds"] = json!(RECOVERY / SECOND);
         }
@@ -165,7 +184,7 @@ impl Lease {
 
     fn rate(&self) -> u64 {
         if self.quote.kind == Kind::Snapshot {
-            u64::from(self.quote.size.disk()) * SNAP_RATE
+            u64::from(self.quote.disk()) * self.quote.storage_rate()
         } else {
             self.quote.rate
         }
@@ -210,7 +229,7 @@ impl Lease {
             }
         }
         if self.quote.kind == Kind::Snapshot {
-            result["gib"] = json!(self.quote.size.disk());
+            result["gib"] = json!(self.quote.disk());
         }
         if now >= self.end() {
             result["endedAt"] = json!(timestamp(self.end())?);
@@ -350,7 +369,9 @@ impl Simulation {
                 only(input, &["sourceId", "gib"])?;
                 let source = self.find(field(input, "sourceId")?, Kind::Vm)?;
                 let disk = source.quote.size;
-                if source.state(now) == "expired" || positive(input, "gib", 4096)? < disk.disk() {
+                if source.state(now) == "expired"
+                    || positive(input, "gib", 4096)? < source.quote.disk()
+                {
                     return Err(OneError::invalid(
                         "snapshot needs a retained VM and space for its disk",
                     ));
@@ -380,9 +401,7 @@ impl Simulation {
                     }
                     "restore" => {
                         let source = self.find(id, Kind::Snapshot)?;
-                        if source.state(now) != "ready"
-                            || selected.disk() < source.quote.size.disk()
-                        {
+                        if source.state(now) != "ready" || selected.disk() < source.quote.disk() {
                             return Err(OneError::conflict(
                                 "restore needs a ready snapshot and a compatible disk",
                             ));
@@ -421,6 +440,13 @@ impl Simulation {
             ));
         }
         let id = new_id("quote");
+        let disk = match order {
+            Order::Start | Order::Snapshot => self
+                .find(field(&intent, "sourceId")?, Kind::Vm)?
+                .quote
+                .disk(),
+            _ => size.disk(),
+        };
         let q = Quote {
             caller: caller.to_owned(),
             expires: now + 300 * SECOND,
@@ -431,6 +457,8 @@ impl Simulation {
             kind,
             seconds,
             rate,
+            disk_gib: Some(disk),
+            storage_unit_rate: (kind == Kind::Snapshot).then_some(SNAP_RATE),
             maximum: rate * u64::from(seconds),
             version: VERSION.to_owned(),
         };

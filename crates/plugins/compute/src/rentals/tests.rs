@@ -97,6 +97,56 @@ fn quote_is_bound_to_a_caller_action_and_ceiling() {
 }
 
 #[test]
+fn storage_uses_the_captured_disk_and_historical_rate_after_reload() {
+    let mut s = Simulation::default();
+    let q = invoke(&mut s, "compute.rentals.quote", vm(10), NOW);
+    let guest = invoke(
+        &mut s,
+        "compute.rentals.create",
+        confirm(&q, "create-vm"),
+        NOW,
+    );
+    let capture =
+        json!({"kind":"snapshot","region":"test-1","seconds":10,"sourceId":guest["id"],"gib":64});
+    let q = invoke(&mut s, "compute.rentals.quote", capture, NOW);
+    let copy = invoke(
+        &mut s,
+        "compute.snapshots.create",
+        confirm(&q, "snapshot"),
+        NOW,
+    );
+    let mut journal = serde_json::to_value(s).unwrap();
+    let quote = &mut journal["leases"][1]["quote"];
+    assert_eq!(quote["disk_gib"], 32);
+    assert_eq!(quote["storage_unit_rate"], 7);
+    // Reopen a legacy journal from before storage terms were recorded separately.
+    let fields = quote.as_object_mut().unwrap();
+    fields.remove("disk_gib");
+    fields.remove("storage_unit_rate");
+    let get = json!({"id":copy["id"]});
+    let mut old = serde_json::from_value(journal.clone()).unwrap();
+    assert_eq!(
+        invoke(&mut old, "compute.snapshots.get", get.clone(), NOW),
+        copy
+    );
+    // A previous offer had a 40 GiB disk and cost 3 nano-USD per GiB-second.
+    let quote = &mut journal["leases"][1]["quote"];
+    quote["version"] = json!("historical");
+    quote["disk_gib"] = json!(40);
+    quote["storage_unit_rate"] = json!(3);
+    quote["rate"] = json!(192);
+    quote["maximum"] = json!(1920);
+    let mut old = serde_json::from_value(journal).unwrap();
+    let item = invoke(&mut old, "compute.snapshots.get", get, NOW + SEC);
+    assert_eq!(item["gib"], 40);
+    assert_eq!(item["accruedNanoUsd"], "120");
+    assert_eq!(item["heldNanoUsd"], "1080");
+    assert_eq!(item["releasedNanoUsd"], "720");
+    let restore = json!({"kind":"vm","region":"test-1","operation":"restore","size":"c4","seconds":60,"sourceId":copy["id"]});
+    assert!(old.execute("alice", Op::Quote, restore, NOW + SEC).is_err());
+}
+
+#[test]
 fn snapshot_bound_restore_and_restart_across_clients() {
     let mut s = Simulation::default();
     let q = invoke(&mut s, "compute.rentals.quote", vm(10), NOW);
