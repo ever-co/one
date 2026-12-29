@@ -1,5 +1,5 @@
 //! Opt-in signed install from the real router and CLI into the assembled server.
-//! The repository, registry and executor are fixtures. The API serves either
+//! The Git host and registry grants are fixtures. The API serves either
 //! synthetic objects or a snapshot of the exact proposal applied in an offline guest.
 
 use std::{
