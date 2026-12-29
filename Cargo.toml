@@ -163,6 +163,7 @@ members = [
   "crates/plugins/backup-fake",     # backup destinations: in memory, for tests / offline (spec 036 / H15)
   "crates/plugins/dns-cloudflare",  # automatic DNS: Cloudflare zones
   "crates/plugins/edge-cloudflare", # cloud account version uploads (spec 087)
+  "crates/plugins/edge-cloud",      # cloud account plans and durable upload control (spec 087)
   "crates/plugins/dns-digitalocean", # automatic DNS: DigitalOcean domains
   "crates/plugins/dns-hetzner",     # automatic DNS: Hetzner DNS zones (Cloud API)
   "crates/plugins/dns-route53",     # automatic DNS: Amazon Route 53 hosted zones
@@ -599,6 +600,7 @@ ever-one-plugin-backups = { path = "crates/plugins/backups" }
 ever-one-plugin-backup-fake = { path = "crates/plugins/backup-fake" }
 ever-one-plugin-dns-cloudflare = { path = "crates/plugins/dns-cloudflare" }
 ever-one-plugin-edge-cloudflare = { path = "crates/plugins/edge-cloudflare" }
+ever-one-plugin-edge-cloud = { path = "crates/plugins/edge-cloud" }
 ever-one-plugin-dns-digitalocean = { path = "crates/plugins/dns-digitalocean" }
 ever-one-plugin-dns-hetzner = { path = "crates/plugins/dns-hetzner" }
 ever-one-plugin-dns-route53 = { path = "crates/plugins/dns-route53" }

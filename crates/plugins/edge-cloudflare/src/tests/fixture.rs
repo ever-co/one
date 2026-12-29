@@ -111,6 +111,7 @@ pub(super) fn plan(w: &WrittenPackage) -> UploadPlan {
         ledger: 3,
         settings: format!("sha256:{}", "c".repeat(64)),
         release: format!("sha256:{}", "d".repeat(64)),
+        publisher: format!("sha256:{}", "e".repeat(64)),
         report: format!("sha256:{}", "b".repeat(64)),
         document: w.head.config.spec.clone(),
         package: w.head.digest.clone(),

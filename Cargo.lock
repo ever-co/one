@@ -3424,6 +3424,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "ever-one-plugin-edge-cloud"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "ever-one-account-api",
+ "ever-one-core",
+ "ever-one-db",
+ "ever-one-edge-cloud-api",
+ "ever-one-plugin-api",
+ "serde_json",
+ "sqlx",
+ "tokio",
+ "ulid",
+]
+
+[[package]]
 name = "ever-one-plugin-edge-cloudflare"
 version = "0.1.0"
 dependencies = [

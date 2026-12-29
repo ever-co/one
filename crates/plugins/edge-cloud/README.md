@@ -1,0 +1,25 @@
+# Edge upload control
+
+This controller covers one private, already-owned app, its installed gateway and one candidate version. It has no public route, server registration or default authority. The host applies `MIGRATIONS` to the plugin's PostgreSQL schema. A host without the prerequisites must leave the feature off.
+
+## Host contract
+
+Create a `Controller` for one `Subject` and one attempt. Recreate it after a process restart. The subject identifies the workspace, target, resource, environment and release record. Take the workspace and principal from the authenticated action or the initiating job.
+
+- `Services.auth` checks `edge-cloud:deploy`. A browser account or matching workspace session can approve. A key, assistant, workflow or system actor cannot approve. This first controller implements personal approval only.
+- `Authority::current` resolves the trusted server-side release, accepted publisher, retained rollback artifact, deployment, settings, report, permissions and external route probes. Refuse missing evidence. Return SHA-256 digests in lowercase with the `sha256:` prefix. The publisher digest covers the public DER. The envelope digest covers the exact signed attachment. Never construct `Evidence` from client-supplied proofs.
+- `Authority::running` checks the active H02 program, original actor, deployment step, subject and approval hash together. A program id alone grants nothing.
+- `CustomerLedger` executes the controller's single parameterized statement on the named installation's own account database. Bind each argument as text, check workspace, connection, account and target, and require exactly zero or one row. The ledger contains `meta`, `records` and `leases` per spec 087. The script record's version, previous release id, region and settings hash must match. Both script and gateway records must be owned. PostgreSQL has no fallback lease.
+- The provider session borrows from the `edge-cloud` plugin's bound lender. The account ledger adapter and trusted release resolver are host dependencies. This crate supplies neither a live cloud connection nor an alternate key source.
+
+## Operation
+
+Call `propose` to obtain the plan and display its hash. Pass that exact plan to `approve` from the browser session. A changed input or a plan at least 24 hours old requires a new review. Pass the controller to `EdgeSession::open` with that plan and use `preflight` or `code_upload`. Each call checks ownership and the database clock. A write acquires a 120-second lease and renews it at the next checkpoint after 30 seconds. A lost generation cannot renew. A stopped holder expires without a forced release.
+
+One records a durable reservation before the provider can receive a version. The plan hash is the idempotency key. A reservation, uncertain reply or inactive version blocks another upload to the same script, even through a different plan. The provider call budget is shared per account, with 400 deployment and 200 other calls in a rolling five-minute period. The current bucket counts in full. An HTTP 429 blocks both lanes.
+
+After a restart, call `outcome` with the original hash. `NotSent` means there is no version reservation for that hash. `Unknown` covers an interrupted or ambiguous operation and requires reconciliation. `Uploaded` returns the recorded inactive version. Never infer activation from a receipt. Reconciliation, probing, activation and abandonment are separate lifecycle steps and are unavailable here.
+
+## Isolated verification
+
+Use a fresh disposable PostgreSQL instance listening on a private Unix socket, with the current OS user authorized in the test database named `postgres`. Set `ONE_EDGE_TEST_SOCKET` to that directory. Run `cargo test --locked -p ever-one-plugin-edge-cloud -- --ignored --test-threads=1`. The suite applies the plugin migrations there, opens fresh pools to verify recovery, and uses an in-memory SQLite account ledger for the customer-side statements. No provider credentials are needed.

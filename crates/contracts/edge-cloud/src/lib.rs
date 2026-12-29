@@ -4,6 +4,7 @@
 //! operation's borrowed credential. The target receives no token or network client.
 //! This first group of verbs ends at an inactive version, before traffic and probes.
 
+mod ledger;
 mod session;
 
 use std::collections::BTreeMap;
@@ -13,6 +14,7 @@ use ever_one_core::WorkspaceId;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
+pub use ledger::{CustomerLedger, LedgerCall, Reading};
 pub use session::{Call, EdgeControl, EdgeSession, EdgeUse, Fence, Operation, Phase, TIMEOUT};
 
 /// Explicit storage region chosen at setup (decision 19). Absence cannot be
@@ -69,6 +71,8 @@ pub struct UploadPlan {
     pub settings: String,
     /// Hash of the verified release record, including publisher and provenance.
     pub release: String,
+    /// SHA-256 digest of the independently trusted publisher's public DER.
+    pub publisher: String,
     /// Hash of the checked report, including rights, limits and private path.
     pub report: String,
     /// Hash of the original S1 document bytes.
@@ -115,6 +119,7 @@ impl UploadPlan {
                 &self.rollback,
                 &self.settings,
                 &self.release,
+                &self.publisher,
             ]
             .iter()
             .any(|d| {
