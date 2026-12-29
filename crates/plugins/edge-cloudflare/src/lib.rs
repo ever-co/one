@@ -1,0 +1,106 @@
+//! Private app version uploads over the Cloudflare HTTP API (spec 087).
+//!
+//! No signup, public endpoint, settings mutation or traffic switch. Only a
+//! controller with the ledger and an approved H02 program can request an upload.
+
+mod assets;
+mod bundle;
+mod client;
+
+#[cfg(test)]
+mod tests;
+
+use async_trait::async_trait;
+use ever_one_edge_cloud_api::{
+    Call, EdgeCloudProvider, Package, ProviderError as Error, TIMEOUT, Uploaded,
+};
+use ever_one_plugin_api::{Capability, PluginId, PluginManifest};
+use reqwest::multipart::Part;
+use serde_json::Value;
+
+use bundle::Bundle;
+use client::Api;
+
+/// Hosts and privileges for the provider. No ambient credentials.
+pub static MANIFEST: PluginManifest = PluginManifest {
+    id: PluginId::new("edge-cloudflare"),
+    name: "Cloudflare",
+    version: "0.1.0",
+    description: "Stages inactive versions of existing private apps.",
+    capabilities: &[Capability::HttpOutbound],
+    permissions: &[],
+    outbound_hosts: &["api.cloudflare.com"],
+    env: &[],
+    storage: &[],
+};
+
+/// Stateless provider. Configuration and credentials live in connected accounts.
+pub struct Cloudflare {
+    http: reqwest::Client,
+    base: String,
+}
+
+impl Cloudflare {
+    /// Build without making a network request. The endpoint is fixed.
+    ///
+    /// # Errors
+    /// Fails if the outbound HTTP client cannot be constructed.
+    pub fn new() -> Result<Self, Error> {
+        Self::client("https://api.cloudflare.com/client/v4")
+    }
+
+    fn client(base: &str) -> Result<Self, Error> {
+        let http = ever_one_outbound::builder(&MANIFEST, [base])
+            .redirect(reqwest::redirect::Policy::none())
+            .retry(reqwest::retry::never())
+            .timeout(TIMEOUT)
+            .build()
+            .map_err(|_| Error::Unavailable)?;
+        Ok(Self {
+            http,
+            base: base.into(),
+        })
+    }
+}
+
+#[async_trait]
+impl EdgeCloudProvider for Cloudflare {
+    fn id(&self) -> &'static str {
+        "cloudflare"
+    }
+
+    async fn preflight(&self, call: &Call<'_>, package: Package<'_>) -> Result<(), Error> {
+        Bundle::read(call.plan(), package)?;
+        Api::new(self, call)?.baseline().await
+    }
+
+    async fn code_upload(&self, call: &Call<'_>, package: Package<'_>) -> Result<Uploaded, Error> {
+        let mut bundle = Bundle::read(call.plan(), package)?;
+        let api = Api::new(self, call)?;
+        api.baseline().await?;
+        if !bundle.assets.is_empty() {
+            let completion = api.assets(&bundle.assets).await?;
+            bundle.metadata["assets"]["jwt"] = Value::String(completion);
+            // Uploading assets may have taken minutes. Check the baseline again.
+            api.baseline().await?;
+        }
+        // This is an annotation for reconciliation. The reservation in the
+        // ledger prevents a second version if the HTTP reply is lost.
+        bundle.metadata["annotations"]["workers/message"] = Value::String(call.key().to_owned());
+        let meta = Part::text(bundle.metadata.to_string())
+            .mime_str("application/json")
+            .map_err(|_| Error::Unavailable)?;
+        let form = bundle.form.part("metadata", meta);
+        let response = api.post_version(form).await?;
+        let version = response["id"]
+            .as_str()
+            .filter(|v| client::valid_version(v) && **v != call.plan().version)
+            .ok_or(Error::Conflict("invalid new version"))?;
+        api.verify_version(version, Some(bundle.asset_binding))
+            .await?;
+        api.baseline().await?;
+        Ok(Uploaded {
+            version: version.into(),
+        })
+    }
+}
