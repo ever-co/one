@@ -1,8 +1,8 @@
 //! An explicit development input, separate from stored sessions or anything sent by a browser.
 use crate::{App, Core, Event, Flow, Head, Millis, Peer, Person, Profile, Reach, Settings, Step};
 
-/// The identities built into the isolated worker development profile.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+/// Identities selected by the isolated worker development profile.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum PreviewPerson {
     /// A visitor. No simulated person is present.
     #[default]
@@ -11,17 +11,25 @@ pub enum PreviewPerson {
     Ana,
     /// The local sample member.
     Ben,
+    /// An additional test person. The local policy alone assigns rights.
+    Named(String),
 }
 
 impl PreviewPerson {
-    pub(crate) fn person(self) -> Option<Person> {
+    pub(crate) fn person(&self) -> Option<Person> {
         let (id, name) = match self {
-            Self::Visitor => return None,
-            Self::Ana => ("per_ana", "Ana"),
-            Self::Ben => ("per_ben", "Ben"),
+            Self::Ana => ("per_ana".to_owned(), "Ana"),
+            Self::Ben => ("per_ben".to_owned(), "Ben"),
+            Self::Named(name)
+                if (1..=48).contains(&name.len())
+                    && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') =>
+            {
+                (format!("per_test_{name}"), name.as_str())
+            }
+            Self::Visitor | Self::Named(_) => return None,
         };
         Some(Person {
-            id: id.into(),
+            id,
             name: Some(name.into()),
             source: "local".into(),
             email: None,

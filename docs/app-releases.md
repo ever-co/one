@@ -137,12 +137,39 @@ Open the printed URL for a JSON response and try `/health.json`. Edit `dist/inde
 To exercise a local worker as different people, keep `ever one dev` running. Open another terminal in the same folder and run one of these commands. Refresh after the next reload.
 
 ```sh
+ever one dev people
 ever one dev as Ana
 ever one dev as Ben
 ever one dev as Visitor
 ```
 
-Ana has the sample administrator role. Ben is a user. Visitor is anonymous and is the initial setting. One remembers the choice per folder under your home directory. Add `--dir PATH` to select the project from elsewhere. Start without deployment credentials, a remote environment or a services URL. The preview has its own temporary keys and a signed local policy. The gateway signs a short-lived identity for each test person in environment `local`. No browser session, workspace membership or account is created. Static files and installed releases never receive a test person. Custom groups and live service grants are outside this preview.
+Ana has the sample administrator role. Ben is a user. Visitor is anonymous and is the initial setting. One remembers the choice per folder under your home directory. Add `--dir PATH` to select the project from elsewhere. Start without deployment credentials, a remote environment or a services URL. The preview has its own temporary keys and a signed local policy. The gateway signs a short-lived identity for each test person in environment `local`. No browser session, workspace membership or account is created. Static files and installed releases never receive a test person. Live service grants are outside this preview.
+
+For a custom role, add a definition under `spec.access` in `.works/works.yml`. The app needs to check the verified roles when handling a protected request.
+
+```yaml
+access:
+  roles:
+    - name: editor
+      description: Edit a document
+```
+
+This adds the test person `role-editor`. To test a group, create `.ever/dev.yml` at the project root.
+
+```yaml
+groups:
+  - name: writers
+    roles: [editor]
+people:
+  - name: Jo
+    groups: [writers]
+  - name: Kim
+    roles: [user]
+```
+
+Restart `ever one dev`. Run `ever one dev as Jo` to test the editor grant and `ever one dev as Kim` for an ordinary user. A group can grant a role to every test person listed in it. The app receives the resulting roles. The groups stay in the local gateway.
+
+Use unique names starting with an ASCII letter, then letters, digits or hyphens, up to 48 characters. One allows 32 additional people and 32 groups within a 16 KiB file. Built-in names are reserved. Symlinks, YAML anchors, duplicate names, unknown roles and missing groups are refused. A change to role names or the local test policy pauses the worker until you restart it or restore the previous policy. A new policy starts as Visitor. The checkout cannot select a person. An install never reads this file. Deployment of additional roles requires a gateway that enforces them.
 
 Workers receive `EVER_APP_ID`, `EVER_APP_URL`, `EVER_ENVIRONMENT`, `EVER_GATEWAY_URL` and the private `EVER` binding. The last of these can read the public key set for this gateway. Use the gateway URL supplied to the worker, never an address taken from the incoming identity.
 

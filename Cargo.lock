@@ -5755,6 +5755,7 @@ dependencies = [
  "ever-one-vcs-api",
  "ever-one-webhooks-api",
  "ever-one-workspace-export",
+ "ever-one-yaml",
  "futures-util",
  "hex",
  "http",

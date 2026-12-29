@@ -63,7 +63,7 @@ fn offer(
     host: &str,
     app: &str,
     port: u16,
-    preview: bool,
+    preview: Option<&super::roster::Roster>,
 ) -> Result<(Offer, Document)> {
     let now = OffsetDateTime::now_utc()
         .replace_nanosecond(0)?
@@ -79,16 +79,12 @@ fn offer(
         }],
         "people": [], "groups": [],
     });
-    if preview {
+    if let Some(roster) = preview {
         policy["apps"][0]["environment"] = json!("local");
-        policy["people"] = json!([
-            {"id":"per_ana","status":"active","groups":["admins","members"]},
-            {"id":"per_ben","status":"active","groups":["members"]},
-        ]);
-        policy["apps"][0]["grants"] = json!([
-            {"subject":"per_ana","role":"admin"},
-            {"subject":"per_ben","role":"user"},
-        ]);
+        policy["people"] = roster.policy["people"].clone();
+        policy["groups"] = roster.policy["groups"].clone();
+        policy["apps"][0]["access"]["roles"] = roster.policy["roles"].clone();
+        policy["apps"][0]["grants"] = roster.policy["grants"].clone();
     }
     let policy = serde_json::to_vec(&policy)?;
     let digest = format!("sha256:{}", hex::encode(Sha256::digest(&policy)));
@@ -110,21 +106,32 @@ fn offer(
     ))
 }
 
+type Preview<'a> = (
+    &'a super::roster::Roster,
+    tokio::sync::watch::Receiver<ever_one_app_gateway_core::PreviewPerson>,
+);
+
 async fn prepare(
     listener: &TcpListener,
     host: &str,
     app: &str,
     port: u16,
     apps: Apps,
-    selection: Option<tokio::sync::watch::Receiver<ever_one_app_gateway_core::PreviewPerson>>,
+    selection: Option<Preview<'_>>,
 ) -> Result<Serve> {
     let signer = Es256Signer::generate()?.1;
     let settings = settings(&signer, listener.local_addr()?.port());
     let vault = Vault::read(GATEWAY, &Vault::new_line("k1")?)?;
-    let (policy_offer, mut doc) = offer(&signer, host, app, port, selection.is_some())?;
+    let (policy_offer, mut doc) = offer(
+        &signer,
+        host,
+        app,
+        port,
+        selection.as_ref().map(|(r, _)| *r),
+    )?;
     let shell = Arc::new(match selection {
         None => Shell::new(settings, Store::ephemeral().await?, vault),
-        Some(selection) => Shell::preview(settings, vault, selection).await?,
+        Some((_, selection)) => Shell::preview(settings, vault, selection).await?,
     });
     let clock = system_clock();
     match shell
@@ -163,7 +170,7 @@ pub(super) async fn worker(
     listener: &TcpListener,
     host: &str,
     path: std::path::PathBuf,
-    selection: Option<tokio::sync::watch::Receiver<ever_one_app_gateway_core::PreviewPerson>>,
+    selection: Option<Preview<'_>>,
 ) -> Result<(Serve, LocalKeys)> {
     use ever_one_app_gateway_core::{Head, Peer};
     use ever_one_app_gateway_server::{serve::KEY_SET_PATH, shell::Nothing};

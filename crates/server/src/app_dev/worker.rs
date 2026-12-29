@@ -20,6 +20,7 @@ pub(crate) fn available() -> Result<()> {
 #[derive(PartialEq, Eq)]
 pub(crate) struct Bundle {
     pub(crate) name: String,
+    pub(super) roles: Vec<String>,
     modules: String,
     flags: &'static str,
     date: String,
@@ -43,47 +44,63 @@ fn literal(text: &str) -> String {
     result
 }
 
-/// The development-only echo service is the single exception to normal installation preflight.
-/// Remove only the checked class declaration before the standard worker validation.
+/// The checked role descriptions and echo classes only apply to local development.
+/// Ordinary installation still requires full gateway and service support.
 pub(crate) fn preview(
     name: &str,
     spec: &Value,
     modules: &BTreeMap<String, Bytes>,
     files: &BTreeMap<String, Bytes>,
 ) -> Result<Bundle> {
-    let Some(ai) = spec.get("ai") else {
-        return build(name, spec, modules, files);
-    };
-    ensure!(
-        ai.as_object().is_some_and(|o| o.len() == 1),
-        "only ai.classes is supported by the local echo model"
-    );
-    let classes = ai["classes"].as_array().context("missing model classes")?;
-    ensure!(
-        !classes.is_empty() && classes.len() <= 3,
-        "declare chat, fast or reasoning for local development"
-    );
-    let mut names = Vec::new();
-    for class in classes {
-        ensure!(
-            class.as_object().is_some_and(|o| o
-                .keys()
-                .all(|field| matches!(field.as_str(), "name" | "purpose" | "required"))),
-            "unsupported local model settings"
-        );
-        let model = class["name"].as_str().context("missing model class")?;
-        ensure!(
-            matches!(model, "chat" | "fast" | "reasoning") && !names.contains(&model),
-            "only distinct chat, fast and reasoning classes have a local echo model"
-        );
-        names.push(model);
-    }
     let mut base = spec.clone();
-    base.as_object_mut()
-        .context("invalid App spec")?
-        .remove("ai");
+    let mut roles = Vec::new();
+    if let Some(access) = base.get_mut("access").and_then(Value::as_object_mut)
+        && let Some(entries) = access.remove("roles")
+    {
+        for entry in entries.as_array().context("missing role definitions")? {
+            roles.push(
+                entry["name"]
+                    .as_str()
+                    .context("missing role name")?
+                    .to_owned(),
+            );
+        }
+    }
+    let models = if let Some(ai) = spec.get("ai") {
+        ensure!(
+            ai.as_object().is_some_and(|o| o.len() == 1),
+            "only ai.classes is supported by the local echo model"
+        );
+        let classes = ai["classes"].as_array().context("missing model classes")?;
+        ensure!(
+            !classes.is_empty() && classes.len() <= 3,
+            "declare chat, fast or reasoning for local development"
+        );
+        let mut names = Vec::new();
+        for class in classes {
+            ensure!(
+                class.as_object().is_some_and(|o| o
+                    .keys()
+                    .all(|field| matches!(field.as_str(), "name" | "purpose" | "required"))),
+                "unsupported local model settings"
+            );
+            let model = class["name"].as_str().context("missing model class")?;
+            ensure!(
+                matches!(model, "chat" | "fast" | "reasoning") && !names.contains(&model),
+                "only distinct chat, fast and reasoning classes have a local echo model"
+            );
+            names.push(model);
+        }
+        base.as_object_mut()
+            .context("invalid App spec")?
+            .remove("ai");
+        Some(serde_json::to_string(&names)?)
+    } else {
+        None
+    };
     let mut bundle = build(name, &base, modules, files)?;
-    bundle.echo = Some(serde_json::to_string(&names)?);
+    bundle.echo = models;
+    bundle.roles = roles;
     Ok(bundle)
 }
 
@@ -166,6 +183,7 @@ pub(crate) fn build(
         binding,
         services,
         echo: None,
+        roles: vec![],
     })
 }
 
@@ -241,7 +259,9 @@ pub(crate) async fn serve(
 ) -> Result<()> {
     use serde_json::json;
     use std::io::Write as _;
-    let selection = root.map(super::people::Selection::for_folder).transpose()?;
+    let selection = root
+        .map(|p| super::people::Selection::for_folder(p, &bundle.roles))
+        .transpose()?;
     let (writer, reader) = tokio::sync::watch::channel(
         selection
             .as_ref()
@@ -254,7 +274,7 @@ pub(crate) async fn serve(
         &listener,
         &host,
         runtime.socket(),
-        selection.as_ref().map(|_| reader),
+        selection.as_ref().map(|s| (&s.roster, reader)),
     )
     .await?;
     runtime.load(&bundle.config(&keys, &url)).await?;
@@ -284,10 +304,12 @@ pub(crate) async fn serve(
                     break Err(anyhow::anyhow!("worker stopped unexpectedly"));
                 }
                 let Some(root)=root else {continue};
-                if let Some(selection)=&selection {
-                    writer.send_replace(selection.current());
-                }
-                let next=reload(root).await.filter(|b|b.name==bundle.name);
+                let next=reload(root).await.filter(|b|b.name==bundle.name && b.roles == bundle.roles);
+                let valid=selection.as_ref().is_some_and(|s| s.matches(root,&bundle.roles));
+                let next=next.filter(|_|valid);
+                writer.send_replace(if next.is_some() {
+                    selection.as_ref().map(super::people::Selection::current).unwrap_or_default()
+                } else {ever_one_app_gateway_core::PreviewPerson::Visitor});
                 if let Some(next)=next{
                     if !paused && next==bundle {continue;}
                     if runtime.load(&next.config(&keys,&url)).await.is_ok() {
@@ -304,7 +326,7 @@ pub(crate) async fn serve(
                 }
                 runtime.stop().await;
                 if !paused {
-                    let _=writeln!(std::io::stderr(),"Worker preview paused. Check the original name, document and modules.");
+                    let _=writeln!(std::io::stderr(),"Worker preview paused. Check the original name, document and modules. Restart dev after changing roles or test people.");
                 }
                 paused=true;
             }

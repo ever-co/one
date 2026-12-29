@@ -1,4 +1,4 @@
-//! A folder can select one of the built-in people. Nothing in the checkout selects a person.
+//! Selection is private to the operator, this folder and its signed test policy.
 use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};
 
@@ -6,29 +6,13 @@ use anyhow::{Context as _, Result, ensure};
 use ever_one_app_gateway_core::PreviewPerson;
 use sha2::{Digest as _, Sha256};
 
-#[derive(Debug, Copy, Clone, clap::ValueEnum)]
-pub(super) enum Name {
-    Ana,
-    Ben,
-    Visitor,
-}
-
-impl Name {
-    fn label(self) -> &'static str {
-        match self {
-            Self::Ana => "Ana",
-            Self::Ben => "Ben",
-            Self::Visitor => "Visitor",
-        }
-    }
-}
-
 pub(super) struct Selection {
     path: PathBuf,
+    pub(super) roster: super::roster::Roster,
 }
 
 impl Selection {
-    pub(super) fn for_folder(root: &Path) -> Result<Self> {
+    pub(super) fn for_folder(root: &Path, roles: &[String]) -> Result<Self> {
         ensure!(
             std::env::var_os("EVER_APP_TOKEN").is_none()
                 && std::env::var_os("EVER_SERVICES_URL").is_none()
@@ -38,13 +22,39 @@ impl Selection {
         let home = std::env::home_dir()
             .filter(|p| p.is_absolute())
             .context("cannot find the user home directory")?;
-        let key = hex::encode(Sha256::digest(root.as_os_str().as_encoded_bytes()));
+        let roster = super::roster::Roster::load(root, roles)?;
+        let mut digest = Sha256::new();
+        digest.update(root.as_os_str().as_encoded_bytes());
+        digest.update([0]);
+        digest.update(serde_json::to_vec(&roster.policy)?);
+        let key = hex::encode(digest.finalize());
         let path = home.join(".ever/dev/people").join(key);
         ensure!(
             !path.starts_with(root),
             "choose an App folder separate from the local profile"
         );
-        Ok(Self { path })
+        Ok(Self { path, roster })
+    }
+
+    pub(super) fn matches(&self, root: &Path, roles: &[String]) -> bool {
+        super::roster::Roster::load(root, roles).is_ok_and(|new| new == self.roster)
+    }
+
+    pub(super) fn list(&self, json: bool) -> Result<()> {
+        let names: Vec<_> = self.roster.people.keys().collect();
+        let mut out = std::io::stdout().lock();
+        if json {
+            writeln!(
+                out,
+                "{}",
+                serde_json::json!({"environment":"local","people":names})
+            )?;
+        } else {
+            for name in names {
+                writeln!(out, "{name}")?;
+            }
+        }
+        Ok(())
     }
 
     pub(super) fn current(&self) -> PreviewPerson {
@@ -53,23 +63,28 @@ impl Selection {
 
     fn read(&self) -> Option<PreviewPerson> {
         let metadata = self.path.symlink_metadata().ok()?;
-        if !metadata.is_file() || metadata.len() > 7 {
+        if !metadata.is_file() || metadata.len() > 48 {
             return None;
         }
         let mut bytes = vec![];
         std::fs::File::open(&self.path)
             .ok()?
-            .take(8)
+            .take(49)
             .read_to_end(&mut bytes)
             .ok()?;
-        match bytes.as_slice() {
-            b"Ana" => Some(PreviewPerson::Ana),
-            b"Ben" => Some(PreviewPerson::Ben),
-            _ => None,
-        }
+        self.roster
+            .people
+            .get(std::str::from_utf8(&bytes).ok()?)
+            .cloned()
     }
 
-    pub(super) fn select(&self, name: Name, json: bool) -> Result<()> {
+    pub(super) fn select(&self, name: &str, json: bool) -> Result<()> {
+        let name = self
+            .roster
+            .people
+            .keys()
+            .find(|label| label.eq_ignore_ascii_case(name))
+            .context("unknown test person, see dev people")?;
         let dir = self.path.parent().context("missing local profile")?;
         std::fs::create_dir_all(dir)?;
         ensure!(
@@ -81,7 +96,7 @@ impl Selection {
             .create_new(true)
             .write(true)
             .open(&temp)?;
-        writer.write_all(name.label().as_bytes())?;
+        writer.write_all(name.as_bytes())?;
         writer.sync_all()?;
         drop(writer);
         std::fs::rename(temp, &self.path)?;
@@ -90,13 +105,12 @@ impl Selection {
             writeln!(
                 out,
                 "{}",
-                serde_json::json!({"status":"selected","environment":"local","person":name.label()})
+                serde_json::json!({"status":"selected","environment":"local","person":name})
             )?;
         } else {
             writeln!(
                 out,
-                "Local worker preview as {}. Refresh after the next reload.",
-                name.label()
+                "Local worker preview as {name}. Refresh after the next reload."
             )?;
         }
         Ok(())

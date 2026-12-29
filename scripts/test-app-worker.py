@@ -60,6 +60,56 @@ export default {
         assert fetch("/admin")[0] == 403
         assert json.loads(fetch("/")[1]) == person
     print("Bundled App SDK verified signed identities and role checks in dev, install and offline restart.")
+    # Reuse the production SDK. New roles apply only to local development.
+    app = home / "roles"
+    document = app / ".works/works.yml"
+    document.write_text(document.read_text() + """  access:
+    roles:
+      - name: editor
+        description: Edit a document
+""")
+    settings = app / ".ever/dev.yml"
+    settings.parent.mkdir(exist_ok=True)
+    sheet = """groups:
+  - name: writers
+    roles: [editor]
+people:
+  - name: Jo
+    groups: [writers]
+  - name: Kim
+    roles: [user]
+"""
+    settings.write_text(sheet)
+    people = json.loads(invoke("dev", "people", "--dir", "roles", "--json"))
+    assert set(people["people"]) == {"Ana", "Ben", "Visitor", "role-editor", "Jo", "Kim"}
+    invoke("dev", "as", "unknown", "--dir", "roles", expected=2)
+    with serving("dev", "--dir", "roles") as fetch:
+        assert who() == visitor
+        invoke("dev", "as", "jo", "--dir", "roles")
+        eventually(lambda: who()["sub"] == "per_test_Jo")
+        assert who()["roles"] == ["user", "editor"]
+        assert fetch("/admin")[0] == 403
+        assert fetch("/member")[0] == 200
+        assert fetch("/member", more={"Sec-Fetch-Site":"cross-site"})[0] == 403
+        invoke("dev", "as", "role-editor", "--dir", "roles")
+        eventually(lambda: who()["sub"] == "per_test_role-editor")
+        assert who()["roles"] == ["user", "editor"]
+        invoke("dev", "as", "Kim", "--dir", "roles")
+        eventually(lambda: who()["sub"] == "per_test_Kim")
+        assert who()["roles"] == ["user"]
+        settings.write_text(sheet.replace("roles: [user]", "roles: [admin]"))
+        eventually(lambda: fetch("/")[0] != 200)
+    with serving("dev", "--dir", "roles") as fetch:
+        assert who() == visitor
+        invoke("dev", "as", "Kim", "--dir", "roles")
+        eventually(lambda: fetch("/admin")[0] == 200)
+    settings.write_text("people: [{name: Ana}]")
+    invoke("dev", "people", "--dir", "roles", expected=2)
+    with serving("app", "run", "roles") as fetch:
+        assert fetch("/admin")[0] == 403
+        assert json.loads(fetch("/")[1]) == person
+    print("Local test people, declared roles, group grants and selection isolation passed.")
+
 
 
 def exercise(home, binary, runtime, router, sdk=None):

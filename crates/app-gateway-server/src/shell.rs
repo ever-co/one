@@ -134,7 +134,7 @@ impl Shell {
         match (&self.preview, event) {
             (Some(selection), Event::Request(head)) if self.enrollment.get().is_none() => {
                 let person = if selection.has_changed().is_ok() {
-                    *selection.borrow()
+                    selection.borrow().clone()
                 } else {
                     ever_one_app_gateway_core::PreviewPerson::Visitor
                 };

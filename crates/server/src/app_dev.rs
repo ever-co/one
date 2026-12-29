@@ -1,6 +1,7 @@
 //! Local development using checked static files or isolated worker modules.
 mod gateway;
 mod people;
+mod roster;
 pub(crate) mod worker;
 
 use std::collections::BTreeMap;
@@ -34,11 +35,10 @@ pub(crate) struct Dev {
 
 #[derive(Debug, clap::Subcommand)]
 enum DevAction {
-    /// Select a built-in test person for the local worker preview.
-    As {
-        #[arg(value_enum, ignore_case = true)]
-        name: people::Name,
-    },
+    /// Select a local test person by name, or Visitor to sign out.
+    As { name: String },
+    /// List the available local test people.
+    People,
 }
 
 pub(crate) struct Snapshot {
@@ -106,7 +106,7 @@ impl Snapshot {
 }
 
 pub(crate) fn check_secrets(root: &Path) -> Result<()> {
-    // No files from .ever are loaded. Refuse a secrets file in version control.
+    // Only dev.yml describes test people. Never read credentials from the project.
     if !root.join(".ever/secrets.env").try_exists()? {
         return Ok(());
     }
@@ -174,13 +174,18 @@ pub(crate) async fn serve_package(fixed: Snapshot) -> Result<(Running, String)> 
 async fn run(args: &Dev) -> Result<()> {
     let root = args.dir.canonicalize().context("open the App directory")?;
     check_secrets(&root)?;
-    if let Some(DevAction::As { name }) = args.action {
-        ensure!(args.port == 0, "dev as does not start a listener");
+    if let Some(action) = &args.action {
         ensure!(
-            crate::app_author::preview_worker(&root)?.is_some(),
-            "test people require a worker App"
+            args.port == 0,
+            "test person commands do not start a listener"
         );
-        return people::Selection::for_folder(&root)?.select(name, args.json);
+        let bundle = crate::app_author::preview_worker(&root)?
+            .context("test people require a worker App")?;
+        let selection = people::Selection::for_folder(&root, &bundle.roles)?;
+        return match action {
+            DevAction::As { name } => selection.select(name, args.json),
+            DevAction::People => selection.list(args.json),
+        };
     }
     if let Some(bundle) = crate::app_author::preview_worker(&root)? {
         return worker::serve(
