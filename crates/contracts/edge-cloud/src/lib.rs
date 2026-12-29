@@ -2,7 +2,7 @@
 //!
 //! A session is scoped to one immutable plan. Only the installed provider gets the
 //! operation's borrowed credential. The target receives no token or network client.
-//! This first group of verbs ends at an inactive version, before traffic and probes.
+//! Traffic changes need a separate approval and a trusted private probe.
 
 mod ledger;
 mod session;
@@ -31,6 +31,26 @@ pub enum Region {
     Us,
     /// No jurisdiction constraint.
     None,
+}
+
+/// The approved private rollout. Omission explicitly limits a plan to upload.
+#[derive(Clone, Debug, Serialize)]
+pub struct PrivateRollout {
+    /// Release record to write to the account ledger after live verification.
+    pub release_id: String,
+    /// Expected previous release record, distinct from the retained package digest.
+    pub previous_release: String,
+    /// The reviewed private gateway route. No external URL can be supplied.
+    pub route: String,
+}
+
+/// A deployment read back from the provider. This alone is not proof of health.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Deployment {
+    /// New deployment id.
+    pub id: String,
+    /// Newly uploaded version, identical in both steps.
+    pub version: String,
 }
 
 /// One change to an already owned app. The approval service stores the hash of
@@ -90,6 +110,9 @@ pub struct UploadPlan {
     pub max_code_bytes: u64,
     /// When the plan was created, Unix seconds from the ledger.
     pub created: i64,
+    /// Required for an update with traffic. Old upload approvals remain upload-only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rollout: Option<PrivateRollout>,
 }
 
 impl UploadPlan {
@@ -135,7 +158,25 @@ impl UploadPlan {
         {
             return Err(ProviderError::Refused("invalid upload baseline"));
         }
-        let bytes = serde_json::to_vec(&("edge-cloud.upload.v1", self))
+        let domain = if let Some(r) = &self.rollout {
+            if r.release_id == r.previous_release
+                || [&r.route, &r.release_id, &r.previous_release]
+                    .iter()
+                    .any(|id| {
+                        id.is_empty()
+                            || id.len() > 255
+                            || !id.bytes().all(|c| {
+                                c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_' | b'.')
+                            })
+                    })
+            {
+                return Err(ProviderError::Refused("invalid private rollout"));
+            }
+            "edge-cloud.private-rollout.v1"
+        } else {
+            "edge-cloud.upload.v1"
+        };
+        let bytes = serde_json::to_vec(&(domain, self))
             .map_err(|_| ProviderError::Refused("cannot encode upload plan"))?;
         Ok(format!("sha256:{}", hex::encode(Sha256::digest(bytes))))
     }
@@ -212,6 +253,20 @@ pub trait EdgeCloudProvider: Send + Sync {
 
     /// Validate the bundle, owned deployment and private path without a write.
     async fn preflight(&self, call: &Call<'_>, package: Package<'_>) -> Result<(), ProviderError>;
+
+    /// Hold a new version at zero percent alongside the reviewed baseline.
+    async fn stage(&self, _call: &Call<'_>, _version: &str) -> Result<Deployment, ProviderError> {
+        Err(ProviderError::Unsupported("staging"))
+    }
+
+    /// Switch only a tested stage to full traffic, with independent read-back.
+    async fn activate(
+        &self,
+        _call: &Call<'_>,
+        _stage: &Deployment,
+    ) -> Result<Deployment, ProviderError> {
+        Err(ProviderError::Unsupported("activation"))
+    }
 
     /// Recheck the plan, upload and verify an inactive version. Fail on any
     /// difference from the approved deployment or private binding.

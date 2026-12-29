@@ -73,7 +73,7 @@ impl<'a> Api<'a> {
         })
     }
 
-    async fn get(&self, path: String) -> Result<Value, Error> {
+    pub(super) async fn get(&self, path: String) -> Result<Value, Error> {
         let request = self.provider.http.get(path);
         self.send(Operation::Read, request, None)
             .await
@@ -186,6 +186,14 @@ impl<'a> Api<'a> {
 
     pub(super) async fn baseline(&self) -> Result<(), Error> {
         let p = self.call.plan();
+        self.isolated().await?;
+        self.deployment(&self.script, &p.version, Some(&p.deployment))
+            .await?;
+        self.verify_version(&p.version, None).await
+    }
+
+    pub(super) async fn isolated(&self) -> Result<(), Error> {
+        let p = self.call.plan();
         let public = self.get(format!("{}/subdomain", self.script)).await?;
         if public["enabled"] != false || public["previews_enabled"] != false {
             return Err(Error::Conflict("public or preview endpoint"));
@@ -196,12 +204,6 @@ impl<'a> Api<'a> {
         if !domains.as_array().is_some_and(Vec::is_empty) {
             return Err(Error::Conflict("custom domain on private app"));
         }
-        self.deployment(&self.script, &p.version, Some(&p.deployment))
-            .await?;
-        // Never drop existing settings, secrets or services when replacing an
-        // app. This first adapter understands only a private asset binding.
-        self.verify_version(&p.version, None).await?;
-
         let gateway = format!("{}/scripts/{}", self.root, p.gateway);
         self.deployment(&gateway, &p.gateway_version, None).await?;
         let version = self

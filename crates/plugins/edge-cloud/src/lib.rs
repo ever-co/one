@@ -7,6 +7,8 @@
 mod budget;
 mod ledger;
 mod store;
+mod traffic;
+pub use traffic::{PrivateProbe, ProbeEvidence};
 
 #[cfg(test)]
 mod tests;
@@ -27,11 +29,18 @@ pub use ever_one_edge_cloud_api::{CustomerLedger, LedgerCall, Reading};
 /// Schema owned by `edge-cloud`. Only a host that enables the controller applies it.
 pub const MIGRATIONS: MigrationSet = MigrationSet {
     schema: "p_edge_cloud",
-    migrations: &[Migration {
-        version: 20_261_229_090_000,
-        name: "uploads",
-        sql: include_str!("../migrations/20261229090000_uploads.sql"),
-    }],
+    migrations: &[
+        Migration {
+            version: 20_261_229_090_000,
+            name: "uploads",
+            sql: include_str!("../migrations/20261229090000_uploads.sql"),
+        },
+        Migration {
+            version: 20_261_229_100_000,
+            name: "private_rollouts",
+            sql: include_str!("../migrations/20261229100000_private_rollouts.sql"),
+        },
+    ],
 };
 
 /// The only caller-selected fields. All evidence is looked up server-side.
@@ -118,6 +127,12 @@ pub trait Authority: Send + Sync {
     /// Resolve a checked release and live provider evidence.
     async fn current(&self, subject: &Subject) -> Result<Evidence, Error>;
 
+    /// Installed, independently authenticated private gateway and external probes.
+    /// Hosts without them cannot even propose a traffic change.
+    fn private_probe(&self) -> Option<&dyn PrivateProbe> {
+        None
+    }
+
     /// Confirm the active H02 program, original actor, subject and approved
     /// hash match the deployment step currently being executed.
     async fn running(
@@ -153,6 +168,8 @@ pub enum Outcome {
     Unknown,
     /// Read-back completed and the inactive version id was recorded.
     Uploaded(String),
+    /// Traffic and isolation were verified and the customer ledger advanced.
+    Active(ever_one_edge_cloud_api::Deployment),
 }
 
 /// One attempt. Feed this object to the contract's `EdgeSession::open`.
@@ -192,6 +209,13 @@ impl Controller {
         self.authorize(actor).await?;
         let e = self.services.authority.current(&self.subject).await?;
         let p = &e.plan;
+        if let Some(r) = &p.rollout
+            && (r.release_id != self.subject.release_id
+                || r.previous_release != e.previous_release
+                || self.services.authority.private_probe().is_none())
+        {
+            return Err(Error::Conflict("private deployment evidence unavailable"));
+        }
         if e.verified.manifest != p.package
             || e.verified.envelope != p.release
             || e.verified.publisher != p.publisher
@@ -305,6 +329,9 @@ impl EdgeControl for Controller {
             return Err(Error::Unauthorized);
         }
         self.ensure_approved(plan, &hash, &phase).await?;
+        if let Phase::Commit(live) = &phase {
+            self.confirm_live(&hash, live).await?;
+        }
         let started = std::time::Instant::now();
         let reading = self.observe(&e, actor, usage, &phase).await?;
         if phase == Phase::Open {

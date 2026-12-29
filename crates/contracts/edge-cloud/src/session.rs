@@ -4,7 +4,7 @@ use async_trait::async_trait;
 use ever_one_account_api::{Credential, CredentialLender, LendError, LendPurpose};
 use ever_one_core::Principal;
 
-use super::{EdgeCloudProvider, Package, ProviderError, UploadPlan, Uploaded};
+use super::{Deployment, EdgeCloudProvider, Package, ProviderError, UploadPlan, Uploaded};
 
 /// Every provider call has this deadline. A write needs twice this left on its lease.
 pub const TIMEOUT: Duration = Duration::from_secs(30);
@@ -29,6 +29,10 @@ pub enum Operation {
     Assets,
     /// Upload the actual version. Never repeated on a lost response.
     Version,
+    /// Deploy the candidate at zero percent.
+    Stage,
+    /// Promote the verified candidate to full traffic.
+    Activate,
 }
 
 /// Checkpoints at which an H02 program communicates with the account ledger.
@@ -42,6 +46,10 @@ pub enum Phase {
     After(Operation),
     /// Persist the inactive version id on the reservation after read-back.
     Verified(String),
+    /// Validate the provider's read-back against the trusted gateway.
+    Probe(Operation, Deployment),
+    /// Advance the customer ledger after the live probe.
+    Commit(Deployment),
 }
 
 /// Database time, current lease and approval returned by the ledger.
@@ -113,6 +121,17 @@ impl Call<'_> {
     /// # Errors
     /// Returns the ledger's refusal or a stale approval or lease.
     pub async fn check(&self, phase: Phase) -> Result<(), ProviderError> {
+        if self.plan.rollout.is_none()
+            && matches!(
+                phase,
+                Phase::Before(Operation::Stage | Operation::Activate)
+                    | Phase::After(Operation::Stage | Operation::Activate)
+                    | Phase::Probe(_, _)
+                    | Phase::Commit(_)
+            )
+        {
+            return Err(ProviderError::Refused("upload-only approval"));
+        }
         let write = self.usage != EdgeUse::Read;
         if !write && !matches!(phase, Phase::Before(Operation::Read)) {
             return Err(ProviderError::Refused("read-only session"));
@@ -219,9 +238,59 @@ impl<'a> EdgeSession<'a> {
         self.provider.preflight(&self.call, package).await
     }
 
+    /// Upload, stage privately, test the exact version, activate and test again.
+    /// No mutation is repeated on a missing or ambiguous receipt.
+    ///
+    /// # Errors
+    /// Refuses upload-only approval, deployment drift or missing probe evidence.
+    pub async fn deploy(self, package: Package<'_>) -> Result<Deployment, ProviderError> {
+        if self.call.plan.rollout.is_none() {
+            return Err(ProviderError::Refused("upload-only approval"));
+        }
+        let uploaded = self.upload(package).await?;
+        let staged = self.provider.stage(&self.call, &uploaded.version).await?;
+        self.probe(
+            Operation::Stage,
+            &staged,
+            &uploaded.version,
+            &self.call.plan.deployment,
+        )
+        .await?;
+        let live = self.provider.activate(&self.call, &staged).await?;
+        self.probe(Operation::Activate, &live, &uploaded.version, &staged.id)
+            .await?;
+        self.call.check(Phase::Commit(live.clone())).await?;
+        Ok(live)
+    }
+
+    async fn probe(
+        &self,
+        op: Operation,
+        deployment: &Deployment,
+        version: &str,
+        previous: &str,
+    ) -> Result<(), ProviderError> {
+        if deployment.version != version
+            || deployment.id.is_empty()
+            || deployment.id.len() > 255
+            || deployment.id == previous
+            || deployment.id == self.call.plan.deployment
+        {
+            return Err(ProviderError::Conflict("unexpected deployment"));
+        }
+        self.call.check(Phase::Probe(op, deployment.clone())).await
+    }
+
     /// # Errors
     /// Returns a validation, authorization, lease or provider failure.
     pub async fn code_upload(self, package: Package<'_>) -> Result<Uploaded, ProviderError> {
+        if self.call.plan.rollout.is_some() {
+            return Err(ProviderError::Refused("rollout requires deploy"));
+        }
+        self.upload(package).await
+    }
+
+    async fn upload(&self, package: Package<'_>) -> Result<Uploaded, ProviderError> {
         if self.call.usage == EdgeUse::Read {
             return Err(ProviderError::Refused("read-only session"));
         }

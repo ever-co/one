@@ -1,19 +1,20 @@
 //! Private app version uploads over the Cloudflare HTTP API (spec 087).
 //!
-//! No signup, public endpoint, settings mutation or traffic switch. Only a
-//! controller with the ledger and an approved H02 program can request an upload.
+//! Traffic changes require a separate plan, confirmed ownership and private
+//! gateway probes. No signup, public endpoint or settings mutation.
 
 mod assets;
 mod bundle;
 mod client;
 mod d1;
+mod deploy;
 
 #[cfg(test)]
 mod tests;
 
 use async_trait::async_trait;
 use ever_one_edge_cloud_api::{
-    Call, EdgeCloudProvider, Package, ProviderError as Error, TIMEOUT, Uploaded,
+    Call, Deployment, EdgeCloudProvider, Package, ProviderError as Error, TIMEOUT, Uploaded,
 };
 use ever_one_plugin_api::{Capability, PluginId, PluginManifest};
 use reqwest::multipart::Part;
@@ -27,7 +28,7 @@ pub static MANIFEST: PluginManifest = PluginManifest {
     id: PluginId::new("edge-cloudflare"),
     name: "Cloudflare",
     version: "0.1.0",
-    description: "Stages inactive versions of existing private apps.",
+    description: "Uploads and deploys versions of existing private apps.",
     capabilities: &[Capability::HttpOutbound],
     permissions: &[],
     outbound_hosts: &["api.cloudflare.com"],
@@ -80,6 +81,14 @@ impl EdgeCloudProvider for Cloudflare {
     async fn preflight(&self, call: &Call<'_>, package: Package<'_>) -> Result<(), Error> {
         Bundle::read(call.plan(), package)?;
         Api::new(self, call)?.baseline().await
+    }
+
+    async fn stage(&self, call: &Call<'_>, version: &str) -> Result<Deployment, Error> {
+        Api::new(self, call)?.stage(version).await
+    }
+
+    async fn activate(&self, call: &Call<'_>, stage: &Deployment) -> Result<Deployment, Error> {
+        Api::new(self, call)?.activate(stage).await
     }
 
     async fn code_upload(&self, call: &Call<'_>, package: Package<'_>) -> Result<Uploaded, Error> {

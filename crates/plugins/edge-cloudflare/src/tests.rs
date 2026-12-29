@@ -1,5 +1,6 @@
 #![allow(clippy::unwrap_used, reason = "Assertions over local fixtures")]
 
+mod deploy;
 mod fixture;
 mod ledger;
 

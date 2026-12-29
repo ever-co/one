@@ -32,6 +32,7 @@ fn call(p: &UploadPlan, statement: LedgerStatement) -> LedgerCall<'_> {
         LedgerStatement::Inspect => 12,
         LedgerStatement::Claim => 15,
         LedgerStatement::Renew => 16,
+        LedgerStatement::Settle => 17,
     };
     let mut args = vec!["x".into(); arity];
     args[1] = p.target.clone();
@@ -61,6 +62,7 @@ async fn ledger_uses_a_new_scoped_loan_and_bound_parameters_for_each_statement()
         LedgerStatement::Inspect,
         LedgerStatement::Claim,
         LedgerStatement::Renew,
+        LedgerStatement::Settle,
     ];
     for op in statements {
         let reading = ledger.execute(call(&p, op)).await.unwrap().unwrap();
@@ -71,8 +73,8 @@ async fn ledger_uses_a_new_scoped_loan_and_bound_parameters_for_each_statement()
         );
     }
     let log = f.world.log.lock().unwrap();
-    assert_eq!(log.borrowed, 3);
-    assert_eq!(log.posts.len(), 3);
+    assert_eq!(log.borrowed, statements.len());
+    assert_eq!(log.posts.len(), statements.len());
     for ((path, data), op) in log.posts.iter().zip(statements) {
         assert_eq!(path, &format!("d1/database/{VERSION}/query"));
         let doc: Value = serde_json::from_str(data).unwrap();

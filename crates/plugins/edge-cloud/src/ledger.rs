@@ -49,7 +49,12 @@ impl Controller {
                     return Err(Error::Conflict("different operation"));
                 }
                 args.push(generation.to_string());
-                LedgerStatement::Renew
+                if matches!(phase, Phase::Commit(_)) {
+                    args.push(self.subject.release_id.clone());
+                    LedgerStatement::Settle
+                } else {
+                    LedgerStatement::Renew
+                }
             }
         } else {
             LedgerStatement::Inspect

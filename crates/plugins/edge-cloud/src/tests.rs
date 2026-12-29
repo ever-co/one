@@ -2,6 +2,8 @@
 
 #![allow(clippy::unwrap_used, reason = "Assertions over isolated fixtures")]
 
+mod traffic;
+
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
@@ -59,6 +61,7 @@ fn previous_artifact_must_be_a_distinct_release_from_the_same_source() {
 struct World {
     artifact: ever_one_app_release::Authenticated,
     facts: Mutex<Evidence>,
+    failure: Mutex<Option<traffic::Fault>>,
     customer: SqlitePool,
     subject: Subject,
     person: Principal,
@@ -72,6 +75,14 @@ impl Authority for World {
         }
         Ok(self.facts.lock().unwrap().clone())
     }
+    fn private_probe(&self) -> Option<&dyn super::PrivateProbe> {
+        if *self.failure.lock().unwrap() == Some(traffic::Fault::Missing) {
+            None
+        } else {
+            Some(self)
+        }
+    }
+
     async fn running(
         &self,
         program: &str,
@@ -165,6 +176,20 @@ impl EdgeCloudProvider for World {
     async fn preflight(&self, call: &Call<'_>, _: Package<'_>) -> Result<(), Error> {
         call.check(Phase::Before(Operation::Read)).await
     }
+    async fn stage(
+        &self,
+        call: &Call<'_>,
+        version: &str,
+    ) -> Result<ever_one_edge_cloud_api::Deployment, Error> {
+        traffic::switch(call, Operation::Stage, version, "staged").await
+    }
+    async fn activate(
+        &self,
+        call: &Call<'_>,
+        staged: &ever_one_edge_cloud_api::Deployment,
+    ) -> Result<ever_one_edge_cloud_api::Deployment, Error> {
+        traffic::switch(call, Operation::Activate, &staged.version, "live").await
+    }
     async fn code_upload(&self, call: &Call<'_>, pkg: Package<'_>) -> Result<Uploaded, Error> {
         self.preflight(call, pkg).await?;
         call.check(Phase::Before(Operation::Version)).await?;
@@ -249,6 +274,7 @@ async fn setup() -> (Arc<World>, Controller) {
         max_asset_bytes: 4096,
         max_code_bytes: 4096,
         created: 0,
+        rollout: None,
     };
     let subject = Subject {
         workspace,
@@ -259,6 +285,7 @@ async fn setup() -> (Arc<World>, Controller) {
     };
     let world = Arc::new(World {
         artifact,
+        failure: Mutex::default(),
         facts: Mutex::new(Evidence {
             plan,
             previous_release: "old".into(),

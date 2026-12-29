@@ -12,7 +12,7 @@ pub(crate) fn db(_: sqlx::Error) -> Error {
     Error::Unavailable
 }
 
-fn changed(n: u64) -> Result<(), Error> {
+pub(crate) fn changed(n: u64) -> Result<(), Error> {
     if n == 1 {
         Ok(())
     } else {
@@ -75,7 +75,7 @@ impl Controller {
           AND p.base->>'release'=$7 AND p.state='approved' AND (NOT $3 OR NOT EXISTS (
             SELECT 1 FROM p_edge_cloud.uploads
             WHERE provider=$4 AND account_id=$5 AND script=$6
-              AND state IN ('reserved','unknown','verified'))))",
+              AND settled_at IS NULL)))",
         )
         .bind(hash)
         .bind(self.subject.workspace.to_string())
@@ -160,6 +160,9 @@ impl Controller {
                 .await
                 .map_err(db)?;
                 changed(row.rows_affected())?;
+                if p.rollout.is_some() {
+                    return tx.commit().await.map_err(db);
+                }
                 let row = sqlx::query(
                     "UPDATE p_edge_cloud.plans SET state='used'
                    WHERE hash=$1 AND state='approved'",
@@ -171,23 +174,32 @@ impl Controller {
                 changed(row.rows_affected())?;
                 tx.commit().await.map_err(db)
             }
+            Phase::Before(Operation::Stage | Operation::Activate)
+            | Phase::After(Operation::Stage | Operation::Activate)
+            | Phase::Probe(_, _)
+            | Phase::Commit(_) => self.traffic(p, hash, program, phase, reading).await,
             _ => Ok(()),
         }
     }
 
     pub(crate) async fn load_outcome(&self, hash: &str) -> Result<Outcome, Error> {
         let scope = &self.subject;
-        let (state, version): (Option<String>,Option<String>) = sqlx::query_as(
-            "SELECT u.state,u.version FROM p_edge_cloud.plans p
+        let (state, version, live): (Option<String>,Option<String>,Option<String>) = sqlx::query_as(
+            "SELECT CASE WHEN u.traffic IS NOT NULL THEN u.traffic
+                       WHEN u.state='verified' AND p.state='approved' THEN 'unfinished'
+                       ELSE u.state END,u.version,u.live FROM p_edge_cloud.plans p
              LEFT JOIN p_edge_cloud.uploads u ON p.hash=u.hash
              WHERE p.hash=$1 AND p.workspace_id=$2 AND p.target_id=$3 AND p.resource_id=$4 AND p.environment=$5
                AND p.base->>'release'=$6")
             .bind(hash).bind(scope.workspace.to_string()).bind(&scope.target)
             .bind(&scope.resource).bind(&scope.environment).bind(&scope.release_id)
             .fetch_optional(&self.services.pool).await.map_err(db)?.ok_or(Error::NotFound)?;
-        Ok(match (state.as_deref(), version) {
-            (None, None) => Outcome::NotSent,
-            (Some("verified"), Some(id)) => Outcome::Uploaded(id),
+        Ok(match (state.as_deref(), version, live) {
+            (None, None, None) => Outcome::NotSent,
+            (Some("verified"), Some(id), None) => Outcome::Uploaded(id),
+            (Some("settled"), Some(version), Some(id)) => {
+                Outcome::Active(ever_one_edge_cloud_api::Deployment { id, version })
+            }
             _ => Outcome::Unknown,
         })
     }

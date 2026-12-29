@@ -119,6 +119,7 @@ pub(super) fn plan(w: &WrittenPackage) -> UploadPlan {
         max_asset_bytes: 4096,
         max_code_bytes: 4096,
         created: 100,
+        rollout: None,
     }
 }
 
@@ -143,6 +144,13 @@ pub(super) enum Case {
     LiveSecret,
     WithAssets,
     PublicAfter,
+    InexactStage,
+    UnprovenStage,
+    StaleStage,
+    LostStage,
+    LostActivation,
+    PreviewAfterSwitch,
+    UnprovenLive,
     RateLimit,
     Redirect,
     Denied,
@@ -214,7 +222,15 @@ impl EdgeControl for World {
             return Err(Error::Conflict("version already reserved"));
         }
         let lost = self.case == Case::LostLease && matches!(phase, Phase::After(_));
+        let failed_probe = matches!(
+            (&phase, self.case),
+            (Phase::Probe(Operation::Stage, _), Case::UnprovenStage)
+                | (Phase::Probe(Operation::Activate, _), Case::UnprovenLive)
+        );
         log.phases.push(phase);
+        if failed_probe {
+            return Err(Error::Conflict("private proof failed"));
+        }
         Ok(Fence {
             approved: self.hash.clone(),
             now: if self.case == Case::Expired {
@@ -356,6 +372,63 @@ fn version(id: &str, case: Case) -> Value {
     json!({"id":id,"resources":{"bindings":bindings}})
 }
 
+fn deployment_response(
+    world: &World,
+    log: &Log,
+    method: &Method,
+    headers: &HeaderMap,
+) -> Option<Value> {
+    let case = world.case;
+    let deployments: Vec<_> = log
+        .posts
+        .iter()
+        .filter(|(p, _)| p == "scripts/paper/deployments")
+        .collect();
+    let count = deployments.len();
+    if count == 0 {
+        return Some(deployment(
+            DEPLOYMENT,
+            if case == Case::Stale {
+                VERSION
+            } else {
+                SERVING
+            },
+        ));
+    }
+    if method == Method::POST
+        && matches!(
+            (case, count),
+            (Case::LostStage, 1) | (Case::LostActivation, 2)
+        )
+    {
+        return None;
+    }
+    let mut receipt: Value = serde_json::from_str(&deployments[count - 1].1).unwrap();
+    receipt["id"] = json!(if count == 1 {
+        "55555555-aaaa-bbbb-cccc-abcdef012345"
+    } else {
+        "66666666-aaaa-bbbb-cccc-abcdef012345"
+    });
+    assert_eq!(receipt["annotations"]["workers/message"], world.hash);
+    Some(if method == Method::POST {
+        assert_eq!(headers["content-type"], "application/json");
+        receipt
+    } else {
+        if case == Case::InexactStage {
+            receipt["versions"][1]["percentage"] = json!(1);
+        }
+        if case == Case::StaleStage
+            && log
+                .phases
+                .iter()
+                .any(|p| matches!(p, Phase::Probe(Operation::Stage, _)))
+        {
+            receipt["id"] = json!(DEPLOYMENT);
+        }
+        json!({"deployments":[receipt]})
+    })
+}
+
 async fn answer(
     State(world): State<Arc<World>>,
     method: Method,
@@ -408,20 +481,27 @@ async fn answer(
     let mut status = StatusCode::OK;
     let result = match path {
         p if p == format!("d1/database/{VERSION}/query") => super::ledger::reply(case, &body),
+        "scripts/paper/subdomain"
+            if case == Case::PreviewAfterSwitch
+                && log
+                    .posts
+                    .iter()
+                    .filter(|(p, _)| p == "scripts/paper/deployments")
+                    .count()
+                    == 2 =>
+        {
+            json!({"enabled":false,"previews_enabled":true})
+        }
         "scripts/paper/subdomain" if case == Case::UnknownVisibility => json!({"enabled":false}),
         "scripts/paper/subdomain" => {
             json!({"enabled":case == Case::Public || (case == Case::PublicAfter && !log.posts.is_empty()),"previews_enabled":case == Case::Preview})
         }
         "domains?service=paper" if case == Case::Domain => json!([{"service":"paper"}]),
         "domains?service=paper" => json!([]),
-        "scripts/paper/deployments" => deployment(
-            DEPLOYMENT,
-            if case == Case::Stale {
-                VERSION
-            } else {
-                SERVING
-            },
-        ),
+        "scripts/paper/deployments" => match deployment_response(&world, &log, &method, &headers) {
+            Some(result) => result,
+            None => return StatusCode::BAD_GATEWAY.into_response(),
+        },
         "scripts/gate/deployments" => deployment(DEPLOYMENT, ROUTER),
         p if p == format!("scripts/paper/versions/{SERVING}") => version(SERVING, case),
         p if p == format!("scripts/gate/versions/{ROUTER}") => {

@@ -74,6 +74,19 @@ UPDATE leases SET until=CASE WHEN until<=unixepoch()+90 THEN unixepoch()+120 ELS
  AND until>unixepoch() AND EXISTS (SELECT 1 FROM owned)
  RETURNING unixepoch() AS now, fence, until";
 
+// Settle exactly one reviewed script. The owner, previous release and revision,
+// plan lifetime, live lease generation and its remaining time are one CAS.
+const SETTLE: &str = "
+UPDATE records SET release=?17, version=version+1
+ WHERE target=?2 AND app=?3 AND environment=?4 AND kind='script' AND state='owned'
+ AND name=?5 AND provider_id=?5 AND version=CAST(?6 AS INTEGER) AND version < 9007199254740991
+ AND settings_hash=?7 AND release=?8 AND region=?9 AND ?17<>?8
+ AND EXISTS (SELECT 1 FROM owned)
+ AND EXISTS (SELECT 1 FROM leases WHERE scope=?13 AND holder=?14 AND person=?15 AND place=?1
+ AND fence=CAST(?16 AS INTEGER) AND until>=unixepoch()+60)
+ RETURNING unixepoch() AS now, CAST(?16 AS INTEGER) AS fence,
+ (SELECT until FROM leases WHERE scope=?13) AS until";
+
 /// The only supported account ledger operations. A driver cannot accept free-form SQL.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LedgerStatement {
@@ -83,6 +96,8 @@ pub enum LedgerStatement {
     Claim,
     /// Renew only the same unexpired generation.
     Renew,
+    /// Mark the verified candidate current under the same ownership and fence.
+    Settle,
 }
 
 impl LedgerStatement {
@@ -93,6 +108,7 @@ impl LedgerStatement {
             Self::Inspect => INSPECT,
             Self::Claim => CLAIM,
             Self::Renew => RENEW,
+            Self::Settle => SETTLE,
         };
         format!("{OWNED}{action}")
     }
@@ -101,6 +117,7 @@ impl LedgerStatement {
             Self::Inspect => 12,
             Self::Claim => 15,
             Self::Renew => 16,
+            Self::Settle => 17,
         }
     }
 }
