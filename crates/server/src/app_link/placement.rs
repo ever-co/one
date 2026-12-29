@@ -76,6 +76,47 @@ impl Target {
         Ok(Self { kind, hash, gitops })
     }
 
+    fn cluster(&self) -> bool {
+        matches!(self.kind.as_str(), "kubernetes" | "gitops")
+    }
+
+    /// The empty host list in a Kubernetes Ingress is a catch-all.
+    /// Only publish through existing, explicitly named routes.
+    pub(super) fn exposure(&self, spec: &Value) -> Result<Option<String>> {
+        if !self.cluster() {
+            return Ok(None);
+        }
+        let Some(routes) = spec.get("routes") else {
+            return Ok(Some("cluster internal".into()));
+        };
+        let mut hosts = std::collections::BTreeSet::new();
+        for route in routes.as_array().context("missing cluster routes")? {
+            let names = route["hosts"]
+                .as_array()
+                .filter(|v| !v.is_empty())
+                .context("select a cluster route with explicit hosts")?;
+            for host in names {
+                let name = host
+                    .as_str()
+                    .filter(|s| {
+                        s.contains('.')
+                            && !s.contains('*')
+                            && ever_one_deploy_api::workload::valid_host_name(s)
+                    })
+                    .context("select a cluster route with explicit hosts")?;
+                hosts.insert(name);
+            }
+        }
+        Ok(Some(if hosts.is_empty() {
+            "cluster internal".into()
+        } else {
+            format!(
+                "configured cluster routes for {}",
+                hosts.into_iter().collect::<Vec<_>>().join(", ")
+            )
+        }))
+    }
+
     pub(super) fn describe(&self, out: &mut Value) {
         out["targetKind"] = json!(self.kind);
         out["placementHash"] = json!(self.hash);
@@ -170,13 +211,21 @@ impl Destination {
                 release["publisherFingerprint"]
             ]))?
         };
+        let (expose, routes) = if placement.cluster() {
+            ("internal", json!([]))
+        } else {
+            (
+                "public",
+                json!([{"name":"web","process":"web","port":"http"}]),
+            )
+        };
         let template = json!({
             "project":project, "environment":"development", "kind":"app", "name":app.name,
             "labels":{"app-origin":&origin[..40]}, "placement":{"target":target},
             "spec":{"build":{"strategy":"static","output_dir":"public","spa":app.index},
                 "source":{"kind":"none"},
-                "processes":[{"name":"web","ports":[{"name":"http","port":8080,"expose":"public"}]}],
-                "routes":[{"name":"web","process":"web","port":"http"}]}
+                "processes":[{"name":"web","ports":[{"name":"http","port":8080,"expose":expose}]}],
+                "routes":routes}
         });
         let rows = request(
             "resources.list",
@@ -203,6 +252,16 @@ impl Destination {
             placement,
             existing,
         })
+    }
+
+    fn describe(&self, project: &str, release: &mut Value) {
+        self.placement.describe(release);
+        release["projectSlug"] = json!(project);
+        release["exposure"] = json!(if self.placement.cluster() {
+            "cluster internal on port 8080"
+        } else {
+            "public HTTP on port 8080"
+        });
     }
 
     fn check(&self, resource: &Value) -> Result<()> {
@@ -287,9 +346,7 @@ pub(super) async fn install(
             "folder is already linked to a different resource. Review the current link first"
         );
     }
-    dest.placement.describe(release);
-    release["projectSlug"] = json!(project);
-    release["exposure"] = json!("public HTTP on port 8080");
+    dest.describe(project, release);
     if let Some(id) = &dest.existing {
         let resource = get(id).await?;
         dest.check(&resource)?;
@@ -339,7 +396,7 @@ pub(super) async fn install(
         confirmed,
         !delivery.json && std::io::stdin().is_terminal(),
         &format!(
-            "Create and deploy public App {} in {project}/development on {target}?",
+            "Create and deploy {} in {project}/development on {target} with the shown exposure?",
             app.name
         ),
         &mut std::io::stdin().lock(),

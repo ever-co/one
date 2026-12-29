@@ -62,6 +62,14 @@ pub(super) fn ask_to_save() -> bool {
     .unwrap_or(false)
 }
 
+pub(super) async fn resolve(source: &Source, tag: Option<&str>, pin: &str) -> Result<String> {
+    let pem = source
+        .public_key(tag.context("a public release tag is required")?)
+        .await?;
+    check(&pem, pin)?;
+    Ok(pem)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -76,12 +84,4 @@ mod tests {
         assert!(validate(&"g".repeat(64)).is_err());
         assert!(validate("").is_err());
     }
-}
-
-pub(super) async fn resolve(source: &Source, tag: Option<&str>, pin: &str) -> Result<String> {
-    let pem = source
-        .public_key(tag.context("a public release tag is required")?)
-        .await?;
-    check(&pem, pin)?;
-    Ok(pem)
 }

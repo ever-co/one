@@ -258,6 +258,7 @@ async fn bind_from_name(name: &str, resource: &Value, platform: String) -> Resul
     let settings = json!([spec, placement, resource["environment_id"]]);
     let target = field(&placement["target"])?;
     let destination = placement::Target::read(&target).await?;
+    destination.exposure(&spec)?;
     Ok(Binding {
         schema: 1,
         app: name.to_owned(),
@@ -277,6 +278,9 @@ fn report(binding: &Binding, resource: &Value) -> Value {
            "generation":resource["generation"].as_i64(),
            "release":field(&resource["current_release_id"]).ok()});
     binding.destination.describe(&mut value);
+    if let Ok(Some(exposure)) = binding.destination.exposure(&resource["spec"]) {
+        value["exposure"] = json!(exposure);
+    }
     value
 }
 

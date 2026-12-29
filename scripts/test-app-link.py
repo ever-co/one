@@ -53,6 +53,14 @@ def exercise(directory, binary, router):
                 if self.path == "/v1/actions/resources.get":
                     assert data == {"resource": RESOURCE}
                     result = resource
+                elif self.path == "/v1/actions/projects.get":
+                    assert data == {"slug": "samples"}
+                    result = {"slug": "samples", "kind": "app"}
+                elif self.path == "/v1/actions/resources.environments.list":
+                    result = [{"name": "development", "kind": "development", "protected": False,
+                               "id": "env_fixture", "project_id": "project-fixture"}]
+                elif self.path == "/v1/actions/resources.list":
+                    result = []
                 elif self.path == "/v1/actions/compute.targets.get":
                     assert data == {"target": "tgt_fixture"}
                     result = target
@@ -205,6 +213,25 @@ def exercise(directory, binary, router):
             assert invoke(*signed, "private.json", "--dry-run", expected=2)["status"] == "refused"
             assert len(requests) == before
             signed.append("public.json")
+            new_app = [*signed[:2], "--project", "samples", "--target", "tgt_fixture", *signed[4:]]
+            for kind in ("gitops", "kubernetes", "node"):
+                target["kind"] = kind
+                planned = invoke(*new_app, "--dry-run")
+                spec = planned["create"]["spec"]
+                port = spec["processes"][0]["ports"][0]
+                if kind == "node":
+                    assert port["expose"] == "public" and len(spec["routes"]) == 1
+                else:
+                    assert port["expose"] == "internal" and not spec["routes"]
+                    assert planned["exposure"] == "cluster internal on port 8080"
+            target["kind"] = "gitops"
+            for hosts in ([], ["*.example.test"], [""]):
+                resource["spec"]["routes"] = [{"hosts": hosts}]
+                assert invoke(*signed, "--dry-run", expected=2)["status"] == "refused"
+            resource["spec"]["routes"] = [{"hosts": ["paper.example.test"]}]
+            assert "paper.example.test" in invoke(*signed, "--dry-run")["exposure"]
+            resource["spec"].pop("routes")
+            print("Cluster internal default, scoped ingress and node route checks passed.")
             release = invoke(*signed, "--dry-run")
             assert release["status"] == "planned" and release["target"] == "tgt_fixture"
             assert release["content"] == plan["content"] and release["package"].startswith("sha256:")
