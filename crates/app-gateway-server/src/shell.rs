@@ -112,6 +112,11 @@ impl Shell {
         Ok(shell)
     }
 
+    #[cfg(unix)]
+    pub(crate) const fn is_preview(&self) -> bool {
+        self.preview.is_some()
+    }
+
     /// Activate the private setup interlock before starting any listeners.
     /// The binding cannot subsequently be replaced or disabled.
     /// # Errors

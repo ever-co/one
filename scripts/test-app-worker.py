@@ -39,6 +39,9 @@ export default {
         assert visitor == {"kind":"nobody", "sub":"nobody", "roles":[], "environment":"local", "local":True}
         assert fetch("/admin")[0] == 403
         assert fetch("/member")[0] == 403
+        assert fetch.people()["current"] == "Visitor"
+        assert fetch.people("Ana")["current"] == "Ana" and fetch("/admin")[0] == 200
+        assert fetch.people("Visitor")["current"] == "Visitor" and fetch("/admin")[0] == 403
         invoke("dev", "as", "Ben", "--dir", "roles")
         eventually(lambda: who()["sub"] == "per_ben")
         assert fetch("/member")[0] == 200
@@ -85,6 +88,9 @@ people:
     invoke("dev", "as", "unknown", "--dir", "roles", expected=2)
     with serving("dev", "--dir", "roles") as fetch:
         assert who() == visitor
+        assert set(fetch.people()["people"]) == set(people["people"])
+        assert fetch.people("Jo")["current"] == "Jo"
+        assert who()["roles"] == ["user", "editor"]
         invoke("dev", "as", "jo", "--dir", "roles")
         eventually(lambda: who()["sub"] == "per_test_Jo")
         assert who()["roles"] == ["user", "editor"]
@@ -98,6 +104,7 @@ people:
         eventually(lambda: who()["sub"] == "per_test_Kim")
         assert who()["roles"] == ["user"]
         settings.write_text(sheet.replace("roles: [user]", "roles: [admin]"))
+        fetch.people("Kim",want=409)
         eventually(lambda: fetch("/")[0] != 200)
     with serving("dev", "--dir", "roles") as fetch:
         assert who() == visitor
@@ -210,6 +217,45 @@ def exercise(home, binary, runtime, router, sdk=None, models=False):
                     connection.close()
 
             assert fetch("/", "foreign.invalid")[0] == 404
+            host = f"apps.localhost:{addr.port}"
+            origin = f"http://{host}"
+            def panel(name=None, method="POST", extra=None, path="/.ever/local", want=200):
+                conn = http.client.HTTPConnection("127.0.0.1", addr.port, timeout=5)
+                try:
+                    headers = {"Host":host}
+                    if method == "POST":
+                        headers.update({"Origin":origin,"Sec-Fetch-Site":"same-origin",
+                                        "X-Ever-Preview":urlsplit(ready.get("peopleUrl","")).fragment})
+                    if name:
+                        headers["X-Ever-Person"] = name
+                    conn.request(method, path, headers={**headers, **(extra or {})})
+                    res = conn.getresponse()
+                    body = res.read()
+                    assert res.status == want, (res.status, want)
+                    if want != 200:
+                        return None
+                    assert res.getheader("cache-control") == "no-store"
+                    assert not res.getheader("set-cookie")
+                    assert not res.getheader("access-control-allow-origin")
+                    assert "frame-ancestors 'none'" in res.getheader("content-security-policy", "")
+                    return body if method == "GET" else json.loads(body)
+                finally:
+                    conn.close()
+            if args[0] == "dev":
+                parsed = urlsplit(ready["peopleUrl"])
+                assert parsed.netloc == host and parsed.path == "/.ever/local" and len(parsed.fragment) == 43
+                html = panel(method="GET")
+                assert parsed.fragment.encode() not in html and addr.hostname.encode() not in html
+                assert b"Test people" in html and b"script" in html
+                panel("Ana",extra={"X-Ever-Preview":""},want=403)
+                panel("Ana",extra={"Origin":f"http://{addr.netloc}"},want=403)
+                panel("Ana",extra={"Sec-Fetch-Site":"cross-site"},want=403)
+                panel("Ana",path="/.ever/local?user=Ana",want=403)
+                panel("unknown",want=409)
+                fetch.people = panel
+            else:
+                assert "peopleUrl" not in ready
+                assert fetch("/.ever/local",host)[0] != 200
             yield fetch
         finally:
             if process.poll() is None:

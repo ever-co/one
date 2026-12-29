@@ -26,4 +26,6 @@ This is the public GitHub transport and local authoring profile for [the App doc
 18. Read installed SDK guidance as plain text, require the entry's version to match its package and resolve every linked topic in the package. A project without the SDK can use a versioned offline CLI copy. Setup instructions must distinguish owner decisions and include verification, cancellation and recovery.
 19. Report the visible workspace's App resources without a folder link. Distinguish the release running now from the last deployment, omit arbitrary provider data and report incomplete visibility. Configured hostnames are separate from an observed HTTP response.
 
+20. Serve the worker's local identity switcher on the gateway home origin at `/.ever/local`. Issue a fresh link for each run. A page load must never select a person. Allow changes only through an authenticated same-origin request and the same roster, selection store and policy checks as the CLI. Keep this control out of installed releases and static previews.
+
 See the [implementation plan](plan.md), [verification tasks](independent-tasks.md) and [command guide](../../docs/app-releases.md).

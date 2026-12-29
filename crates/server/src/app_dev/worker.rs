@@ -250,6 +250,15 @@ async fn reload(root: &Path) -> Option<Bundle> {
 }
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn reload_timer() -> tokio::time::Interval {
+    // A series of selector requests must not postpone policy and source checks.
+    let refresh = std::time::Duration::from_millis(750);
+    let mut timer = tokio::time::interval_at(tokio::time::Instant::now() + refresh, refresh);
+    timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    timer
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub(crate) async fn serve(
     mut bundle: Bundle,
     port: u16,
@@ -277,10 +286,18 @@ pub(crate) async fn serve(
         selection.as_ref().map(|s| (&s.roster, reader)),
     )
     .await?;
+    let (panel, mut requests) = if root.is_some() {
+        let (panel, link, requests) =
+            ever_one_app_gateway_server::serve::LocalSwitcher::open(listener.local_addr()?.port())?;
+        report["peopleUrl"] = json!(link);
+        (Some(panel), Some(requests))
+    } else {
+        (None, None)
+    };
     runtime.load(&bundle.config(&keys, &url)).await?;
     let running = tokio::time::timeout(
         std::time::Duration::from_secs(10),
-        gateway.start_local_process(listener),
+        gateway.start_worker(listener, panel),
     )
     .await??;
     report["url"] = json!(url);
@@ -296,10 +313,21 @@ pub(crate) async fn serve(
     let mut paused = false;
     let stop = tokio::signal::ctrl_c();
     tokio::pin!(stop);
+    let mut reload_at = reload_timer();
     let result = loop {
         tokio::select! {
             _=&mut stop => break Ok(()),
-            ()=tokio::time::sleep(std::time::Duration::from_millis(750))=>{
+            request=async {
+                match &mut requests {
+                    Some(rx)=>rx.recv().await,
+                    None=>std::future::pending().await,
+                }
+            }=>{
+                let Some(request)=request else { requests=None; continue };
+                let (Some(root),Some(selector))=(root,selection.as_ref()) else {continue};
+                if !paused {selector.answer(request,root,&bundle.roles,&bundle.name,&writer);}
+            },
+            _=reload_at.tick()=>{
                 if !paused && !runtime.serving()? {
                     break Err(anyhow::anyhow!("worker stopped unexpectedly"));
                 }

@@ -78,7 +78,7 @@ impl Selection {
             .cloned()
     }
 
-    pub(super) fn select(&self, name: &str, json: bool) -> Result<()> {
+    fn choose(&self, name: &str) -> Result<&str> {
         let name = self
             .roster
             .people
@@ -100,6 +100,50 @@ impl Selection {
         writer.sync_all()?;
         drop(writer);
         std::fs::rename(temp, &self.path)?;
+        Ok(name)
+    }
+
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    pub(super) fn answer(
+        &self,
+        request: ever_one_app_gateway_server::serve::SelectionRequest,
+        root: &Path,
+        roles: &[String],
+        app: &str,
+        writer: &tokio::sync::watch::Sender<PreviewPerson>,
+    ) {
+        if request.canceled() || !self.matches(root, roles) {
+            return;
+        }
+        if let Some(person) = request.name()
+            && self.choose(person).is_err()
+        {
+            return;
+        }
+        let person = self.current();
+        let Some((name, _)) = self
+            .roster
+            .people
+            .iter()
+            .find(|(_, value)| **value == person)
+        else {
+            return;
+        };
+        writer.send_replace(person);
+        request.answer(
+            app,
+            &self
+                .roster
+                .people
+                .keys()
+                .map(String::as_str)
+                .collect::<Vec<_>>(),
+            name,
+        );
+    }
+
+    pub(super) fn select(&self, name: &str, json: bool) -> Result<()> {
+        let name = self.choose(name)?;
         let mut out = std::io::stdout().lock();
         if json {
             writeln!(

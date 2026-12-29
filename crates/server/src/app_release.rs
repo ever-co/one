@@ -391,6 +391,7 @@ pub(crate) fn output(json: bool, value: &Value) -> Result<()> {
             "latestPackage",
             "releaseFile",
             "url",
+            "peopleUrl",
         ] {
             if let Some(text) = value[field].as_str() {
                 writeln!(stdout, "{field:12} {text}")?;

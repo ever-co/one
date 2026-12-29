@@ -20,7 +20,8 @@ The checks below apply to [this profile](independent-releases.md). A checked tas
 - [x] Exercise extra test people, role samples and group grants with the signed policy and SDK. Refuse invalid settings and recheck changed roles on restart.
 - [x] Check the packaged SDK guide after upgrade, invalid metadata and missing topics. Verify setup instructions and agent boundaries through the router.
 - [x] Verify workspace status, incomplete resource listings, redaction and a failed deployment with the previous release still healthy.
-- [ ] Add a local switch page and the remaining local service fixtures.
+- [x] Add a local worker switch page and verify signed roles, policy drift, isolation, keyboard input and mobile presentation.
+- [ ] Add the remaining local service fixtures and stable folder-specific identity keys.
 - [x] Compare framework, start and port with 33 existing build and deploy fixtures. Refuse an ambiguous stack, monorepo or unknown layout. Verify a Zero static output and require explicit acceptance of a private proposal.
 - [ ] Extend the detector to multi-component drafts, build-adapter compatibility, commented provider JSON, managed catalog suggestions and complete target capability comparison.
 - [x] Check server group selection, ambiguity and changed membership before provisioning or uploading in the CLI fixture. Verify that changing the group selector changes the plan.

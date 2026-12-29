@@ -1,0 +1,45 @@
+:root {
+  color-scheme: light dark;
+  --paper: #f8fafc;
+  --card: #fff;
+  --ink: #0f172a;
+  --quiet: #475569;
+  --accent: #2257ce;
+  --line: #0f172a1a;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #0f1419;
+    --card: #181f27;
+    --ink: #e2e8f0;
+    --quiet: #cbd5e1;
+    --accent: #80baff;
+    --line: #e2e8f01a;
+  }
+}
+body { margin: 0; background: var(--paper); color: var(--ink); font: 16px/1.5 system-ui, sans-serif }
+main { max-width: 640px; margin-inline: auto; padding: 64px 32px }
+header { display: flex; align-items: center; gap: 12px; border-inline-start: 4px solid var(--accent); padding-inline-start: 12px; font-weight: 500 }
+header span, p { color: var(--quiet); font-weight: 400 }
+h1 { margin: 40px 0 8px; font-size: 32px; font-weight: 500; line-height: 1.25 }
+p { margin: 0; overflow-wrap: anywhere }
+#people { background: var(--card); margin-top: 24px; border-radius: 12px; padding: 4px; border: 1px solid var(--line) }
+button {
+  background: none; color: var(--ink); border: 0; border-radius: 8px;
+  min-height: 56px; padding: 12px 16px; width: 100%; display: flex;
+  gap: 16px; align-items: center; justify-content: space-between;
+  font: inherit; text-align: start; cursor: pointer;
+}
+button span:first-child { overflow-wrap: anywhere }
+button span:last-child, .hint, header span { font-size: 14px; color: var(--quiet) }
+button:hover { background: var(--line) }
+button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px }
+button[aria-pressed=true] { background: color-mix(in srgb, var(--accent) 10%, transparent); font-weight: 500 }
+button[aria-pressed=true], button[aria-pressed=true] span { color: var(--accent) }
+.hint { margin: 32px 0 4px }
+code { font: 14px/1.5 ui-monospace, monospace; overflow-wrap: anywhere }
+@media (max-width: 600px) {
+  main { padding: 32px 20px }
+  h1 { font-size: 28px; margin-top: 32px }
+  button { padding: 12px }
+}

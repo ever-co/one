@@ -7,7 +7,9 @@
 
 pub(crate) mod app;
 mod local;
+mod switcher;
 pub use local::{AssetLookup, LocalAsset, LocalSite};
+pub use switcher::{LocalSwitcher, SelectionRequest};
 mod copies;
 mod head;
 mod limits;
@@ -126,6 +128,7 @@ impl std::fmt::Debug for Serve {
 pub(crate) struct Ctx {
     local: Option<LocalSite>,
     local_process: bool,
+    switcher: Option<LocalSwitcher>,
     pub(crate) shell: Arc<Shell>,
     pub(crate) limits: Limits,
     pub(crate) clock: Clock,
@@ -198,7 +201,7 @@ impl Serve {
         front: Listen,
         services: Option<Services>,
     ) -> Result<Running, ServeError> {
-        self.begin(front, services, None).await
+        self.begin(front, services, None, None).await
     }
 
     /// Serve an embedded static App behind the same gateway, without an extra reachable port.
@@ -215,8 +218,13 @@ impl Serve {
         if !address.ip().is_loopback() {
             return Err(ServeError::Unsafe("local apps require loopback".to_owned()));
         }
-        self.begin(Listen::Port(address), None, Some((listener, Some(site))))
-            .await
+        self.begin(
+            Listen::Port(address),
+            None,
+            Some((listener, Some(site))),
+            None,
+        )
+        .await
     }
 
     /// Reserve the browser port before signing a local policy for a worker.
@@ -226,14 +234,35 @@ impl Serve {
     /// A non-loopback front, missing Unix socket or gateway startup failure.
     #[cfg(unix)]
     pub async fn start_local_process(self, listener: TcpListener) -> Result<Running, ServeError> {
+        self.start_worker(listener, None).await
+    }
+
+    /// Serve an optional development selector only on the local worker's gateway.
+    ///
+    /// # Errors
+    /// The listener must be loopback and the selector requires a preview shell.
+    #[cfg(unix)]
+    pub async fn start_worker(
+        self,
+        listener: TcpListener,
+        switcher: Option<LocalSwitcher>,
+    ) -> Result<Running, ServeError> {
+        if switcher.is_some() && !self.shell.is_preview() {
+            return Err(ServeError::Unsafe("development preview required".into()));
+        }
         let address = listener.local_addr()?;
         if !address.ip().is_loopback() || !matches!(self.apps, Apps::Inner(_)) {
             return Err(ServeError::Unsafe(
                 "local workers require loopback and a private socket".to_owned(),
             ));
         }
-        self.begin(Listen::Port(address), None, Some((listener, None)))
-            .await
+        self.begin(
+            Listen::Port(address),
+            None,
+            Some((listener, None)),
+            switcher,
+        )
+        .await
     }
 
     async fn begin(
@@ -241,6 +270,7 @@ impl Serve {
         front: Listen,
         services: Option<Services>,
         embedded: Option<(TcpListener, Option<LocalSite>)>,
+        switcher: Option<LocalSwitcher>,
     ) -> Result<Running, ServeError> {
         let (reserved, local) = embedded.unzip();
         let services = services::open(services).await?;
@@ -270,6 +300,7 @@ impl Serve {
         let ctx = Arc::new(Ctx {
             local_process: matches!(local, Some(None)),
             local: local.flatten(),
+            switcher,
             shell: self.shell,
             limits: self.limits.clone(),
             clock: self.clock,
@@ -510,6 +541,11 @@ async fn handle(ctx: &Arc<Ctx>, peer: Peer, request: Request<Incoming>) -> Respo
             return refused;
         }
     };
+    if let Some(panel) = &ctx.switcher
+        && let Some(reply) = panel.handle(&head, &parts.headers).await
+    {
+        return reply;
+    }
     let mut parts = Request::from_parts(parts, ());
     let upgrade = hyper::upgrade::on(&mut parts);
     let mut caller = Caller(Some(body));

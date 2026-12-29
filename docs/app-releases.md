@@ -134,7 +134,11 @@ ever one dev
 
 Open the printed URL for a JSON response and try `/health.json`. Edit `dist/index.js` and refresh. Invalid code pauses the preview until a valid edit is saved. The starter needs no package install or build step. For a framework project, run its trusted build separately and put the prebuilt ES modules in the output directory named by the entry path.
 
-To exercise a local worker as different people, keep `ever one dev` running. Open another terminal in the same folder and run one of these commands. Refresh after the next reload.
+To change the test person, keep `ever one dev` running and open the **peopleUrl** link it prints for a local worker. Choose a name and refresh your App tab. The switcher runs at `apps.localhost` on the same port, separate from the App's origin. The choice also applies to other local previews of this folder using the same profile and roles.
+
+Keep the full link private, including in JSON logs. Its fragment lets the holder read and change the test selection for this run. The page clears the fragment from the address bar. Reopen the link printed by the current command after closing or reloading that page. Changes to people or roles require a restart. Static previews and installed releases have no switcher.
+
+Alternatively, open another terminal in the same folder and run one of these commands. Refresh after the next reload.
 
 ```sh
 ever one dev people
