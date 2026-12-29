@@ -15,7 +15,7 @@ use axum::{
     Json, Router,
     routing::{get, post},
 };
-use ever_one_core::{Authorizer, OneError, Principal};
+use ever_one_core::{OneError, Principal};
 use ever_one_http_api::{ApiError, ApiResult, CurrentPrincipal};
 use ever_one_plugin_api::{Action, ActionContext};
 use serde::Serialize;
@@ -434,11 +434,13 @@ async fn execute(
     // The order may have queued behind another writer. Recheck the key after
     // acquiring the journal lock, even on a replay. Stop and cancel stay usable.
     if state.agent_limits.is_some()
-        && matches!(route.op, Op::Commit(_))
+        && matches!(route.op, Op::Commit(_) | Op::RequestApproval)
         && matches!(cx.principal, Principal::ApiKey { .. })
     {
         deps.tenancy
-            .authorize_key_scopes(
+            .recheck_key_scopes(
+                &deps.pool,
+                &mut tx,
                 &cx.principal,
                 cx.workspace,
                 &["compute:spend", "compute:manage"],
