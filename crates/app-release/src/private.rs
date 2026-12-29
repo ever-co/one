@@ -176,7 +176,10 @@ fn check_destination(d: &Destination<'_>) -> Result<()> {
             && !d.app.environment.trim().is_empty()
             && d.subject.resource.starts_with("res_")
             && d.subject.environment.starts_with("env_")
-            && d.subject.project.starts_with("prj_")
+            && d.subject
+                .project
+                .parse::<ever_one_core::ProjectId>()
+                .is_ok()
             && !d.program.trim().is_empty()
             && d.host != w.home_host
             && valid_host_name(d.host)

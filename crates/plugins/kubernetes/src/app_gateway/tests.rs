@@ -297,7 +297,7 @@ impl Test {
             app: "app_1".into(),
             environment: "production".into(),
         };
-        let subject = Subject::new(workspace, "prj_1", "env_1", "res_1");
+        let subject = Subject::new(workspace, "01J08888QTDR7GNXC9N4JHFBRZ", "env_1", "res_1");
         let workload=serde_json::from_value(json!({
             "processes":[{"name":"web","image":image("notes"),"ports":[{"name":"http","port":3000,"expose":"public"}],
                 "probes":{"readiness":{"kind":"http","port":"http","path":"/health"}}}],

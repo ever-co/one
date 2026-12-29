@@ -578,6 +578,7 @@ futures-util = { workspace = true }
 url = { workspace = true }
 
 [dev-dependencies]
+ever-one-app-release = { workspace = true, features = ["testing"] }
 ever-one-provisioner-mocks = { workspace = true }
 # Spec 044 / H23 A-H23-16: a software passkey for the second-factor end-to-end test.
 ever-one-crypto = { workspace = true, features = ["soft-authenticator"] }

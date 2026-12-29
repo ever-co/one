@@ -252,8 +252,18 @@ struct Fixture {
 impl Fixture {
     fn new() -> Self {
         let workspace = WorkspaceId::new();
-        let home = Subject::new(workspace, "prj_1", "env_home", "res_home");
-        let subject = Subject::new(workspace, "prj_1", "env_prod", "res_app");
+        let home = Subject::new(
+            workspace,
+            "01J08888QTDR7GNXC9N4JHFBRZ",
+            "env_home",
+            "res_home",
+        );
+        let subject = Subject::new(
+            workspace,
+            "01J08888QTDR7GNXC9N4JHFBRZ",
+            "env_prod",
+            "res_app",
+        );
         let mut target = TargetRow::new("tgt_1", TargetKind::Node, "fixture");
         target.workspace = Some(workspace);
         let link = Arc::new(Linked {

@@ -8,6 +8,19 @@ use ever_one_plugin_app_gateway::program::{Publish, State};
 use ever_one_programs::{StartOptions, Starter};
 use serde_json::{Value, json};
 
+use ever_one_app_gateway_api::{AppProbes, GatewayWish};
+use ever_one_app_release::private::{
+    Destination, Target,
+    testing::{Permit, container, document},
+};
+use ever_one_deploy_api::workload_target::{
+    Subject, TargetError, TargetHealth, TargetKind, TargetRow,
+};
+use std::sync::{
+    Arc,
+    atomic::{AtomicUsize, Ordering},
+};
+
 use super::{app, full_key, keyed, unique};
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -172,19 +185,31 @@ async fn browser_decision_applies_only_to_the_reviewed_app_route() {
             .unwrap();
     assert_eq!(saved.0, serde_json::to_value(&route.access).unwrap());
     assert_eq!(saved.1, None);
-    check_private_probes(pool, apps.as_ref(), route, release, &gateway).await;
+    check_private_probes(
+        pool,
+        &resources.get::<GatewayApps>().unwrap(),
+        route,
+        release,
+        &gateway,
+        &mut owner,
+        project["id"].as_str().unwrap(),
+    )
+    .await;
 }
 
 /// Use the real role-scoped provider with an installed-gateway report fixture.
 /// Actual challenge/response over HTTP runs in the gateway server test suite.
 async fn check_private_probes(
     pool: &sqlx::PgPool,
-    apps: &dyn ever_one_app_gateway_api::AppPublisher,
+    slot: &GatewayApps,
     mut route: AppRoute,
     release: ReleaseReview,
     gateway: &str,
+    owner: &mut super::Client,
+    project: &str,
 ) {
-    use ever_one_app_gateway_api::{Form, GatewayMode, GatewayWish, Place, ProbeCall, ProbeMethod};
+    use ever_one_app_gateway_api::{Form, GatewayMode, Place, ProbeCall, ProbeMethod};
+    let apps = slot.get().unwrap();
     route.host = "private.apps.example.com".into();
     route.app.app.push_str("_private");
     route.resource = Some("res_private".to_owned());
@@ -228,6 +253,7 @@ async fn check_private_probes(
     .await
     .unwrap();
     assert!(apps.private_probes(&wish).await.is_err());
+    signed_admission(owner, slot, project, &wish, &release).await;
     let probes = publisher
         .private_probes(&wish)
         .await
@@ -257,4 +283,104 @@ async fn check_private_probes(
         .await
         .unwrap();
     assert!(publisher.private_probes(&wish).await.is_err());
+}
+
+/// Use a real signed release and the server's scoped provider. The target records
+/// admission only. A successful stage cannot change policy or spend a grant.
+struct Stage(Arc<AtomicUsize>);
+
+#[async_trait::async_trait]
+impl Target for Stage {
+    fn upstream(&self) -> AppUpstream {
+        AppUpstream::Port(8080)
+    }
+    fn fingerprint(&self) -> String {
+        ever_one_deploy_api::workload::sha256("stage")
+    }
+    async fn stage(&self) -> Result<(), TargetError> {
+        self.0.fetch_add(1, Ordering::SeqCst);
+        Ok(())
+    }
+    async fn promote(
+        &self,
+        _: &AppRoute,
+        _: Option<&str>,
+        _: &AppProbes,
+        _: &GatewayApps,
+    ) -> Result<Published, TargetError> {
+        Err(TargetError::Invalid("no target attached".into()))
+    }
+}
+
+async fn signed_admission(
+    owner: &mut super::Client,
+    apps: &GatewayApps,
+    project: &str,
+    wish: &GatewayWish,
+    previous: &ReleaseReview,
+) {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let mut target = TargetRow::new(wish.target.clone(), TargetKind::Node, "test");
+    target.workspace = Some(wish.workspace);
+    target.health = TargetHealth::Healthy;
+    let subject = Subject::new(
+        wish.workspace,
+        project,
+        &previous.environment_id,
+        "res_stage",
+    );
+    let app = AppRef {
+        workspace: wish.workspace,
+        app: "app_stage".into(),
+        environment: "development".into(),
+    };
+    let text = document(8080, "/ready").replace("members", "signed-in");
+    let signed = container(&text).unwrap();
+    let plan = |host: &str| {
+        signed
+            .private_container(Destination {
+                wish,
+                target: &target,
+                subject: &subject,
+                app: &app,
+                name: "notes",
+                host,
+                program: &previous.program,
+            })
+            .unwrap()
+            .bind(Stage(calls.clone()))
+            .unwrap()
+    };
+    let host = "stage.apps.example.com";
+    let proposal = plan(host);
+    let pin = proposal.proposal().clone();
+    let lease = Arc::new(Permit::new(&pin, false));
+    let pending = proposal.review(lease.clone(), apps).await.unwrap();
+    let id = pending.question().unwrap();
+    let path = format!("/v1/approvals/inbox/{id}");
+    let (status, detail) = owner.call(Method::GET, &path, None).await;
+    assert_eq!(status, StatusCode::OK, "{detail}");
+    assert_eq!(detail["payload"]["envelope"], pin.envelope);
+    assert_eq!(detail["bound_to"], pin.package);
+    assert_eq!(detail["payload"]["host"], host);
+    assert_eq!(detail["payload"]["access"]["default"], "signed-in");
+    assert!(pending.stage().await.is_err());
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+    let answer = json!({"decision":"approve", "version":detail["version"],
+        "payload_hash":detail["payload_hash"], "bound_to":detail["bound_to"]});
+    let (status, reply) = owner.call(Method::POST, &path, Some(answer)).await;
+    assert_eq!(status, StatusCode::OK, "{reply}");
+    assert!(
+        plan("other.apps.example.com")
+            .review(lease.clone(), apps)
+            .await
+            .is_err()
+    );
+    let _staged = pending.stage().await.unwrap();
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    let (_, after) = owner.call(Method::GET, &path, None).await;
+    assert_eq!(after["state"], "approved");
+    lease.expire();
+    assert!(pending.stage().await.is_err());
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
 }

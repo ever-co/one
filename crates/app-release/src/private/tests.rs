@@ -25,7 +25,12 @@ impl Placement {
                 app: "app_notes".into(),
                 environment: "development".into(),
             },
-            subject: Subject::new(workspace, "prj_notes", "env_test", "res_main"),
+            subject: Subject::new(
+                workspace,
+                ever_one_core::ProjectId::new().to_string(),
+                "env_test",
+                "res_main",
+            ),
             target,
             wish: GatewayWish {
                 workspace,
@@ -154,6 +159,9 @@ fn no_silent_downgrade_of_the_document_or_placement() -> Result<()> {
     let mut wrong = d.destination();
     wrong.name = "renamed";
     assert!(release.private_container(wrong).is_err());
+    let real_project = std::mem::replace(&mut d.subject.project, "prj_1".into());
+    assert!(release.private_container(d.destination()).is_err());
+    d.subject.project = real_project;
     d.subject.workspace = WorkspaceId::new();
     assert!(release.private_container(d.destination()).is_err());
     d.subject.workspace = d.app.workspace;
