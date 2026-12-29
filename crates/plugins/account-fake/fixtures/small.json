@@ -2,6 +2,10 @@
   "account": { "id": "fake-small", "name": "Small fake account" },
   "objects": [
     {
+      "kind": "cloud.sandbox", "native_id": "sandbox-1", "name": "sandbox-1", "state": "running",
+      "facts": { "status": "running", "size": "small" }
+    },
+    {
       "kind": "cloud.server", "native_id": "101", "name": "web-1", "state": "running",
       "facts": {
         "region": "fra1", "size": "s-2vcpu-4gb", "vcpus": 2, "memory_mib": 4096, "disk_gb": 80,
