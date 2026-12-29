@@ -34,6 +34,8 @@ mod access_cli;
 mod accounts_cli;
 mod actions;
 mod app;
+mod app_author;
+mod app_release;
 mod apps;
 mod build_cli;
 mod builds_cli;
@@ -419,6 +421,13 @@ enum Command {
         #[command(subcommand)]
         action: provision::Action,
     },
+    /// Create, check and package an App from a shared .works/works.yml document.
+    App {
+        #[command(subcommand)]
+        action: app_author::Action,
+    },
+    /// Install a signed App directly from a GitHub release.
+    Install(Box<app_release::Install>),
     /// Ever One Apps (spec 021): check app manifests (`ever-app.json`) and render an app into the
     /// `fleet-v1` repository layout. No database. Exit codes: 0 done, 1 a problem, 2 an error.
     Apps {
@@ -487,6 +496,18 @@ async fn run() -> anyhow::Result<()> {
             )?;
             std::process::exit(e.exit_code());
         }
+        Err(e)
+            if e.use_stderr()
+                && std::env::args_os()
+                    .nth(1)
+                    .is_some_and(|a| a == "install" || a == "app") =>
+        {
+            writeln!(
+                std::io::stderr(),
+                "Invalid app arguments. See 'ever one app --help' or 'ever one install --help'."
+            )?;
+            std::process::exit(e.exit_code());
+        }
         Err(e) => e.exit(),
     };
     // A command whose stdout is a report keeps the logs on stderr.
@@ -497,6 +518,8 @@ async fn run() -> anyhow::Result<()> {
             | Command::DbRoles { .. }
             | Command::Platform { .. }
             | Command::Provision { .. }
+            | Command::App { .. }
+            | Command::Install(_)
             | Command::Apps { .. }
             | Command::Env { .. }
             | Command::Resources { .. }
@@ -538,6 +561,12 @@ async fn run() -> anyhow::Result<()> {
         let text = platform::command(action)?;
         writeln!(std::io::stdout(), "{text}")?;
         return Ok(());
+    }
+    if let Command::App { action } = cli.command {
+        std::process::exit(app_author::command(action).await);
+    }
+    if let Command::Install(args) = cli.command {
+        std::process::exit(app_release::command(*args).await);
     }
     // `ever-one apps …` reads and writes files only: no database (spec 021).
     if let Command::Apps { action } = cli.command {
@@ -935,6 +964,8 @@ async fn run() -> anyhow::Result<()> {
         | Command::PlacementPolicy { .. }
         | Command::Platform { .. }
         | Command::Provision { .. }
+        | Command::App { .. }
+        | Command::Install(_)
         | Command::Apps { .. }
         | Command::Build { .. }
         | Command::Builds { .. }

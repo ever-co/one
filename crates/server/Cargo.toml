@@ -341,6 +341,10 @@ otlp = [
 ]
 
 [dependencies]
+ever-app-package = { workspace = true }
+ever-one-app-document = { workspace = true }
+hex = { workspace = true }
+sha2 = { workspace = true }
 reqwest = { workspace = true, features = ["stream"] }
 # `build eject`'s folder without the files it writes (a detector `FileTree`); the e2e's own
 # runner (the never-ready reaper test).
@@ -595,7 +599,6 @@ ever-one-plugin-accounts = { workspace = true, features = ["testing"] }
 ever-one-plugin-builder-fake = { workspace = true, features = ["testing"] }
 russh = { workspace = true }
 # The fake ACME directory's digests (spec 027).
-sha2 = { workspace = true }
 ring = { workspace = true }
 ulid = { workspace = true }
 # Spec 032 / H11: the token server's test key (`ring` cannot make RSA keys).

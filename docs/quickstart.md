@@ -6,6 +6,8 @@ sidebar_position: 2
 
 This guide takes you from nothing to a **production deployment** on Ever One™. It assumes you have an Ever Zero data repo (or will create one in step 2). New to the framework itself? Start at [zero-docs.ever.co](https://zero-docs.ever.co).
 
+For a local app or a signed public GitHub release, follow [Install and publish an App](/app-releases).
+
 ## Prerequisites
 
 - An **account on one-app.ever.co** — sign in at [one-app.ever.co](https://one-app.ever.co).

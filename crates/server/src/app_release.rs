@@ -1,0 +1,310 @@
+//! Install an independently published App. No catalog, repository checkout or install scripts.
+mod envelope;
+mod github;
+mod local;
+
+#[cfg(test)]
+mod tests;
+
+use std::io::{Read as _, Write as _};
+use std::path::{Path, PathBuf};
+
+use anyhow::{Context as _, Result, bail, ensure};
+use clap::Parser as _;
+use ever_app_package::PackageForm;
+use serde_json::{Value, json};
+use sha2::{Digest as _, Sha256};
+
+use envelope::Verified;
+pub(crate) use envelope::seal;
+use github::Source;
+
+const LIMIT: usize = 96 * 1024 * 1024;
+
+#[derive(Debug, clap::Args)]
+pub(crate) struct Install {
+    /// Public GitHub repository, optionally ending in /releases/tag/VERSION.
+    repository: String,
+    /// Trusted P-256 public key (PEM), supplied independently of the app.
+    #[arg(long)]
+    publisher_key: Option<PathBuf>,
+    /// Trust this explicit publisher for future local installs of just this repository.
+    #[arg(long, requires = "publisher_key", conflicts_with_all = ["target", "dry_run"])]
+    remember_publisher: bool,
+    /// Verify a local ever-app-release.json against the named repository, offline.
+    #[arg(long)]
+    release_file: Option<PathBuf>,
+    /// Also require matching GitHub API asset metadata and SHA-256 (uses API quota).
+    #[arg(long, conflicts_with = "release_file")]
+    require_asset_digest: bool,
+    /// Require this exact S6 sha256:… package digest.
+    #[arg(long)]
+    digest: Option<String>,
+    /// Install and serve a static app on loopback (default for static apps).
+    #[arg(long, conflicts_with = "target")]
+    local: bool,
+    /// One target id for a digest-pinned container. Uses the normal deploy plan.
+    #[arg(long, value_name = "ID")]
+    target: Option<String>,
+    /// Verify and report a plan. Never install, start a server or create resources.
+    #[arg(long)]
+    dry_run: bool,
+    /// Write a machine-readable report.
+    #[arg(long)]
+    json: bool,
+}
+
+fn read_file(path: &Path, max: usize) -> Result<Vec<u8>> {
+    ensure!(
+        path.symlink_metadata()?.is_file(),
+        "expected a regular file"
+    );
+    let file = std::fs::File::open(path)?;
+    let mut bytes = Vec::new();
+    file.take(max as u64 + 1).read_to_end(&mut bytes)?;
+    ensure!(bytes.len() <= max, "file exceeds the size limit");
+    Ok(bytes)
+}
+
+fn profile(source: &Source) -> Result<PathBuf> {
+    let home = std::env::home_dir()
+        .filter(|p| p.is_absolute())
+        .context("cannot find the user home directory")?;
+    // Even repository names reserved by a local filesystem map to safe paths.
+    Ok(home
+        .join(".ever")
+        .join("apps")
+        .join(hex::encode(Sha256::digest(source.repository()))))
+}
+
+fn publisher(args: &Install, source: &Source) -> Result<Option<String>> {
+    let stored = profile(source)?.join("publisher.pem");
+    let selected = if let Some(path) = &args.publisher_key {
+        path.clone()
+    } else if stored.try_exists()? {
+        stored
+    } else if let Some(path) = std::env::var_os("ONE_APP_PUBLISHER_KEY") {
+        let path = PathBuf::from(path);
+        ensure!(
+            path.is_absolute(),
+            "ONE_APP_PUBLISHER_KEY must be an absolute path"
+        );
+        path
+    } else {
+        return Ok(None);
+    };
+    let pem = String::from_utf8(read_file(&selected, 4096)?).context("invalid public key")?;
+    ensure!(
+        ever_one_crypto::ecdsa::kid_of(&pem).is_some(),
+        "expected a P-256 publisher public key"
+    );
+    Ok(Some(pem))
+}
+
+fn remember(dir: &Path, pem: &str) -> Result<()> {
+    // Store just the validated public PEM. No project configuration or release can set this.
+    std::fs::create_dir_all(dir)?;
+    let path = dir.join("publisher.pem");
+    match std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&path)
+    {
+        Ok(mut file) => {
+            file.write_all(pem.as_bytes())?;
+            file.sync_all()?;
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+            ensure!(
+                read_file(&path, 4096)? == pem.as_bytes(),
+                "a different publisher is already trusted for this repository"
+            );
+        }
+        Err(e) => return Err(e.into()),
+    }
+    Ok(())
+}
+
+fn compatible(app: &Verified, remote: bool) -> Result<()> {
+    for (field, value) in app.spec.as_object().context("missing App spec")? {
+        if matches!(
+            field.as_str(),
+            "kind"
+                | "appSpecVersion"
+                | "source"
+                | "blueprint"
+                | "license"
+                | "display"
+                | "build"
+                | "runtime"
+                | "access"
+                | "catalog"
+        ) || field.starts_with("x-")
+            || value.as_array().is_some_and(Vec::is_empty)
+        {
+            continue;
+        }
+        bail!("this install path cannot satisfy all declared services, settings or policies");
+    }
+    let access = &app.spec["access"];
+    ensure!(
+        access.is_null()
+            || access
+                .as_object()
+                .is_some_and(|o| o.keys().all(|k| k == "default")),
+        "this app needs a gateway with access rules"
+    );
+    if remote {
+        ensure!(
+            app.config.form == PackageForm::Container,
+            "this One target path requires a container release"
+        );
+        ensure!(
+            access["default"] == "public",
+            "private containers require a configured App gateway"
+        );
+    } else {
+        ensure!(
+            access["default"].is_null() || access["default"] == "public",
+            "the declared identity policy needs an App gateway"
+        );
+        ensure!(
+            app.config.form == PackageForm::Static,
+            "choose a compatible --target; local installation serves static releases"
+        );
+        ensure!(
+            app.assets.contains_key("index.html"),
+            "the static release needs index.html"
+        );
+    }
+    Ok(())
+}
+
+async fn deploy(args: &Install, target: &str, app: &Verified) -> Result<i32> {
+    ensure!(
+        target.starts_with("tgt_")
+            && target.len() <= 128
+            && target
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || b"_-".contains(&c)),
+        "expected a One target id"
+    );
+    let image = app.image.as_deref().context("missing image")?;
+    let mut argv = vec![
+        "ever-one",
+        "deploy",
+        image,
+        "--name",
+        &app.config.name,
+        "--target",
+        target,
+        "--no-push",
+        "--database",
+        "none",
+    ];
+    if args.dry_run {
+        argv.push("--plan");
+    }
+    if args.json {
+        argv.push("--json");
+    }
+    // Preserve the platform's plan hash, confirmation, approval and readiness handling.
+    let crate::Command::Deploy(deployment) = crate::Cli::try_parse_from(argv)
+        .map_err(|_| anyhow::anyhow!("could not prepare the deployment plan"))?
+        .command
+    else {
+        bail!("unexpected deployment mode");
+    };
+    Ok(crate::deploy_flow_cli::command(deployment).await)
+}
+
+async fn run(args: &Install) -> Result<i32> {
+    let source = Source::parse(&args.repository)?;
+    let Some(pem) = publisher(args, &source)? else {
+        return Ok(report_error(
+            args.json,
+            6,
+            "publisher approval required; obtain a trusted PEM independently and pass --publisher-key or set ONE_APP_PUBLISHER_KEY",
+        ));
+    };
+    let (tag, bytes) = if let Some(file) = &args.release_file {
+        (source.tag.clone(), read_file(file, LIMIT)?)
+    } else {
+        let (tag, bytes) = source.download(args.require_asset_digest).await?;
+        (Some(tag), bytes)
+    };
+    let app = envelope::verify(&source, tag.as_deref(), &bytes, &pem)?;
+    ensure!(
+        args.digest.as_ref().is_none_or(|d| d == &app.digest),
+        "release differs from the requested digest"
+    );
+    let mut report = json!({
+        "repository": source.repository(), "tag": app.tag, "commit": app.config.commit,
+        "package": app.digest, "publisher": app.publisher, "name": app.config.name,
+        "version": app.config.version, "form": app.config.form.name(), "image": app.image,
+        "assets": app.assets.len(), "target": args.target.as_deref().unwrap_or("local"),
+    });
+    compatible(&app, args.target.is_some())?;
+    if let Some(target) = &args.target {
+        return deploy(args, target, &app).await;
+    }
+    if args.dry_run {
+        report["status"] = json!("verified");
+        output(args.json, &report)?;
+        return Ok(0);
+    }
+    let dir = profile(&source)?;
+    if args.remember_publisher {
+        remember(&dir, &pem)?;
+    }
+    local::install(dir, app, &bytes, report, args.json).await?;
+    Ok(0)
+}
+
+fn output(json: bool, value: &Value) -> Result<()> {
+    let mut stdout = std::io::stdout().lock();
+    if json {
+        writeln!(stdout, "{value}")?;
+    } else {
+        for field in [
+            "status",
+            "name",
+            "version",
+            "repository",
+            "tag",
+            "commit",
+            "publisher",
+            "package",
+            "form",
+            "target",
+            "releaseFile",
+            "url",
+        ] {
+            if let Some(text) = value[field].as_str() {
+                writeln!(stdout, "{field:12} {text}")?;
+            }
+        }
+    }
+    stdout.flush()?;
+    Ok(())
+}
+
+fn report_error(json: bool, code: i32, reason: &str) -> i32 {
+    if json {
+        let _ = writeln!(
+            std::io::stdout(),
+            "{}",
+            json!({"status": if code == 6 { "approval_required" } else { "refused" }, "reason":reason, "code":code})
+        );
+    } else {
+        let _ = writeln!(std::io::stderr(), "ever-one install: {reason}");
+    }
+    code
+}
+
+pub(crate) async fn command(args: Install) -> i32 {
+    match run(&args).await {
+        Ok(code) => code,
+        Err(error) => report_error(args.json, 2, &error.to_string()),
+    }
+}

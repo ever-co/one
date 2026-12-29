@@ -1,0 +1,137 @@
+//! The built-in, no-build starter and the document for adopting an existing app.
+
+use super::{DOCUMENT, create_file, read_bytes};
+use anyhow::{Context as _, ensure};
+use std::fs;
+use std::path::Path;
+use std::process::{Command, Stdio};
+
+fn document(name: &str) -> anyhow::Result<String> {
+    ensure!(
+        name.len() <= 32
+            && name.as_bytes().first().is_some_and(u8::is_ascii_lowercase)
+            && name
+                .bytes()
+                .all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == b'-')
+            && !name.ends_with('-'),
+        "use 1–32 lowercase letters, digits or hyphens, beginning with a letter and ending with a letter or digit"
+    );
+    let text = format!(
+        "version: 2\nkind: app\nname: '{name}'\nspec:\n  appSpecVersion: 2\n  runtime:\n    form: static\n    static:\n      dir: public\n      notFound: 404\n"
+    );
+    ensure!(
+        read_bytes(text.as_bytes()).is_clean(),
+        "the name does not pass the app specification"
+    );
+    Ok(text)
+}
+
+pub(super) fn init(dir: &Path, name: Option<&str>) -> anyhow::Result<()> {
+    let dir = dir
+        .canonicalize()
+        .context("open an existing project directory")?;
+    let name = name
+        .or_else(|| dir.file_name()?.to_str())
+        .context("give the app a name with --name")?;
+    let text = document(name)?;
+    let folder = dir.join(".works");
+    if folder.try_exists()? {
+        ensure!(
+            folder.symlink_metadata()?.is_dir(),
+            ".works must be a regular directory"
+        );
+    } else {
+        fs::create_dir(&folder)?;
+    }
+    create_file(&dir.join(DOCUMENT), text.as_bytes(), false)
+}
+
+pub(super) fn create(dir: &Path, name: &str, here: bool, git: bool) -> anyhow::Result<()> {
+    let text = document(name)?;
+    if here {
+        ensure!(
+            fs::read_dir(dir)?.next().is_none(),
+            "--here requires an empty directory"
+        );
+    } else {
+        fs::create_dir(dir).context("choose a new directory name")?;
+    }
+    fs::create_dir(dir.join(".works"))?;
+    fs::create_dir(dir.join("public"))?;
+    let title = name
+        .split('-')
+        .filter(|word| !word.is_empty())
+        .map(|word| {
+            let mut word = word.to_owned();
+            word[0..1].make_ascii_uppercase();
+            word
+        })
+        .collect::<Vec<_>>()
+        .join(" ");
+    for (path, body) in [
+        (DOCUMENT, text.as_str()),
+        (
+            "public/index.html",
+            &include_str!("static/index.html").replace("{{title}}", &title),
+        ),
+        ("public/ever-app.css", include_str!("static/ever-app.css")),
+        ("public/health.json", "{\"status\":\"ok\"}\n"),
+        (
+            "README.md",
+            &format!(
+                "# {title}\n\nEdit public/index.html and open it locally. Run ever-one app check to validate .works/works.yml. Publish only public files under public/. Keep your signing key outside this project. See ever-one app pack --help to sign the release attachment.\n"
+            ),
+        ),
+        (
+            "AGENTS.md",
+            "Run ever-one app check before and after changes. Keep public assets in public/. Check health.json and the page in a browser. Stop before changing access, signing, publishing or deploying.\n",
+        ),
+        (
+            ".gitignore",
+            ".ever/\n.env*\n*.der\n*.pem\n*.key\never-app-release.json\n",
+        ),
+    ] {
+        create_file(&dir.join(path), body.as_bytes(), false)?;
+    }
+    if git {
+        for args in [
+            &["init", "--template=", "--initial-branch=main"][..],
+            &[
+                "add",
+                "--",
+                ".works/works.yml",
+                ".gitignore",
+                "AGENTS.md",
+                "README.md",
+                "public",
+            ],
+            &["commit", "-m", "Create the static app"],
+        ] {
+            let mut command = Command::new("git");
+            for key in [
+                "GIT_DIR",
+                "GIT_WORK_TREE",
+                "GIT_INDEX_FILE",
+                "GIT_COMMON_DIR",
+                "GIT_OBJECT_DIRECTORY",
+            ] {
+                command.env_remove(key);
+            }
+            let status = command
+                .current_dir(dir)
+                .args(["-c", "core.hooksPath=", "-c", "core.fsmonitor=false"])
+                .args(args)
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .stdin(Stdio::null())
+                .status()
+                .context("the starter was written, but Git could not start")?;
+            ensure!(
+                status.success(),
+                "the starter was written, but git {} failed. Check your Git identity and finish the commit manually",
+                args[0]
+            );
+        }
+    }
+    Ok(())
+}

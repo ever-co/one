@@ -641,6 +641,7 @@ ever-one-plugin-inference-gateway = { path = "crates/plugins/inference-gateway" 
 
 # Our own shared crates (`ever-co/primitives`, public, Apache-2.0), which are not on crates.io. All of them
 # come from one commit of its `develop`, named by its 40 digits: a new version is a change of these lines.
+ever-app-package = { version = "=0.3.1", git = "https://github.com/ever-co/primitives", rev = "f05f209e5d8b0af0715a1f4b5d03ff5c081ac0b1" }
 ever-app-policy = { version = "=0.2.1", git = "https://github.com/ever-co/primitives", rev = "f05f209e5d8b0af0715a1f4b5d03ff5c081ac0b1" }
 ever-app-route = { version = "=0.5.1", git = "https://github.com/ever-co/primitives", rev = "f05f209e5d8b0af0715a1f4b5d03ff5c081ac0b1" }
 ever-app-capability = { version = "=0.1.0", git = "https://github.com/ever-co/primitives", rev = "f05f209e5d8b0af0715a1f4b5d03ff5c081ac0b1" }

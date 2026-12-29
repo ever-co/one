@@ -1,0 +1,205 @@
+//! Offline author commands for the app document and a signed release.
+//! No platform login, repository checkout, build command or install hook is needed.
+
+mod pack;
+mod starter;
+#[cfg(test)]
+mod tests;
+
+use anyhow::{Context as _, ensure};
+use clap::Subcommand;
+use ever_one_app_document::{Read as Document, read_bytes};
+use serde_json::json;
+use std::fs::{self, File, OpenOptions};
+use std::io::{Read as _, Write as _};
+use std::path::{Path, PathBuf};
+
+const DOCUMENT: &str = ".works/works.yml";
+const SPEC_LIMIT: u64 = 256 * 1024;
+
+#[derive(Debug, Subcommand)]
+pub(crate) enum Action {
+    /// Create a static app in a new directory. No network or dependencies required.
+    New {
+        /// Lowercase project slug, for example notes.
+        name: String,
+        /// The built-in, offline starter.
+        #[arg(long, default_value = "static", value_parser = ["static"])]
+        template: String,
+        /// Create in the current directory. It must be empty.
+        #[arg(long)]
+        here: bool,
+        /// Skip local Git initialization and the first commit.
+        #[arg(long)]
+        no_git: bool,
+    },
+    /// Add a version 2 document for a static site in public/ to an existing project.
+    Init {
+        #[arg(long, default_value = ".")]
+        dir: PathBuf,
+        /// Default to the project's folder name.
+        #[arg(long)]
+        name: Option<String>,
+    },
+    /// Check the document locally, without running a build or contacting a target.
+    Check {
+        #[arg(default_value = DOCUMENT)]
+        file: PathBuf,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Generate a publisher signing key. Keep the private file outside the project.
+    Keygen {
+        /// New private file (PKCS#8 DER).
+        #[arg(long)]
+        out: PathBuf,
+        /// Public verification key. Defaults to the same path with extension .pem.
+        #[arg(long)]
+        public: Option<PathBuf>,
+    },
+    /// Package prebuilt files and sign the release attachment. No project code runs.
+    Pack(pack::Options),
+}
+
+pub(crate) async fn command(action: Action) -> i32 {
+    match tokio::task::spawn_blocking(move || run(action)).await {
+        Ok(Ok(code)) => code,
+        Ok(Err(error)) => {
+            let _ = writeln!(std::io::stderr(), "ever-one app: {error:#}");
+            2
+        }
+        Err(_) => {
+            let _ = writeln!(
+                std::io::stderr(),
+                "ever-one app: the operation did not finish"
+            );
+            2
+        }
+    }
+}
+
+fn run(action: Action) -> anyhow::Result<i32> {
+    let report = match action {
+        Action::New {
+            name, here, no_git, ..
+        } => {
+            let target = if here {
+                Path::new(".")
+            } else {
+                Path::new(&name)
+            };
+            starter::create(target, &name, here, !no_git)?;
+            let prefix = if here {
+                String::new()
+            } else {
+                format!("cd {name} && ")
+            };
+            format!("Created {name}. Edit public/index.html.\nNext: {prefix}ever-one app check")
+        }
+        Action::Init { dir, name } => {
+            starter::init(&dir, name.as_deref())?;
+            format!(
+                "Created {}. Set the static output folder before packing.",
+                dir.join(DOCUMENT).display()
+            )
+        }
+        Action::Check { file, json } => {
+            let read = read_bytes(&read_file(&file, SPEC_LIMIT)?);
+            writeln!(std::io::stdout(), "{}", check_report(&read, json))?;
+            return Ok(i32::from(!read.is_clean()));
+        }
+        Action::Keygen { out, public } => {
+            let public = public.unwrap_or_else(|| out.with_extension("pem"));
+            keygen(&out, &public)?;
+            format!(
+                "Created a private signing key. Share only the public key at {}.",
+                public.display()
+            )
+        }
+        Action::Pack(options) => pack::publish(&options)?,
+    };
+    writeln!(std::io::stdout(), "{report}")?;
+    Ok(0)
+}
+
+// Never echo document contents or suggested replacement text in a diagnostic.
+fn check_report(read: &Document, json_output: bool) -> String {
+    if json_output {
+        let issues: Vec<_> = read
+            .issues
+            .iter()
+            .map(|issue| {
+                json!({
+                    "code": issue.code.as_str(), "level": issue.level,
+                    "line": issue.line, "column": issue.column,
+                })
+            })
+            .collect();
+        return json!({"valid": read.is_clean(), "version": read.version, "issues": issues})
+            .to_string();
+    }
+    let mut lines: Vec<_> = read
+        .issues
+        .iter()
+        .map(|i| {
+            format!(
+                "{}:{} {} ({:?})",
+                i.line,
+                i.column,
+                i.code.as_str(),
+                i.level
+            )
+        })
+        .collect();
+    lines.push(
+        if read.is_clean() {
+            "Document valid."
+        } else {
+            "Document invalid."
+        }
+        .to_owned(),
+    );
+    lines.join("\n")
+}
+
+fn read_file(path: &Path, limit: u64) -> anyhow::Result<Vec<u8>> {
+    let meta =
+        fs::symlink_metadata(path).with_context(|| format!("cannot inspect {}", path.display()))?;
+    ensure!(
+        meta.is_file() && meta.len() <= limit,
+        "expected a regular file up to {limit} bytes at {}",
+        path.display()
+    );
+    let mut bytes = Vec::new();
+    File::open(path)?.take(limit + 1).read_to_end(&mut bytes)?;
+    ensure!(bytes.len() as u64 <= limit, "file exceeds the size limit");
+    Ok(bytes)
+}
+
+fn create_file(path: &Path, bytes: &[u8], private: bool) -> anyhow::Result<()> {
+    let mut options = OpenOptions::new();
+    options.create_new(true).write(true);
+    #[cfg(unix)]
+    if private {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        options.mode(0o600);
+    }
+    #[cfg(not(unix))]
+    let _ = private;
+    options
+        .open(path)
+        .with_context(|| format!("cannot create {} without overwriting", path.display()))?
+        .write_all(bytes)?;
+    Ok(())
+}
+
+fn keygen(out: &Path, public: &Path) -> anyhow::Result<()> {
+    ensure!(
+        out != public,
+        "choose different files for the private and public keys"
+    );
+    ensure!(!public.try_exists()?, "the public key file already exists");
+    let (key, pem) = ever_one_crypto::ecdsa::generate_p256()?;
+    create_file(out, &key, true)?;
+    create_file(public, pem.as_bytes(), false)
+}

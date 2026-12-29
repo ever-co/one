@@ -111,6 +111,8 @@ Please refer to our official [Platform Documentation][uri_docs].
 
 ## 🚀 Quick Start
 
+[Create a static App or install a signed GitHub release](docs/app-releases.md) with the Ever One CLI.
+
 ### With Docker Compose
 
 - Clone the repo.

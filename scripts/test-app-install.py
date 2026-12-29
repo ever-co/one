@@ -1,0 +1,162 @@
+"""Black-box smoke test. Pass a built ever-one and optionally the ever router. No external API."""
+import argparse
+import http.client
+import http.server
+import threading
+import json
+import os
+from pathlib import Path
+import signal
+import subprocess
+import tempfile
+from urllib.parse import urlsplit
+
+
+def check_deploy_plan(root, repo, invoke):
+    """The ordinary One controller is the only destination of a signed container plan."""
+    requests = []
+
+    class Target(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *_):
+            pass
+
+        def do_POST(self):
+            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            requests.append((self.path, body, self.headers.get("Authorization")))
+            if self.path == "/v1/deploy-flow/detect":
+                reply = {"flow": "dfl_fixture", "detection": {"kind": "image"}}
+            elif self.path == "/v1/deploy-flow/plans":
+                reply = {"plan_hash": "0123456789abcdef", "blocked": False, "findings": [],
+                         "operations": [{"op": "deploy", "seq": 1, "subject": "paper"}], "skipped": []}
+            else:
+                self.send_error(400)
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(json.dumps(reply).encode())
+
+    image = "registry.example.com/acme/paper@sha256:" + "a"*64
+    with http.server.HTTPServer(("127.0.0.1", 0), Target) as server:
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            for access in ("members", "public"):
+                (root / "paper/.works/works.yml").write_text(
+                    "version: 2\nkind: app\nname: paper\nspec:\n  appSpecVersion: 2\n"
+                    "  runtime:\n    form: container\n  access:\n    default: " + access + "\n")
+                filename = access + ".json"
+                invoke("app", "pack", "--dir", "paper", "--repository", repo, "--tag", "v2.0.0",
+                       "--key", "publisher.der", "--commit", "a"*40, "--image", image, "--out", filename)
+                result = json.loads(invoke("install", repo, "--release-file", filename,
+                    "--publisher-key", "publisher.pem", "--target", "tgt_fixture", "--dry-run", "--json",
+                    extra={"ONE_API_KEY": "fixture-only", "ONE_URL": f"http://127.0.0.1:{server.server_port}"},
+                    expected=0 if access == "public" else 2))
+                if access == "members":
+                    assert not requests and result["status"] == "refused"
+                else:
+                    assert result["deploys"] and result["plan"]["plan_hash"] == "0123456789abcdef"
+            assert requests == [
+                ("/v1/deploy-flow/detect", {"repository": image, "target": "tgt_fixture",
+                                            "surface": "cli"}, "Bearer fixture-only"),
+                ("/v1/deploy-flow/plans", {"flow": "dfl_fixture", "name": "paper",
+                                           "database": "none", "push": False}, "Bearer fixture-only"),
+            ]
+        finally:
+            server.shutdown()
+            thread.join(timeout=3)
+
+
+def exercise(root, binary, router):
+    repo = "https://github.com/acme/paper"
+    command = [str(router), "one"] if router else [str(binary)]
+    env = {k: os.environ[k] for k in ("PATH", "SystemRoot", "TEMP", "TMP") if k in os.environ}
+    env.update(HOME=str(root), USERPROFILE=str(root), PATH=str(binary.parent) + os.pathsep + env["PATH"])
+
+    def invoke(*args, expected=0, extra=None):
+        completed = subprocess.run(
+            command + list(args), env={**env, **(extra or {})}, cwd=root,
+            capture_output=True, text=True, timeout=30, check=False,
+        )
+        assert completed.returncode == expected, (args[0], completed.returncode, completed.stderr)
+        return completed.stdout
+
+    invoke("app", "new", "paper", "--no-git")
+    invoke("app", "new", "paper", "--no-git", expected=2)
+    invoke("app", "check", "paper/.works/works.yml", "--json")
+    invoke("app", "keygen", "--out", "publisher.der")
+    invoke("app", "pack", "--dir", "paper", "--repository", repo, "--tag", "v1.0.0",
+           "--key", "publisher.der", "--commit", "0123456789abcdef0123456789abcdef01234567")
+    attachment = "ever-app-release.json"
+    selected = ["--publisher-key", "publisher.pem"]
+    options = ["--release-file", attachment, "--dry-run", "--json"]
+    missing = json.loads(invoke("install", repo, *options, expected=6))
+    assert missing["status"] == "approval_required"
+    dry = json.loads(invoke("install", repo, *options, *selected))
+    assert dry["status"] == "verified" and dry["name"] == "paper"
+    tagged = repo + "/releases/tag/v1.0.0"
+    invoke("install", tagged, *options, *selected, "--digest", dry["package"])
+    for other in (repo + "-other", repo + "/releases/tag/v2.0.0", "https://user@github.com/acme/paper"):
+        invoke("install", other, *options, *selected, expected=2)
+    invoke("install", repo, *options, *selected, "--digest", "sha256:" + "0"*64, expected=2)
+    data = json.loads((root / attachment).read_bytes())
+    data["blobs"][0]["bytes"] = "bm90IHRoZSBzaWduZWQgYXBw"
+    (root / "damaged.json").write_text(json.dumps(data))
+    invoke("install", repo, "--release-file", "damaged.json", *selected, expected=2)
+    assert not (root / ".ever" / "apps").exists(), "inspection changed the installation profile"
+
+    def start(file, *trust):
+        proc = subprocess.Popen(
+            command + ["install", repo, "--release-file", str(file), "--json", *trust],
+            env=env,
+            cwd=root, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+            start_new_session=True,
+        )
+        try:
+            line = proc.stdout.readline()
+            assert line, "installer did not report readiness"
+            ready = json.loads(line)
+            assert ready["status"] == "serving" and ready["package"] == dry["package"]
+            url = urlsplit(ready["url"])
+            assert url.hostname.endswith(".localhost")
+
+            def fetch(path, host=url.netloc):
+                connection = http.client.HTTPConnection("127.0.0.1", url.port, timeout=5)
+                try:
+                    connection.request("GET", path, headers={"Host": host})
+                    response = connection.getresponse()
+                    return response.status, response.read()
+                finally:
+                    connection.close()
+
+            assert fetch("/") == (200, (root / "paper/public/index.html").read_bytes())
+            assert fetch("/health.json?probe=1") == (200, (root / "paper/public/health.json").read_bytes())
+            assert fetch("/ever-app.css")[0] == 200
+            assert fetch("/", "foreign.invalid")[0] == 404
+            for path in ("/.works/works.yml", "/../publisher.der", "/missing", "/%2e%2e/publisher.der"):
+                assert fetch(path)[0] == 404
+            saved = Path(ready["releaseFile"])
+            assert saved.read_bytes() == (root / attachment).read_bytes()
+            return saved
+        finally:
+            if proc.poll() is None:
+                if os.name == "posix":
+                    os.killpg(proc.pid, signal.SIGINT)
+                else:
+                    proc.terminate()
+            proc.communicate(timeout=10)
+
+    cached = start(attachment, *selected, "--remember-publisher")
+    invoke("install", repo + "-other", *options, expected=6)
+    assert start(cached) == cached
+    check_deploy_plan(root, repo, invoke)
+    print("App author, signed install, refusal, private HTTP, offline restart and target plan passed.")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("binary", type=Path)
+    parser.add_argument("--router", type=Path)
+    args = parser.parse_args()
+    with tempfile.TemporaryDirectory(prefix="one-app-install-") as directory:
+        exercise(Path(directory), args.binary.resolve(), args.router and args.router.resolve())
