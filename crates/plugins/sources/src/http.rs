@@ -389,6 +389,35 @@ async fn hook_rotate(
         .map(Json)
 }
 
+/// For a local store, the sealed read lease is the only credential this handler accepts.
+async fn checkout(
+    State(h): State<Http>,
+    headers: axum::http::HeaderMap,
+) -> Result<Response, StatusCode> {
+    use tokio::io::AsyncReadExt as _;
+
+    let token = headers
+        .get("x-one-upload")
+        .and_then(|v| v.to_str().ok())
+        .ok_or(StatusCode::NOT_FOUND)?;
+    let (file, size) = crate::uploads::lease::fetch(&h.deps, token)
+        .await
+        .ok_or(StatusCode::NOT_FOUND)?;
+    let chunks = futures_util::stream::try_unfold(file.take(size), |mut file| async move {
+        let mut bytes = vec![0_u8; 64 * 1024];
+        let n = file.read(&mut bytes).await?;
+        bytes.truncate(n);
+        Ok::<_, std::io::Error>((n != 0).then_some((bytes, file)))
+    });
+    Response::builder()
+        .header(CONTENT_TYPE, "application/zstd")
+        .header("content-length", size)
+        .header("cache-control", "private, no-store")
+        .header("x-content-type-options", "nosniff")
+        .body(axum::body::Body::from_stream(chunks))
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
 /// `POST /resources/{resource}/uploads`: with JSON, `sources.upload` (where to send an archive
 /// of a declared size); with the archive itself (`multipart/form-data`, its `archive` field or its
 /// first file, or the raw bytes), the whole upload at once, up to 100 MiB.
@@ -598,10 +627,27 @@ pub(crate) fn router(h: Http) -> Router {
                 .post(upload)
                 .layer(DefaultBodyLimit::max(UPLOAD_BODY_LIMIT)),
         )
+        .route("/checkout", get(checkout))
         .route("/uploads/{upload}", get(upload_get))
         .route("/uploads/{upload}/complete", post(upload_complete))
         .route("/uploads/{upload}/content", put(upload_content))
         .with_state(h)
+}
+
+/// The local read is an HTTP-only capability. No user action issues a checkout URL.
+fn checkout_route() -> Value {
+    json!({ "get": {
+        "operationId": "sources.checkout_upload",
+        "tags": ["sources"],
+        "summary": "Read one normalised archive using the builder's short-lived checkout lease.",
+        "parameters": [{ "name": "x-one-upload", "in": "header", "required": true,
+            "schema": { "type": "string" } }],
+        "responses": {
+            "200": { "description": "A verified upload.", "content": {
+                "application/zstd": { "schema": { "type": "string", "format": "binary" } } } },
+            "404": { "description": "Missing, expired or no longer available." }
+        }
+    }})
 }
 
 /// The `OpenAPI` fragment: one operation per route, its request body or query the action's
@@ -674,6 +720,7 @@ pub(crate) fn openapi(actions: &[Arc<dyn Action>]) -> Option<utoipa::openapi::Op
             .or_insert_with(|| Value::Object(Map::new()));
         entry[*method] = operation;
     }
+    paths.insert("/v1/sources/checkout".into(), checkout_route());
     // A direct upload's bytes: REST only (no action carries an archive).
     paths.insert(
         "/v1/sources/uploads/{upload}/content".into(),

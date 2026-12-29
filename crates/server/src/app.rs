@@ -552,6 +552,7 @@ pub(crate) fn build(
         .layer(SetSensitiveRequestHeadersLayer::new([
             http::header::AUTHORIZATION,
             http::header::COOKIE,
+            http::HeaderName::from_static("x-one-upload"),
         ]));
 
     Assembled {

@@ -149,6 +149,25 @@ pub trait Storage: Send + Sync {
         Ok(self.get(key).await?.map(|(b, _)| b.len() as u64))
     }
 
+    /// Read-only URL for this object until `ttl` elapses. Treat it as a credential.
+    /// A local store cannot presign and returns `None`.
+    ///
+    /// # Errors
+    /// Invalid key, unsupported duration or signing failure.
+    async fn presign_get(&self, key: &str, ttl: Duration) -> Result<Option<String>, OneError> {
+        let _ = (key, ttl);
+        Ok(None)
+    }
+
+    /// A read-only local file for streaming, or `None` if missing or not a local store.
+    ///
+    /// # Errors
+    /// Invalid key or storage failure.
+    async fn open_file(&self, key: &str) -> Result<Option<tokio::fs::File>, OneError> {
+        let _ = key;
+        Ok(None)
+    }
+
     /// A URL a client may `PUT` exactly `length` bytes of `content_type` to as `key`, valid for
     /// `ttl`; `None` when the store cannot presign (the default: a local disk has no address of
     /// its own).
@@ -368,6 +387,16 @@ impl Storage for Scoped {
     async fn size(&self, key: &str) -> Result<Option<u64>, OneError> {
         self.check(key)?;
         self.inner.size(key).await
+    }
+
+    async fn presign_get(&self, key: &str, ttl: Duration) -> Result<Option<String>, OneError> {
+        self.check(key)?;
+        self.inner.presign_get(key, ttl).await
+    }
+
+    async fn open_file(&self, key: &str) -> Result<Option<tokio::fs::File>, OneError> {
+        self.check(key)?;
+        self.inner.open_file(key).await
     }
 
     async fn presign_put(
@@ -721,6 +750,15 @@ mod tests {
         assert!(avatars.get_file("uploads/w/x", &tmp).await.is_err());
         assert!(avatars.size("uploads/w/x").await.is_err());
         let minute = std::time::Duration::from_secs(60);
+        assert!(avatars.presign_get("uploads/w/x", minute).await.is_err());
+        assert!(avatars.open_file("uploads/w/x").await.is_err());
+        assert!(
+            avatars
+                .presign_get("public/avatars/b.png", minute)
+                .await
+                .unwrap()
+                .is_none()
+        );
         assert!(
             avatars
                 .presign_put("uploads/w/x", "application/zstd", 1, minute)

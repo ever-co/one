@@ -358,6 +358,14 @@ impl CheckoutProvider for Checkout {
         }
     }
 
+    async fn upload_url(
+        &self,
+        workspace: WorkspaceId,
+        source: &ever_one_vcs_api::UploadSource,
+    ) -> Result<String, OneError> {
+        crate::uploads::lease::issue(&self.0, workspace, source).await
+    }
+
     async fn upload_to_file(
         &self,
         workspace: WorkspaceId,

@@ -18,6 +18,8 @@
 //! H11's build program asks the `SourceCheckout` slot for it and copies it with
 //! `upload_to_file`. Storage keys never leave this module.
 
+pub(crate) mod lease;
+
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;

@@ -213,18 +213,54 @@ fn url_prefix(url: &str) -> Option<String> {
     (!host.is_empty()).then(|| format!("{scheme}://{host}/"))
 }
 
+/// Keep the local store's credential out of request URIs and redirects. A signed object
+/// store URL uses its original query string instead.
+fn upload_request(raw: &str) -> Result<reqwest::RequestBuilder, String> {
+    let bad = || "invalid upload URL".to_owned();
+    let mut url = reqwest::Url::parse(raw).map_err(|_| bad())?;
+    let host = url.host_str().ok_or_else(bad)?;
+    let local = host == "localhost"
+        || host.ends_with(".localhost")
+        || host
+            .trim_matches(['[', ']'])
+            .parse::<std::net::IpAddr>()
+            .is_ok_and(|ip| ip.is_loopback());
+    if !(url.scheme() == "https" || (url.scheme() == "http" && local))
+        || !url.username().is_empty()
+        || url.password().is_some()
+    {
+        return Err(bad());
+    }
+    let mut client = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(std::time::Duration::from_mins(15));
+    if local {
+        client = client.no_proxy();
+    }
+    let http = client.build().map_err(|e| e.to_string())?;
+    let Some(fragment) = url.fragment() else {
+        return Ok(http.get(url));
+    };
+    let token = fragment
+        .strip_prefix("one-upload=")
+        .filter(|s| !s.is_empty() && s.len() <= 4096 && s.bytes().all(|c| c.is_ascii_hexdigit()))
+        .ok_or_else(bad)?;
+    if !url.path().ends_with("/v1/sources/checkout") || url.query().is_some() {
+        return Err(bad());
+    }
+    let mut header = reqwest::header::HeaderValue::from_str(token).map_err(|_| bad())?;
+    header.set_sensitive(true);
+    url.set_fragment(None);
+    Ok(http.get(url).header("x-one-upload", header))
+}
+
 /// Downloads an upload to `archive` and checks its SHA-256.
 ///
 /// # Errors
 /// The download or the check, in words (never the URL: it is a credential).
 pub async fn download(url: &str, sha256: &str, archive: &Path) -> Result<u64, String> {
     use tokio::io::AsyncWriteExt as _;
-    let http = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_mins(15))
-        .build()
-        .map_err(|e| e.to_string())?;
-    let mut response = http
-        .get(url)
+    let mut response = upload_request(url)?
         .send()
         .await
         .map_err(|e| format!("the upload could not be fetched: {}", e.without_url()))?;
@@ -439,6 +475,72 @@ mod tests {
             Some("https://git.example.com:8443/")
         );
         assert_eq!(url_prefix("git@git.example.com:a.git"), None);
+    }
+
+    #[test]
+    fn local_lease_is_only_sent_as_a_sensitive_header() {
+        let request =
+            super::upload_request("http://127.0.0.1:8080/v1/sources/checkout#one-upload=ab01")
+                .unwrap()
+                .build()
+                .unwrap();
+        assert_eq!(
+            request.url().as_str(),
+            "http://127.0.0.1:8080/v1/sources/checkout"
+        );
+        assert_eq!(request.headers()["x-one-upload"], "ab01");
+        assert!(request.headers()["x-one-upload"].is_sensitive());
+        let signed = "https://bucket.example.test/uploads/archive?signature=fixture";
+        let request = super::upload_request(signed).unwrap().build().unwrap();
+        assert_eq!(request.url().as_str(), signed);
+        assert!(request.headers().get("x-one-upload").is_none());
+        for url in [
+            "http://offsite.example/v1/sources/checkout#one-upload=ab01",
+            "https://user@one.example/v1/sources/checkout#one-upload=ab01",
+            "https://one.example/other#one-upload=ab01",
+            "https://one.example/v1/sources/checkout#one-upload=invalid",
+            "file:///tmp/upload",
+        ] {
+            assert!(super::upload_request(url).is_err());
+        }
+    }
+
+    #[tokio::test]
+    async fn a_local_download_checks_digest_and_refuses_redirects() {
+        use axum::{Router, http::HeaderMap, response::Redirect, routing::get};
+        use sha2::{Digest as _, Sha256};
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let app = Router::new()
+            .route(
+                "/v1/sources/checkout",
+                get(|headers: HeaderMap| async move {
+                    assert_eq!(headers["x-one-upload"], "abcd");
+                    assert!(headers.get("authorization").is_none());
+                    "archive"
+                }),
+            )
+            .route(
+                "/redirect/v1/sources/checkout",
+                get(|| async { Redirect::temporary("/v1/sources/checkout") }),
+            );
+        let server = tokio::spawn(async move { axum::serve(listener, app).await });
+        let file =
+            std::env::temp_dir().join(format!("one-upload-{}", ever_one_core::WorkspaceId::new()));
+        let path = "/v1/sources/checkout#one-upload=abcd";
+        let hash = hex::encode(Sha256::digest("archive"));
+        let url = format!("{base}{path}");
+        assert_eq!(super::download(&url, &hash, &file).await.unwrap(), 7);
+        assert_eq!(std::fs::read(&file).unwrap(), b"archive");
+        assert!(super::download(&url, "bad", &file).await.is_err());
+        let redirected = format!("{base}/redirect{path}");
+        let failure = super::download(&redirected, &hash, &file)
+            .await
+            .unwrap_err();
+        assert!(failure.contains("307") && !failure.contains("abcd"));
+        server.abort();
+        let _ = std::fs::remove_file(file);
     }
 
     #[test]

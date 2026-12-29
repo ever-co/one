@@ -117,6 +117,14 @@ impl Storage for FsStorage {
         }
     }
 
+    async fn open_file(&self, key: &str) -> Result<Option<tokio::fs::File>, OneError> {
+        match tokio::fs::File::open(self.path(key)?).await {
+            Ok(file) => Ok(Some(file)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(io(e)),
+        }
+    }
+
     async fn delete(&self, key: &str) -> Result<(), OneError> {
         let path = self.path(key)?;
         for p in [path.clone(), meta(&path)] {
@@ -323,6 +331,10 @@ mod tests {
             Some((vec![1, 2, 3], "image/png".into()))
         );
         assert!(s.put("../escape", vec![], "x").await.is_err());
+        assert!(s.open_file("../escape").await.is_err());
+        let file = s.open_file("public/a/b.png").await.unwrap().unwrap();
+        assert_eq!(file.metadata().await.unwrap().len(), 3);
+        drop(file);
         s.delete("public/a/b.png").await.unwrap();
         assert_eq!(s.get("public/a/b.png").await.unwrap(), None);
         let _ = std::fs::remove_dir_all(dir);

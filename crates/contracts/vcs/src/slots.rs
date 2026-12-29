@@ -141,6 +141,22 @@ pub trait CheckoutProvider: Send + Sync {
             .map(BuildSource::Git)
     }
 
+    /// A 15-minute read lease for this resource's verified normalised upload (spec 032).
+    /// The URL is a credential. Never persist it in a build record or print it.
+    ///
+    /// # Errors
+    /// The provider refuses a changed binding, workspace, upload or digest. Off by default.
+    async fn upload_url(
+        &self,
+        workspace: WorkspaceId,
+        source: &UploadSource,
+    ) -> Result<String, OneError> {
+        let _ = (workspace, source);
+        Err(OneError::NotConfigured(
+            "this source checkout issues no upload leases".into(),
+        ))
+    }
+
     /// Copies a ready upload of `workspace` into the local file `target`: its size.
     ///
     /// # Errors
@@ -270,6 +286,18 @@ impl SourceCheckout {
         self.provider()?
             .build_source(workspace, resource_id, commit)
             .await
+    }
+
+    /// See [`CheckoutProvider::upload_url`]. The URL is a credential.
+    ///
+    /// # Errors
+    /// [`OneError::NotConfigured`] without a provider, otherwise the provider's error.
+    pub async fn upload_url(
+        &self,
+        workspace: WorkspaceId,
+        source: &UploadSource,
+    ) -> Result<String, OneError> {
+        self.provider()?.upload_url(workspace, source).await
     }
 
     /// See [`CheckoutProvider::upload_to_file`].
@@ -1083,6 +1111,21 @@ mod tests {
         let ws = WorkspaceId::new();
         assert!(matches!(
             SourceCheckout::new().checkout(ws, "res_x", None).await,
+            Err(OneError::NotConfigured(_))
+        ));
+        assert!(matches!(
+            SourceCheckout::new()
+                .upload_url(
+                    ws,
+                    &super::UploadSource {
+                        resource_id: "res_x".into(),
+                        upload_id: "upl_x".into(),
+                        sha256: "f".repeat(64),
+                        size_bytes: 123,
+                        entries: 1,
+                    }
+                )
+                .await,
             Err(OneError::NotConfigured(_))
         ));
         assert!(matches!(

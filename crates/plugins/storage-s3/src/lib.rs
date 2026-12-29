@@ -352,6 +352,21 @@ impl Storage for S3Storage {
             .and_then(|v| v.parse().ok()))
     }
 
+    async fn presign_get(&self, key: &str, ttl: Duration) -> Result<Option<String>, OneError> {
+        if !valid_key(key) || ttl.as_secs() == 0 {
+            return Err(OneError::invalid("bad storage key or expiry"));
+        }
+        let path = self.object_path(key);
+        let query = self.signer().presign(
+            "GET",
+            &path,
+            &[("host".into(), self.host.clone())],
+            &amz_date(OffsetDateTime::now_utc()),
+            ttl.min(PRESIGN_TTL_MAX).as_secs(),
+        );
+        Ok(Some(format!("{}{path}?{query}", self.origin)))
+    }
+
     /// A presigned `PUT` with `content-length` and `content-type` signed: the client can upload
     /// exactly that object and nothing larger.
     async fn presign_put(
@@ -692,6 +707,35 @@ mod tests {
         let mut keyless = bucket("https://s3.eu-central-1.amazonaws.com", false);
         keyless.secret_key = " ".into();
         assert!(refused(&keyless));
+    }
+
+    #[tokio::test]
+    async fn a_presigned_read_names_one_scoped_object_with_a_bounded_expiry() {
+        let mut settings = bucket("https://s3.eu-central-1.amazonaws.com", false);
+        settings.path_style = true;
+        settings.prefix = "demo/".into();
+        let store = Opener.open(&settings).unwrap();
+        let ttl = std::time::Duration::from_mins(15);
+        assert!(store.presign_get("../outside", ttl).await.is_err());
+        let signed = store
+            .presign_get("uploads/w/site.tar.zst", ttl)
+            .await
+            .unwrap()
+            .unwrap();
+        let url = url::Url::parse(&signed).unwrap();
+        assert_eq!(url.path(), "/audit/demo/uploads/w/site.tar.zst");
+        assert!(
+            url.query_pairs()
+                .any(|(k, v)| k == "X-Amz-Expires" && v == "900")
+        );
+        assert!(
+            url.query_pairs()
+                .any(|(k, v)| k == "X-Amz-SignedHeaders" && v == "host")
+        );
+        assert!(
+            url.query_pairs()
+                .any(|(k, v)| k == "X-Amz-Signature" && v.len() == 64)
+        );
     }
 
     /// Runs against `ONE_TEST_S3_ENDPOINT` (e.g. `docker compose --profile s3 up -d s3`, then

@@ -3322,6 +3322,34 @@ async fn uploads_are_validated_normalised_and_become_a_build_source() {
     let copy = std::env::temp_dir().join(format!("one-upload-{id}.tar.zst"));
     let size = slot.upload_to_file(workspace, &id, &copy).await.unwrap();
     assert_eq!(size, built.size_bytes);
+
+    // The local builder receives only a short-lived archive lease, with no user session.
+    let lease = slot.upload_url(workspace, &built).await.unwrap();
+    let (endpoint, token) = lease.split_once("#one-upload=").unwrap();
+    let path = "/v1/sources/checkout";
+    assert!(endpoint.ends_with(path));
+    let mut anonymous = app.client();
+    let (status, _) = anonymous.call(Method::GET, path, None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let response = anonymous
+        .send(Method::GET, path, None, &[("x-one-upload", token)])
+        .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let bytes = axum::body::to_bytes(response.into_body(), 1024 * 1024)
+        .await
+        .unwrap();
+    assert_eq!(bytes.as_ref(), std::fs::read(&copy).unwrap());
+    assert!(
+        slot.upload_url(ever_one_core::WorkspaceId::new(), &built)
+            .await
+            .is_err()
+    );
+    let mut wrong = built.clone();
+    wrong.sha256 = "0".repeat(64);
+    assert!(slot.upload_url(workspace, &wrong).await.is_err());
+    wrong = built.clone();
+    wrong.resource_id = ever_one_resources_api::ids::new_id("res");
+    assert!(slot.upload_url(workspace, &wrong).await.is_err());
     assert_eq!(
         files_of(&copy),
         [
@@ -3360,6 +3388,9 @@ async fn uploads_are_validated_normalised_and_become_a_build_source() {
         "a named upload is kept"
     );
     assert!(slot.upload_to_file(workspace, &spare, &copy).await.is_err());
+    wrong = built.clone();
+    wrong.upload_id = spare.clone();
+    assert!(slot.upload_url(workspace, &wrong).await.is_err());
     // An expired upload cannot become a source again.
     let (status, body) = alice
         .call(
@@ -3370,6 +3401,21 @@ async fn uploads_are_validated_normalised_and_become_a_build_source() {
         .await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
     assert!(body.to_string().contains("/source/upload_id"), "{body}");
+
+    // Detaching the source revokes existing local checkout URLs as well as future ones.
+    let (status, body) = alice
+        .call(
+            Method::PATCH,
+            &format!("/v1/resources/{res}"),
+            Some(json!({ "spec": { "source": { "kind": "none" } } })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(slot.upload_url(workspace, &built).await.is_err());
+    let response = anonymous
+        .send(Method::GET, path, None, &[("x-one-upload", token)])
+        .await;
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
 }
 
 /// A-H08-9 through the API: hostile archives are refused with a named reason (as a form upload
