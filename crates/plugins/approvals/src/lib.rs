@@ -108,6 +108,11 @@ const MIGRATIONS: &[Migration] = &[
         name: "overrides",
         sql: include_str!("../migrations/20261115150000_overrides.sql"),
     },
+    Migration {
+        version: 20_261_229_041_000,
+        name: "questions",
+        sql: include_str!("../migrations/20261229041000_questions.sql"),
+    },
 ];
 
 /// The request states a listing may ask for.
