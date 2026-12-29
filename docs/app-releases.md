@@ -121,6 +121,8 @@ Supply the slug of an existing One App project and a target in that workspace. R
 
 For a public static release you can name the project and target together. One plans a web process on port 8080, a public HTTP route and a resource in the project's unprotected development environment. The platform controls the route. No external hostname is promised. Select a healthy workspace node, a Kubernetes cluster or a GitOps target. The target needs a working builder, registry and workload adapter. GitOps needs an observer for readiness.
 
+For a workspace GitOps target, use the flat layout. Review the repository, branch, path, controller, automatic merge setting and observer in the plan. Automatic merge may deploy changes immediately. One checks the selected target again before creating a resource, uploading files and starting the rollout. A different connection, target configuration or observer invalidates the plan. Linked deployments also check these settings. The managed fleet layout has its own approval and delivery workflow.
+
 ```sh
 ever one install https://github.com/OWNER/REPOSITORY --publisher-key publisher.pem \
   --project my-project --target tgt_ID --dry-run --json

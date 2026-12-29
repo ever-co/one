@@ -26,13 +26,104 @@ fn hash(value: &Value) -> Result<String> {
     Ok(hex::encode(Sha256::digest(serde_json::to_vec(value)?)))
 }
 
+/// Public destination details shown before authorizing a deployment. Configuration and
+/// connection identifiers only contribute to the digest, never to terminal output.
+#[derive(Debug, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Target {
+    kind: String,
+    pub(super) hash: String,
+    gitops: Option<Value>,
+}
+
+impl Target {
+    pub(super) async fn read(id: &str) -> Result<Self> {
+        ensure!(
+            id.starts_with("tgt_") && field(&json!(id)).is_ok(),
+            "expected a One target id"
+        );
+        let dest = request("compute.targets.get", json!({"target":id})).await?;
+        let kind = field(&dest["kind"])?;
+        ensure!(
+            dest["id"] == id
+                && dest["scope"] == "workspace"
+                && dest["config"].is_object()
+                && !dest["created_at"].is_null()
+                && ((matches!(kind.as_str(), "node" | "kubernetes" | "gitops")
+                    && dest["health"] == "healthy")
+                    || (kind == "fake"
+                        && matches!(
+                            url::Url::parse(&platform()?)?.host_str(),
+                            Some("localhost" | "127.0.0.1" | "[::1]")
+                        ))),
+            "select a healthy workspace node, Kubernetes cluster or GitOps target"
+        );
+        let details = if kind == "gitops" {
+            request("kubernetes.gitops_target", json!({"target":id})).await?
+        } else {
+            Value::Null
+        };
+        let gitops = (kind == "gitops")
+            .then(|| gitops_plan(&dest, &details))
+            .transpose()?;
+        let hash = hash(&json!([
+            id,
+            kind,
+            dest["config"],
+            dest["created_at"],
+            details
+        ]))?;
+        Ok(Self { kind, hash, gitops })
+    }
+
+    pub(super) fn describe(&self, out: &mut Value) {
+        out["targetKind"] = json!(self.kind);
+        out["placementHash"] = json!(self.hash);
+        if let Some(view) = &self.gitops {
+            out["gitops"] = view.clone();
+        }
+    }
+}
+
+fn gitops_plan(dest: &Value, details: &Value) -> Result<Value> {
+    let safe = |key: &str| {
+        details[key].as_str().is_some_and(|s| {
+            s.len() <= 255 && !s.chars().any(char::is_control) && (key == "path" || !s.is_empty())
+        })
+    };
+    let config = &dest["config"];
+    ensure!(
+        details["id"] == dest["id"]
+            && details["scope"] == "workspace"
+            && details["layout"] == "flat"
+            && config["layout"] == "flat"
+            && details["repository"] == config["repository"]
+            && details["branch"] == config["branch"]
+            && ["repository", "branch", "path", "host", "connection"]
+                .into_iter()
+                .all(safe)
+            && matches!(
+                details["controller"].as_str(),
+                Some("argocd" | "flux" | "none")
+            )
+            && details["auto_merge"].is_boolean()
+            && details.get("observer").is_some_and(|o| o.is_null()
+                || (o.as_str().is_some_and(|s| s.starts_with("tgt_")) && field(o).is_ok())),
+        "select a matching flat workspace GitOps target and review its controller settings"
+    );
+    Ok(json!({
+        "host":details["host"], "repository":details["repository"], "branch":details["branch"],
+        "path":details["path"], "layout":details["layout"], "controller":details["controller"],
+        "autoMerge":details["auto_merge"], "observer":details["observer"]
+    }))
+}
+
 struct Destination {
     project: String,
     environment: String,
     target: String,
     template: Value,
-    kind: String,
-    target_hash: String,
+    placement: Target,
     existing: Option<String>,
 }
 
@@ -70,26 +161,7 @@ impl Destination {
                 })
             })
             .context("an unprotected development environment is required")?;
-        let dest = request("compute.targets.get", json!({"target":target})).await?;
-        let kind = field(&dest["kind"])?;
-        ensure!(
-            dest["id"] == target
-                && dest["scope"] == "workspace"
-                && ((matches!(kind.as_str(), "node" | "kubernetes" | "gitops")
-                    && dest["health"] == "healthy")
-                    || (kind == "fake"
-                        && matches!(
-                            url::Url::parse(&platform()?)?.host_str(),
-                            Some("localhost" | "127.0.0.1" | "[::1]")
-                        ))),
-            "select a healthy workspace node, Kubernetes cluster or GitOps target"
-        );
-        let target_hash = hash(&json!([
-            dest["id"],
-            dest["kind"],
-            dest["config"],
-            dest["created_at"]
-        ]))?;
+        let placement = Target::read(target).await?;
         let origin = if release["source"] == "folder" {
             hash(&json!(["folder", release["folderId"]]))?
         } else {
@@ -128,8 +200,7 @@ impl Destination {
             environment: field(&env["id"])?,
             target: target.to_owned(),
             template,
-            kind,
-            target_hash,
+            placement,
             existing,
         })
     }
@@ -216,14 +287,17 @@ pub(super) async fn install(
             "folder is already linked to a different resource. Review the current link first"
         );
     }
-    release["targetKind"] = json!(dest.kind);
+    dest.placement.describe(release);
     release["projectSlug"] = json!(project);
-    release["placementHash"] = json!(dest.target_hash);
     release["exposure"] = json!("public HTTP on port 8080");
     if let Some(id) = &dest.existing {
         let resource = get(id).await?;
         dest.check(&resource)?;
-        let binding = bind(&app, &resource, origin)?;
+        let binding = bind(&app, &resource, origin).await?;
+        ensure!(
+            binding.destination == dest.placement,
+            "target changed during review"
+        );
         return send(app, binding, resource, &delivery).await;
     }
     let key = hash(&json!([
@@ -232,7 +306,7 @@ pub(super) async fn install(
         dest.project,
         dest.environment,
         dest.target,
-        dest.target_hash,
+        dest.placement.hash,
         dest.template,
         release
     ]))?;
@@ -277,6 +351,10 @@ pub(super) async fn install(
         delivery.show(&report)?;
         return Ok(6);
     }
+    ensure!(
+        Target::read(target).await? == dest.placement,
+        "target changed during review"
+    );
     let mut input = dest.template.clone();
     input["request_key"] = json!(key);
     let created = request("resources.create", input).await?;
@@ -286,7 +364,11 @@ pub(super) async fn install(
         resource["generation"] == 1 && resource["spec"] == dest.template["spec"],
         "new resource changed before upload; review the destination"
     );
-    let binding = bind(&app, &resource, origin)?;
+    let binding = bind(&app, &resource, origin).await?;
+    ensure!(
+        binding.destination == dest.placement,
+        "target changed during review"
+    );
     delivery.confirmation = Confirmation::Created;
     send(app, binding, resource, &delivery).await
 }

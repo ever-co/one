@@ -136,7 +136,10 @@ pub(super) async fn follow(
                     && current["current_release_id"] == result["release"]
                     && current["generation"] == result["generation"]
                     && current["observed_generation"] == current["generation"]
-                    && current["status"]["phase"] == "running";
+                    && current["status"]["phase"] == "running"
+                    && &super::bind_from_name(&binding.app, &current, binding.platform.clone())
+                        .await?
+                        == binding;
                 result["ready"] = json!(ready);
                 result["next"] = delivery.next(binding);
                 if ready {

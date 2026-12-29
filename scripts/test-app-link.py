@@ -29,6 +29,14 @@ def exercise(directory, binary, router):
         "generation": 4, "observed_generation": 4, "status": {"phase": "running"},
     }
 
+    target = {"id": "tgt_fixture", "scope": "workspace", "kind": "gitops",
+              "created_at": "2026-01-01T00:00:00Z", "health": "healthy",
+              "config": {"repository": "acme/desired", "branch": "main", "layout": "flat"}}
+    gitops = {**target["config"], "id": target["id"], "scope": "workspace", "host": "github",
+              "connection": "conn_fixture", "path": "deploy", "controller": "flux",
+              "auto_merge": False, "observer": "tgt_cluster"}
+    change_after_read = []
+
     class Control(http.server.BaseHTTPRequestHandler):
         def log_message(self, *_):
             pass
@@ -45,6 +53,14 @@ def exercise(directory, binary, router):
                 if self.path == "/v1/actions/resources.get":
                     assert data == {"resource": RESOURCE}
                     result = resource
+                elif self.path == "/v1/actions/compute.targets.get":
+                    assert data == {"target": "tgt_fixture"}
+                    result = target
+                elif self.path == "/v1/actions/kubernetes.gitops_target":
+                    assert data == {"target": "tgt_fixture"}
+                    result = dict(gitops)
+                    if change_after_read:
+                        gitops.update(change_after_read.pop())
                 elif self.path == "/v1/actions/sources.upload_get":
                     assert data == {"upload": UPLOAD}
                     result = {"id": UPLOAD, "status": "ready", "resource": RESOURCE, "stripped": None}
@@ -98,7 +114,23 @@ def exercise(directory, binary, router):
             private = doc.read_text()
             public = private + "  access:\n    default: public\n"
             doc.write_text(public)
-            assert invoke("link", RESOURCE)["state"] == "linked"
+            gitops["layout"] = "fleet-v1"
+            assert invoke("link", RESOURCE, expected=2)["state"] == "error"
+            gitops["layout"] = "flat"
+            target["config"]["branch"] = "mismatch"
+            assert invoke("link", RESOURCE, expected=2)["state"] == "error"
+            target["config"]["branch"] = "main"
+            target["health"] = "unknown"
+            assert invoke("link", RESOURCE, expected=2)["state"] == "error"
+            target["health"] = "healthy"
+            assert not (app / ".ever/link.json").exists()
+            linked = invoke("link", RESOURCE)
+            assert linked["state"] == "linked" and linked["targetKind"] == "gitops"
+            assert linked["gitops"]["repository"] == "acme/desired" and not linked["gitops"]["autoMerge"]
+            assert "conn_fixture" not in json.dumps(linked)
+            gitops["observer"] = None
+            assert invoke("deploy", "--yes", expected=2)["state"] == "error"
+            gitops["observer"] = "tgt_cluster"
             assert "local-fixture" not in (app / ".ever/link.json").read_text()
             assert invoke("status")["ready"]
             resource["status"]["phase"] = "degraded"
@@ -180,6 +212,18 @@ def exercise(directory, binary, router):
             assert not (root / ".ever/apps").exists()
             assert invoke(*signed, expected=6)["status"] == "approval_required"
             approved = ["--approve-plan", release["planHash"]]
+            assert release["gitops"] == linked["gitops"]
+            change_after_read.append({"auto_merge": True})
+            assert invoke(*signed, *approved, expected=2)["status"] == "refused"
+            assert gitops["auto_merge"] and len(archives) == 1
+            changed = invoke(*signed, "--dry-run")
+            assert changed["gitops"]["autoMerge"] and changed["planHash"] != release["planHash"]
+            assert invoke(*signed, *approved, expected=2)["status"] == "refused"
+            gitops["auto_merge"] = False
+            gitops["connection"] = "conn_new"
+            assert invoke(*signed, *approved, expected=2)["status"] == "refused"
+            gitops["connection"] = "conn_fixture"
+            print("GitOps layout, target health, observer, branch, merge and connection pinning passed.")
             resource["placement"]["pool"] = "green"
             assert invoke(*signed, *approved, expected=2)["status"] == "refused"
             resource["placement"]["pool"] = "blue"
@@ -194,6 +238,9 @@ def exercise(directory, binary, router):
             (root / "paper/public/index.html").write_text("local edits after signing")
             assert invoke(*signed, *approved)["status"] == "ready"
             assert invoke(*signed, *approved)["status"] == "unchanged"
+            gitops["auto_merge"] = True
+            assert invoke(*signed, *approved, expected=2)["status"] == "refused"
+            assert invoke(*signed, "--dry-run")["status"] == "planned"
             assert len(archives) == 2 and archives[1] == archives[0]
             assert requests.count("/v1/actions/deployments.deploy") == 2
             assert not (root / ".ever/link.json").exists()

@@ -45,6 +45,7 @@ struct Binding {
     target: String,
     /// Pin the full placement including pool, constraints and configuration outside source.
     settings: String,
+    destination: placement::Target,
 }
 
 fn platform() -> Result<String> {
@@ -81,6 +82,7 @@ fn output(json: bool, value: &Value) -> Result<()> {
             "environment",
             "target",
             "targetKind",
+            "gitops",
             "projectSlug",
             "exposure",
             "deployment",
@@ -226,12 +228,12 @@ fn field(value: &Value) -> Result<String> {
         .to_owned())
 }
 
-fn bind(app: &Snapshot, resource: &Value, platform: String) -> Result<Binding> {
+async fn bind(app: &Snapshot, resource: &Value, platform: String) -> Result<Binding> {
     ensure!(app.standard_output, "the App needs prebuilt public/ files");
-    bind_from_name(&app.name, resource, platform)
+    bind_from_name(&app.name, resource, platform).await
 }
 
-fn bind_from_name(name: &str, resource: &Value, platform: String) -> Result<Binding> {
+async fn bind_from_name(name: &str, resource: &Value, platform: String) -> Result<Binding> {
     ensure!(
         resource["name"] == name && resource["kind"] == "app",
         "link the matching App resource"
@@ -254,6 +256,8 @@ fn bind_from_name(name: &str, resource: &Value, platform: String) -> Result<Bind
     );
     let placement = &resource["placement"];
     let settings = json!([spec, placement, resource["environment_id"]]);
+    let target = field(&placement["target"])?;
+    let destination = placement::Target::read(&target).await?;
     Ok(Binding {
         schema: 1,
         app: name.to_owned(),
@@ -261,16 +265,19 @@ fn bind_from_name(name: &str, resource: &Value, platform: String) -> Result<Bind
         resource: field(&resource["id"])?,
         project: field(&resource["project_id"])?,
         environment: field(&resource["environment"])?,
-        target: field(&placement["target"])?,
+        target,
+        destination,
         settings: hex::encode(Sha256::digest(serde_json::to_vec(&settings)?)),
     })
 }
 
 fn report(binding: &Binding, resource: &Value) -> Value {
-    json!({"name":binding.app, "resource":binding.resource, "project":binding.project,
+    let mut value = json!({"name":binding.app, "resource":binding.resource, "project":binding.project,
            "environment":binding.environment, "target":binding.target,
            "generation":resource["generation"].as_i64(),
-           "release":field(&resource["current_release_id"]).ok()})
+           "release":field(&resource["current_release_id"]).ok()});
+    binding.destination.describe(&mut value);
+    value
 }
 
 async fn snapshot() -> Result<Snapshot> {
@@ -311,7 +318,7 @@ async fn connect(args: &Link) -> Result<i32> {
     protected_path()?;
     let url = platform()?;
     let resource = get(&args.resource).await?;
-    let binding = bind(&app, &resource, url)?;
+    let binding = bind(&app, &resource, url).await?;
     if !app.public_access {
         output(
             args.json,
@@ -346,7 +353,7 @@ async fn linked(app: &Snapshot) -> Result<(Binding, Value)> {
     );
     let resource = get(&binding.resource).await?;
     ensure!(
-        bind(app, &resource, platform()?)? == binding,
+        bind(app, &resource, platform()?).await? == binding,
         "resource settings or placement changed; review the link"
     );
     Ok((binding, resource))
@@ -385,8 +392,8 @@ pub(crate) async fn status(args: Status) -> i32 {
 
 fn receipt(root: &Path, binding: &Binding, upload: &str) -> std::path::PathBuf {
     let name = hex::encode(Sha256::digest(format!(
-        "{}:{}:{upload}",
-        binding.platform, binding.resource
+        "{}:{}:{}:{}:{upload}",
+        binding.platform, binding.resource, binding.settings, binding.destination.hash
     )));
     root.join(format!("upload-{name}"))
 }
@@ -452,7 +459,7 @@ pub(crate) async fn install(
         }
     };
     let resource = get(id).await?;
-    let binding = bind(&app, &resource, url)?;
+    let binding = bind(&app, &resource, url).await?;
     send(app, binding, resource, &delivery).await
 }
 
@@ -489,6 +496,16 @@ async fn apply(plan: bool, yes: bool, json: bool) -> Result<i32> {
         confirmation: Confirmation::Linked(yes),
     };
     send(app, binding, resource, &delivery).await
+}
+
+async fn reconfirm(binding: &Binding, generation: i64) -> Result<()> {
+    let current = get(&binding.resource).await?;
+    ensure!(
+        current["generation"] == generation
+            && bind_from_name(&binding.app, &current, binding.platform.clone()).await? == *binding,
+        "review the changed destination before uploading"
+    );
+    Ok(())
 }
 
 async fn send(
@@ -565,6 +582,7 @@ async fn send(
         delivery.show(&result)?;
         return Ok(6);
     }
+    reconfirm(&binding, generation).await?;
     if delivery
         .provenance
         .as_ref()
@@ -590,7 +608,7 @@ async fn send(
     );
     ensure!(
         updated["generation"].as_i64() == generation.checked_add(1)
-            && bind_from_name(&binding.app, &updated, binding.platform.clone())? == binding,
+            && bind_from_name(&binding.app, &updated, binding.platform.clone()).await? == binding,
         "placement or resource settings changed before rollout"
     );
     rollout::start(delivery, &binding, &updated, &upload, digest, result).await
