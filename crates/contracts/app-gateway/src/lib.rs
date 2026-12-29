@@ -28,6 +28,7 @@
 )]
 
 pub mod apps;
+pub mod changes;
 pub mod fake;
 pub mod hosts;
 pub mod link;

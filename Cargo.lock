@@ -1591,6 +1591,7 @@ dependencies = [
  "base64 0.22.1",
  "bytes",
  "clap",
+ "ever-app-policy",
  "ever-crypto-envelope",
  "ever-one-app-gateway-api",
  "ever-one-app-gateway-core",

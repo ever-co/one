@@ -17,3 +17,18 @@ Run `cargo test -p ever-one-plugin-app-gateway -p ever-one-app-gateway-link`
 with `DATABASE_URL` set to a disposable PostgreSQL instance for the database
 tests. With the feature enabled, `scripts/test-app-link-server.py` also checks
 that the assembled HTTP server returns 401 on a policy request without a proof.
+
+## Receive local restrictions
+
+The server gateway signs `POST /v1/app-gateway/link/changes` with its enrolled control key. The regular link proof covers the gateway, key, audience, method, exact target, nonce, time and body hash. The service checks the workspace from the last accepted signed policy against the active enrollment under lock. Each batch carries at most 32 entries and the number and random ID immediately before them, omitted for a history starting at one. The [wire types](../../contracts/app-gateway/src/changes.rs) define the identifiers and actions.
+
+| Response | Meaning |
+| --- | --- |
+| 204 | The whole batch was stored or was already present with identical content. |
+| 400 or 401 | Invalid target, body or proof. |
+| 409 | Enrollment changed, the history is inconsistent, or an app and environment cannot be matched to this gateway. |
+| 503 | The service is unavailable. The gateway retries. |
+
+Delivery never starts a publication. The next normal publication folds every removal, suspension and app closure into the signed policy. The signed `localSeen` marker covers only a contiguous prefix whose effects that policy actually represents. A withdrawn app has no entry to acknowledge. Its closure still applies when it returns. A local resume or session termination cannot be represented as a control-plane authorization. Later restrictions still apply past either action.
+
+A history stays bound to its gateway, workspace and target. Rotating the gateway key preserves it. Issuing a policy to a replacement gateway on the same target is refused while the prior history needs reconciliation. Local person IDs never authorize workspace actions or create workspace members. See the [administrator guide](../../app-gateway-server/ADMIN.md) for what the gateway enforces.

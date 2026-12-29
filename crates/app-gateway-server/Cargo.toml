@@ -13,7 +13,9 @@ name = "ever-app-gateway"
 path = "src/bin/ever-app-gateway.rs"
 
 [dependencies]
+ever-app-policy = { workspace = true }
 ever-crypto-envelope = { workspace = true }
+ever-one-app-gateway-api = { workspace = true }
 ever-one-app-gateway-core = { workspace = true }
 ever-one-crypto = { workspace = true }
 base64 = { workspace = true }
@@ -35,7 +37,6 @@ zeroize = { workspace = true }
 
 [dev-dependencies]
 ever-one-k8s-render = { workspace = true }
-ever-one-app-gateway-api = { workspace = true }
 ever-one-app-gateway-link = { workspace = true }
 ever-one-core = { workspace = true }
 async-trait = { workspace = true }

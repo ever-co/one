@@ -48,16 +48,16 @@ pub async fn sign_next(
     owner: &str,
     now: OffsetDateTime,
 ) -> Result<Signed, OneError> {
-    let raised: Option<(i64, String)> = sqlx::query_as(
+    let raised: Option<(i64, String, String)> = sqlx::query_as(
         "UPDATE p_app_gateway.gateways SET policy_version = policy_version + 1
          WHERE id = $1 AND removed_at IS NULL
-         RETURNING policy_version, workspace_id",
+         RETURNING policy_version, workspace_id, target_id",
     )
     .bind(gateway)
     .fetch_optional(&mut *conn)
     .await
     .map_err(|e| db_error(&e))?;
-    let (version, workspace) =
+    let (version, workspace, target) =
         raised.ok_or_else(|| OneError::not_found(format!("the gateway {gateway}")))?;
     let workspace_id: WorkspaceId = workspace.parse().map_err(|_| {
         OneError::internal(format!(
@@ -106,7 +106,9 @@ pub async fn sign_next(
         version,
         issued_at: now,
     };
-    let signed = sign(&policy_of(&header, apps), &key_signer)?;
+    let mut policy = policy_of(&header, apps);
+    crate::control::changes::restrict(conn, &workspace, &target, &mut policy).await?;
+    let signed = sign(&policy, &key_signer)?;
     keep(conn, gateway, &signed, &key.kid).await?;
     signing.note(gateway, version);
     Ok(signed)

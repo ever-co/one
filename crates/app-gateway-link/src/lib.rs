@@ -37,9 +37,11 @@ use axum::http::request::Parts;
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
+use ever_one_app_gateway_api::changes::{Batch, Delivery};
 use ever_one_app_gateway_api::{GatewayControl, GatewayControls, Reported};
 use ever_one_app_gateway_core::{
-    LINK_FIELD, LINK_HOLD_S, LINK_NONCES_KEPT_S, LinkField, LinkRequest, link_body, link_fresh,
+    LINK_FIELD, LINK_HOLD_S, LINK_NONCES_KEPT_S, LINK_PATH, LinkField, LinkRequest, link_body,
+    link_fresh,
 };
 use ever_one_core::OneError;
 use ever_one_crypto::es256::Es256PublicKey;
@@ -330,6 +332,7 @@ impl LinkApi {
             .route("/policy", get(policy))
             .route("/parts/{digest}", get(part))
             .route("/report", post(report))
+            .route("/changes", post(changes))
             .with_state(Arc::new(self))
     }
 
@@ -400,6 +403,7 @@ impl LinkApi {
             .ok_or_else(|| self.refuse(Refused::Body, gateway))?;
         Ok(Proven {
             gateway: field.gateway,
+            key: field.key,
             target,
             body,
             control,
@@ -448,6 +452,7 @@ impl LinkApi {
 /// among its gateway's in flight until it is answered.
 struct Proven {
     gateway: String,
+    key: String,
     target: String,
     body: Bytes,
     control: Arc<dyn GatewayControl>,
@@ -505,6 +510,30 @@ async fn part(
         }
         Ok(None) => StatusCode::NOT_FOUND.into_response(),
         Err(error) => api.away(&error).into_response(),
+    }
+}
+
+/// This channel is independent of reports. Even a proven report can never
+/// append entries, advance the acknowledged number or change a policy.
+async fn changes(State(api): State<Arc<LinkApi>>, request: Request) -> StatusCode {
+    let proven = match api.prove(request, 64 * 1024).await {
+        Ok(proven) => proven,
+        Err(status) => return status,
+    };
+    if proven.target != format!("{LINK_PATH}changes") {
+        return StatusCode::BAD_REQUEST;
+    }
+    let Ok(batch) = serde_json::from_slice::<Batch>(&proven.body) else {
+        return api.refuse(Refused::Body, Some(&proven.gateway));
+    };
+    if !batch.valid_for(&proven.gateway) {
+        return api.refuse(Refused::Body, Some(&proven.gateway));
+    }
+    match proven.control.changes(&proven.key, &batch).await {
+        Ok(Delivery::Stored) => StatusCode::NO_CONTENT,
+        Ok(Delivery::Conflict) => StatusCode::CONFLICT,
+        Ok(Delivery::Unavailable) => StatusCode::SERVICE_UNAVAILABLE,
+        Err(error) => api.away(&error),
     }
 }
 
