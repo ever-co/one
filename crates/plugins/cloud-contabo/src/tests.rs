@@ -14,7 +14,9 @@ use ever_one_account_api::{AccountCx, AccountError, AccountProvider, Credential,
 use ever_one_core::WorkspaceId;
 use serde_json::{Value, json};
 
-use super::{Contabo, INSTANCES, enabled, request_id};
+use super::{Contabo, INSTANCES, request_id, settings};
+
+mod snapshots;
 
 const FIRST: &str = "tenantId=DE&customerId=54321&page=1&size=100";
 const TOKEN: &str = "stand-in-only";
@@ -64,6 +66,10 @@ struct Fixture {
 
 impl Fixture {
     async fn new() -> Self {
+        Self::inventory(false).await
+    }
+
+    async fn inventory(snapshot_inventory: bool) -> Self {
         let server = RecordingStandIn::start(vec![
             page((1..=100).map(instance).collect(), 1, 101),
             page(vec![instance(101)], 2, 101),
@@ -73,7 +79,7 @@ impl Fixture {
         .unwrap();
         server.require_bearer(TOKEN);
         Self {
-            provider: Arc::new(Contabo::new(server.url()).unwrap()),
+            provider: Arc::new(Contabo::new(server.url(), snapshot_inventory).unwrap()),
             workspace: WorkspaceId::new(),
             server,
         }
@@ -346,8 +352,8 @@ async fn refuses_invalid_ids_and_expired_contexts_locally_and_never_echoes_upstr
 
 #[test]
 fn enabled_only_by_explicit_configuration_and_never_an_endpoint_from_the_user() {
-    assert!(!enabled(&Value::Null).unwrap());
-    assert!(!enabled(&json!({})).unwrap());
-    assert!(enabled(&json!({"enabled":true})).unwrap());
-    assert!(enabled(&json!({"enabled":true,"api_base":"https://other.invalid"})).is_err());
+    assert!(!settings(&Value::Null).unwrap().enabled);
+    assert!(!settings(&json!({})).unwrap().enabled);
+    assert!(settings(&json!({"enabled":true})).unwrap().enabled);
+    assert!(settings(&json!({"enabled":true,"api_base":"https://other.invalid"})).is_err());
 }

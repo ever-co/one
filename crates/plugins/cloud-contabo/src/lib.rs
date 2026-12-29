@@ -1,6 +1,7 @@
-//! Read-only Contabo accounts. Only instance metadata crosses the integration.
+//! Read-only Contabo accounts. Snapshot inventory is a separate opt-in.
 //! The caller supplies a temporary access token and the expected tenant and customer.
 
+mod snapshots;
 #[cfg(test)]
 mod tests;
 
@@ -37,19 +38,18 @@ static MANIFEST: PluginManifest = PluginManifest {
     storage: &[],
 };
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
 struct Settings {
-    #[serde(default)]
     enabled: bool,
+    snapshot_inventory: bool,
 }
 
-fn enabled(config: &Value) -> PluginResult<bool> {
+fn settings(config: &Value) -> PluginResult<Settings> {
     if config.is_null() {
-        return Ok(false);
+        return Ok(Settings::default());
     }
     serde_json::from_value::<Settings>(config.clone())
-        .map(|s| s.enabled)
         .map_err(|e| PluginError::config(MANIFEST.id, e))
 }
 
@@ -63,11 +63,12 @@ impl Plugin for ContaboPlugin {
     }
 
     fn configure(&self, config: &Value) -> PluginResult<()> {
-        enabled(config).map(|_| ())
+        settings(config).map(|_| ())
     }
 
     async fn init(&self, cx: &PluginContext) -> PluginResult<()> {
-        if !enabled(cx.config())? {
+        let config = settings(cx.config())?;
+        if !config.enabled {
             return Ok(());
         }
         let r = cx.resources();
@@ -77,7 +78,10 @@ impl Plugin for ContaboPlugin {
             r.get::<Sources>(),
             r.get::<ItemKinds>(),
         ) {
-            let provider = Arc::new(Contabo::new("https://api.contabo.com")?);
+            let provider = Arc::new(Contabo::new(
+                "https://api.contabo.com",
+                config.snapshot_inventory,
+            )?);
             accounts
                 .register(provider.clone())
                 .map_err(|e| PluginError::init(MANIFEST.id, e))?;
@@ -180,11 +184,12 @@ fn request_id() -> String {
 struct Contabo {
     http: reqwest::Client,
     base: String,
+    snapshot_inventory: bool,
 }
 
 impl Contabo {
     // The operator cannot override the API host. Tests substitute their loopback server.
-    fn new(base: &str) -> PluginResult<Self> {
+    fn new(base: &str, snapshot_inventory: bool) -> PluginResult<Self> {
         let http = ever_one_outbound::builder(&MANIFEST, [base])
             .redirect(reqwest::redirect::Policy::none())
             .build()
@@ -192,15 +197,17 @@ impl Contabo {
         Ok(Self {
             http,
             base: base.into(),
+            snapshot_inventory,
         })
     }
 
-    async fn read(
+    async fn read<T: serde::de::DeserializeOwned>(
         &self,
         cx: &AccountCx<'_>,
         selected: &Scope<'_>,
+        kind: &str,
         suffix: &str,
-    ) -> Result<Envelope, AccountError> {
+    ) -> Result<Envelope<T>, AccountError> {
         let timeout = cx.remaining().min(Duration::from_secs(15));
         if timeout.is_zero() {
             return Err(AccountError::Transient(
@@ -218,26 +225,27 @@ impl Contabo {
             .map_err(|_| AccountError::Transient("Contabo did not answer".into()))?;
         match response.status().as_u16() {
             200 => {
-                let body: Envelope =
-                    ever_one_outbound::json_capped(response, ever_one_outbound::DEFAULT_BODY_CAP)
-                        .await
-                        .map_err(|error| match error {
-                            ever_one_outbound::BodyError::Read(_) => {
-                                AccountError::Transient("incomplete Contabo response".into())
-                            }
-                            _ => AccountError::Invalid(
-                                "malformed or oversized Contabo response".into(),
-                            ),
-                        })?;
-                body.check_identity(selected)?;
-                Ok(body)
+                if response
+                    .headers()
+                    .contains_key(reqwest::header::CONTENT_RANGE)
+                {
+                    return Err(AccountError::Invalid("incomplete Contabo response".into()));
+                }
+                ever_one_outbound::json_capped(response, ever_one_outbound::DEFAULT_BODY_CAP)
+                    .await
+                    .map_err(|error| match error {
+                        ever_one_outbound::BodyError::Read(_) => {
+                            AccountError::Transient("incomplete Contabo response".into())
+                        }
+                        _ => {
+                            AccountError::Invalid("malformed or oversized Contabo response".into())
+                        }
+                    })
             }
             401 => Err(AccountError::Unauthorized(
                 "Contabo refused the token. Reconnect with a current access token.".into(),
             )),
-            403 => Err(AccountError::Forbidden {
-                kind: kinds::SERVER.into(),
-            }),
+            403 => Err(AccountError::Forbidden { kind: kind.into() }),
             404 => Err(AccountError::NotFound),
             429 => Err(AccountError::RateLimited {
                 retry_after: response
@@ -258,19 +266,22 @@ impl Contabo {
         cx: &AccountCx<'_>,
         selected: &Scope<'_>,
         page: u32,
-    ) -> Result<Envelope, AccountError> {
+        kind: &str,
+    ) -> Result<Envelope<Instance>, AccountError> {
         // Only validated identifiers and locally generated page numbers. Never follow _links.
         let suffix = format!(
             "?tenantId={}&customerId={}&page={page}&size={PAGE_SIZE}",
             selected.tenant, selected.customer
         );
-        self.read(cx, selected, &suffix).await
+        let body = self.read(cx, selected, kind, &suffix).await?;
+        body.check_identity(selected)?;
+        Ok(body)
     }
 }
 
 #[derive(Deserialize)]
-struct Envelope {
-    data: Vec<Instance>,
+struct Envelope<T> {
+    data: Vec<T>,
     #[serde(rename = "_pagination")]
     pagination: Option<Pagination>,
 }
@@ -288,7 +299,28 @@ fn invalid_page() -> AccountError {
     AccountError::Invalid("inconsistent Contabo pagination".into())
 }
 
-impl Envelope {
+impl<T> Envelope<T> {
+    fn check_page(&self, requested: u32, total: Option<u32>) -> Result<&Pagination, AccountError> {
+        let meta = self.pagination.as_ref().ok_or_else(invalid_page)?;
+        if meta.size != PAGE_SIZE
+            || requested == 0
+            || meta.page != requested
+            || (meta.total_pages != meta.total_elements.div_ceil(PAGE_SIZE)
+                && !(meta.total_elements == 0 && meta.total_pages == 1))
+            || meta.page > meta.total_pages.max(1)
+            || total.is_some_and(|count| count != meta.total_elements)
+        {
+            return Err(invalid_page());
+        }
+        let expected = (meta.total_elements - (meta.page - 1) * PAGE_SIZE).min(PAGE_SIZE);
+        if self.data.len() != expected as usize {
+            return Err(invalid_page());
+        }
+        Ok(meta)
+    }
+}
+
+impl Envelope<Instance> {
     // Empty data carries no account identity. Never complete an inventory scan or
     // bind a new connection using only the identifiers supplied by the caller.
     fn check_identity(&self, selected: &Scope<'_>) -> Result<(), AccountError> {
@@ -312,28 +344,16 @@ impl Envelope {
     }
 
     fn listing(self, requested: u32, total: Option<u32>) -> Result<ListPage, AccountError> {
-        let meta = self.pagination.ok_or_else(invalid_page)?;
-        if meta.size != PAGE_SIZE
-            || requested == 0
-            || meta.page != requested
-            || meta.total_pages != meta.total_elements.div_ceil(PAGE_SIZE)
-            || meta.page > meta.total_pages
-            || total.is_some_and(|count| count != meta.total_elements)
-        {
-            return Err(invalid_page());
-        }
-        let expected = (meta.total_elements - (meta.page - 1) * PAGE_SIZE).min(PAGE_SIZE);
-        if self.data.len() != expected as usize {
-            return Err(invalid_page());
-        }
+        let meta = self.check_page(requested, total)?;
+        let next = (meta.page < meta.total_pages)
+            .then(|| format!("{}:{}", meta.page + 1, meta.total_elements));
         Ok(ListPage {
             objects: self
                 .data
                 .into_iter()
                 .map(Instance::object)
                 .collect::<Result<_, _>>()?,
-            next: (meta.page < meta.total_pages)
-                .then(|| format!("{}:{}", meta.page + 1, meta.total_elements)),
+            next,
             calls: 1,
         })
     }
@@ -439,11 +459,22 @@ impl AccountProvider for Contabo {
         vec![ConnectMethod {
             method: Method::Token,
             fields: FIELDS,
-            scopes: "Read access to at least one instance for this tenant and customer.",
+            scopes: if self.snapshot_inventory {
+                "Read access to at least one instance and its snapshots for this tenant and customer."
+            } else {
+                "Read access to at least one instance for this tenant and customer."
+            },
         }]
     }
     fn capabilities(&self) -> Vec<&'static str> {
-        vec![kinds::SERVER]
+        if self.snapshot_inventory {
+            vec![kinds::SERVER, kinds::SNAPSHOT]
+        } else {
+            vec![kinds::SERVER]
+        }
+    }
+    fn inventory_read_cost(&self, kind: &str, page: Option<&str>) -> u32 {
+        1 + u32::from(self.snapshot_inventory && kind == kinds::SNAPSHOT && page.is_none())
     }
     fn rate_budget(&self) -> RateBudget {
         // Local ceiling in addition to the provider's backoff.
@@ -455,7 +486,9 @@ impl AccountProvider for Contabo {
 
     async fn verify(&self, cx: &AccountCx<'_>) -> Result<Verified, AccountError> {
         let selected = scope(cx.credential)?;
-        self.instances(cx, &selected, 1).await?.listing(1, None)?;
+        self.instances(cx, &selected, 1, kinds::SERVER)
+            .await?
+            .listing(1, None)?;
         Ok(Verified {
             external_id: format!("{}:{}", selected.tenant, selected.customer),
             external_name: "Contabo account".into(),
@@ -470,9 +503,21 @@ impl AccountProvider for Contabo {
         kind: &str,
         page: Option<&str>,
     ) -> Result<ListPage, AccountError> {
+        if kind == kinds::SNAPSHOT && self.snapshot_inventory {
+            let first = self.snapshots(cx, page).await?;
+            if page.is_some() {
+                return Ok(first);
+            }
+            // A successful instance listing alone cannot prove snapshot permission.
+            // Include the first child page in the connect probe and the first scan page.
+            let cursor = first.next.as_deref().ok_or_else(invalid_page)?;
+            let mut children = self.snapshots(cx, Some(cursor)).await?;
+            children.calls += first.calls;
+            return Ok(children);
+        }
         if kind != kinds::SERVER {
             return Err(AccountError::Unsupported(
-                "Contabo lists servers only".into(),
+                "unavailable Contabo inventory kind".into(),
             ));
         }
         let (page, total) = if let Some(cursor) = page {
@@ -487,7 +532,7 @@ impl AccountProvider for Contabo {
             (1, None)
         };
         let selected = scope(cx.credential)?;
-        self.instances(cx, &selected, page)
+        self.instances(cx, &selected, page, kinds::SERVER)
             .await?
             .listing(page, total)
     }
@@ -499,9 +544,12 @@ impl AccountProvider for Contabo {
         native_id: &str,
         values: bool,
     ) -> Result<Described, AccountError> {
+        if kind == kinds::SNAPSHOT && self.snapshot_inventory && !values {
+            return self.snapshot(cx, native_id).await;
+        }
         if kind != kinds::SERVER || values {
             return Err(AccountError::Unsupported(
-                "Contabo only describes server metadata".into(),
+                "unavailable Contabo metadata".into(),
             ));
         }
         let invalid = || AccountError::Invalid("invalid Contabo instance ID".into());
@@ -510,7 +558,8 @@ impl AccountProvider for Contabo {
             return Err(invalid());
         }
         let selected = scope(cx.credential)?;
-        let mut body = self.read(cx, &selected, &format!("/{id}")).await?;
+        let mut body = self.read(cx, &selected, kind, &format!("/{id}")).await?;
+        body.check_identity(&selected)?;
         if body.data.len() != 1 {
             return Err(invalid());
         }

@@ -9,7 +9,7 @@
 //!   slugs.
 //! - **Connected accounts** (spec 081 / H60): the provider has the `inventory` capability
 //!   ([`inventory`]: droplets, volumes, reserved IPs, firewalls, load balancers, managed
-//!   databases, Kubernetes clusters and domains, read-only), and registers itself as the account
+//!   databases, Kubernetes clusters, domains and optional snapshot metadata), and registers itself as the account
 //!   provider `digitalocean` (through the `account` contract's `CloudAccount`), its discovery
 //!   source `account.digitalocean` and the account item kinds. One token serves both.
 //!
@@ -73,6 +73,8 @@ struct Settings {
     enabled: bool,
     /// Objects per page when an account is listed (1 to 200).
     per_page: u32,
+    /// Also inventory snapshots of droplets and volumes on connected accounts.
+    snapshot_inventory: bool,
 }
 
 impl Default for Settings {
@@ -83,6 +85,7 @@ impl Default for Settings {
             image: "ubuntu-24-04-x64".into(),
             enabled: true,
             per_page: 100,
+            snapshot_inventory: false,
         }
     }
 }
@@ -115,23 +118,31 @@ const TOKEN_FIELDS: &[Field] = &[Field {
 /// `account.digitalocean`, connected with a token. `None` when `cloud` lists nothing.
 #[must_use]
 pub fn account_provider(cloud: Arc<dyn CloudProvider>) -> Option<CloudAccount> {
+    let snapshots = cloud
+        .inventory()?
+        .kinds()
+        .contains(&ever_one_account_api::kinds::SNAPSHOT);
     CloudAccount::new(
         cloud,
         ACCOUNT_PROVIDER,
         "account.digitalocean",
         "DigitalOcean",
-        connect_methods(),
+        connect_methods(snapshots),
     )
 }
 
 /// The account's connect methods.
-fn connect_methods() -> Vec<ConnectMethod> {
+fn connect_methods(snapshots: bool) -> Vec<ConnectMethod> {
     vec![ConnectMethod {
         method: Method::Token,
         fields: TOKEN_FIELDS,
-        scopes: "Read scope is enough: One only lists and reads droplets, volumes, reserved IPs, \
+        scopes: if snapshots {
+            "Grant read access to the account and resources to discover. Include snapshot:read for droplet and volume snapshots. Only server creation requires write access."
+        } else {
+            "Read scope is enough: One only lists and reads droplets, volumes, reserved IPs, \
                  firewalls, load balancers, managed databases, Kubernetes clusters and domains. \
-                 A token with write scope also lets compute create servers in this account.",
+                 A token with write scope also lets compute create servers in this account."
+        },
     }]
 }
 
@@ -194,6 +205,7 @@ pub struct DigitalOcean {
     image: String,
     platform: Option<String>,
     per_page: u32,
+    snapshot_inventory: bool,
 }
 
 impl DigitalOcean {
@@ -211,6 +223,8 @@ impl DigitalOcean {
     ) -> Result<Self, String> {
         // R14: only the hosts the manifest declares, and the configured endpoint.
         let http = ever_one_outbound::builder(&MANIFEST, [api_base])
+            // API requests carrying a bearer token only go to the requested endpoint.
+            .redirect(reqwest::redirect::Policy::none())
             .timeout(Duration::from_secs(30))
             .build()
             .map_err(|e| e.to_string())?;
@@ -220,7 +234,15 @@ impl DigitalOcean {
             image: image.to_owned(),
             platform,
             per_page: per_page.clamp(1, 200),
+            snapshot_inventory: false,
         })
+    }
+
+    /// Opt in to read-only snapshot metadata for connected accounts.
+    #[must_use]
+    pub fn with_snapshot_inventory(mut self, enabled: bool) -> Self {
+        self.snapshot_inventory = enabled;
+        self
     }
 
     fn token<'a>(&'a self, credentials: &'a Credentials) -> Result<&'a str, OneError> {
@@ -444,7 +466,8 @@ impl Plugin for DigitalOceanPlugin {
                     .ok()
                     .filter(|t| !t.trim().is_empty()),
             )
-            .map_err(|e| PluginError::init(MANIFEST.id, e))?,
+            .map_err(|e| PluginError::init(MANIFEST.id, e))?
+            .with_snapshot_inventory(s.snapshot_inventory),
         );
         let r = cx.resources();
         if let Some(clouds) = r.get::<Clouds>() {

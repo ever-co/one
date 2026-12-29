@@ -1,5 +1,5 @@
 //! `OVHcloud` Public Cloud project inventory. The caller supplies an already issued
-//! bearer. Only three read endpoints are used, all under the same verified project.
+//! bearer. Instance snapshots have a separate opt-in and use the same verified project.
 
 #[cfg(test)]
 mod tests;
@@ -28,7 +28,7 @@ static MANIFEST: PluginManifest = PluginManifest {
     id: PluginId::new("cloud-ovhcloud"),
     name: "OVHcloud Public Cloud",
     version: "0.1.0",
-    description: "Discover existing instances in one OVHcloud Public Cloud project.",
+    description: "Discover instances and optional snapshots in one OVHcloud Public Cloud project.",
     capabilities: &[Capability::HttpOutbound],
     permissions: &[],
     outbound_hosts: &[
@@ -40,20 +40,18 @@ static MANIFEST: PluginManifest = PluginManifest {
     storage: &[],
 };
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
 struct Settings {
-    #[serde(default)]
     enabled: bool,
+    snapshot_inventory: bool,
 }
 
-fn enabled(config: &Value) -> PluginResult<bool> {
+fn settings(config: &Value) -> PluginResult<Settings> {
     if config.is_null() {
-        return Ok(false);
+        return Ok(Settings::default());
     }
-    serde_json::from_value::<Settings>(config.clone())
-        .map(|s| s.enabled)
-        .map_err(|e| PluginError::config(MANIFEST.id, e))
+    serde_json::from_value(config.clone()).map_err(|e| PluginError::config(MANIFEST.id, e))
 }
 
 /// Inventory plugin for one `OVHcloud` Public Cloud project per connection.
@@ -66,11 +64,12 @@ impl Plugin for OvhcloudPlugin {
     }
 
     fn configure(&self, config: &Value) -> PluginResult<()> {
-        enabled(config).map(|_| ())
+        settings(config).map(|_| ())
     }
 
     async fn init(&self, cx: &PluginContext) -> PluginResult<()> {
-        if !enabled(cx.config())? {
+        let config = settings(cx.config())?;
+        if !config.enabled {
             return Ok(());
         }
         let r = cx.resources();
@@ -80,7 +79,7 @@ impl Plugin for OvhcloudPlugin {
             r.get::<Sources>(),
             r.get::<ItemKinds>(),
         ) {
-            let provider = Arc::new(Ovhcloud::new()?);
+            let provider = Arc::new(Ovhcloud::new(config.snapshot_inventory)?);
             accounts
                 .register(provider.clone())
                 .map_err(|e| PluginError::init(MANIFEST.id, e))?;
@@ -180,27 +179,54 @@ fn scope(credential: &Credential) -> Result<Scope<'_>, AccountError> {
 
 struct Ovhcloud {
     http: reqwest::Client,
+    snapshot_inventory: bool,
     #[cfg(test)]
     stand_in: Option<String>,
 }
 
 impl Ovhcloud {
-    fn new() -> PluginResult<Self> {
+    fn new(snapshot_inventory: bool) -> PluginResult<Self> {
         let http = ever_one_outbound::builder(&MANIFEST, std::iter::empty::<&str>())
             .redirect(reqwest::redirect::Policy::none())
             .build()
             .map_err(|e| PluginError::init(MANIFEST.id, e))?;
         Ok(Self {
             http,
+            snapshot_inventory,
             #[cfg(test)]
             stand_in: None,
         })
+    }
+
+    fn inventory_scope<'a>(
+        &self,
+        credential: &'a Credential,
+        kind: &str,
+    ) -> Result<Scope<'a>, AccountError> {
+        match kind {
+            kinds::SERVER => scope(credential),
+            kinds::SNAPSHOT if self.snapshot_inventory => {
+                let selected = scope(credential)?;
+                // Snapshot responses do not identify their project. The accounts
+                // service pins even the first inventory probe after verification.
+                if credential.external_id().is_none() {
+                    return Err(AccountError::Unauthorized(
+                        "verify the OVHcloud project before listing snapshots".into(),
+                    ));
+                }
+                Ok(selected)
+            }
+            _ => Err(AccountError::Unsupported(
+                "unsupported OVHcloud inventory kind".into(),
+            )),
+        }
     }
 
     async fn read<T: serde::de::DeserializeOwned>(
         &self,
         cx: &AccountCx<'_>,
         selected: &Scope<'_>,
+        kind: &str,
         suffix: &str,
     ) -> Result<T, AccountError> {
         let timeout = cx.remaining().min(Duration::from_secs(15));
@@ -226,6 +252,8 @@ impl Ovhcloud {
             200 => {
                 // v1 returns the entire array. A partial page must not expire earlier discoveries.
                 if response.headers().contains_key("x-pagination-cursor-next")
+                    || (kind == kinds::SNAPSHOT
+                        && response.headers().contains_key(reqwest::header::LINK))
                     || response
                         .headers()
                         .contains_key(reqwest::header::CONTENT_RANGE)
@@ -246,14 +274,7 @@ impl Ovhcloud {
             401 => Err(AccountError::Unauthorized(
                 "OVHcloud refused the token. Reconnect with a current access token.".into(),
             )),
-            403 => Err(AccountError::Forbidden {
-                kind: if suffix.is_empty() {
-                    "project"
-                } else {
-                    kinds::SERVER
-                }
-                .into(),
-            }),
+            403 => Err(AccountError::Forbidden { kind: kind.into() }),
             404 => Err(AccountError::NotFound),
             429 => Err(AccountError::RateLimited {
                 retry_after: response
@@ -306,7 +327,7 @@ struct Address {
     ip: String,
 }
 
-fn valid_instance_id(id: &str) -> bool {
+fn valid_resource_id(id: &str) -> bool {
     id.len() == 36
         && id.bytes().enumerate().all(|(index, b)| match index {
             8 | 13 | 18 | 23 => b == b'-',
@@ -317,7 +338,7 @@ fn valid_instance_id(id: &str) -> bool {
 
 impl Instance {
     fn object(self) -> Result<ProviderObject, AccountError> {
-        if !valid_instance_id(&self.id)
+        if !valid_resource_id(&self.id)
             || self.name.trim().is_empty()
             || self.status.is_empty()
             || self.region.is_empty()
@@ -363,6 +384,77 @@ impl Instance {
     }
 }
 
+// Both cloud.image.Image and cloud.image.Snapshot occur on these endpoints.
+// Neither provides the source instance ID. Do not retain labels, users or tags.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Snapshot {
+    id: String,
+    region: String,
+    status: String,
+    creation_date: Option<String>,
+    size: Option<f64>,
+    min_disk: Option<u64>,
+    #[serde(rename = "type")]
+    os_type: Option<String>,
+    #[serde(alias = "project_id", alias = "serviceName")]
+    project_id: Option<String>,
+}
+
+impl Snapshot {
+    fn object(self, selected: &Scope<'_>) -> Result<ProviderObject, AccountError> {
+        // The v1 schema declares imageId as a string. Accept only canonical
+        // resource UUIDs, including on list responses, before building names.
+        if !valid_resource_id(&self.id)
+            || self
+                .project_id
+                .as_deref()
+                .is_some_and(|p| p != selected.project)
+            || !(2..=64).contains(&self.region.len())
+            || self
+                .region
+                .split('-')
+                .any(|part| part.is_empty() || !part.bytes().all(|b| b.is_ascii_alphanumeric()))
+            || self.region.contains(selected.token)
+            || self.id.contains(selected.token)
+            || !matches!(
+                self.status.as_str(),
+                "active"
+                    | "deactivated"
+                    | "deleted"
+                    | "importing"
+                    | "killed"
+                    | "pending_delete"
+                    | "queued"
+                    | "saving"
+                    | "uploading"
+            )
+            || self
+                .os_type
+                .as_deref()
+                .is_some_and(|os| !matches!(os, "baremetal-linux" | "bsd" | "linux" | "windows"))
+            || self
+                .creation_date
+                .as_deref()
+                .is_some_and(|t| !kinds::valid_snapshot_time(t))
+            || self.size.is_some_and(|n| !n.is_finite() || n < 0.0)
+        {
+            return Err(AccountError::Invalid(
+                "invalid OVHcloud snapshot metadata".into(),
+            ));
+        }
+        Ok(
+            ProviderObject::new(kinds::SNAPSHOT, &self.id, &format!("Snapshot {}", self.id))
+                .fact("source_kind", kinds::SERVER)
+                .fact("region", self.region)
+                .fact("status", self.status)
+                .fact("created_at", self.creation_date)
+                .fact("size_gib", self.size)
+                .fact("min_disk_gb", self.min_disk),
+        )
+    }
+}
+
 #[async_trait]
 impl AccountProvider for Ovhcloud {
     fn id(&self) -> &'static str {
@@ -381,11 +473,19 @@ impl AccountProvider for Ovhcloud {
         vec![ConnectMethod {
             method: Method::Token,
             fields: FIELDS,
-            scopes: "Grant publicCloudProject:apiovh:get and publicCloudProject:apiovh:instance/get for this project only.",
+            scopes: if self.snapshot_inventory {
+                "Grant publicCloudProject:apiovh:get, publicCloudProject:apiovh:instance/get and publicCloudProject:apiovh:snapshot/get for this project only."
+            } else {
+                "Grant publicCloudProject:apiovh:get and publicCloudProject:apiovh:instance/get for this project only."
+            },
         }]
     }
     fn capabilities(&self) -> Vec<&'static str> {
-        vec![kinds::SERVER]
+        let mut kinds = vec![kinds::SERVER];
+        if self.snapshot_inventory {
+            kinds.push(kinds::SNAPSHOT);
+        }
+        kinds
     }
     fn rate_budget(&self) -> RateBudget {
         // Conservative local ceiling for an unpaginated inventory. Honor provider backoff too.
@@ -397,7 +497,7 @@ impl AccountProvider for Ovhcloud {
 
     async fn verify(&self, cx: &AccountCx<'_>) -> Result<Verified, AccountError> {
         let selected = scope(cx.credential)?;
-        let project: Project = self.read(cx, &selected, "").await?;
+        let project: Project = self.read(cx, &selected, "project", "").await?;
         if project.project_id != selected.project || project.status != "ok" {
             return Err(AccountError::Invalid(
                 "OVHcloud did not confirm the requested active project".into(),
@@ -417,22 +517,29 @@ impl AccountProvider for Ovhcloud {
         kind: &str,
         page: Option<&str>,
     ) -> Result<ListPage, AccountError> {
-        if kind != kinds::SERVER || page.is_some() {
+        if page.is_some() {
             return Err(AccountError::Unsupported(
-                "OVHcloud lists servers in one response".into(),
+                "OVHcloud returns one inventory page per kind".into(),
             ));
         }
-        let selected = scope(cx.credential)?;
-        let instances: Vec<Instance> = self.read(cx, &selected, "/instance").await?;
+        let selected = self.inventory_scope(cx.credential, kind)?;
+        let objects: Vec<ProviderObject> = if kind == kinds::SNAPSHOT {
+            let rows: Vec<Snapshot> = self.read(cx, &selected, kind, "/snapshot").await?;
+            rows.into_iter()
+                .map(|row| row.object(&selected))
+                .collect::<Result<_, _>>()?
+        } else {
+            let rows: Vec<Instance> = self.read(cx, &selected, kind, "/instance").await?;
+            rows.into_iter()
+                .map(Instance::object)
+                .collect::<Result<_, _>>()?
+        };
         let mut ids = BTreeSet::new();
-        if instances.iter().any(|row| !ids.insert(&row.id)) {
-            return Err(AccountError::Invalid("duplicate OVHcloud instance".into()));
+        if objects.iter().any(|row| !ids.insert(&row.native_id)) {
+            return Err(AccountError::Invalid("duplicate OVHcloud resource".into()));
         }
         Ok(ListPage {
-            objects: instances
-                .into_iter()
-                .map(Instance::object)
-                .collect::<Result<_, _>>()?,
+            objects,
             next: None,
             calls: 1,
         })
@@ -445,23 +552,30 @@ impl AccountProvider for Ovhcloud {
         native_id: &str,
         values: bool,
     ) -> Result<Described, AccountError> {
-        if kind != kinds::SERVER || values {
+        if values {
             return Err(AccountError::Unsupported(
-                "OVHcloud only describes server metadata".into(),
+                "OVHcloud only describes resource metadata".into(),
             ));
         }
-        let invalid = || AccountError::Invalid("invalid OVHcloud instance ID".into());
-        if !valid_instance_id(native_id) {
+        let selected = self.inventory_scope(cx.credential, kind)?;
+        let invalid = || AccountError::Invalid("invalid OVHcloud resource ID".into());
+        if !valid_resource_id(native_id) {
             return Err(invalid());
         }
-        let selected = scope(cx.credential)?;
-        let instance: Instance = self
-            .read(cx, &selected, &format!("/instance/{native_id}"))
-            .await?;
-        if instance.id != native_id {
+        let object = if kind == kinds::SNAPSHOT {
+            let row: Snapshot = self
+                .read(cx, &selected, kind, &format!("/snapshot/{native_id}"))
+                .await?;
+            row.object(&selected)?
+        } else {
+            let row: Instance = self
+                .read(cx, &selected, kind, &format!("/instance/{native_id}"))
+                .await?;
+            row.object()?
+        };
+        if object.native_id != native_id {
             return Err(invalid());
         }
-        let object = instance.object()?;
         Ok(Described {
             details: serde_json::to_value(&object.facts).map_err(|_| invalid())?,
             object,

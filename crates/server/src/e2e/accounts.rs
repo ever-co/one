@@ -403,6 +403,39 @@ async fn inventory_registration(id: &str, fields: &[&str], kind: &str) {
     }
 }
 
+#[cfg(all(
+    feature = "plugin-cloud-contabo",
+    feature = "plugin-cloud-ovhcloud",
+    feature = "plugin-cloud-digitalocean"
+))]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn snapshot_inventory_is_selected_per_provider_without_connecting() {
+    let Some(app) = app_with(
+        URL,
+        json!({
+            "cloud-digitalocean":{"enabled":true, "snapshot_inventory":true},
+            "cloud-ovhcloud":{"enabled":true, "snapshot_inventory":true},
+            "cloud-contabo":{"enabled":true, "snapshot_inventory":true}
+        }),
+    )
+    .await
+    else {
+        return;
+    };
+    let (mut client, _) = owner(&app, "snapshot-capabilities").await;
+    let (status, providers) = client
+        .call(Method::GET, "/v1/accounts/providers", None)
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    for (name, count) in [("digitalocean", 9), ("ovhcloud", 2), ("contabo", 2)] {
+        let account = provider(&providers, name).unwrap();
+        let kinds = account["kinds"].as_array().unwrap();
+        assert_eq!(kinds.len(), count);
+        assert!(kinds.contains(&json!("cloud.snapshot")));
+        assert!(kinds.contains(&json!("cloud.server")));
+    }
+}
+
 /// With its plugin on, DigitalOcean is an account provider (method `token`, its read-scope text), a
 /// discovery source and the account kinds; with the plugin off it is none of them.
 #[cfg(feature = "plugin-cloud-digitalocean")]
@@ -644,6 +677,80 @@ async fn a_connected_credential_is_stored_nowhere_but_its_backend() {
             "control: the connect wrote its line"
         );
     }
+    shared().reset(ws);
+}
+
+/// Connected snapshots are read through discovery, never adopted as machines or imported as apps.
+#[cfg(feature = "plugin-mcp")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn connected_snapshots_are_workspace_scoped_read_only_discovery_items() {
+    let Some(app) = app_with(URL, fake_on()).await else {
+        return;
+    };
+    let (mut alice, ws) = owner(&app, "snapshot-owner").await;
+    let (mut bob, _) = owner(&app, "snapshot-other").await;
+    let connection = connect_ok(&mut alice, "small").await;
+    let id = connection["id"].as_str().unwrap();
+    let calls = shared().calls(ws).len();
+    let snapshots = items(&mut alice, id, "&kind=cloud.snapshot").await;
+    assert_eq!(snapshots.len(), 1);
+    let item = &snapshots[0];
+    assert_eq!(item["key"], "cloud.snapshot:snap-101");
+    assert_eq!(item["attrs"]["source_id"], "101");
+    assert_eq!(item["attrs"]["size_gb"], 4.25);
+    assert_eq!(item["attrs"]["min_disk_gb"], 80);
+    assert_eq!(item["adopted"], false);
+    let filter = json!({"source":format!("account.fake:{id}"),"kind":"cloud.snapshot"});
+    let (status, listed) = alice
+        .call(
+            Method::POST,
+            "/v1/actions/discovery.items.list",
+            Some(json!({"input":filter})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{listed}");
+    assert_eq!(listed["items"], json!(snapshots));
+    for (client, expected) in [(&mut alice, json!(snapshots)), (&mut bob, json!([]))] {
+        let (status, answer) = client
+            .call(
+                Method::POST,
+                "/mcp",
+                Some(json!({
+                    "jsonrpc":"2.0","id":9,"method":"tools/call",
+                    "params":{"name":"discovery__items__list","arguments":filter}
+                })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(answer["result"]["isError"], false, "{answer}");
+        assert_eq!(answer["result"]["structuredContent"]["items"], expected);
+    }
+    let item_id = item["id"].as_str().unwrap();
+    let (status, _) = bob
+        .call(Method::GET, &format!("/v1/discovery/items/{item_id}"), None)
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    for (action, input) in [
+        (
+            "accounts.adopt_server",
+            json!({"item":item_id,"method":"connect"}),
+        ),
+        ("accounts.imports.plan", json!({"item":item_id})),
+    ] {
+        let (status, why) = alice
+            .call(
+                Method::POST,
+                &format!("/v1/actions/{action}"),
+                Some(json!({"input":input})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{action} {why}");
+    }
+    assert_eq!(
+        shared().calls(ws).len(),
+        calls,
+        "no live describe or mutation"
+    );
     shared().reset(ws);
 }
 

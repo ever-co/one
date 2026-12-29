@@ -10,7 +10,7 @@ use ever_one_account_api::{AccountCx, AccountError, AccountProvider, Credential,
 use ever_one_core::WorkspaceId;
 use serde_json::{Value, json};
 
-use super::{Ovhcloud, enabled, scope};
+use super::{Ovhcloud, scope, settings};
 
 const PROJECT: &str = "11111111222233334444555555555555";
 const ROOT: &str = "/1.0/cloud/project/11111111222233334444555555555555";
@@ -45,6 +45,19 @@ fn listing(body: Value) -> Recording {
     Recording::get(&format!("{ROOT}/instance"), "", body)
 }
 
+fn snapshot(id: &str) -> Value {
+    json!({
+        "id":id, "region":"GRA11", "status":"active", "type":"linux",
+        "creationDate":"2026-12-29T01:02:03Z", "size":1.5, "minDisk":20,
+        "name":TOKEN, "user":"forbidden", "tags":["forbidden"],
+        "url":"https://forbidden.invalid/", "metadata":{"password":TOKEN}
+    })
+}
+
+fn snapshots(body: Value) -> Recording {
+    Recording::get(&format!("{ROOT}/snapshot"), "", body)
+}
+
 struct Fixture {
     server: RecordingStandIn,
     provider: Arc<Ovhcloud>,
@@ -53,6 +66,12 @@ struct Fixture {
 
 impl Fixture {
     async fn new() -> Self {
+        Self::configured(false).await
+    }
+
+    async fn configured(snapshot_inventory: bool) -> Self {
+        let mut row = snapshot(ID);
+        row["canBeDeleted"] = json!(false);
         let server = RecordingStandIn::start(vec![
             Recording::get(
                 ROOT,
@@ -61,11 +80,13 @@ impl Fixture {
             ),
             listing(json!([instance(ID, "ACTIVE"), instance(SECOND, "SHUTOFF")])),
             Recording::get(&format!("{ROOT}/instance/{ID}"), "", instance(ID, "ACTIVE")),
+            snapshots(json!([row])),
+            Recording::get(&format!("{ROOT}/snapshot/{ID}"), "", snapshot(ID)),
         ])
         .await
         .unwrap();
         server.require_bearer(TOKEN);
-        let mut provider = Ovhcloud::new().unwrap();
+        let mut provider = Ovhcloud::new(snapshot_inventory).unwrap();
         provider.stand_in = Some(server.url().into());
         Self {
             server,
@@ -93,16 +114,24 @@ impl Subject for Fixture {
         self.workspace
     }
     fn credential(&self) -> Credential {
-        credential("eu", PROJECT, TOKEN)
+        let mut c = credential("eu", PROJECT, TOKEN);
+        if self.provider.snapshot_inventory {
+            c.bind_external_id(&format!("eu:{PROJECT}"));
+        }
+        c
     }
     fn revoked(&self) -> Credential {
         credential("eu", PROJECT, "expired-fixture")
     }
     fn expected(&self) -> BTreeMap<String, BTreeSet<String>> {
-        BTreeMap::from([(
+        let mut expected = BTreeMap::from([(
             kinds::SERVER.into(),
             BTreeSet::from([ID.into(), SECOND.into()]),
-        )])
+        )]);
+        if self.provider.snapshot_inventory {
+            expected.insert(kinds::SNAPSHOT.into(), BTreeSet::from([ID.into()]));
+        }
+        expected
     }
     async fn rate_limit_next(&self, retry_after: Duration) {
         self.server.rate_limit_next(1, retry_after);
@@ -117,10 +146,201 @@ async fn read_only_conformance_including_expired_tokens_and_provider_backoff() {
     let f = Fixture::new().await;
     let report = run(&f).await.unwrap();
     assert_eq!((report.kinds, report.objects, report.pages), (1, 2, 1));
+    assert!(
+        !f.provider.connect_methods()[0]
+            .scopes
+            .contains("snapshot/get")
+    );
+    let c = f.credential();
+    let cx = f.cx(&c);
+    assert!(matches!(
+        f.provider.list(&cx, kinds::SNAPSHOT, None).await,
+        Err(AccountError::Unsupported(_))
+    ));
+    assert!(matches!(
+        f.provider.describe(&cx, kinds::SNAPSHOT, ID, false).await,
+        Err(AccountError::Unsupported(_))
+    ));
     assert!(f.requests().iter().all(|r| r.method == "GET"
         && r.path.starts_with(ROOT)
+        && !r.path.contains("/snapshot")
         && r.query.is_empty()
         && r.body.is_empty()));
+}
+
+#[tokio::test]
+async fn opt_in_snapshot_inventory_uses_only_project_reads_and_keeps_native_units() {
+    let f = Fixture::configured(true).await;
+    let report = run(&f).await.unwrap();
+    assert_eq!((report.kinds, report.objects, report.pages), (2, 3, 2));
+    assert!(
+        f.provider.connect_methods()[0]
+            .scopes
+            .contains("publicCloudProject:apiovh:snapshot/get")
+    );
+    let c = f.credential();
+    let cx = f.cx(&c);
+    let page = f.provider.list(&cx, kinds::SNAPSHOT, None).await.unwrap();
+    let described = f
+        .provider
+        .describe(&cx, kinds::SNAPSHOT, ID, false)
+        .await
+        .unwrap();
+    assert_eq!(described.object, page.objects[0]);
+    assert_eq!(described.object.kind, kinds::SNAPSHOT);
+    assert_eq!(described.object.name, format!("Snapshot {ID}"));
+    assert_eq!(
+        described.details,
+        json!({
+            "source_kind":"cloud.server", "status":"active", "region":"GRA11",
+            "created_at":"2026-12-29T01:02:03Z", "size_gib":1.5, "min_disk_gb":20
+        })
+    );
+    assert!(described.values.is_none());
+    let output = serde_json::to_string(&page).unwrap();
+    assert!(!output.contains(TOKEN) && !output.contains("forbidden"));
+
+    f.server.answer(snapshots(
+        json!([{"id":SECOND,"region":"EU-WEST-PAR","status":"saving"}]),
+    ));
+    let minimal = f.provider.list(&cx, kinds::SNAPSHOT, None).await.unwrap();
+    assert_eq!(minimal.objects[0].facts.len(), 3);
+    let allowed = [
+        ROOT.into(),
+        format!("{ROOT}/instance"),
+        format!("{ROOT}/instance/{ID}"),
+        format!("{ROOT}/snapshot"),
+        format!("{ROOT}/snapshot/{ID}"),
+    ];
+    assert!(f.requests().iter().all(|r| r.method == "GET"
+        && allowed.contains(&r.path)
+        && r.query.is_empty()
+        && r.body.is_empty()));
+}
+
+#[tokio::test]
+async fn snapshots_require_verified_scope_and_refuse_values_pages_and_bad_ids_locally() {
+    let f = Fixture::configured(true).await;
+    let mut moved = credential("ca", PROJECT, TOKEN);
+    let mut other = credential("eu", "22222222333344445555666666666666", TOKEN);
+    for changed in [&mut moved, &mut other] {
+        changed.bind_external_id(&format!("eu:{PROJECT}"));
+    }
+    for bad in [credential("eu", PROJECT, TOKEN), moved, other] {
+        let cx = f.cx(&bad);
+        assert!(matches!(
+            f.provider.list(&cx, kinds::SNAPSHOT, None).await,
+            Err(AccountError::Unauthorized(_))
+        ));
+        assert!(matches!(
+            f.provider.describe(&cx, kinds::SNAPSHOT, ID, false).await,
+            Err(AccountError::Unauthorized(_))
+        ));
+    }
+    let c = f.credential();
+    let cx = f.cx(&c);
+    for id in ["../image", "{}", "", "00000000-0000-0000-0000-000000000000"] {
+        assert!(matches!(
+            f.provider.describe(&cx, kinds::SNAPSHOT, id, false).await,
+            Err(AccountError::Invalid(_))
+        ));
+    }
+    assert!(matches!(
+        f.provider.describe(&cx, kinds::SNAPSHOT, ID, true).await,
+        Err(AccountError::Unsupported(_))
+    ));
+    assert!(matches!(
+        f.provider.list(&cx, kinds::SNAPSHOT, Some("next")).await,
+        Err(AccountError::Unsupported(_))
+    ));
+    assert!(f.requests().is_empty());
+}
+
+#[tokio::test]
+async fn malformed_or_incomplete_snapshot_data_fails_the_whole_inventory() {
+    let f = Fixture::configured(true).await;
+    let c = f.credential();
+    let cx = f.cx(&c);
+    for (field, bad) in [
+        ("id", json!("../image")),
+        ("projectId", json!("22222222333344445555666666666666")),
+        ("region", json!(TOKEN)),
+        ("region", json!("https://forbidden.invalid")),
+        ("status", json!("unknown")),
+        ("type", json!("backup")),
+        ("creationDate", json!("2026-02-31T12:00:00Z")),
+        ("size", json!(-1)),
+        ("minDisk", json!(-1)),
+    ] {
+        let mut row = snapshot(SECOND);
+        row[field] = bad;
+        f.server.answer(snapshots(json!([snapshot(ID), row])));
+        let error = f
+            .provider
+            .list(&cx, kinds::SNAPSHOT, None)
+            .await
+            .unwrap_err();
+        assert!(matches!(error, AccountError::Invalid(_)));
+        assert!(!error.to_string().contains(TOKEN));
+    }
+    let mut partial = snapshots(json!([]));
+    partial
+        .headers
+        .insert("Link".into(), "</next>; rel=next".into());
+    for bad in [
+        partial,
+        snapshots(json!([snapshot(ID), snapshot(ID)])),
+        snapshots(Value::Null),
+    ] {
+        f.server.answer(bad);
+        assert!(matches!(
+            f.provider.list(&cx, kinds::SNAPSHOT, None).await,
+            Err(AccountError::Invalid(_))
+        ));
+    }
+    f.server.answer(Recording::get(
+        &format!("{ROOT}/snapshot/{ID}"),
+        "",
+        snapshot(SECOND),
+    ));
+    assert!(matches!(
+        f.provider.describe(&cx, kinds::SNAPSHOT, ID, false).await,
+        Err(AccountError::Invalid(_))
+    ));
+}
+
+#[tokio::test]
+async fn a_denied_snapshot_read_stays_scoped_and_never_falls_back_to_images() {
+    let f = Fixture::configured(true).await;
+    let c = f.credential();
+    let cx = f.cx(&c);
+    let mut denied = snapshots(json!({"message":TOKEN}));
+    denied.status = 403;
+    f.server.answer(denied);
+    assert_eq!(
+        f.provider
+            .list(&cx, kinds::SNAPSHOT, None)
+            .await
+            .unwrap_err(),
+        AccountError::Forbidden {
+            kind: kinds::SNAPSHOT.into()
+        }
+    );
+    let mut missing = Recording::get(
+        &format!("{ROOT}/snapshot/{ID}"),
+        "",
+        json!({"message":TOKEN}),
+    );
+    missing.status = 404;
+    f.server.answer(missing);
+    assert_eq!(
+        f.provider
+            .describe(&cx, kinds::SNAPSHOT, ID, false)
+            .await
+            .unwrap_err(),
+        AccountError::NotFound
+    );
+    assert_eq!(f.requests().len(), 2);
 }
 
 #[tokio::test]
@@ -315,10 +535,19 @@ async fn no_redirect_or_echo_of_provider_errors() {
 
 #[test]
 fn the_operator_opts_in_and_the_connection_can_select_only_a_known_region() {
-    assert!(!enabled(&Value::Null).unwrap());
-    assert!(!enabled(&json!({})).unwrap());
-    assert!(enabled(&json!({"enabled":true})).unwrap());
-    assert!(enabled(&json!({"enabled":true,"api_base":"https://other.invalid"})).is_err());
+    assert!(!settings(&Value::Null).unwrap().enabled);
+    assert!(!settings(&json!({})).unwrap().enabled);
+    let server_only = settings(&json!({"enabled":true})).unwrap();
+    assert!(server_only.enabled && !server_only.snapshot_inventory);
+    assert!(
+        !settings(&json!({"snapshot_inventory":true}))
+            .unwrap()
+            .enabled
+    );
+    let both = settings(&json!({"enabled":true,"snapshot_inventory":true})).unwrap();
+    assert!(both.enabled && both.snapshot_inventory);
+    assert!(settings(&json!({"enabled":true,"snapshot_inventory":"true"})).is_err());
+    assert!(settings(&json!({"enabled":true,"api_base":"https://other.invalid"})).is_err());
     for region in ["eu", "ca", "us"] {
         let c = credential(region, PROJECT, TOKEN);
         assert_eq!(

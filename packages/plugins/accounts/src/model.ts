@@ -180,6 +180,7 @@ const KIND_WORDS: Record<string, string> = {
   "cloud.server": "Servers",
   "cloud.sandbox": "Sandboxes",
   "cloud.volume": "Volumes",
+  "cloud.snapshot": "Snapshots",
   "cloud.address": "Reserved addresses",
   "cloud.firewall": "Firewalls",
   "cloud.balancer": "Load balancers",

@@ -24,6 +24,9 @@ use ever_one_core::WorkspaceId;
 use ever_one_plugin_cloud_digitalocean::{DigitalOcean, account_provider, inventory};
 use serde_json::{Value, json};
 
+#[path = "inventory/snapshots.rs"]
+mod snapshots;
+
 const GOOD: &str = "dop_v1_good_recorded_token";
 const REVOKED: &str = "dop_v1_revoked_recorded_token";
 const DB_PASSWORD: &str = "SENTINEL-DO-DB-PASSWORD-0001";

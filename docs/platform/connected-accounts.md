@@ -729,6 +729,7 @@ on the same pages and are compared scan to scan the same way.
 |---|---|---|
 | `cloud.server` | a server | region, zone, size, vCPUs, memory, disk, architecture, image, addresses, status, created, monthly estimate |
 | `cloud.sandbox` | a provider-managed sandbox | status, size, health, access, snapshot availability |
+| `cloud.snapshot` | a [snapshot kept by a connected provider](#snapshots-in-connected-accounts) | source type and ID, region or regions, dates, status, architecture, size with unit, minimum disk |
 | `cloud.volume` | a block storage volume | region, size, file system, attached |
 | `cloud.address` | a reserved address | address, family, region, assigned |
 | `cloud.firewall` | a firewall | inbound rules (port, protocol, number of sources), number of outbound rules, number of servers it applies to |
@@ -742,6 +743,64 @@ on the same pages and are compared scan to scan the same way.
 Each kind has an **allow-list** of facts: anything else a provider answers is dropped before an item
 exists. A database's connection string, a bucket's contents and a variable's value are never
 stored, even if a provider forgot to drop them.
+
+## Snapshots in connected accounts
+
+Use **Infrastructure → Connected accounts → Found → Data** to find existing snapshots.
+Select one for the source machine or volume, size and dates when known. A snapshot stays
+with its provider. That provider sets storage charges, availability and expiry. Ever One
+does not download the disk, copy or restore it, renew it, delete it or add rental usage.
+Use the provider's control panel for those operations. Disconnecting leaves the snapshot
+and its charges in place. Previously discovered rows can remain visible after disconnect.
+
+An operator can enable the inventory separately on each supported connector. The
+`snapshot_inventory` option defaults to `false`. Merge just the required entries into
+the server's plugin configuration and retain the other settings.
+
+```json
+{
+  "cloud-contabo": { "enabled": true, "snapshot_inventory": true },
+  "cloud-digitalocean": { "enabled": true, "snapshot_inventory": true },
+  "cloud-ovhcloud": { "enabled": true, "snapshot_inventory": true }
+}
+```
+
+Check `ever-one accounts providers` for `cloud.snapshot` on your chosen connector. After
+enabling this option, verify existing connections to refresh their readable kinds. Replace
+`acc_ID` and the provider in these examples with your connection ID and source.
+
+```sh
+ever-one accounts verify acc_ID
+ever-one accounts scan acc_ID
+ever-one discover items --source account.digitalocean:acc_ID --kind cloud.snapshot
+```
+
+Read the same saved inventory with
+`GET /v1/discovery/items?source=account.digitalocean:acc_ID&kind=cloud.snapshot`.
+Give an MCP client `discovery:read` and call `discovery__items__list` with these arguments.
+
+```json
+{ "source": "account.digitalocean:acc_ID", "kind": "cloud.snapshot" }
+```
+
+Follow `next` as `cursor` while keeping the same filters. Use `discovery__items__get` with
+the returned item's `id` as `item` for details. Keep cloud credentials out of prompts.
+The read permission covers other discovery items in the workspace too. A source filter
+only narrows the query. Leave verification and scanning to the operator.
+
+| Connector | Additional access and scope | Interpreting the result |
+|---|---|---|
+| [Contabo](https://api.contabo.com/) | Allow snapshot reads on the selected tenant's and customer's instances. The first request lists instances and the second tests snapshot access for the first instance. | The key contains the parent instance ID and snapshot ID. Creation and automatic deletion times appear when supplied. No size is inferred. |
+| [DigitalOcean](https://docs.digitalocean.com/reference/api/reference/snapshots/) | Include `snapshot:read` and account read access. Every snapshot page checks the connected account identity again. | Droplet and volume snapshots can span several regions. Size in GB is separate from the minimum disk in GB needed for a restore. |
+| [OVHcloud Public Cloud](https://eu.api.ovh.com/1.0/cloud.json) | Add `publicCloudProject:apiovh:snapshot/get` on the selected project. | The image record can report GiB for size and GB for minimum disk. The connector does not infer a source ID from a name. |
+
+The inventory uses IDs for names and excludes provider labels, tags, links and disk contents.
+Missing fields mean unknown. Check the last scan before relying on the list. Timeouts,
+permission failures and incomplete pages can leave older entries visible. The same
+[scan limits](#scans-of-an-account) apply across all kinds. Contabo also limits a traversal
+to 1,000 parent instances and 5,000 snapshots per parent. It needs one read per additional
+parent page or snapshot page, even for an instance with no snapshots. A large account can
+exhaust the time or call budget before the end.
 
 ## An account as a discovery source
 
@@ -885,7 +944,8 @@ set `"cloud-contabo": { "enabled": true }` in the server's plugin configuration 
    review the inventory, grant `discovery:read` and use `discovery__items__list` with the
    source `account.contabo`. Keep the token out of agent conversations.
 
-The connector only reads instance lists and individual instance details. Every instance
+The connector reads instance lists and individual instance details, plus
+[snapshot metadata](#snapshots-in-connected-accounts) when enabled. Every instance
 must match both IDs. An empty account cannot prove its identity, so connecting requires at
 least one visible instance. If a later scan returns zero instances, mismatched IDs or an
 incomplete page, Ever One keeps the previous inventory. The provider continues billing for
@@ -902,14 +962,16 @@ The `cloud-digitalocean` plugin is the account provider `digitalocean` (source
 - **Lists:** droplets (`cloud.server`), volumes, reserved IPs, firewalls, load balancers, managed
   databases, Kubernetes clusters and domains (`dns.zone`: the number of records and the name
   servers from the zone file, a record over several lines counted once; no record data). Object
-  storage is not on this API and is not listed.
+  storage is not on this API and is not listed. [Snapshot discovery](#snapshots-in-connected-accounts)
+  is optional. Configure the final API endpoint directly. The plugin refuses redirects.
 - **Calls:** `GET` only, to `api.digitalocean.com`, 15 seconds each and never past the caller's
   deadline (a scan's call ends when the scan's time does), answers read up to 8 MiB;
   paging by page number (the next page's address in an answer is never followed); the provider's
   limit is 5,000 calls an hour, so a scan uses at most 2,500.
 - **A malformed answer fails the kind**, which keeps its earlier items: an answer that is not an
   object or has no list of the kind (`null` is an empty list), or a next-page link without a
-  usable page number.
+  usable page number. Snapshot pages require an array, a consistent total and consecutive
+  pages. A null snapshot list fails the scan for that kind.
 - A managed database's connection details, users and passwords are never read into an item.
 - Setting `per_page` (1 to 200, default 100) is the page size of a listing; domains are listed
   ten a page at most, since each carries its whole zone file.
@@ -953,7 +1015,8 @@ a page is incomplete, a server repeats or a total changes, the scan leaves earli
 The `cloud-ovhcloud` plugin discovers existing instances in **one Public Cloud project per
 connection**. It is off by default. To enable it, set `"cloud-ovhcloud": { "enabled": true }`
 in the server's plugin configuration and check `ever-one accounts providers` for `ovhcloud`.
-This connector supports Public Cloud instances only. VPS services use a separate API.
+This connector supports Public Cloud instances and optional
+[snapshot discovery](#snapshots-in-connected-accounts). VPS services use a separate API.
 
 1. Use an [OVHcloud service account](https://docs.ovhcloud.com/en/guides/manage-and-operate/api/manage-service-account)
    scoped to the chosen project. Grant only the [project and instance read permissions](https://api.eu.ovhcloud.com/1.0/cloud.json),
@@ -971,7 +1034,7 @@ This connector supports Public Cloud instances only. VPS services use a separate
    machines with `discovery__items__list` and `discovery:read` without receiving a cloud token.
 
 The plugin confirms that the selected project is active and matches the provider's response.
-It reads only that project, its instance list and individual instance details. It excludes
+It reads that project's instances and, when enabled, its snapshot metadata. It excludes
 rescue passwords and SSH keys from discovery. The source is `account.ovhcloud`.
 Your provider continues to bill the machines. Ever One does not renew this token. When it
 expires, disconnect the old connection and reconnect with a fresh token for the same region

@@ -66,6 +66,29 @@ impl CloudAccount {
             .inventory()
             .ok_or_else(|| AccountError::Unsupported("this cloud lists nothing".into()))
     }
+
+    // A rotated credential must still belong to the account that owns the inventory.
+    async fn checked_inventory(
+        &self,
+        cx: &AccountCx<'_>,
+        kind: &str,
+        credentials: &Credentials,
+    ) -> Result<&dyn CloudInventory, AccountError> {
+        let inventory = self.inventory()?;
+        if kind == crate::kinds::SNAPSHOT {
+            if !inventory.kinds().contains(&crate::kinds::SNAPSHOT) {
+                return Err(AccountError::Unsupported(kind.to_owned()));
+            }
+            let mismatch =
+                || AccountError::Unauthorized("snapshot account could not be verified".into());
+            let expected = cx.credential.external_id().ok_or_else(mismatch)?;
+            let actual = by_deadline(cx, kind, inventory.whoami(credentials)).await?;
+            if actual.id != expected {
+                return Err(mismatch());
+            }
+        }
+        Ok(inventory)
+    }
 }
 
 /// The cloud contract's credentials from an account credential.
@@ -162,6 +185,10 @@ impl AccountProvider for CloudAccount {
             .unwrap_or_default()
     }
 
+    fn inventory_read_cost(&self, kind: &str, _page: Option<&str>) -> u32 {
+        self.read_cost() + u32::from(kind == crate::kinds::SNAPSHOT)
+    }
+
     fn rate_budget(&self) -> RateBudget {
         self.cloud.inventory().map_or(
             RateBudget {
@@ -196,12 +223,14 @@ impl AccountProvider for CloudAccount {
         page: Option<&str>,
     ) -> Result<ListPage, AccountError> {
         let credentials = credentials(cx)?;
-        let listed =
-            by_deadline(cx, kind, self.inventory()?.list(&credentials, kind, page)).await?;
+        let inventory = self.checked_inventory(cx, kind, &credentials).await?;
+        let listed = by_deadline(cx, kind, inventory.list(&credentials, kind, page)).await?;
         Ok(ListPage {
             objects: listed.objects.into_iter().map(provider_object).collect(),
             next: listed.next,
-            calls: listed.calls,
+            calls: listed
+                .calls
+                .saturating_add(u32::from(kind == crate::kinds::SNAPSHOT)),
         })
     }
 
@@ -218,13 +247,10 @@ impl AccountProvider for CloudAccount {
             ));
         }
         let credentials = credentials(cx)?;
-        let object = by_deadline(
-            cx,
-            kind,
-            self.inventory()?.describe(&credentials, kind, native_id),
-        )
-        .await?
-        .ok_or(AccountError::NotFound)?;
+        let inventory = self.checked_inventory(cx, kind, &credentials).await?;
+        let object = by_deadline(cx, kind, inventory.describe(&credentials, kind, native_id))
+            .await?
+            .ok_or(AccountError::NotFound)?;
         let details = serde_json::to_value(&object.facts).unwrap_or_default();
         Ok(Described {
             object: provider_object(object),

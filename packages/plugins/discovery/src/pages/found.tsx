@@ -229,12 +229,18 @@ function PlaceView(props: { answer: SourcesAnswer; place: Place; topics: () => s
 
   const adopted = (id: string[] | null) => setAdopting(id);
   const word = () => placeWord(props.place.kind);
+  // Account servers use the accounts plugin's own action. Provider snapshots are inventory only.
+  const showAdopt = () => word() !== "account";
 
   return (
     <>
       <PageHeader
         title={`Found on ${text(props.place.name)}`}
-        description={`What runs on this ${word()}, grouped by what each thing is for. A scan only reads: nothing is created, changed or restarted.`}
+        description={
+          word() === "account"
+            ? "Resources in this account, grouped by type. Scanning only reads the provider’s inventory."
+            : `What runs on this ${word()}, grouped by what each thing is for. A scan only reads: nothing is created, changed or restarted.`
+        }
         icon={<ScanSearch class="h-4 w-4" />}
         actions={
           <div class="flex flex-col items-end gap-1">
@@ -278,7 +284,7 @@ function PlaceView(props: { answer: SourcesAnswer; place: Place; topics: () => s
           </Alert>
         )}
       </Show>
-      <Show when={!canAdopt()}>
+      <Show when={showAdopt() && !canAdopt()}>
         <Alert tone="info" class="mb-4" title="Read only">
           You can see everything that was found. {ADOPT_REASON}
         </Alert>
@@ -302,17 +308,19 @@ function PlaceView(props: { answer: SourcesAnswer; place: Place; topics: () => s
         <TabPanel value="found" class="mt-4">
           <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
             <Switch checked={showGone()} onChange={setShowGone} label="Show gone" />
-            <div class="flex items-center gap-3">
-              <Show when={!canAdopt()}>
-                <span class="text-xs text-muted-foreground">Adopting needs discovery:adopt</span>
-              </Show>
-              <Button
-                disabled={!canAdopt() || selected().size === 0}
-                onClick={() => adopted([...selected()])}
-              >
-                Adopt{selected().size > 0 ? ` (${selected().size})` : ""}
-              </Button>
-            </div>
+            <Show when={showAdopt()}>
+              <div class="flex items-center gap-3">
+                <Show when={!canAdopt()}>
+                  <span class="text-xs text-muted-foreground">Adopting needs discovery:adopt</span>
+                </Show>
+                <Button
+                  disabled={!canAdopt() || selected().size === 0}
+                  onClick={() => adopted([...selected()])}
+                >
+                  Adopt{selected().size > 0 ? ` (${selected().size})` : ""}
+                </Button>
+              </div>
+            </Show>
           </div>
           <Loaded resource={items} subject="what was found" onRetry={refetchItems}>
             {(found) => (

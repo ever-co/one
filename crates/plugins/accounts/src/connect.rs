@@ -273,10 +273,11 @@ pub(crate) async fn check(
         .await;
         // join_all already started every probe in this batch. A refusal in the
         // first response must not hide requests made for the remaining kinds.
-        for (_, answer) in &answers {
+        for (kind, answer) in &answers {
+            let reserved = store::inventory_read_cost(provider.as_ref(), kind, None);
             let used = match answer {
-                Ok(Ok(page)) => i32::try_from(page.calls).unwrap_or(i32::MAX).max(read_cost),
-                _ => read_cost,
+                Ok(Ok(page)) => i32::try_from(page.calls).unwrap_or(i32::MAX).max(reserved),
+                _ => reserved,
             };
             probed.calls = probed.calls.saturating_add(used);
         }
@@ -909,6 +910,11 @@ mod tests {
         fn read_cost(&self) -> u32 {
             2
         }
+        fn inventory_read_cost(&self, kind: &str, page: Option<&str>) -> u32 {
+            assert!(page.is_none());
+            assert_eq!(kind, "cloud.server");
+            3
+        }
         fn rate_budget(&self) -> RateBudget {
             RateBudget {
                 per_hour: 10,
@@ -989,7 +995,7 @@ mod tests {
                 Credential::new()
                     .with("token", "fixture")
                     .with("denied", "yes"),
-                4,
+                5,
             ),
         ] {
             let Err((AccountError::Unauthorized(_), _, calls)) =
@@ -1011,7 +1017,10 @@ mod tests {
             let (_, probed) = check(&provider, workspace, "acc_local", &mut credential)
                 .await
                 .unwrap();
-            assert_eq!(probed.calls, 4, "two requests each for verify and probe");
+            assert_eq!(
+                probed.calls, 5,
+                "two requests for verify, three for the probe"
+            );
             assert_eq!(credential.external_id(), Some("fixture-one"));
         }
         let mut legacy = Credential::new().with("token", "fixture-token");

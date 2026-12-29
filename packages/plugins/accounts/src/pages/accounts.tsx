@@ -163,7 +163,7 @@ export default function AccountsPage() {
     <div>
       <PageHeader
         title="Connected accounts"
-        description="Accounts at cloud providers and other platforms, read with a read-only credential: see what they hold, adopt their servers, import their projects."
+        description="Use a read-only credential to see your provider inventory. Review snapshots, adopt servers or import projects."
         icon={<Cable class="h-5 w-5" />}
         local="ever-one accounts list"
         docs="platform/connected-accounts"

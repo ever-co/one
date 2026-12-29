@@ -2,6 +2,11 @@
   "account": { "id": "fake-small", "name": "Small fake account" },
   "objects": [
     {
+      "kind": "cloud.snapshot", "native_id": "snap-101", "name": "Snapshot snap-101", "state": "unknown",
+      "facts": { "source_kind": "cloud.server", "source_id": "101", "created_at": "2026-02-01T12:00:00Z",
+        "region": "fra1", "size_gb": 4.25, "min_disk_gb": 80 }
+    },
+    {
       "kind": "cloud.sandbox", "native_id": "sandbox-1", "name": "sandbox-1", "state": "running",
       "facts": { "status": "running", "size": "small" }
     },

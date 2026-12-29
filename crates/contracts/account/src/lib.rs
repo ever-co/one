@@ -457,10 +457,16 @@ pub trait AccountProvider: Send + Sync {
     /// Its rate limit per account.
     fn rate_budget(&self) -> RateBudget;
 
-    /// Requests to reserve for one credential check or a single inventory page.
+    /// Requests to reserve for one credential check and the default cost per page.
     /// Providers that validate scope with an additional API read must include it.
     fn read_cost(&self) -> u32 {
         1
+    }
+
+    /// Requests to reserve for a page of this kind, including any identity check.
+    /// The reservation applies even when the last request fails.
+    fn inventory_read_cost(&self, _kind: &str, _page: Option<&str>) -> u32 {
+        self.read_cost()
     }
 
     /// The POST paths that only read (a query API), so the read-only proof accepts them.

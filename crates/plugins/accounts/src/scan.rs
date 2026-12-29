@@ -392,7 +392,7 @@ async fn list_kind(
         still_current(deps, connection)
             .await
             .map_err(Stop::Changed)?;
-        let reserved = store::read_cost(provider.as_ref());
+        let reserved = store::inventory_read_cost(provider.as_ref(), kind, page.as_deref());
         match store::spend(&deps.pool, &connection.id, reserved, limit).await {
             Ok(true) => {}
             Ok(false) => {
@@ -543,7 +543,13 @@ fn tag_of(tag: &str) -> String {
 /// One provider object as an item (plan §5.3).
 pub(crate) fn item_of(object: &ProviderObject) -> Item {
     let kind = object.kind.as_str();
-    let name = {
+    let snapshot = kind == ever_one_account_api::kinds::SNAPSHOT;
+    let name = if snapshot {
+        format!("Snapshot {}", clean_text(&object.native_id))
+            .chars()
+            .take(MAX_NAME)
+            .collect()
+    } else {
         let clean: String = clean_text(&object.name)
             .chars()
             .filter(|c| !c.is_control())
@@ -570,7 +576,7 @@ pub(crate) fn item_of(object: &ProviderObject) -> Item {
     let tags: Vec<Value> = object
         .tags
         .iter()
-        .take(MAX_TAGS)
+        .take(if snapshot { 0 } else { MAX_TAGS })
         .map(|t| tag_of(t))
         .filter(|t| !t.is_empty())
         .map(Value::String)
@@ -586,7 +592,11 @@ pub(crate) fn item_of(object: &ProviderObject) -> Item {
         attrs.insert("facts_cut".to_owned(), Value::Bool(true));
     }
     item.attrs = attrs;
-    for link in object.links.iter().take(MAX_LINKS) {
+    for link in object
+        .links
+        .iter()
+        .take(if snapshot { 0 } else { MAX_LINKS })
+    {
         if valid_kind(&link.rel) && valid_kind(&link.kind) && !link.native_id.is_empty() {
             item.add_link(&link.rel, key_of(&link.kind, &link.native_id));
         }
@@ -682,6 +692,25 @@ mod tests {
             .accept(kinds::SERVER, &page(&["1"], Some("sensitive-1")), 20)
             .unwrap_err();
         assert!(!note.contains("sensitive"));
+    }
+
+    #[test]
+    fn snapshot_inventory_excludes_labels_links_and_access_fields() {
+        let mut object = ProviderObject::new(kinds::SNAPSHOT, "1:snap-2", "PRIVATE")
+            .fact("source_id", "1")
+            .fact("url", "PRIVATE")
+            .fact("regions", json!(["fra1"]));
+        object.tags.push("PRIVATE".into());
+        object.links.push(ObjectLink {
+            rel: "related".into(),
+            kind: kinds::SERVER.into(),
+            native_id: "PRIVATE".into(),
+        });
+        let item = item_of(&object);
+        assert_eq!(item.name, "Snapshot 1:snap-2");
+        assert_eq!(item.attrs["source_id"], "1");
+        assert_eq!(item.attrs["regions"], json!(["fra1"]));
+        assert!(!json!(item).to_string().contains("PRIVATE"));
     }
 
     #[test]

@@ -52,10 +52,13 @@ can be brought under One: a server by connecting it, a platform project by impor
    enough, and the connect dialog says which scopes are needed for what.
 3. **Credentials live in H09's backends**, referenced by name; they are never returned by any surface, never sent
    to a node, and never appear in an inventory. OAuth connections use the existing `oauth` crate.
-4. **Item kinds** (registered into H59's `ItemKinds`): `cloud.server`, `cloud.volume`, `cloud.address`,
+4. **Item kinds** (registered into H59's `ItemKinds`): `cloud.server`, `cloud.sandbox`, `cloud.snapshot`, `cloud.volume`, `cloud.address`,
    `cloud.firewall`, `cloud.balancer`, `cloud.database`, `cloud.bucket`, `cloud.cluster` (a managed Kubernetes
    cluster: adopting it offers H07's attach), `dns.zone`, `app.project`. Facts are configuration only; a bucket's
    contents and a database's contents are never listed.
+   Connected snapshots carry metadata only. Operators opt in per connector. They retain the
+   provider's storage, billing and expiry rules. A snapshot is never a server, an app import or
+   a rental ID. A sandbox advertising snapshot capability is separate from a listed snapshot.
 5. **Each account is a discovery source** `account.<provider>` (H59 decision 14): its scan is the union of its
    lists; comparison, events and the Found page are H59's. Scan period default 1 hour (rate limits), on demand.
 6. **Cloud providers reuse H27's plugins**: the `cloud` contract gains the optional capability `inventory`

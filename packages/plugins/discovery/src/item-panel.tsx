@@ -26,6 +26,7 @@ import {
   relWords,
   roleOf,
   roleWords,
+  SNAPSHOT_BILLING,
   text,
   whatItIs,
 } from "./model";
@@ -90,6 +91,7 @@ function PanelBody(props: PanelProps) {
   const adoption = () =>
     props.item.adoption ? props.adoptions.find((a) => a.id === props.item.adoption?.id) : undefined;
   const kind = () => props.kinds.find((k) => k.id === props.item.kind);
+  const facts = createMemo(() => factRows(props.item));
 
   return (
     <>
@@ -202,11 +204,11 @@ function PanelBody(props: PanelProps) {
 
       <Part title="Facts">
         <Show
-          when={factRows(props.item).length > 0}
+          when={facts().length > 0}
           fallback={<p class="text-sm text-muted-foreground">The scan reported no facts.</p>}
         >
-          <dl class="grid grid-cols-[minmax(7rem,auto)_1fr] gap-x-4 gap-y-2 text-sm">
-            <For each={factRows(props.item)}>
+          <dl class="grid grid-cols-[minmax(7rem,auto)_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm tabular-nums [overflow-wrap:anywhere]">
+            <For each={facts()}>
               {(row) => (
                 <Row label={row.label}>
                   <Guard itemKey={row.name} quiet>
@@ -217,7 +219,7 @@ function PanelBody(props: PanelProps) {
             </For>
           </dl>
         </Show>
-        <Show when={kind()?.description}>
+        <Show when={props.item.kind === "cloud.snapshot" ? SNAPSHOT_BILLING : kind()?.description}>
           {(description) => <p class="mt-3 text-xs text-muted-foreground">{description()}</p>}
         </Show>
       </Part>

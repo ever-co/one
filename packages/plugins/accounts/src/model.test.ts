@@ -37,6 +37,7 @@ describe("providers", () => {
   it("distinguishes sandbox discovery from server inventory", () => {
     expect(kindWords("cloud.sandbox")).toBe("Sandboxes");
     expect(kindWords("cloud.server")).toBe("Servers");
+    expect(kindWords("cloud.snapshot")).toBe("Snapshots");
     expect(kindWords("cloud.other")).toBe("cloud.other");
   });
 

@@ -88,6 +88,10 @@ members from this subtotal. Keep the independent team limit and idempotent recei
 - Simulate one second of each resource. Stop a ten-minute VM at 61 seconds. Retain the exact charge, release the remainder, and reject overspend under concurrent reservations.
 - Verify restart and restore source generation checks, expired quotes, job deduplication, capture limits, retention and nondestructive restore.
 - A connected account never becomes a rental. Read-only plugins cannot perform changes at their providers.
+- [Connected snapshot discovery](../../docs/platform/connected-accounts.md#snapshots-in-connected-accounts)
+  uses `cloud.snapshot` and the workspace discovery permission. The API, CLI and MCP list the
+  same inventory. Discovery keys cannot authorize a rental restore. Provider storage sizes and
+  disk requirements stay outside the rental usage ledger.
 - Reload a snapshot after a price or capacity change. Its original disk basis and rate survive. Split accrued usage into UTC months by subtracting cumulative quantities at each boundary. Carry fractions of a cent across months. A running interval spanning a year boundary must reconcile exactly with the total and the sum of its product amounts.
 
 ## Delivery recovery tests

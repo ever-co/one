@@ -441,7 +441,14 @@ export function stateView(item: Pick<Item, "state" | "gone_at">): {
 }
 
 /** Kinds that have no notion of running (a port, a certificate, a volume): no state to show. */
-const STATELESS = new Set(["listener", "certificate", "volume", "network", "schedule"]);
+const STATELESS = new Set([
+  "listener",
+  "certificate",
+  "volume",
+  "network",
+  "schedule",
+  "cloud.snapshot",
+]);
 
 /** Whether the item's state says anything: a gone item, or one of a kind that runs. */
 export function hasState(item: Pick<Item, "kind" | "state" | "gone_at">): boolean {
@@ -533,7 +540,9 @@ function productWords(role: Role): string {
 
 /** A kind's title from the registry, or the kind as it came. */
 export function kindTitle(kind: unknown, kinds: Kind[]): string {
-  return kinds.find((k) => k.id === kind)?.title ?? text(kind);
+  return (
+    kinds.find((k) => k.id === kind)?.title ?? (kind === "cloud.snapshot" ? "Snapshot" : text(kind))
+  );
 }
 
 /** The groups of the Found page, in their order. */
@@ -563,6 +572,7 @@ const ACCOUNT_GROUPS: Record<string, GroupId> = {
   "cloud.cluster": "machines",
   "cloud.database": "account-data",
   "cloud.volume": "account-data",
+  "cloud.snapshot": "account-data",
   "cloud.bucket": "account-data",
   "cloud.address": "network",
   "cloud.firewall": "network",
@@ -638,6 +648,7 @@ export function grouped(items: Item[]): { id: GroupId; title: string; items: Ite
 
 /** Whether a person can tick the item to adopt it. */
 export function adoptable(item: Item, kinds: Kind[]): boolean {
+  if (item.kind === "cloud.snapshot") return false;
   if (item.managed || item.gone_at || item.adopted || neverAdopted(item)) return false;
   return kinds.find((k) => k.id === item.kind)?.adoptable === true;
 }
@@ -833,10 +844,85 @@ function objectWords(value: Record<string, unknown>): string {
   );
 }
 
+export const SNAPSHOT_BILLING =
+  "Snapshots are read-only here. Your provider’s storage prices and retention rules apply.";
+
+/** Require a full timestamp with its offset. Date.parse alone accepts local times and rolls invalid days forward. */
+function snapshotDate(value: unknown): string {
+  if (
+    typeof value !== "string" ||
+    value.length > 40 ||
+    !/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/i.test(
+      value,
+    ) ||
+    !Number.isFinite(Date.parse(value))
+  )
+    return "";
+  const day = value.slice(0, 10);
+  return new Date(day).toISOString().slice(0, 10) === day ? new Date(value).toLocaleString() : "";
+}
+
+/** Only display known metadata. A disk requirement is separate from the size of the snapshot. */
+function snapshotFacts(attrs: Record<string, unknown>) {
+  const word = (value: unknown) =>
+    typeof value === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(value) ? value : "";
+  const size = (n: unknown, unit: string) =>
+    typeof n === "number" && n >= 0 && n <= Number.MAX_SAFE_INTEGER ? `${n} ${unit}` : "";
+  const source =
+    attrs.source_kind === "cloud.server"
+      ? "Server"
+      : attrs.source_kind === "cloud.volume"
+        ? "Volume"
+        : "";
+  const region = word(attrs.region);
+  const regions = list(attrs.regions);
+  const rows: [string, string, string][] = [
+    ["source_kind", "Source", source],
+    ["source_id", "Source ID", word(attrs.source_id)],
+    ["status", "Status", word(attrs.status)],
+    ["region", "Region", region],
+    [
+      "regions",
+      "Regions",
+      !region && regions.length <= 64 && regions.every(word) ? regions.join(", ") : "",
+    ],
+    ["size_gb", "Size", size(attrs.size_gb, "GB")],
+    ["size_gib", "Size", size(attrs.size_gib, "GiB")],
+    [
+      "size_bytes",
+      "Size",
+      Number.isSafeInteger(attrs.size_bytes) ? size(attrs.size_bytes, "bytes") : "",
+    ],
+    [
+      "min_disk_gb",
+      "Minimum disk",
+      Number.isSafeInteger(attrs.min_disk_gb) ? size(attrs.min_disk_gb, "GB") : "",
+    ],
+    ["arch", "Architecture", word(attrs.arch)],
+    ["created_at", "Created", snapshotDate(attrs.created_at)],
+    ["expires_at", "Expires", snapshotDate(attrs.expires_at)],
+  ];
+  return rows
+    .filter(([, , value]) => value)
+    .map(([name, label, value]) => ({ name, label, value }));
+}
+
 /** The kind's summary facts that have a value, at most two: `[label, text]`. */
 export function summaryFacts(item: Item, kinds: Kind[]): [string, string][] {
   const names = list(kinds.find((k) => k.id === item.kind)?.summary);
   const attrs = attrsOf(item);
+  if (item.kind === "cloud.snapshot") {
+    const facts = snapshotFacts(attrs);
+    // Keep the provider's summary order and fill gaps for scans from older registries.
+    const preferred = new Set([...names, ...facts.map((f) => f.name)]);
+    const summary: [string, string][] = [];
+    for (const name of preferred) {
+      const row = facts.find((f) => f.name === name);
+      if (row) summary.push([row.label, row.value]);
+      if (summary.length === 2) break;
+    }
+    return summary;
+  }
   const out: [string, string][] = [];
   for (const name of names) {
     if (typeof name !== "string") continue;
@@ -852,6 +938,7 @@ export function summaryFacts(item: Item, kinds: Kind[]): [string, string][] {
 /** Every fact of an item, in a stable order, as rows the panel lists. */
 export function factRows(item: Item): { name: string; label: string; value: unknown }[] {
   const attrs = attrsOf(item);
+  if (item.kind === "cloud.snapshot") return snapshotFacts(attrs);
   return Object.keys(attrs)
     .filter((name) => !NOT_FACTS.has(name))
     .sort((a, b) => factLabel(a).localeCompare(factLabel(b)))

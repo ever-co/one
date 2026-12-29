@@ -218,6 +218,8 @@ never be stored even if a provider forgets to drop it); tags are kept as text, a
 | Kind | Facts (allow-list) | Links | Action offered |
 |---|---|---|---|
 | `cloud.server` | `region`, `zone`, `size`, `vcpus`, `memory_mib`, `disk_gb`, `arch`, `image`, `ipv4`, `ipv6`, `private_ipv4`, `status`, `created_at`, `monthly_estimate`, `estimate_basis`, `one_node` (set by `accounts` when joined) | `mounts` → volume, `secured_by` → firewall | Adopt server |
+| `cloud.sandbox` | `status`, `size`, `health`, `access`, `snapshot_available` | — | — |
+| `cloud.snapshot` | `source_kind`, `source_id`, `region` or `regions`, `created_at`, `expires_at`, `status`, `arch`, `size_bytes`, `size_gb` or `size_gib`, `min_disk_gb` | — | Read only |
 | `cloud.volume` | `region`, `size_gb`, `filesystem`, `attached` | — | — |
 | `cloud.address` | `ip`, `family`, `region`, `assigned` | `routes_to` → server | — |
 | `cloud.firewall` | `inbound` (port, protocol, source count), `outbound_rules`, `applies_to_count` | — | — |
