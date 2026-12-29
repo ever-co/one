@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  approvalRows,
+  approvalsEnabled,
   availableOrders,
   commitRequest,
+  decisionRequest,
   machineSizes,
   maxSeconds,
   quoteBody,
@@ -36,6 +39,112 @@ test("only an enabled USD simulator may render creation or lifecycle controls", 
   for (const change of [{ enabled: false }, { mode: "paid" }, { currency: "EUR" }]) {
     assert.equal(simulationEnabled({ ...catalog, ...change }), false);
   }
+});
+
+test("only browser managers on a simulator requiring agent approval see the queue", () => {
+  const enabled = { ...catalog, agentApprovalRequired: true };
+  assert.equal(approvalsEnabled(enabled, true, false), true);
+  assert.equal(approvalsEnabled(enabled, false, false), false);
+  assert.equal(approvalsEnabled(enabled, true, true), false);
+  assert.equal(approvalsEnabled(enabled, true, undefined), false);
+  for (const change of [{ enabled: false }, { mode: "live" }, { agentApprovalRequired: false }])
+    assert.equal(approvalsEnabled({ ...enabled, ...change }, true, false), false);
+  assert.equal(approvalsEnabled(catalog, true, false), false);
+});
+
+const pending = {
+  mode: "simulation",
+  operation: "create",
+  intent: quoteBody(catalog, { action: "vm" }, options),
+  approval: "pending",
+  requester: { kind: "key", accountId: "acc_test", extra: "private" },
+  quoteId: "quote_test",
+  expiresAt: "2027-01-02T03:04:05Z",
+  currency: "USD",
+  nanoUsdPerSecond: "6000",
+  totalNanoUsd: "42000",
+  rateVersion: "test-1",
+};
+const reviewRow = (change = {}) =>
+  approvalRows({ mode: "simulation", items: [{ ...pending, ...change }] })[0];
+
+test("approval describes all five intents without forwarding requester metadata", () => {
+  assert.deepEqual(reviewRow(), {
+    operation: "Create VM · c8 · image linux-test",
+    terms: "test-1 · 7 s · $0.000006/s · test-1",
+    quoteId: "quote_test",
+    requester: "API key · account acc_test",
+    expiresAt: pending.expiresAt,
+    approval: "pending",
+    totalNanoUsd: "42000",
+    maximum: "$0.000042",
+  });
+  for (const [action, source, expected] of [
+    ["start", vm, "Start VM vm_1 · c8"],
+    ["restore", snapshot, "Restore snapshot copy_1 as VM · c8"],
+    ["runner", undefined, "Run CI job · team/repo · job-1 · c8"],
+    ["snapshot", vm, "Snapshot VM vm_1 · up to 64 GiB"],
+  ]) {
+    const intent = quoteBody(catalog, { action, source }, options);
+    const row = reviewRow({ operation: action, intent });
+    assert.equal(row.operation, expected);
+  }
+  for (const kind of ["assistant", "workflow"])
+    assert.equal(
+      reviewRow({ requester: { kind, accountId: "abc" } }).requester,
+      `${kind} · account abc`,
+    );
+});
+
+test("decisions bind the exact quote maximum, stop at expiry and allow revocation", () => {
+  const expiry = Date.parse(pending.expiresAt);
+  const row = reviewRow({ quoteId: "id/extra", totalNanoUsd: "9007199254740993" });
+  const path = "/v1/compute/rentals/quotes/id%2Fextra/decide";
+  for (const decision of ["approve", "reject"]) {
+    assert.deepEqual(decisionRequest(row, decision, [{ ...row }], expiry - 1), {
+      path,
+      body: { decision, maxNanoUsd: "9007199254740993" },
+    });
+    assert.throws(() => decisionRequest(row, decision, [row], expiry));
+  }
+  const approved = { ...row, approval: "approved" };
+  assert.throws(() => decisionRequest(approved, "approve", [approved], expiry - 1));
+  assert.deepEqual(decisionRequest(approved, "reject", [approved], expiry - 1), {
+    path,
+    body: { decision: "reject", maxNanoUsd: "9007199254740993" },
+  });
+});
+
+test("a missing or changed queue after confirmation blocks the decision", () => {
+  const row = reviewRow();
+  for (const latest of [
+    null,
+    [],
+    [reviewRow({ approval: "approved" })],
+    [reviewRow({ totalNanoUsd: "43000" })],
+    [reviewRow({ quoteId: "another" })],
+    [reviewRow({ requester: { kind: "key", accountId: "another" } })],
+    [reviewRow({ intent: { ...pending.intent, seconds: 8 } })],
+  ]) {
+    assert.throws(() => decisionRequest(row, "reject", latest, 0), /queue changed/);
+  }
+});
+
+test("untrusted, incomplete or incompatible quotes cannot be reviewed", () => {
+  assert.throws(() => approvalRows({ mode: "live", items: [pending] }));
+  for (const change of [
+    { mode: "live" },
+    { approval: "rejected" },
+    { currency: "EUR" },
+    { totalNanoUsd: 4 },
+    { nanoUsdPerSecond: "-1" },
+    { expiresAt: "never" },
+    { operation: "restore" },
+    { operation: "unknown" },
+    { requester: { kind: "user" } },
+    { intent: { ...pending.intent, imageId: "" } },
+  ])
+    assert.throws(() => reviewRow(change));
 });
 
 test("early stop replaces the original deadline and terminal rows stop polling", () => {

@@ -59,6 +59,13 @@ pub trait Action: Send + Sync {
         false
     }
 
+    /// Whether this action may be offered or invoked as an MCP tool. Enforce
+    /// interactive review boundaries even if a tool client holds a browser session.
+    /// This can only narrow access. Normal permission checks still apply.
+    fn allows_mcp(&self, _principal: &Principal) -> bool {
+        true
+    }
+
     /// The action only reads: it changes nothing, on the platform or anywhere else (MCP's
     /// `readOnlyHint`). By default, an action that needs a `…:read` permission and is not
     /// destructive (an action that may stop something is never read-only, whatever permission it

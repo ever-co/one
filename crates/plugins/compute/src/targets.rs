@@ -2236,8 +2236,14 @@ mod tests {
         let actions = described();
         let doc = serde_json::to_value(openapi(&actions).unwrap()).unwrap();
         let paths = doc["paths"].as_object().unwrap();
-        // The simulator adds thirteen paths, three with both GET and POST.
-        assert_eq!(paths.len(), 38);
+        // A collection can serve both GET and POST. Count each documented path once.
+        let expected = super::ROUTES
+            .iter()
+            .copied()
+            .chain(crate::rentals::routes())
+            .map(|(_, path, _)| path)
+            .collect::<std::collections::BTreeSet<_>>();
+        assert_eq!(paths.len(), expected.len());
         for (method, path, name) in super::ROUTES
             .iter()
             .copied()

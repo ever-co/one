@@ -252,6 +252,8 @@ const DEFAULT_SANDBOX: &str = "node:vm";
 struct Settings {
     /// Opt in to the compute simulator. It has no provider or payment credentials.
     rental_simulation: bool,
+    /// Require a signed-in manager to review automated orders in the simulator.
+    rental_agent_approval: bool,
     /// The image servers run the agent from.
     agent_image: String,
     /// Servers a team may have at once (all kinds).
@@ -275,6 +277,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             rental_simulation: false,
+            rental_agent_approval: false,
             agent_image: "ghcr.io/ever-co/ever-one-runner:latest".into(),
             max_servers: 10,
             platform_workspace: None,

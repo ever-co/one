@@ -9,6 +9,7 @@ export interface MachineSize {
 
 export interface Catalog {
   enabled: boolean;
+  agentApprovalRequired?: boolean;
   mode: string;
   region: string;
   imageId: string;
@@ -69,6 +70,29 @@ export interface Quote {
   totalNanoUsd: string;
 }
 
+interface ApprovalQuote extends Quote {
+  operation: "create" | "start" | "restore" | "runner" | "snapshot";
+  approval: "pending" | "approved";
+  requester: { kind: "key" | "assistant" | "workflow"; accountId: string };
+  intent: {
+    kind: Rental["kind"];
+    region: string;
+    seconds: number;
+    operation?: "start" | "restore";
+    sourceId?: string;
+    imageId?: string;
+    size?: string;
+    repository?: string;
+    jobRef?: string;
+    gib?: number;
+  };
+}
+
+export interface ApprovalList {
+  mode: string;
+  items: ApprovalQuote[];
+}
+
 export const base = "/v1/compute";
 export const paths = { vm: "rentals", runner: "runners", snapshot: "snapshots" } as const;
 
@@ -86,6 +110,99 @@ export interface Options {
 
 export function simulationEnabled(catalog: Catalog): boolean {
   return catalog.enabled === true && catalog.mode === "simulation" && catalog.currency === "USD";
+}
+
+export function approvalsEnabled(catalog: Catalog, manage: boolean, viaApiKey?: boolean) {
+  return (
+    simulationEnabled(catalog) &&
+    catalog.agentApprovalRequired === true &&
+    manage &&
+    viaApiKey === false
+  );
+}
+
+function required(value: string | undefined) {
+  if (typeof value !== "string" || !value.trim()) throw new Error("Missing quote detail");
+  return value;
+}
+
+/** Describe the actual bound operation, never arbitrary fields from an agent. */
+function approvalIntent({ operation, intent }: ApprovalQuote) {
+  const { kind, size, sourceId } = intent;
+  if (operation === "create" && kind === "vm" && !intent.operation)
+    return `Create VM · ${required(size)} · image ${required(intent.imageId)}`;
+  if (operation === "start" && kind === "vm" && intent.operation === operation)
+    return `Start VM ${required(sourceId)} · ${required(size)}`;
+  if (operation === "restore" && kind === "vm" && intent.operation === operation)
+    return `Restore snapshot ${required(sourceId)} as VM · ${required(size)}`;
+  if (operation === "runner" && kind === "runner")
+    return `Run CI job · ${required(intent.repository)} · ${required(intent.jobRef)} · ${required(size)}`;
+  if (
+    operation === "snapshot" &&
+    kind === "snapshot" &&
+    intent.gib &&
+    Number.isSafeInteger(intent.gib) &&
+    intent.gib > 0
+  )
+    return `Snapshot VM ${required(sourceId)} · up to ${intent.gib} GiB`;
+  throw new Error("Unknown simulation request");
+}
+
+export function approvalRows(queue: ApprovalList) {
+  if (queue.mode !== "simulation" || !Array.isArray(queue.items))
+    throw new Error("Invalid simulation queue");
+  return queue.items.map((quote) => {
+    const { requester, intent, approval, totalNanoUsd, nanoUsdPerSecond } = quote;
+    if (
+      quote.mode !== "simulation" ||
+      quote.currency !== "USD" ||
+      !["pending", "approved"].includes(approval) ||
+      !["key", "assistant", "workflow"].includes(requester.kind) ||
+      !Number.isSafeInteger(intent.seconds) ||
+      intent.seconds < 1 ||
+      !Number.isFinite(Date.parse(quote.expiresAt)) ||
+      !/^\d+$/.test(required(totalNanoUsd)) ||
+      !/^\d+$/.test(required(nanoUsdPerSecond))
+    )
+      throw new Error("Invalid simulation quote");
+    return {
+      quoteId: required(quote.quoteId),
+      approval,
+      requester: `${requester.kind === "key" ? "API key" : requester.kind} · account ${required(requester.accountId)}`,
+      operation: approvalIntent(quote),
+      terms: `${required(intent.region)} · ${intent.seconds} s · ${usd(nanoUsdPerSecond)}/s · ${required(quote.rateVersion)}`,
+      expiresAt: quote.expiresAt,
+      totalNanoUsd,
+      maximum: usd(totalNanoUsd),
+    };
+  });
+}
+
+export type ApprovalRow = ReturnType<typeof approvalRows>[number];
+
+export function decisionRequest(
+  row: ApprovalRow,
+  decision: "approve" | "reject",
+  latest: ApprovalRow[] | null | undefined,
+  now: number,
+) {
+  const current = latest?.find((item) => item.quoteId === row.quoteId);
+  if (
+    !current ||
+    current.approval !== row.approval ||
+    current.totalNanoUsd !== row.totalNanoUsd ||
+    current.requester !== row.requester ||
+    current.operation !== row.operation ||
+    current.terms !== row.terms ||
+    current.expiresAt !== row.expiresAt
+  )
+    throw new Error("The queue changed. Review the current quote.");
+  if (Date.parse(row.expiresAt) <= now || (decision === "approve" && row.approval !== "pending"))
+    throw new Error("This quote is no longer available for that decision.");
+  return {
+    path: `${base}/rentals/quotes/${encodeURIComponent(row.quoteId)}/decide`,
+    body: { decision, maxNanoUsd: row.totalNanoUsd },
+  };
 }
 
 /** Stopped VMs have a separate recovery window. An early stop supersedes the initial deadline. */

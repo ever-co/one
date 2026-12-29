@@ -22,7 +22,19 @@ VM and runner time rounds a final fractional second up once per interval. Stop a
 
 ## Acceptance
 
+With `compute.rental_agent_approval` enabled, automated orders require an explicit decision
+on the original quote. Keep approval state and requester binding on that quote under the
+workspace journal lock. Accept review only from a signed-in manager. Exclude review tools
+from MCP discovery and refuse direct MCP invocation even with browser cookies. When review
+is mandatory, only key-authenticated MCP clients may order. An approved order can still be
+rejected before use. A rejected or expired quote cannot be approved. The server audits
+each transition and rechecks caller, intent, scope, source, balance and expiry on acceptance.
+The option defaults to false. It never lets an automated client accept legal terms or
+delegate spending. Manager session identity is sufficient for simulated review. A real
+service will require separate verified approval and delegated limits.
+
 - With the simulator off, offers are empty and lifecycle tools are absent.
+- With automated review on, exercise request, status, rejection, approval, revocation and expiry. Prove an agent cannot decide via either a key or a cookie-authenticated MCP call. Confirm only the original credential can consume an approved quote. A repeated request or decision cannot extend the quote or reverse rejection.
 - List, quote and inspect as a reader. Reject commits even with a valid quote. Fail closed on foreign credentials and resources.
 - Exercise all registered operations over the same schemas. Confirm a VM twice concurrently through different interfaces with identical credentials and request key. Observe a single allocation and audit entry.
 - Simulate one second of each resource. Stop a ten-minute VM at 61 seconds. Retain the exact charge, release the remainder, and reject overspend under concurrent reservations.

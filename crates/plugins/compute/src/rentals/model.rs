@@ -94,9 +94,20 @@ pub(super) enum Order {
     Snapshot,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Approval {
+    Required,
+    Pending,
+    Approved,
+    Rejected,
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 struct Quote {
     caller: String,
+    #[serde(default)]
+    approval: Option<Approval>,
     expires: i64,
     order: Order,
     source_generation: Option<String>,
@@ -141,6 +152,13 @@ impl Quote {
             reply["logicalGiB"] = json!(self.disk());
         } else if self.kind == Kind::Vm {
             reply["recoverySeconds"] = json!(RECOVERY / SECOND);
+        }
+        if let Some(state) = self.approval {
+            let mut identity = self.caller.split(':');
+            reply["approval"] = json!(state);
+            // Only the account and kind are visible in a manager's queue. The full
+            // credential binding stays on the server for acceptance and replay.
+            reply["requester"] = json!({"kind":identity.next(),"accountId":identity.next()});
         }
         Ok(reply)
     }
@@ -312,6 +330,9 @@ struct Receipt {
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
 pub(super) struct Simulation {
+    // Installation policy comes from the current host, never from a saved journal.
+    #[serde(skip)]
+    pub(super) agent_approval: bool,
     // A clock correction cannot reopen a stopped lease or undo released credit.
     last_change: i64,
     quotes: BTreeMap<String, Quote>,
@@ -385,6 +406,84 @@ fn runner(input: &Value) -> Result<Size, OneError> {
 }
 
 impl Simulation {
+    fn approvals(&self, caller: &str, now: i64) -> Result<Value, OneError> {
+        if !caller.starts_with("user:") {
+            return Err(OneError::forbidden(
+                "a signed-in manager must review this simulation",
+            ));
+        }
+        let items = self
+            .quotes
+            .iter()
+            .filter(|(_, q)| {
+                now < q.expires
+                    && q.version == VERSION
+                    && matches!(q.approval, Some(Approval::Pending | Approval::Approved))
+            })
+            .map(|(id, q)| q.response(id))
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(json!({"mode":"simulation","items":items}))
+    }
+
+    fn review(
+        &mut self,
+        caller: &str,
+        op: Op,
+        input: &Value,
+        now: i64,
+    ) -> Result<Outcome, OneError> {
+        let id = field(input, "id")?;
+        let deciding = matches!(op, Op::DecideApproval);
+        if deciding && !caller.starts_with("user:") {
+            return Err(OneError::forbidden(
+                "a signed-in manager must review this simulation",
+            ));
+        }
+        let q = self
+            .quotes
+            .get_mut(id)
+            .filter(|q| {
+                q.expires > now
+                    && q.version == VERSION
+                    && if deciding {
+                        q.approval.is_some() && q.approval != Some(Approval::Required)
+                    } else {
+                        q.caller == caller
+                    }
+            })
+            .ok_or_else(|| OneError::not_found("expired, unknown or consumed quote"))?;
+        if matches!(op, Op::QuoteStatus) {
+            return Ok(Outcome::read(q.response(id)?));
+        }
+        // The quote ID is the idempotency key. A repeat cannot reopen a rejected
+        // request, change its cost, replace its caller or move the expiry.
+        let previous = q
+            .approval
+            .ok_or_else(|| OneError::conflict("quote does not require approval"))?;
+        let next = if deciding {
+            if field(input, "maxNanoUsd")? != q.maximum.to_string() {
+                return Err(OneError::conflict(
+                    "review the exact simulated quote amount",
+                ));
+            }
+            match field(input, "decision")? {
+                "approve" if previous != Approval::Rejected => Approval::Approved,
+                "approve" => return Err(OneError::conflict("a rejection is final")),
+                "reject" => Approval::Rejected,
+                _ => return Err(OneError::invalid("expected approve or reject")),
+            }
+        } else if previous == Approval::Required {
+            Approval::Pending
+        } else {
+            previous
+        };
+        q.approval = Some(next);
+        Ok(Outcome {
+            response: q.response(id)?,
+            changed: previous != next,
+        })
+    }
+
     // At most 256 intervals at a bounded price and duration fit well within u64.
     // Use this same exposure for admission and for the balance seen by every client.
     fn exposure(&self, now: i64) -> u64 {
@@ -510,6 +609,8 @@ impl Simulation {
         };
         let q = Quote {
             caller: caller.to_owned(),
+            approval: (self.agent_approval && !caller.starts_with("user:"))
+                .then_some(Approval::Required),
             expires: now + 300 * SECOND,
             order,
             size,
@@ -543,6 +644,20 @@ impl Simulation {
             .ok_or_else(|| OneError::not_found("unknown or consumed quote"))?;
         if q.expires <= now || q.version != VERSION {
             return Err(OneError::conflict("quote expired, request a new quote"));
+        }
+        // Reject unreviewed automation quotes issued before the policy changed.
+        // Turning the setting off also cannot bypass a prior rejection.
+        if q.approval != Some(Approval::Approved) {
+            if q.approval.is_some() {
+                return Err(OneError::forbidden(
+                    "simulated order requires a manager's approval",
+                ));
+            }
+            if self.agent_approval && !caller.starts_with("user:") {
+                return Err(OneError::conflict(
+                    "approval policy changed, request a new quote",
+                ));
+            }
         }
         if q.order != order
             || input
@@ -631,6 +746,10 @@ impl Simulation {
         match op {
             Op::Catalog => return Ok(Outcome::read(catalog(true))),
             Op::Usage => return Ok(Outcome::read(self.usage(now)?)),
+            Op::Approvals => return Ok(Outcome::read(self.approvals(caller, now)?)),
+            Op::RequestApproval | Op::DecideApproval | Op::QuoteStatus => {
+                return self.review(caller, op, &input, now);
+            }
             Op::Quote => {
                 return Ok(Outcome {
                     response: self.issue(caller, input, now)?,

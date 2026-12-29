@@ -28,6 +28,10 @@ enum Op {
     Catalog,
     Usage,
     Quote,
+    QuoteStatus,
+    RequestApproval,
+    Approvals,
+    DecideApproval,
     List(Kind),
     Get(Kind),
     Commit(Order),
@@ -58,7 +62,12 @@ impl Route {
 
     fn method(&self) -> &'static str {
         match self.op {
-            Op::List(_) | Op::Get(_) | Op::Catalog | Op::Usage => "get",
+            Op::List(_)
+            | Op::Get(_)
+            | Op::Catalog
+            | Op::Usage
+            | Op::QuoteStatus
+            | Op::Approvals => "get",
             _ => "post",
         }
     }
@@ -68,8 +77,14 @@ impl Route {
         let key = json!({"type":"string","minLength":8,"maxLength":80,
             "description":"Use a distinct request key for each intent. Reuse it for retries."});
         let (required, props) = match self.op {
-            Op::Catalog | Op::Usage | Op::List(_) => (json!([]), json!({})),
-            Op::Get(_) => (json!(["id"]), json!({"id":id})),
+            Op::Catalog | Op::Usage | Op::Approvals | Op::List(_) => (json!([]), json!({})),
+            Op::Get(_) | Op::QuoteStatus | Op::RequestApproval => (json!(["id"]), json!({"id":id})),
+            Op::DecideApproval => (
+                json!(["id", "decision", "maxNanoUsd"]),
+                json!({"id":id,"decision":{"type":"string","enum":["approve","reject"]},
+                  "maxNanoUsd":{"type":"string","minLength":1,"maxLength":20,
+                    "description":"The exact simulated quote total reviewed in the console."}}),
+            ),
             Op::Stop(_) => (
                 json!(["id", "requestKey"]),
                 json!({"id":id,"requestKey":key}),
@@ -122,6 +137,30 @@ const ROUTES: &[Route] = &[
         "/rentals/quote",
         Op::Quote,
         "Estimate a simulation. VMs require size and imageId, or size, operation and sourceId. Runners require size, repository and jobRef. Snapshots require sourceId and gib. No charges.",
+    ),
+    Route::new(
+        "compute.rentals.quote_status",
+        "/rentals/quotes/{id}",
+        Op::QuoteStatus,
+        "Read your own unused simulated quote and its approval status before accepting.",
+    ),
+    Route::new(
+        "compute.rentals.request_approval",
+        "/rentals/quotes/{id}/request",
+        Op::RequestApproval,
+        "Request a signed-in manager's approval of this exact automated simulation quote. Does not extend its deadline.",
+    ),
+    Route::new(
+        "compute.rentals.approvals",
+        "/rentals/approvals",
+        Op::Approvals,
+        "Signed-in managers can review pending and approved simulated orders in the console. API keys cannot review orders.",
+    ),
+    Route::new(
+        "compute.rentals.decide_approval",
+        "/rentals/quotes/{id}/decide",
+        Op::DecideApproval,
+        "A signed-in manager may approve or reject an automated simulation quote in the console. Never delegate this decision.",
     ),
     Route::new(
         "compute.rentals.list",
@@ -224,14 +263,32 @@ impl Action for SimulationAction {
         self.route.schema()
     }
     fn permission(&self) -> &'static str {
-        if self.destructive() {
+        if self.destructive() || matches!(self.route.op, Op::Approvals) {
             "compute:manage"
         } else {
             "compute:read"
         }
     }
     fn destructive(&self) -> bool {
-        matches!(self.route.op, Op::Commit(_) | Op::Stop(_))
+        matches!(
+            self.route.op,
+            Op::Commit(_) | Op::Stop(_) | Op::RequestApproval | Op::DecideApproval
+        )
+    }
+    fn allows_mcp(&self, principal: &Principal) -> bool {
+        // A cookie-authenticated tool must never act as its own human reviewer.
+        match self.route.op {
+            Op::Approvals | Op::DecideApproval => false,
+            Op::Quote | Op::RequestApproval | Op::QuoteStatus | Op::Commit(_)
+                if self
+                    .deps
+                    .as_ref()
+                    .is_some_and(|d| d.settings.rental_agent_approval) =>
+            {
+                matches!(principal, Principal::ApiKey { .. })
+            }
+            _ => true,
+        }
     }
     async fn run(&self, cx: &ActionContext, input: Value) -> Result<Value, OneError> {
         let deps = self
@@ -239,11 +296,25 @@ impl Action for SimulationAction {
             .as_ref()
             .ok_or_else(|| OneError::NotConfigured("compute is not started".into()))?;
         if matches!(self.route.op, Op::Catalog) {
-            return Ok(model::catalog(deps.settings.rental_simulation));
+            let mut catalog = model::catalog(deps.settings.rental_simulation);
+            if deps.settings.rental_simulation {
+                catalog["agentApprovalRequired"] = json!(deps.settings.rental_agent_approval);
+            }
+            return Ok(catalog);
         }
         if !deps.settings.rental_simulation {
             return Err(OneError::NotConfigured(
                 "compute simulation is disabled".into(),
+            ));
+        }
+        if matches!(self.route.op, Op::DecideApproval | Op::Approvals)
+            && !matches!(
+                cx.principal,
+                Principal::Account { .. } | Principal::WorkspaceSession { .. }
+            )
+        {
+            return Err(OneError::forbidden(
+                "a signed-in manager must review this simulation",
             ));
         }
         execute(deps, cx, self.route, input).await
@@ -312,6 +383,7 @@ async fn execute(
         .transpose()
         .map_err(OneError::internal)?
         .unwrap_or_default();
+    state.agent_approval = deps.settings.rental_agent_approval;
     let now: i64 =
         sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()) * 1000000)::bigint")
             .fetch_one(&mut *tx)
@@ -325,7 +397,23 @@ async fn execute(
             .execute(&mut *tx)
             .await
             .map_err(pg)?;
-        if let Some(id) = result.response["id"].as_str() {
+        if matches!(route.op, Op::RequestApproval | Op::DecideApproval) {
+            let id = result.response["quoteId"]
+                .as_str()
+                .ok_or_else(|| OneError::internal("missing simulation quote"))?;
+            ever_one_audit::record(
+                &mut tx,
+                &ever_one_audit::Entry::new(&cx.principal, "compute.rental_approval")
+                    .in_workspace(cx.workspace)
+                    .target(format!("simulation:{id}"))
+                    .data(
+                        json!({"action":route.name,"approval":result.response["approval"],
+                                 "totalNanoUsd":result.response["totalNanoUsd"]}),
+                    ),
+            )
+            .await
+            .map_err(OneError::from)?;
+        } else if let Some(id) = result.response["id"].as_str() {
             ever_one_audit::record(
                 &mut tx,
                 &ever_one_audit::Entry::new(&cx.principal, "compute.rental_simulated")

@@ -7,6 +7,219 @@ use serde_json::{Value, json};
 const NOW: i64 = 1_800_000_000_000_000;
 const SEC: i64 = 1_000_000;
 
+const CLIENT: &str = "key:account-one:credential-one";
+const MANAGER: &str = "user:account-one";
+
+fn request(s: &mut Simulation, caller: &str, op: Op, input: Value, now: i64) -> Value {
+    s.execute(caller, op, input, now).unwrap().response
+}
+
+#[test]
+fn approval_is_a_bound_decision_and_never_reserves_the_quote() {
+    let mut s = Simulation::default();
+    s.agent_approval = true;
+    let q = request(&mut s, CLIENT, Op::Quote, vm(60), NOW);
+    let id = json!({"id":q["quoteId"]});
+    let approve = json!({"id":q["quoteId"],"decision":"approve","maxNanoUsd":q["totalNanoUsd"]});
+    let commit = Op::Commit(Order::Create);
+    let pay = confirm(&q, "approval-1");
+    assert_eq!(q["approval"], "required");
+    assert_eq!(
+        q["requester"],
+        json!({"kind":"key","accountId":"account-one"})
+    );
+    assert!(s.execute(CLIENT, commit, pay.clone(), NOW).is_err());
+    assert!(
+        s.execute(MANAGER, Op::DecideApproval, approve.clone(), NOW)
+            .is_err()
+    );
+    let pending = request(&mut s, CLIENT, Op::RequestApproval, id.clone(), NOW);
+    assert_eq!(pending["approval"], "pending");
+    assert!(
+        !s.execute(CLIENT, Op::RequestApproval, id.clone(), NOW)
+            .unwrap()
+            .changed
+    );
+    assert_eq!(pending["expiresAt"], q["expiresAt"]);
+    assert_eq!(
+        request(&mut s, MANAGER, Op::Usage, json!({}), NOW)["heldNanoUsd"],
+        "0"
+    );
+    assert_eq!(
+        request(&mut s, MANAGER, Op::Approvals, json!({}), NOW)["items"],
+        json!([pending])
+    );
+    assert!(!pending.to_string().contains("credential-one"));
+    for actor in [
+        CLIENT,
+        "key:account-one:other",
+        "workflow:account-one:w:r",
+        "assistant:account-one",
+    ] {
+        assert!(s.execute(actor, Op::Approvals, json!({}), NOW).is_err());
+        assert!(
+            s.execute(actor, Op::DecideApproval, approve.clone(), NOW)
+                .is_err()
+        );
+    }
+    let mut wrong = approve.clone();
+    wrong["maxNanoUsd"] = json!("99999999");
+    assert!(s.execute(MANAGER, Op::DecideApproval, wrong, NOW).is_err());
+    let approved = request(&mut s, MANAGER, Op::DecideApproval, approve.clone(), NOW);
+    assert_eq!(approved["approval"], "approved");
+    assert!(
+        !s.execute(MANAGER, Op::DecideApproval, approve, NOW)
+            .unwrap()
+            .changed
+    );
+    let mut restored: Simulation =
+        serde_json::from_value(serde_json::to_value(s).unwrap()).unwrap();
+    restored.agent_approval = true;
+    assert_eq!(
+        request(&mut restored, CLIENT, Op::QuoteStatus, id.clone(), NOW),
+        approved
+    );
+    for other in [MANAGER, "key:account-one:other"] {
+        assert!(
+            restored
+                .execute(other, Op::QuoteStatus, id.clone(), NOW)
+                .is_err()
+        );
+        assert!(restored.execute(other, commit, pay.clone(), NOW).is_err());
+    }
+    let first = request(&mut restored, CLIENT, commit, pay.clone(), NOW);
+    assert!(
+        restored
+            .execute(CLIENT, Op::QuoteStatus, id, NOW + SEC)
+            .is_err()
+    );
+    assert_eq!(
+        request(&mut restored, MANAGER, Op::Approvals, json!({}), NOW + SEC)["items"],
+        json!([])
+    );
+    assert_eq!(
+        request(&mut restored, CLIENT, commit, pay, NOW + 400 * SEC),
+        first
+    );
+}
+
+#[test]
+fn rejection_is_final_and_approval_never_overrides_expiry_or_policy() {
+    let mut s = Simulation::default();
+    let old = request(&mut s, CLIENT, Op::Quote, vm(60), NOW);
+    s.agent_approval = true;
+    let commit = Op::Commit(Order::Create);
+    assert!(
+        s.execute(CLIENT, commit, confirm(&old, "pre-policy"), NOW)
+            .is_err()
+    );
+    let q = request(&mut s, CLIENT, Op::Quote, vm(60), NOW);
+    let id = json!({"id":q["quoteId"]});
+    let approve = json!({"id":q["quoteId"],"decision":"approve","maxNanoUsd":q["totalNanoUsd"]});
+    request(&mut s, CLIENT, Op::RequestApproval, id.clone(), NOW);
+    request(&mut s, MANAGER, Op::DecideApproval, approve.clone(), NOW);
+    let mut expired: Simulation =
+        serde_json::from_value(serde_json::to_value(&s).unwrap()).unwrap();
+    expired.agent_approval = true;
+    let deadline = NOW + 300 * SEC;
+    assert!(
+        expired
+            .execute(CLIENT, commit, confirm(&q, "at-expiry"), deadline)
+            .is_err()
+    );
+    assert_eq!(
+        request(&mut expired, MANAGER, Op::Approvals, json!({}), deadline)["items"],
+        json!([])
+    );
+    let mut reject = approve.clone();
+    reject["decision"] = json!("reject");
+    request(&mut s, MANAGER, Op::DecideApproval, reject, NOW + SEC);
+    assert!(
+        s.execute(MANAGER, Op::DecideApproval, approve, NOW + SEC)
+            .is_err()
+    );
+    assert_eq!(
+        request(&mut s, CLIENT, Op::RequestApproval, id, NOW + SEC)["approval"],
+        "rejected"
+    );
+    s.agent_approval = false;
+    assert!(
+        s.execute(CLIENT, commit, confirm(&q, "rejected-quote"), NOW + SEC)
+            .is_err()
+    );
+    s.agent_approval = true;
+    let direct = request(&mut s, MANAGER, Op::Quote, vm(60), NOW + SEC);
+    assert!(direct.get("approval").is_none());
+    request(
+        &mut s,
+        MANAGER,
+        commit,
+        confirm(&direct, "direct-vm"),
+        NOW + SEC,
+    );
+}
+
+#[test]
+fn every_automated_resource_requires_a_separate_approval() {
+    let mut s = Simulation::default();
+    s.agent_approval = true;
+    let q = request(&mut s, MANAGER, Op::Quote, vm(1), NOW);
+    let vm = request(
+        &mut s,
+        MANAGER,
+        Op::Commit(Order::Create),
+        confirm(&q, "owner-vm"),
+        NOW,
+    );
+    let snapshot =
+        json!({"kind":"snapshot","gib":32,"region":"test-1","seconds":60,"sourceId":vm["id"]});
+    let q = request(&mut s, MANAGER, Op::Quote, snapshot.clone(), NOW);
+    let disk = request(
+        &mut s,
+        MANAGER,
+        Op::Commit(Order::Snapshot),
+        confirm(&q, "owner-copy"),
+        NOW,
+    );
+    let now = NOW + 2 * SEC;
+    let cases = [
+        (Order::Snapshot, snapshot),
+        (
+            Order::Runner,
+            json!({"kind":"runner","region":"test-1","size":"c4","seconds":60,"repository":"example/tool","jobRef":"ci-test"}),
+        ),
+        (
+            Order::Restore,
+            json!({"kind":"vm","operation":"restore","size":"c4","region":"test-1","seconds":60,"sourceId":disk["id"]}),
+        ),
+        (
+            Order::Start,
+            json!({"kind":"vm","operation":"start","size":"c4","region":"test-1","seconds":60,"sourceId":vm["id"]}),
+        ),
+    ];
+    for (i, (order, intent)) in cases.into_iter().enumerate() {
+        let q = request(&mut s, CLIENT, Op::Quote, intent, now);
+        let pay = confirm(&q, &format!("request-{i}"));
+        let commit = Op::Commit(order);
+        assert!(s.execute(CLIENT, commit, pay.clone(), now).is_err());
+        request(
+            &mut s,
+            CLIENT,
+            Op::RequestApproval,
+            json!({"id":q["quoteId"]}),
+            now,
+        );
+        request(
+            &mut s,
+            MANAGER,
+            Op::DecideApproval,
+            json!({"id":q["quoteId"],"decision":"approve","maxNanoUsd":q["totalNanoUsd"]}),
+            now,
+        );
+        request(&mut s, CLIENT, commit, pay, now);
+    }
+}
+
 fn vm(seconds: u32) -> Value {
     json!({"kind":"vm","region":"test-1","imageId":"linux-test","size":"c4","seconds":seconds})
 }

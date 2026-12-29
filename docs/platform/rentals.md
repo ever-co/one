@@ -82,6 +82,46 @@ A one-second estimate uses this MCP request.
 
 To accept a quote send its `quoteId`, a `requestKey` and `maxNanoUsd` as strings. Supply a resource ID in the REST path only. For stop or cancel use `requestKey` and pass `id` as an argument when using actions or MCP. After a lost response retry the identical request with the same key. This returns the original receipt. Use the get operation to read current state. Changed inputs under a used key conflict.
 
+## Review an agent's order
+
+Operators can require a signed-in manager to review automated orders by setting
+`"compute": {"rental_simulation": true, "rental_agent_approval": true}` in the plugin
+configuration. Restart the API and check for `agentApprovalRequired: true` in the catalog.
+This option is off by default. It affects API keys, including CLI and MCP keys, assistant
+actions and workflows. A manager can still place a simulation directly in the console.
+
+1. Use a scoped key with `compute:read` and `compute:manage` to quote the exact operation.
+   When the quote shows `approval` set to `required`, submit its ID for review.
+2. In **Infrastructure → Rentals → Approvals**, a signed-in manager reviews the requester,
+   resource details, quote ID, expiry and total. They can approve the exact request, reject
+   it or withdraw approval before acceptance. A key, assistant, workflow or MCP client cannot
+   decide. A manager can review a request made by their own key in a separate browser session.
+3. Check the status using the original credential. While `pending`, wait for the manager.
+   Only after `approved`, accept using that same credential, the quoted maximum and a fresh
+   request key. Use the command for the specific VM, restart, CI job, snapshot or restore.
+   A rejection is final. Request a new quote after a rejection or expiry.
+
+```sh
+ever-one rentals request-approval "$QUOTE_ID" --yes --json
+ever-one rentals quote-status "$QUOTE_ID" --json
+```
+
+An agent uses `compute__rentals__request_approval` and `compute__rentals__quote_status`,
+both with the quote's ID in `id`. When this policy is active, use a scoped API key for
+MCP ordering. A browser session cannot place or approve an order through MCP.
+
+| REST under `/v1/compute` | Input | Who can use it |
+|---|---|---|
+| `POST /rentals/quotes/{id}/request` | `{}` | Original automated caller with management access |
+| `GET /rentals/quotes/{id}` | None | Original caller with read access |
+| `GET /rentals/approvals` | None | Manager in a browser session |
+| `POST /rentals/quotes/{id}/decide` | `decision` of `approve` or `reject` and `maxNanoUsd` equal to the quote total | Manager in a browser session |
+
+Review never reserves credit, allocates a resource or extends the five-minute deadline.
+Repeated requests keep the original status. Acceptance rechecks the budget and source
+generation. Stop and cancellation stay available without another review. These decisions
+apply only to the simulator and grant no permission to spend real funds.
+
 ## Limits and usage
 
 Open **Usage** or run `ever-one rentals usage` to see the simulated team balance at a single point in time. Accrued usage plus the remaining holds plus available credit equals the test budget. Each restart adds another interval with the same VM ID and a new operation ID.

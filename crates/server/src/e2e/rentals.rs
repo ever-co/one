@@ -8,6 +8,7 @@ use super::{App, Client, app, app_with, keyed, personal_key, team_owner, tool};
 
 const VMS: &str = "/v1/compute/rentals";
 const QUOTE: &str = "/v1/compute/rentals/quote";
+const APPROVALS: &str = "/v1/compute/rentals/approvals";
 const USAGE: &str = "/v1/compute/rentals/usage";
 const CREATE: &str = "/v1/actions/compute.rentals.create";
 
@@ -15,6 +16,14 @@ async fn simulator() -> Option<App> {
     app_with(
         "http://localhost:8970",
         json!({"compute":{"rental_simulation":true}}),
+    )
+    .await
+}
+
+async fn reviewed_simulator() -> Option<App> {
+    app_with(
+        "http://localhost:8970",
+        json!({"compute":{"rental_simulation":true,"rental_agent_approval":true}}),
     )
     .await
 }
@@ -48,6 +57,46 @@ async fn tools(client: &mut Client) -> Value {
     )
     .await;
     reply["result"]["tools"].clone()
+}
+
+async fn assert_mcp_denied(client: &mut Client, name: &str, arguments: Value) {
+    let reply = post(
+        client,
+        "/mcp",
+        json!({
+            "jsonrpc":"2.0","id":9,"method":"tools/call",
+            "params":{"name":name,"arguments":arguments}
+        }),
+        StatusCode::OK,
+    )
+    .await;
+    assert_eq!(reply["result"]["isError"], true, "{name}: {reply}");
+}
+
+async fn assert_mcp_review_guard(client: &mut Client, quote: &Value, is_key: bool) {
+    let list = tools(client).await;
+    assert!(named(&list, "compute__rentals__catalog").is_some());
+    for name in [
+        "compute__rentals__quote",
+        "compute__rentals__quote_status",
+        "compute__rentals__request_approval",
+        "compute__rentals__create",
+        "compute__rentals__start",
+        "compute__runners__create",
+        "compute__snapshots__create",
+        "compute__snapshots__restore",
+    ] {
+        assert_eq!(named(&list, name).is_some(), is_key, "{name}");
+    }
+    let approve =
+        json!({"id":quote["quoteId"],"decision":"approve","maxNanoUsd":quote["totalNanoUsd"]});
+    for (name, args) in [
+        ("compute__rentals__approvals", json!({})),
+        ("compute__rentals__decide_approval", approve),
+    ] {
+        assert!(named(&list, name).is_none(), "{name}");
+        assert_mcp_denied(client, name, args).await;
+    }
 }
 
 fn named<'a>(list: &'a Value, name: &str) -> Option<&'a Value> {
@@ -107,6 +156,10 @@ async fn default_installation_advertises_only_the_disabled_catalog() {
     assert!(named(&list, "compute__rentals__catalog").is_some());
     for name in [
         "compute__rentals__quote",
+        "compute__rentals__request_approval",
+        "compute__rentals__quote_status",
+        "compute__rentals__approvals",
+        "compute__rentals__decide_approval",
         "compute__rentals__usage",
         "compute__rentals__create",
         "compute__runners__create",
@@ -145,6 +198,8 @@ async fn read_only_quote_is_non_binding_and_scoped_to_its_caller() {
     let list = tools(&mut reader).await;
     let estimate = named(&list, "compute__rentals__quote").unwrap();
     assert_eq!(estimate["annotations"]["readOnlyHint"], true);
+    assert!(named(&list, "compute__rentals__quote_status").is_some());
+    assert!(named(&list, "compute__rentals__request_approval").is_none());
     assert!(named(&list, "compute__rentals__create").is_none());
     let actions = get(&mut reader, "/v1/actions").await;
     assert!(named(&actions, "compute.rentals.quote").is_some());
@@ -157,6 +212,15 @@ async fn read_only_quote_is_non_binding_and_scoped_to_its_caller() {
     assert_eq!(q["totalNanoUsd"], "3000");
     assert_eq!(q["autoRenew"], false);
     assert!(q["expiresAt"].is_string());
+    let path = format!("{VMS}/quotes/{}", q["quoteId"].as_str().unwrap());
+    assert_eq!(get(&mut reader, &path).await["quoteId"], q["quoteId"]);
+    post(
+        &mut reader,
+        &format!("{path}/request"),
+        json!({}),
+        StatusCode::FORBIDDEN,
+    )
+    .await;
     let usage = tool(&mut reader, 4, "compute__rentals__usage", json!({})).await;
     assert_usage(&usage, 0);
     let order = confirm(&q, "reader-01");
@@ -168,17 +232,7 @@ async fn read_only_quote_is_non_binding_and_scoped_to_its_caller() {
         StatusCode::FORBIDDEN,
     )
     .await;
-    let denied = post(
-        &mut reader,
-        "/mcp",
-        json!({
-            "jsonrpc":"2.0","id":3,"method":"tools/call",
-            "params":{"name":"compute__rentals__create","arguments":order}
-        }),
-        StatusCode::OK,
-    )
-    .await;
-    assert_eq!(denied["result"]["isError"], true, "{denied}");
+    assert_mcp_denied(&mut reader, "compute__rentals__create", order.clone()).await;
     post(&mut owner, VMS, order, StatusCode::NOT_FOUND).await;
 
     for (field, value) in [
@@ -194,6 +248,165 @@ async fn read_only_quote_is_non_binding_and_scoped_to_its_caller() {
         post(&mut reader, QUOTE, bad, StatusCode::BAD_REQUEST).await;
     }
     assert_eq!(get(&mut owner, VMS).await["items"], json!([]));
+}
+
+/// A manager's API key can request review but cannot exercise the manager's session
+/// authority. Approval alone never reserves simulated credit or creates a machine.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn automated_quote_requires_a_manager_session_and_the_original_key() {
+    let Some(app) = reviewed_simulator().await else {
+        return;
+    };
+    let (mut owner, workspace, _) = team_owner(&app, "rental-review").await;
+    let key = personal_key(&mut owner, json!(["compute:read", "compute:manage"])).await;
+    let mut agent = keyed(&app, &key);
+    let catalog = get(&mut agent, "/v1/compute/rentals/catalog").await;
+    assert_eq!(catalog["agentApprovalRequired"], true);
+    let q = tool(&mut agent, 1, "compute__rentals__quote", vm(600)).await;
+    assert_eq!(q["approval"], "required");
+    let id = q["quoteId"].as_str().unwrap();
+    let path = format!("{VMS}/quotes/{id}");
+    let decide = format!("{path}/decide");
+    let accept = json!({"decision":"approve","maxNanoUsd":q["totalNanoUsd"]});
+    let order = confirm(&q, "approval-01");
+    post(&mut agent, VMS, order.clone(), StatusCode::FORBIDDEN).await;
+    post(&mut owner, &decide, accept.clone(), StatusCode::NOT_FOUND).await;
+
+    let pending = tool(
+        &mut agent,
+        2,
+        "compute__rentals__request_approval",
+        json!({"id":id}),
+    )
+    .await;
+    assert_eq!(pending["approval"], "pending");
+    assert_eq!(pending["expiresAt"], q["expiresAt"]);
+    assert_mcp_review_guard(&mut agent, &q, true).await;
+    assert_mcp_review_guard(&mut owner, &q, false).await;
+    assert_eq!(get(&mut agent, &path).await, pending);
+    let (status, _) = owner.call(Method::GET, &path, None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = agent.call(Method::GET, APPROVALS, None).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    post(&mut agent, &decide, accept.clone(), StatusCode::FORBIDDEN).await;
+    post(
+        &mut agent,
+        CREATE,
+        json!({"input":order}),
+        StatusCode::FORBIDDEN,
+    )
+    .await;
+    let reviews = get(&mut owner, APPROVALS).await;
+    assert_eq!(reviews["mode"], "simulation");
+    assert_eq!(reviews["items"], json!([pending]));
+    post(
+        &mut owner,
+        &decide,
+        json!({"decision":"approve","maxNanoUsd":"1"}),
+        StatusCode::CONFLICT,
+    )
+    .await;
+    let approved = post(&mut owner, &decide, accept.clone(), StatusCode::OK).await;
+    assert_eq!(approved["approval"], "approved");
+    assert_eq!(
+        post(&mut owner, &decide, accept, StatusCode::OK).await,
+        approved
+    );
+    let status = tool(
+        &mut agent,
+        3,
+        "compute__rentals__quote_status",
+        json!({"id":id}),
+    )
+    .await;
+    assert_eq!(status, approved);
+    post(&mut owner, VMS, order.clone(), StatusCode::NOT_FOUND).await;
+    assert_usage(&get(&mut agent, USAGE).await, 0);
+    let guest = tool(&mut agent, 4, "compute__rentals__create", order).await;
+    assert_eq!(guest["state"], "ready");
+    assert_eq!(guest["heldNanoUsd"], q["totalNanoUsd"]);
+    let audit: Vec<(String, String)> = sqlx::query_as(
+        "SELECT actor->>'kind',data->>'approval' FROM one_audit
+           WHERE workspace_id=$1 AND action='compute.rental_approval' AND target=$2
+           ORDER BY data->>'approval'",
+    )
+    .bind(workspace)
+    .bind(format!("simulation:{id}"))
+    .fetch_all(app.inspect())
+    .await
+    .unwrap();
+    assert_eq!(
+        audit,
+        vec![
+            ("account".to_owned(), "approved".to_owned()),
+            ("api_key".to_owned(), "pending".to_owned())
+        ]
+    );
+}
+
+/// A session can place a human order directly, but MCP cannot borrow that session
+/// to issue a quote or accept even a valid quote placed in the console.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn mcp_cannot_bypass_agent_review_by_using_a_browser_session() {
+    let Some(app) = reviewed_simulator().await else {
+        return;
+    };
+    let (mut owner, _, _) = team_owner(&app, "rental-session").await;
+    assert_mcp_denied(&mut owner, "compute__rentals__quote", vm(600)).await;
+    let quote = post(&mut owner, QUOTE, vm(600), StatusCode::OK).await;
+    let order = confirm(&quote, "console-01");
+    assert_mcp_denied(&mut owner, "compute__rentals__create", order.clone()).await;
+    assert_usage(&get(&mut owner, USAGE).await, 0);
+    let guest = post(&mut owner, VMS, order, StatusCode::OK).await;
+    assert_eq!(guest["state"], "ready");
+}
+
+/// A rejected order cannot be resubmitted for approval or accepted through another client.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn rejected_automated_quote_stays_rejected_on_retry() {
+    let Some(app) = reviewed_simulator().await else {
+        return;
+    };
+    let (mut owner, _, _) = team_owner(&app, "rental-reject").await;
+    let (mut outsider, _, _) = team_owner(&app, "rental-isolated").await;
+    let key = personal_key(&mut owner, json!(["compute:read", "compute:manage"])).await;
+    let mut agent = keyed(&app, &key);
+    let q = post(&mut agent, QUOTE, vm(600), StatusCode::OK).await;
+    let id = q["quoteId"].as_str().unwrap();
+    let request = format!("{VMS}/quotes/{id}/request");
+    let decide = format!("{VMS}/quotes/{id}/decide");
+    let reject = json!({"decision":"reject","maxNanoUsd":q["totalNanoUsd"]});
+    let pending = post(&mut agent, &request, json!({}), StatusCode::OK).await;
+    assert_eq!(pending["approval"], "pending");
+    assert_eq!(get(&mut outsider, APPROVALS).await["items"], json!([]));
+    post(
+        &mut outsider,
+        &decide,
+        reject.clone(),
+        StatusCode::NOT_FOUND,
+    )
+    .await;
+    let rejected = post(&mut owner, &decide, reject, StatusCode::OK).await;
+    assert_eq!(rejected["approval"], "rejected");
+    post(
+        &mut owner,
+        &decide,
+        json!({"decision":"approve","maxNanoUsd":q["totalNanoUsd"]}),
+        StatusCode::CONFLICT,
+    )
+    .await;
+    assert_eq!(
+        post(&mut agent, &request, json!({}), StatusCode::OK).await,
+        rejected
+    );
+    post(
+        &mut agent,
+        CREATE,
+        json!({"input":confirm(&q,"reject-01")}),
+        StatusCode::FORBIDDEN,
+    )
+    .await;
+    assert_usage(&get(&mut agent, USAGE).await, 0);
 }
 
 /// A quote must not outlive the caller's authority to accept it.

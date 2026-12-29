@@ -49,6 +49,16 @@ pub(crate) enum Rentals {
     ///
     /// Try `ever-one rentals quote --kind vm --size c4 --seconds 600`.
     Quote(Quote),
+    /// Ask a human manager to review this simulated quote in the console.
+    /// API keys cannot approve quotes. Requesting review does not extend the expiry.
+    RequestApproval {
+        quote_id: String,
+        /// Confirm sending the request for review.
+        #[arg(long, required = true)]
+        yes: bool,
+    },
+    /// Check an unused simulated quote with the same API key that created it.
+    QuoteStatus { quote_id: String },
     /// Create a simulated VM from a new VM quote.
     Create(Commit),
     /// List this workspace's simulated VMs.
@@ -272,6 +282,13 @@ impl Preview {
                     Rentals::Catalog => ("compute.rentals.catalog", json!({})),
                     Rentals::Usage => ("compute.rentals.usage", json!({})),
                     Rentals::Quote(args) => ("compute.rentals.quote", args.input()?),
+                    Rentals::RequestApproval { quote_id, yes } => {
+                        ensure!(*yes, "pass --yes to request a manager's review");
+                        ("compute.rentals.request_approval", json!({"id":quote_id}))
+                    }
+                    Rentals::QuoteStatus { quote_id } => {
+                        ("compute.rentals.quote_status", json!({"id":quote_id}))
+                    }
                     Rentals::Create(args) => ("compute.rentals.create", args.input()?),
                     Rentals::List => ("compute.rentals.list", json!({})),
                     Rentals::Get { id } => ("compute.rentals.get", json!({"id": id})),
@@ -318,6 +335,21 @@ impl Preview {
                     let _ = writeln!(out, "Preview only. No charges or hardware allocated.");
                     if let Some(summary) = quote_summary(&body) {
                         let _ = writeln!(out, "{summary}");
+                    }
+                    match body["approval"].as_str() {
+                        Some("required") => {
+                            let _ = writeln!(
+                                out,
+                                "A manager must review this quote in the console. Run `ever-one rentals request-approval <quote-id> --yes`."
+                            );
+                        }
+                        Some("pending") => {
+                            let _ = writeln!(
+                                out,
+                                "Waiting for a manager in the console. Check with `ever-one rentals quote-status <quote-id>`."
+                            );
+                        }
+                        _ => {}
                     }
                     let _ = writeln!(out, "{body:#}");
                 }
@@ -413,6 +445,29 @@ mod tests {
             json!({"kind":"snapshot","sourceId":"vm_1","gib":32,
             "seconds":2_678_400,"region":"test-1"})
         );
+    }
+
+    #[test]
+    fn approval_commands_can_request_and_check_but_never_decide() {
+        assert_eq!(
+            parse("rentals request-approval q1 --yes --json").unwrap(),
+            ("compute.rentals.request_approval", json!({"id":"q1"}), true)
+        );
+        assert_eq!(
+            parse("rentals quote-status q1").unwrap(),
+            ("compute.rentals.quote_status", json!({"id":"q1"}), false)
+        );
+        assert!(parse("rentals quote-status q1 --json").unwrap().2);
+        for args in [
+            "rentals request-approval q1",
+            "rentals request-approval --yes",
+            "rentals request-approval q1 --yes --decision approve",
+            "rentals quote-status",
+            "rentals approve q1 --yes",
+            "rentals reject q1 --yes",
+        ] {
+            assert!(parse(args).is_err(), "{args}");
+        }
     }
 
     #[test]

@@ -24,13 +24,18 @@ import {
   toast,
 } from "@ever-one/ui";
 import ServerPlus from "lucide-solid/icons/server-plus";
-import { createSignal, For, onCleanup, Show } from "solid-js";
+import { createResource, createSignal, For, onCleanup, Show } from "solid-js";
 import { type Confirmation, ConfirmDialog } from "../dialogs";
 import {
+  type ApprovalList,
+  type ApprovalRow,
+  approvalRows,
+  approvalsEnabled,
   availableOrders,
   base,
   type Catalog,
   commitRequest,
+  decisionRequest,
   machineSizes,
   maxSeconds,
   type Order,
@@ -421,12 +426,159 @@ function UsageHistory(props: { usage: ReturnType<typeof usageView> }) {
   );
 }
 
+/** Only mounted on the active tab for this manager in this workspace. Keep failures local. */
+function ApprovalQueue(props: { refresh: number }) {
+  const controller = new AbortController();
+  const { signal } = controller;
+  const [confirmation, setConfirmation] = createSignal<Confirmation>();
+  const [queue, { refetch }] = createResource(
+    () => props.refresh,
+    () =>
+      api
+        .get<ApprovalList>(`${base}/rentals/approvals`, { signal })
+        .then(approvalRows)
+        .catch(() => null),
+  );
+  const timer = setInterval(() => {
+    if (document.visibilityState === "visible" && !queue.loading && !confirmation()) refetch();
+  }, 15_000);
+  onCleanup(() => {
+    controller.abort();
+    clearInterval(timer);
+  });
+
+  function decide(row: ApprovalRow, decision: "approve" | "reject") {
+    const approving = decision === "approve";
+    const label = approving
+      ? "Approve simulation"
+      : row.approval === "approved"
+        ? "Revoke approval"
+        : "Reject quote";
+    const effect = approving
+      ? "Only the requester can use this simulation quote. No payment is taken."
+      : "This permanently rejects the unused simulation quote.";
+    setConfirmation({
+      title: `${label}?`,
+      description: `${row.operation}. ${row.terms}. Simulated maximum ${row.maximum} USD. Quote ${row.quoteId} for ${row.requester} expires ${formatDateTime(row.expiresAt)}. ${effect}`,
+      action: label,
+      destructive: !approving,
+      failure: "Could not record this simulation decision",
+      run: async () => {
+        if (signal.aborted) return;
+        try {
+          const request = decisionRequest(row, decision, queue.latest, Date.now());
+          await api.post(request.path, request.body, { signal });
+          if (!signal.aborted) toast("Simulation decision saved", { tone: "success" });
+        } catch (error) {
+          if (!signal.aborted) throw error;
+        } finally {
+          if (!signal.aborted) refetch();
+        }
+      },
+    });
+  }
+
+  return (
+    <>
+      <p class="mb-4 text-sm text-muted-foreground">
+        Approval lets the requester use one simulation quote before it expires. No hardware is
+        allocated or payment collected. You can revoke approval until the quote is used.
+      </p>
+      <Show when={queue.state !== "pending"} fallback={<p role="status">Loading approvals…</p>}>
+        <Show
+          when={queue.latest}
+          fallback={
+            <Alert tone="danger" title="Simulation approvals are unavailable">
+              <Button
+                class="mt-2"
+                size="sm"
+                variant="secondary"
+                loading={queue.loading}
+                onClick={() => refetch()}
+              >
+                Try again
+              </Button>
+            </Alert>
+          }
+        >
+          {(rows) => (
+            <ul class="divide-y divide-border" aria-label="Agent simulation quotes">
+              <For
+                each={rows()}
+                fallback={
+                  <li class="py-4 text-sm text-muted-foreground">No simulation quotes to review</li>
+                }
+              >
+                {(row) => (
+                  <li class="flex flex-wrap items-center justify-between gap-4 py-4 text-sm">
+                    <div class="min-w-0 space-y-1 [overflow-wrap:anywhere]">
+                      <p class="font-medium">{row.operation}</p>
+                      <p>{row.terms}</p>
+                      <p class="text-xs text-muted-foreground">Requester · {row.requester}</p>
+                      <p class="text-xs text-muted-foreground">Quote · {row.quoteId}</p>
+                    </div>
+                    <div class="space-y-1 tabular-nums sm:ml-auto sm:text-right">
+                      <p>
+                        {row.approval === "approved" ? "Approved" : "Pending"} · {row.maximum} USD
+                        maximum
+                      </p>
+                      <p class="text-xs text-muted-foreground">
+                        Expires {formatDateTime(row.expiresAt)}
+                      </p>
+                    </div>
+                    <div class="flex flex-wrap gap-2">
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        aria-label={`${row.approval === "approved" ? "Revoke approval for" : "Reject"} quote ${row.quoteId}`}
+                        onClick={() => decide(row, "reject")}
+                      >
+                        {row.approval === "approved" ? "Revoke approval" : "Reject"}
+                      </Button>
+                      <Show when={row.approval === "pending"}>
+                        <Button
+                          size="sm"
+                          aria-label={`Approve quote ${row.quoteId}`}
+                          onClick={() => decide(row, "approve")}
+                        >
+                          Approve
+                        </Button>
+                      </Show>
+                    </div>
+                  </li>
+                )}
+              </For>
+            </ul>
+          )}
+        </Show>
+      </Show>
+      <Show when={confirmation()} keyed>
+        {(choice) => (
+          <ConfirmDialog confirmation={choice} onClose={() => setConfirmation(undefined)} />
+        )}
+      </Show>
+    </>
+  );
+}
+
 function TeamRentals() {
   const [data, { refetch }] = useLiveQuery(inventory, topics);
   const [tab, setTab] = createSignal("vm");
+  const [queueVersion, setQueueVersion] = createSignal(0);
   const [order, setOrder] = createSignal<Order>();
   const [confirmation, setConfirmation] = createSignal<Confirmation>();
   const manage = () => can("compute:manage");
+  const approver = () => {
+    const session = me();
+    const catalog = !data.error && data.latest?.catalog;
+    return (
+      session &&
+      catalog &&
+      approvalsEnabled(catalog, manage(), session.via_api_key) &&
+      session.account.id
+    );
+  };
+  const activeTab = () => (tab() === "approvals" && !approver() ? "usage" : tab());
   const timer = setInterval(() => {
     if (
       document.visibilityState === "visible" &&
@@ -478,7 +630,15 @@ function TeamRentals() {
             title="Team simulations"
             class="mb-6 max-sm:[&_[role=tablist]]:grid max-sm:[&_[role=tablist]]:grid-cols-2"
             actions={
-              <Button variant="secondary" size="sm" loading={data.loading} onClick={refetch}>
+              <Button
+                variant="secondary"
+                size="sm"
+                loading={data.loading}
+                onClick={() => {
+                  if (activeTab() === "approvals") setQueueVersion((v) => v + 1);
+                  else refetch();
+                }}
+              >
                 Refresh
               </Button>
             }
@@ -516,9 +676,13 @@ function TeamRentals() {
               )}
             </Show>
             <Tabs
-              value={tab()}
+              value={activeTab()}
               onChange={setTab}
-              tabs={[...tabs, { value: "usage", label: "Usage" }]}
+              tabs={[
+                ...tabs,
+                { value: "usage", label: "Usage" },
+                ...(approver() ? [{ value: "approvals", label: "Approvals" }] : []),
+              ]}
             >
               <For each={tabs}>
                 {({ value, label }) => (
@@ -608,6 +772,15 @@ function TeamRentals() {
               <TabPanel value="usage" class="mt-4">
                 <UsageHistory usage={view().usage} />
               </TabPanel>
+              <Show when={approver()} keyed>
+                {(_accountId) => (
+                  <TabPanel value="approvals" class="mt-4">
+                    <Show when={activeTab() === "approvals"}>
+                      <ApprovalQueue refresh={queueVersion()} />
+                    </Show>
+                  </TabPanel>
+                )}
+              </Show>
             </Tabs>
           </Section>
           <Show when={order()} keyed>
