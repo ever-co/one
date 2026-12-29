@@ -152,6 +152,21 @@ Supply the slug of an existing One App project and a target in that workspace. R
 
 ### Install into an existing App project
 
+### Choose a server from your fleet
+
+`ever one app targets` lists healthy workspace nodes, Kubernetes clusters and GitOps targets visible to you. Add `--server-group` to narrow the list to nodes in a saved [One server group](platform/compute.md). The list omits account configuration. Check the actual plan for compatibility and exposure.
+
+```sh
+ever one app targets --server-group west
+ever one deploy --app-project example --server-group west --plan
+ever one install https://github.com/acme/notes --publisher-key publisher.pem \
+  --project example --server-group west --target tgt_ID --dry-run
+```
+
+With a single matching healthy node you can omit `--target`. With several matches, pick one explicitly. The group is a placement constraint on that node. One checks membership, selector and group policy again before deployment. An ambiguous selection, changed policy or lost membership stops the operation. The release runs on one server. This command does not create a pool or distribute replicas.
+
+### Deploy a signed static release
+
 For a public static release you can name the project and target together. One plans a web process on port 8080 and a resource in the project's unprotected development environment. A node gets a public HTTP route. Kubernetes and GitOps get a cluster-internal Service without ingress. For an external route, configure a resource with explicit hosts and the required network policy, then select that resource directly. The plan lists configured hosts. Workload readiness does not establish public reachability. Select a healthy workspace node, a Kubernetes cluster or a GitOps target. The target needs a working builder, registry and workload adapter. GitOps needs an observer for readiness.
 
 For a workspace GitOps target, use the flat layout. Review the repository, branch, path, controller, automatic merge setting and observer in the plan. Automatic merge may deploy changes immediately. One checks the selected target again before creating a resource, uploading files and starting the rollout. A different connection, target configuration or observer invalidates the plan. Linked deployments also check these settings. The managed fleet layout has its own approval and delivery workflow.

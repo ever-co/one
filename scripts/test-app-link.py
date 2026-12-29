@@ -36,6 +36,10 @@ def exercise(directory, binary, router):
               "connection": "conn_fixture", "path": "deploy", "controller": "flux",
               "auto_merge": False, "observer": "tgt_cluster"}
     change_after_read = []
+    group = {"id": "grp_fixture", "name": "west", "selector": "zone=west",
+             "policy": {}, "servers": ["srv_primary", "srv_other"]}
+    extra_targets = []
+    group_change = []
 
     class Control(http.server.BaseHTTPRequestHandler):
         def log_message(self, *_):
@@ -61,6 +65,14 @@ def exercise(directory, binary, router):
                                "id": "env_fixture", "project_id": "project-fixture"}]
                 elif self.path == "/v1/actions/resources.list":
                     result = []
+                elif self.path == "/v1/actions/compute.targets.list":
+                    assert data == {"scope": "workspace"}
+                    result = [target, *extra_targets]
+                elif self.path == "/v1/actions/compute.server_groups.list":
+                    assert data == {}
+                    result = [dict(group)]
+                    if group_change:
+                        group.update(group_change.pop())
                 elif self.path == "/v1/actions/compute.targets.get":
                     assert data == {"target": "tgt_fixture"}
                     result = target
@@ -226,7 +238,34 @@ def exercise(directory, binary, router):
                 else:
                     assert port["expose"] == "internal" and not spec["routes"]
                     assert planned["exposure"] == "cluster internal on port 8080"
-            target["kind"] = "gitops"
+            original = dict(target)
+            target.update(name="primary", config={"server_id": "srv_primary", "path": "hidden"})
+            by_group = [*signed[:2], "--project", "samples", "--server-group", "west", *signed[4:]]
+            extra = dict(target, id="tgt_other", name="other", config={"server_id": "srv_other"})
+            extra_targets.extend([dict(extra, health="unknown"), dict(extra, scope="platform")])
+            choices = invoke("app", "targets", "--server-group", "west")
+            assert choices == {"serverGroup": "west",
+                               "targets": [{"id": "tgt_fixture", "name": "primary", "kind": "node"}]}
+            planned = invoke(*by_group, "--dry-run")
+            assert planned["target"] == "tgt_fixture" and planned["serverGroup"] == "west"
+            assert planned["create"]["placement"] == {
+                "target": "tgt_fixture", "constraints": {"group": "west"}}
+            assert "hidden" not in str(planned) and "srv_primary" not in str(planned)
+            extra_targets.append(extra)
+            assert invoke(*by_group, "--dry-run", expected=2)["status"] == "refused"
+            explicit = [*by_group, "--target", "tgt_fixture"]
+            pinned = invoke(*explicit, "--dry-run")
+            group["selector"] = "region=west"
+            assert invoke(*explicit, "--approve-plan", pinned["planHash"], expected=2)["status"] == "refused"
+            group["selector"] = "zone=west"
+            group_change.append({"servers": ["srv_other"]})
+            assert invoke(*explicit, "--approve-plan", pinned["planHash"], expected=2)["status"] == "refused"
+            assert invoke(*explicit, "--dry-run", expected=2)["status"] == "refused"
+            assert "/v1/actions/resources.create" not in requests
+            extra_targets.clear()
+            target.clear()
+            target.update(original, kind="gitops")
+            print("Server group selection, visibility, ambiguity and drift checks passed.")
             for hosts in ([], ["*.example.test"], [""]):
                 resource["spec"]["routes"] = [{"hosts": hosts}]
                 assert invoke(*signed, "--dry-run", expected=2)["status"] == "refused"

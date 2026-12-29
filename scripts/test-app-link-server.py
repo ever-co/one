@@ -148,12 +148,21 @@ def scenario(root, env, origin, binary, router):
         assert proc.returncode == expected, (args[0], proc.returncode, expected, doc.get("state"), doc.get("reason"))
         return doc
 
+    # The server resolves membership. An empty group must never select the test
+    # target implicitly, even on a workspace with just one compute target.
+    group = api("/v1/compute/server-groups/west", {"selector": "zone=west"}, method="PUT")
+    assert group["servers"] == []
+    assert invoke("app", "targets", "--server-group", "west") == {"serverGroup": "west", "targets": []}
+    assert invoke("app", "targets")["targets"] == []
     assert invoke("status", expected=1)["state"] == "unlinked"
     assert invoke("deploy", "--plan", expected=6)["state"] == "unlinked"
     assert invoke("link", rid, expected=6)["state"] == "approval_required"
     doc = app / ".works/works.yml"
     private = doc.read_text()
     doc.write_text(private + "  access:\n    default: public\n")
+    absent = invoke("deploy", "--app-project", project["slug"], "--server-group", "west", "--plan", expected=2)
+    assert "no healthy workspace node" in absent["reason"]
+    print("Real workspace server group and empty fleet checks passed.")
     assert invoke("link", rid)["state"] == "linked"
     assert env["ONE_API_KEY"] not in (app / ".ever/link.json").read_text()
     first = invoke("status", expected=1)

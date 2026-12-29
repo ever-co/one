@@ -1,5 +1,7 @@
 //! Folder commands for existing, explicitly placed static resources.
 //! Only the selected public files and App document ever enter this upload.
+mod fleet;
+pub(crate) use fleet::targets;
 mod placement;
 mod rollout;
 mod upload;
@@ -82,6 +84,7 @@ fn output(json: bool, value: &Value) -> Result<()> {
             "environment",
             "target",
             "targetKind",
+            "serverGroup",
             "gitops",
             "projectSlug",
             "exposure",
@@ -257,7 +260,11 @@ async fn bind_from_name(name: &str, resource: &Value, platform: String) -> Resul
     let placement = &resource["placement"];
     let settings = json!([spec, placement, resource["environment_id"]]);
     let target = field(&placement["target"])?;
-    let destination = placement::Target::read(&target).await?;
+    let group = placement["constraints"]
+        .get("group")
+        .map(field)
+        .transpose()?;
+    let destination = placement::Target::read(&target, group.as_deref()).await?;
     destination.exposure(&spec)?;
     Ok(Binding {
         schema: 1,
@@ -404,7 +411,11 @@ fn receipt(root: &Path, binding: &Binding, upload: &str) -> std::path::PathBuf {
 
 pub(crate) enum Destination<'a> {
     Resource(&'a str),
-    Project { project: &'a str, target: &'a str },
+    Project {
+        project: &'a str,
+        target: Option<&'a str>,
+        group: Option<&'a str>,
+    },
 }
 
 pub(crate) enum Confirmation<'a> {
@@ -458,8 +469,13 @@ pub(crate) async fn install(
     .await??;
     let id = match destination {
         Destination::Resource(id) => id,
-        Destination::Project { project, target } => {
-            return placement::install(app, project, target, delivery).await;
+        Destination::Project {
+            project,
+            target,
+            group,
+        } => {
+            let id = fleet::resolve(target, group).await?;
+            return placement::install(app, project, &id, group, delivery).await;
         }
     };
     let resource = get(id).await?;
@@ -620,13 +636,14 @@ async fn send(
 
 pub(crate) async fn first_deploy(
     project: &str,
-    target: &str,
+    target: Option<&str>,
+    group: Option<&str>,
     approval: Option<&str>,
     plan: bool,
     json: bool,
 ) -> i32 {
     finish(
-        placement::folder(project, target, approval, plan, json).await,
+        placement::folder(project, target, group, approval, plan, json).await,
         json,
     )
 }

@@ -20,6 +20,13 @@ const SPEC_LIMIT: u64 = 256 * 1024;
 
 #[derive(Debug, Subcommand)]
 pub(crate) enum Action {
+    /// List healthy workspace targets, optionally limited to a server group.
+    Targets {
+        #[arg(long)]
+        server_group: Option<String>,
+        #[arg(long)]
+        json: bool,
+    },
     /// List remembered local releases and verify them offline.
     List {
         #[arg(long)]
@@ -89,6 +96,9 @@ pub(crate) enum Action {
 
 pub(crate) async fn command(action: Action) -> i32 {
     match &action {
+        Action::Targets { server_group, json } => {
+            return crate::app_link::targets(server_group.as_deref(), *json).await;
+        }
         Action::Run(options) => return options.command(false).await,
         Action::Update(options) => return options.command().await,
         Action::CheckUpdate(options) => return options.command(true).await,
@@ -115,7 +125,7 @@ fn run(action: Action) -> anyhow::Result<i32> {
         Action::List { json } => return crate::app_release::library::list(json),
         Action::Versions(options) => return options.command(),
         Action::Rollback(options) => return Ok(options.command()),
-        Action::Run(_) | Action::CheckUpdate(_) | Action::Update(_) => {
+        Action::Targets { .. } | Action::Run(_) | Action::CheckUpdate(_) | Action::Update(_) => {
             anyhow::bail!("requires the asynchronous App handler")
         }
         Action::New {

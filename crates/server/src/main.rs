@@ -586,7 +586,7 @@ async fn run() -> anyhow::Result<()> {
         std::process::exit(app_dev::command(args).await);
     }
     if let Command::Install(args) = cli.command {
-        std::process::exit(app_release::command(*args).await);
+        std::process::exit(Box::pin(app_release::command(*args)).await);
     }
     // `ever-one apps …` reads and writes files only: no database (spec 021).
     if let Command::Apps { action } = cli.command {

@@ -11,7 +11,7 @@ use sha2::{Digest as _, Sha256};
 
 use super::{Confirmation, Delivery, Snapshot, bind, field, get, invoke, platform, send};
 
-async fn request(action: &str, body: Value) -> Result<Value> {
+pub(super) async fn request(action: &str, body: Value) -> Result<Value> {
     let (ok, data) = invoke(action, &body).await.map_err(|_| {
         anyhow::anyhow!("could not confirm {action}; inspect the project before retrying")
     })?;
@@ -22,7 +22,7 @@ async fn request(action: &str, body: Value) -> Result<Value> {
     Ok(data)
 }
 
-fn hash(value: &Value) -> Result<String> {
+pub(super) fn hash(value: &Value) -> Result<String> {
     Ok(hex::encode(Sha256::digest(serde_json::to_vec(value)?)))
 }
 
@@ -34,10 +34,12 @@ pub(super) struct Target {
     kind: String,
     pub(super) hash: String,
     gitops: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    group: Option<String>,
 }
 
 impl Target {
-    pub(super) async fn read(id: &str) -> Result<Self> {
+    pub(super) async fn read(id: &str, group: Option<&str>) -> Result<Self> {
         ensure!(
             id.starts_with("tgt_") && field(&json!(id)).is_ok(),
             "expected a One target id"
@@ -66,14 +68,23 @@ impl Target {
         let gitops = (kind == "gitops")
             .then(|| gitops_plan(&dest, &details))
             .transpose()?;
-        let hash = hash(&json!([
+        let mut digest = hash(&json!([
             id,
             kind,
             dest["config"],
             dest["created_at"],
             details
         ]))?;
-        Ok(Self { kind, hash, gitops })
+        if let Some(name) = group {
+            let pin = super::fleet::pin(name, &dest).await?;
+            digest = hash(&json!([digest, pin]))?;
+        }
+        Ok(Self {
+            kind,
+            hash: digest,
+            gitops,
+            group: group.map(str::to_owned),
+        })
     }
 
     fn cluster(&self) -> bool {
@@ -120,6 +131,9 @@ impl Target {
     pub(super) fn describe(&self, out: &mut Value) {
         out["targetKind"] = json!(self.kind);
         out["placementHash"] = json!(self.hash);
+        if let Some(group) = &self.group {
+            out["serverGroup"] = json!(group);
+        }
         if let Some(view) = &self.gitops {
             out["gitops"] = view.clone();
         }
@@ -169,7 +183,13 @@ struct Destination {
 }
 
 impl Destination {
-    async fn read(project: &str, target: &str, app: &Snapshot, release: &Value) -> Result<Self> {
+    async fn read(
+        project: &str,
+        target: &str,
+        group: Option<&str>,
+        app: &Snapshot,
+        release: &Value,
+    ) -> Result<Self> {
         ensure!(
             valid_resource_name(&app.name),
             "the release needs a valid resource name"
@@ -202,7 +222,7 @@ impl Destination {
                 })
             })
             .context("an unprotected development environment is required")?;
-        let placement = Target::read(target).await?;
+        let placement = Target::read(target, group).await?;
         let origin = if release["source"] == "folder" {
             hash(&json!(["folder", release["folderId"]]))?
         } else {
@@ -219,9 +239,13 @@ impl Destination {
                 json!([{"name":"web","process":"web","port":"http"}]),
             )
         };
+        let mut requested = json!({"target":target});
+        if let Some(name) = group {
+            requested["constraints"] = json!({"group":name});
+        }
         let template = json!({
             "project":project, "environment":"development", "kind":"app", "name":app.name,
-            "labels":{"app-origin":&origin[..40]}, "placement":{"target":target},
+            "labels":{"app-origin":&origin[..40]}, "placement":requested,
             "spec":{"build":{"strategy":"static","output_dir":"public","spa":app.index},
                 "source":{"kind":"none"},
                 "processes":[{"name":"web","ports":[{"name":"http","port":8080,"expose":expose}],
@@ -289,7 +313,8 @@ impl Destination {
 /// Only an exact, reviewed plan can create the first binding on this machine.
 pub(super) async fn folder(
     project: &str,
-    target: &str,
+    target: Option<&str>,
+    group: Option<&str>,
     approval: Option<&str>,
     plan: bool,
     json: bool,
@@ -322,7 +347,11 @@ pub(super) async fn folder(
     };
     super::install(
         app,
-        super::Destination::Project { project, target },
+        super::Destination::Project {
+            project,
+            target,
+            group,
+        },
         delivery,
     )
     .await
@@ -332,6 +361,7 @@ pub(super) async fn install(
     app: Snapshot,
     project: &str,
     target: &str,
+    group: Option<&str>,
     mut delivery: Delivery<'_>,
 ) -> Result<i32> {
     let origin = platform()?;
@@ -339,7 +369,8 @@ pub(super) async fn install(
         .provenance
         .as_mut()
         .context("missing release details")?;
-    let dest = Destination::read(project, target, &app, release).await?;
+    release["target"] = json!(target);
+    let dest = Destination::read(project, target, group, &app, release).await?;
     if release["source"] == "folder" && std::path::Path::new(super::LINK).try_exists()? {
         let (link, _) = super::linked(&app).await?;
         ensure!(
@@ -410,7 +441,7 @@ pub(super) async fn install(
         return Ok(6);
     }
     ensure!(
-        Target::read(target).await? == dest.placement,
+        Target::read(target, group).await? == dest.placement,
         "target changed during review"
     );
     let mut input = dest.template.clone();

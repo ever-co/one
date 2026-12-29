@@ -1,0 +1,18 @@
+# Independent App release checks
+
+The checks below apply to [this profile](independent-releases.md). A checked task describes the tested scope on the feature branch.
+
+- [x] Exercise static and worker authorship, signed local installation, verified offline reopening, updates and history.
+- [x] Install an unlisted public GitHub release from a clean profile. Check the first-use prompt, remembered key, exact package digest, browser response and shutdown.
+- [x] Check GitHub release upload against a local provider fixture and verify an existing asset on GitHub in read-only mode.
+- [x] Exercise folder and signed attachment uploads against a disposable server, worker and PostgreSQL instance. Recheck approval, generation and reruns.
+- [x] Build the uploaded static files into a fresh OCI image in an isolated guest, push both requested tags and require the Kubernetes runtime to pull the matching digest. Check all signed bytes through Pod and Service addresses.
+- [x] Start the private gateway and Caddy on private Linux sockets with a pinned executable. Verify the first administrator, a signed probe, anonymous denial and restart.
+- [x] Check a cloud update against HTTP fixtures, PostgreSQL and a simulated private observer. Cover lost replies, wrong version, lease loss and a failed live proof.
+- [ ] Exercise author drafts against the framework corpus. Record the evidence and exceptions for each supported form.
+- [x] Check server group selection, ambiguity and changed membership before provisioning or uploading in the CLI fixture. Verify that changing the group selector changes the plan.
+- [ ] Exercise the selected target on a real enrolled server with an approved release.
+- [ ] Install on an independently operated node and verify the external response. Exercise multiple replicas separately under the pool scheduler.
+- [ ] Test remote GitOps controller reconciliation, authenticated image transfer, attestation enforcement and ingress.
+- [ ] Connect the private edge probe service, reconcile interrupted writes, exercise recovery with a retained package and pass authorized live account tests before enablement.
+- [ ] Test first private installation, service grants, portability, data movement and revocation across supported targets.

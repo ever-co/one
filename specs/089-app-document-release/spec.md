@@ -10,6 +10,8 @@ app and sessions in which apps are built are described by later specs, named her
 
 ---
 
+See the [independent release profile](independent-releases.md) for installing a signed App from a GitHub repository and the local authoring commands.
+
 ## 1. What this adds
 
 Today an app is described to Ever One by `ever-app.json`, a Compose file or a form, and a release is a set of container images. H68 adds the App document `.works/works.yml` (S1) as

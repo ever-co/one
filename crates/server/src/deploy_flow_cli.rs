@@ -197,6 +197,7 @@ pub(crate) fn exit_codes_help() -> String {
         .multiple(true)
         .args(["repository", "dir", "resource", "project"])
 ))]
+#[command(group(ArgGroup::new("app_destination").multiple(true).args(["target","server_group"])))]
 #[command(after_long_help = exit_codes_help())]
 #[allow(
     clippy::struct_excessive_bools,
@@ -226,8 +227,11 @@ pub(crate) struct DeployArgs {
     #[arg(long, conflicts_with_all = ["dir", "resource"])]
     pub(crate) project: Option<String>,
     /// Create and link this public App folder on an existing project's development target.
-    #[arg(long, requires = "target", conflicts_with_all = ["project", "repository", "resource", "dir", "yes"])]
+    #[arg(long, requires = "app_destination", conflicts_with_all = ["project", "repository", "resource", "dir", "yes"])]
     pub(crate) app_project: Option<String>,
+    /// Limit App placement to a One server group. Add --target if several nodes match.
+    #[arg(long, requires = "app_project")]
+    pub(crate) server_group: Option<String>,
     /// Confirm only a reviewed --app-project plan.
     #[arg(long, requires = "app_project", conflicts_with = "plan")]
     pub(crate) approve_plan: Option<String>,
@@ -1903,11 +1907,11 @@ pub(crate) async fn command(args: DeployArgs) -> i32 {
     match mode(&args) {
         Ok(Mode::Flow) => {}
         Ok(Mode::App) => {
-            if let Some((project, target)) = args.app_project.as_deref().zip(args.target.as_deref())
-            {
+            if let Some(project) = args.app_project.as_deref() {
                 return crate::app_link::first_deploy(
                     project,
-                    target,
+                    args.target.as_deref(),
+                    args.server_group.as_deref(),
                     args.approve_plan.as_deref(),
                     args.plan,
                     args.json,

@@ -26,6 +26,7 @@ use github::Source;
 use ever_one_app_release::LIMIT;
 
 #[derive(Debug, clap::Args)]
+#[command(group(clap::ArgGroup::new("remote_app").multiple(true).args(["target","server_group"])))]
 #[allow(
     clippy::struct_excessive_bools,
     reason = "independent command line switches"
@@ -61,8 +62,11 @@ pub(crate) struct Install {
     #[arg(long, value_name = "ID")]
     target: Option<String>,
     /// Existing App project slug. Creates a public static resource in development after confirmation.
-    #[arg(long, requires = "target")]
+    #[arg(long, requires = "remote_app")]
     project: Option<String>,
+    /// Select a healthy node in this server group. Add --target if several match.
+    #[arg(long, requires = "project", conflicts_with_all = ["local","resource","remember_publisher","no_run"])]
+    server_group: Option<String>,
     /// Existing non-production static resource for the signed public files.
     #[arg(long, value_name = "ID", conflicts_with_all = ["local", "target", "remember_publisher"])]
     resource: Option<String>,
@@ -75,6 +79,25 @@ pub(crate) struct Install {
     /// Write a machine-readable report.
     #[arg(long)]
     json: bool,
+}
+
+impl Install {
+    fn placement(&self) -> Result<Option<crate::app_link::Destination<'_>>> {
+        let placement = match (&self.resource, &self.target, &self.project) {
+            (Some(id), None, None) => Some(crate::app_link::Destination::Resource(id)),
+            (None, target, Some(project)) => Some(crate::app_link::Destination::Project {
+                project,
+                target: target.as_deref(),
+                group: self.server_group.as_deref(),
+            }),
+            _ => None,
+        };
+        ensure!(
+            placement.is_some() || self.approve_plan.is_none(),
+            "--approve-plan requires --resource or --project with --target or --server-group"
+        );
+        Ok(placement)
+    }
 }
 
 fn read_file(path: &Path, max: usize) -> Result<Vec<u8>> {
@@ -303,17 +326,7 @@ async fn run(args: &Install) -> Result<i32> {
         "version": app.config.version, "form": app.config.form.name(), "image": app.image,
         "assets": app.assets.len(), "target": args.target.as_deref().unwrap_or("local"),
     });
-    let placement = match (&args.resource, &args.target, &args.project) {
-        (Some(id), None, None) => Some(crate::app_link::Destination::Resource(id)),
-        (None, Some(target), Some(project)) => {
-            Some(crate::app_link::Destination::Project { project, target })
-        }
-        _ => None,
-    };
-    ensure!(
-        placement.is_some() || args.approve_plan.is_none(),
-        "--approve-plan requires --resource or --project with --target"
-    );
+    let placement = args.placement()?;
     compatible(&app, args.target.is_some() && placement.is_none())?;
     if let Some(destination) = placement {
         ensure!(

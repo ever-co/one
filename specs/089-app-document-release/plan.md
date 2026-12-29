@@ -2,6 +2,10 @@
 
 **Spec:** [spec.md](./spec.md). Ids are `<prefix>_<ULID>`; this spec adds no new prefix: a release is `rel_`, a deployment and a build keep theirs, a package is its digest. Times are UTC.
 
+## Independent release profile
+
+Implement the [profile](independent-releases.md) in layers. Use the existing build detector for local drafts and the shared document reader for validation. Keep package authentication in a library shared by the installer and controllers. The GitHub adapter transports one signed attachment. The local library stores verified releases by digest and selects a version through an atomic receipt. Deployment reuses the platform's source leases, placement checks, approval and observed release state. A target adapter owns its provider requests and probes. Each layer has separate [acceptance checks](independent-tasks.md).
+
 ## 1. Data model
 
 Schema `p_app_document`, owned by plugin `app-document`. A document's text is kept only for apps without a repository; for the others One keeps commit, hash, issues and the compiled spec.
