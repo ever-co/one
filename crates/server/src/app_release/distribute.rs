@@ -1,0 +1,375 @@
+//! CI distribution of the same signed attachment the independent installer consumes.
+//! Verification is offline. Publication targets one existing public release and never replaces an asset.
+use std::io::Write as _;
+use std::path::PathBuf;
+
+use anyhow::{Context as _, Result, bail, ensure};
+use reqwest::{Client, StatusCode};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use sha2::{Digest as _, Sha256};
+
+use super::{LIMIT, Source, envelope, github, publisher, read_file};
+
+#[derive(Debug, clap::Args)]
+pub(crate) struct Verify {
+    /// Public repository URL, optionally with the exact /releases/tag/VERSION.
+    repository: String,
+    /// Trusted P-256 public key.
+    #[arg(long)]
+    publisher_key: PathBuf,
+    /// Signed file produced by app pack.
+    #[arg(long, default_value = "ever-app-release.json")]
+    release_file: PathBuf,
+    /// Require the exact S6 sha256:… package digest.
+    #[arg(long)]
+    digest: Option<String>,
+    /// Print the result as JSON.
+    #[arg(long)]
+    json: bool,
+}
+
+#[derive(Debug, clap::Args)]
+pub(crate) struct Publish {
+    #[command(flatten)]
+    verify: Verify,
+    /// Review the public tag, source commit, release and attachment. Upload nothing.
+    #[arg(long, conflicts_with = "yes")]
+    dry_run: bool,
+    /// Upload the verified attachment to this release using `GH_TOKEN`.
+    #[arg(long)]
+    yes: bool,
+}
+
+struct Checked {
+    source: Source,
+    tag: String,
+    commit: String,
+    attachment: String,
+    bytes: Vec<u8>,
+    report: Value,
+}
+
+impl Verify {
+    fn check(&self) -> Result<Checked> {
+        let source = Source::parse(&self.repository)?;
+        let bytes = read_file(&self.release_file, LIMIT)?;
+        let pem = String::from_utf8(read_file(&self.publisher_key, 4096)?)?;
+        let verified = envelope::verify(&source, source.tag.as_deref(), &bytes, &pem)?;
+        ensure!(
+            self.digest.as_ref().is_none_or(|d| d == &verified.digest),
+            "release differs from the requested digest"
+        );
+        let commit = verified.config.commit.context("missing publisher commit")?;
+        let attachment = format!("sha256:{}", hex::encode(Sha256::digest(&bytes)));
+        let report = json!({
+            "status":"verified", "repository":source.repository(), "tag": verified.tag,
+            "name": verified.config.name, "version":verified.config.version,
+            "form":verified.config.form.name(), "commit":commit, "package":verified.digest,
+            "publisherFingerprint":publisher::fingerprint(&pem)?, "attachment":attachment,
+            "size":bytes.len(), "image":verified.image, "assets":verified.assets.len()
+        });
+        Ok(Checked {
+            source,
+            tag: verified.tag,
+            commit,
+            attachment,
+            bytes,
+            report,
+        })
+    }
+
+    pub(crate) fn run(self) -> Result<i32> {
+        finish(self.json, self.check().map(|checked| checked.report))
+    }
+}
+
+fn finish(json: bool, result: Result<Value>) -> Result<i32> {
+    match result {
+        Ok(report) => {
+            super::output(json, &report)?;
+            Ok(0)
+        }
+        Err(e) if json => {
+            writeln!(
+                std::io::stdout(),
+                "{}",
+                json!({"status":"refused","reason":e.to_string()})
+            )?;
+            Ok(2)
+        }
+        Err(e) => Err(e),
+    }
+}
+
+impl Publish {
+    pub(crate) fn run(self) -> Result<i32> {
+        // The author CLI dispatches on a blocking worker, including file checks.
+        let result = self.verify.check().and_then(|checked| {
+            tokio::runtime::Handle::current().block_on(checked.publish(self.yes))
+        });
+        finish(self.verify.json, result)
+    }
+}
+
+#[derive(Deserialize)]
+struct Destination {
+    id: u64,
+    draft: bool,
+    tag_name: String,
+    upload_url: String,
+    immutable: bool,
+    assets: Vec<Uploaded>,
+}
+
+#[derive(Deserialize)]
+struct Uploaded {
+    id: u64,
+    name: String,
+    size: usize,
+    state: String,
+    digest: Option<String>,
+}
+
+impl Checked {
+    fn matches(&self, asset: &Uploaded) -> bool {
+        asset.id > 0
+            && asset.name == github::ASSET
+            && asset.state == "uploaded"
+            && asset.size == self.bytes.len()
+            && asset.digest.as_ref() == Some(&self.attachment)
+    }
+
+    /// The API tells us the URL template. Compare with the exact trusted uploads host before a write.
+    fn destination(&self, release: &Destination) -> Result<Option<String>> {
+        ensure!(
+            release.id > 0 && !release.draft && release.tag_name == self.tag,
+            "expected the signed tag on a published release"
+        );
+        let mut assets = release
+            .assets
+            .iter()
+            .filter(|a| a.name.eq_ignore_ascii_case(github::ASSET));
+        if let Some(asset) = assets.next() {
+            ensure!(
+                assets.next().is_none() && self.matches(asset),
+                "another attachment already exists; publish a new version"
+            );
+            return Ok(None);
+        }
+        ensure!(
+            !release.immutable,
+            "this release is immutable; attach the file before publishing"
+        );
+        let url = format!(
+            "https://uploads.github.com/repos/{}/releases/{}/assets",
+            self.source.slug, release.id
+        );
+        ensure!(
+            release
+                .upload_url
+                .strip_suffix("{?name,label}")
+                .is_some_and(|p| p.eq_ignore_ascii_case(&url)),
+            "unexpected release upload destination"
+        );
+        Ok(Some(format!("{url}?name={}", github::ASSET)))
+    }
+
+    async fn publish(mut self, yes: bool) -> Result<Value> {
+        let client = Source::client()?;
+        let base = format!("https://api.github.com/repos/{}", self.source.slug);
+        let release: Destination =
+            metadata(&client, &format!("{base}/releases/tags/{}", self.tag)).await?;
+        let commit = resolve_tag(&self.tag, async |suffix: String| {
+            metadata(&client, &format!("{base}/{suffix}")).await
+        })
+        .await?;
+        ensure!(
+            commit == self.commit,
+            "the release tag and signed source commit differ"
+        );
+        let url = self.destination(&release)?;
+        let Some(url) = url else {
+            self.report["status"] = json!("unchanged");
+            return Ok(self.report);
+        };
+        if !yes {
+            self.report["status"] = json!("planned");
+            self.report["next"] = json!("Review the release and repeat with --yes to attach it.");
+            return Ok(self.report);
+        }
+        // Consent, commit and destination are checked before reading the dedicated CI credential.
+        let token = std::env::var("GH_TOKEN")
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+            .context("provide GH_TOKEN with write access to this release")?;
+        let result = upload(&client, &url, &token, &self.bytes).await?;
+        ensure!(
+            self.matches(&result),
+            "upload receipt differs; inspect the release before retrying"
+        );
+        self.report["status"] = json!("published");
+        Ok(self.report)
+    }
+}
+
+async fn metadata<T: serde::de::DeserializeOwned>(client: &Client, url: &str) -> Result<T> {
+    let resp = client
+        .get(url)
+        .header("accept", "application/vnd.github+json")
+        .send()
+        .await
+        .map_err(|_| anyhow::anyhow!("could not reach GitHub"))?;
+    ensure!(
+        resp.status() == StatusCode::OK,
+        "public tag or release unavailable (HTTP {})",
+        resp.status().as_u16()
+    );
+    let bytes = github::bounded(resp, 2 * 1024 * 1024).await?;
+    serde_json::from_slice(&bytes).map_err(|_| anyhow::anyhow!("invalid release or tag metadata"))
+}
+
+async fn resolve_tag(
+    tag: &str,
+    mut fetch: impl AsyncFnMut(String) -> Result<Value>,
+) -> Result<String> {
+    ensure!(github::valid_tag(tag), "invalid version tag");
+    let mut entry = fetch(format!("git/ref/tags/{tag}")).await?;
+    ensure!(
+        entry["ref"] == format!("refs/tags/{tag}"),
+        "tag lookup mismatch"
+    );
+    for _ in 0..5 {
+        let sha = entry["object"]["sha"]
+            .as_str()
+            .filter(|s| s.len() == 40 && s.bytes().all(|c| c.is_ascii_hexdigit()))
+            .context("invalid object id")?;
+        match entry["object"]["type"].as_str() {
+            Some("commit") => return Ok(sha.to_owned()),
+            Some("tag") => entry = fetch(format!("git/tags/{sha}")).await?,
+            _ => bail!("expected a tag pointing at a commit"),
+        }
+    }
+    bail!("too many nested tag objects")
+}
+
+async fn upload(client: &Client, url: &str, token: &str, bytes: &[u8]) -> Result<Uploaded> {
+    let resp = client
+        .post(url)
+        .bearer_auth(token)
+        .header("content-type", "application/octet-stream")
+        .body(bytes.to_vec())
+        .send()
+        .await
+        .map_err(|_| anyhow::anyhow!("upload unconfirmed; inspect the release before retrying"))?;
+    ensure!(
+        resp.status() == StatusCode::CREATED,
+        "attachment not confirmed (HTTP {}); existing assets will not be replaced",
+        resp.status().as_u16()
+    );
+    let body = github::bounded(resp, 64 * 1024).await?;
+    serde_json::from_slice(&body).map_err(|_| anyhow::anyhow!("invalid upload receipt"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn example() -> Checked {
+        Checked {
+            source: Source::parse("https://github.com/acme/paper").unwrap(),
+            tag: "v1.0.0".to_owned(),
+            commit: "a".repeat(40),
+            bytes: b"content".to_vec(),
+            attachment: "sha256:known".into(),
+            report: json!({}),
+        }
+    }
+
+    #[test]
+    fn only_a_matching_public_release_can_receive_an_attachment() {
+        let checked = example();
+        let base = "https://uploads.github.com/repos/Acme/Paper/releases/12/assets";
+        let mut dest = Destination {
+            id: 12,
+            tag_name: checked.tag.clone(),
+            draft: false,
+            immutable: false,
+            assets: Vec::new(),
+            upload_url: format!("{base}{{?name,label}}"),
+        };
+        assert_eq!(
+            checked.destination(&dest).unwrap().unwrap(),
+            "https://uploads.github.com/repos/acme/paper/releases/12/assets?name=ever-app-release.json"
+        );
+        dest.draft = true;
+        assert!(checked.destination(&dest).is_err());
+        dest.draft = false;
+        dest.immutable = true;
+        assert!(checked.destination(&dest).is_err());
+        dest.immutable = false;
+        dest.upload_url = "https://other.invalid/example".into();
+        assert!(checked.destination(&dest).is_err());
+        dest.assets.push(Uploaded {
+            id: 14,
+            name: github::ASSET.into(),
+            size: checked.bytes.len(),
+            state: "uploaded".into(),
+            digest: Some(checked.attachment.clone()),
+        });
+        assert!(checked.destination(&dest).unwrap().is_none());
+        dest.assets[0].digest = None;
+        assert!(checked.destination(&dest).is_err());
+    }
+
+    #[tokio::test]
+    async fn annotated_tags_are_checked_to_their_commit() {
+        let expected = "a".repeat(40);
+        let tag = "b".repeat(40);
+        let commit = resolve_tag("v1", async |suffix: String| {
+            if suffix == "git/ref/tags/v1" {
+                Ok(json!({"ref":"refs/tags/v1", "object":{"type":"tag","sha":tag}}))
+            } else {
+                assert_eq!(suffix, format!("git/tags/{tag}"));
+                Ok(json!({"object":{"type":"commit","sha":expected}}))
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(commit, expected);
+        let mismatch = resolve_tag("v1", async |_| Ok(json!({"ref":"refs/heads/v1"}))).await;
+        assert!(mismatch.is_err());
+    }
+
+    #[tokio::test]
+    async fn upload_writes_exact_bytes_and_requires_a_receipt() {
+        use axum::{Json, Router, body::Bytes, http::HeaderMap, routing::post};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let app = Router::new().route(
+            "/attachment",
+            post(|headers: HeaderMap, body: Bytes| async move {
+                assert_eq!(headers["content-type"], "application/octet-stream");
+                assert_eq!(headers["authorization"], "Bearer test-only");
+                assert_eq!(body.as_ref(), b"content");
+                (
+                    StatusCode::CREATED,
+                    Json(json!({"id":14, "state":"uploaded","size":7,
+                "name":github::ASSET, "digest":"sha256:known"})),
+                )
+            }),
+        );
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let checked = example();
+        let uploaded = upload(
+            &Source::client().unwrap(),
+            &format!("http://{address}/attachment"),
+            "test-only",
+            &checked.bytes,
+        )
+        .await
+        .unwrap();
+        assert!(checked.matches(&uploaded));
+        server.abort();
+    }
+}

@@ -64,7 +64,19 @@ ever one app pack --repository https://github.com/OWNER/REPOSITORY \
   --tag v1.0.0 --commit "$(git rev-parse HEAD)" --key ../paper-publisher.der
 ```
 
-Create a GitHub release on that commit with the same tag. Attach the generated `ever-app-release.json`. The file contains a signed package and prebuilt outputs. The publisher supplies the commit. Signing does not prove that the build came from that commit. The installer accepts up to 64 MiB decoded and 96 MiB of attachment bytes. This version packages one runtime form at a time. Worker packaging expects prebuilt modules in a dedicated folder. Container packaging needs `--image registry.example.com/owner/name@sha256:…`.
+Check the package before sharing it. `app verify` validates the signature and package entirely offline. You can use `--json` on pack, verify and publish.
+
+```sh
+ever one app verify https://github.com/OWNER/REPOSITORY \
+  --publisher-key ../paper-publisher.pem --json
+
+ever one app publish https://github.com/OWNER/REPOSITORY \
+  --publisher-key ../paper-publisher.pem --dry-run --json
+```
+
+For automated upload, create a public GitHub release on the signed commit with the same tag. Review the dry run. For an existing mutable release, repeat the publish command with `--yes` in place of `--dry-run`, with `GH_TOKEN` set by your CI secret store for the destination repository. The command checks the tag and signed commit, refuses redirects and never replaces an asset. Repeating an identical upload reports `unchanged`. Publishing uses anonymous GitHub metadata reads and needs no One login. For [immutable releases](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases), attach `ever-app-release.json` to the draft before publishing.
+
+The release asset must be named `ever-app-release.json`. The file contains a signed package and prebuilt outputs. The publisher supplies the commit. Signing does not prove that the build came from that commit. The installer accepts up to 64 MiB decoded and 96 MiB of attachment bytes. This version packages one runtime form at a time. Worker packaging expects prebuilt modules in a dedicated folder. Container packaging needs `--image registry.example.com/owner/name@sha256:…`.
 
 ## Deploy separately
 

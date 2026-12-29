@@ -35,6 +35,9 @@ pub(crate) struct Options {
     /// Digest-pinned image for a container app, registry/repository@sha256:…
     #[arg(long)]
     image: Option<String>,
+    /// Print package and attachment digests as JSON.
+    #[arg(long)]
+    json: bool,
 }
 
 pub(super) fn publish(options: &Options) -> anyhow::Result<String> {
@@ -53,6 +56,15 @@ pub(super) fn publish(options: &Options) -> anyhow::Result<String> {
         "release exceeds the 96 MiB attachment limit"
     );
     create_file(&options.out, &bytes, false)?;
+    if options.json {
+        use sha2::Digest as _;
+        return Ok(serde_json::json!({
+            "status":"packed", "package":package.head.digest, "tag":options.tag,
+            "attachment": format!("sha256:{}", hex::encode(sha2::Sha256::digest(&bytes))),
+            "file":options.out, "size": bytes.len()
+        })
+        .to_string());
+    }
     Ok(format!(
         "Signed {} ({})\nAttach this file to the GitHub release for {}.",
         options.out.display(),

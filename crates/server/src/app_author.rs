@@ -60,6 +60,10 @@ pub(crate) enum Action {
     },
     /// Package prebuilt files and sign the release attachment. No project code runs.
     Pack(pack::Options),
+    /// Verify a signed release and its provenance entirely offline.
+    Verify(crate::app_release::Verify),
+    /// Attach an authenticated package to an existing public GitHub release. Plans by default.
+    Publish(crate::app_release::Publish),
 }
 
 pub(crate) async fn command(action: Action) -> i32 {
@@ -117,6 +121,8 @@ fn run(action: Action) -> anyhow::Result<i32> {
                 public.display()
             )
         }
+        Action::Verify(options) => return options.run(),
+        Action::Publish(options) => return options.run(),
         Action::Pack(options) => pack::publish(&options)?,
     };
     writeln!(std::io::stdout(), "{report}")?;

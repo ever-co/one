@@ -85,8 +85,9 @@ def exercise(root, binary, router):
     invoke("app", "new", "paper", "--no-git", expected=2)
     invoke("app", "check", "paper/.works/works.yml", "--json")
     invoke("app", "keygen", "--out", "publisher.der")
-    invoke("app", "pack", "--dir", "paper", "--repository", repo, "--tag", "v1.0.0",
-           "--key", "publisher.der", "--commit", "0123456789abcdef0123456789abcdef01234567")
+    packed = json.loads(invoke("app", "pack", "--dir", "paper", "--repository", repo, "--tag", "v1.0.0",
+                              "--key", "publisher.der", "--commit", "0123456789abcdef0123456789abcdef01234567",
+                              "--json"))
     attachment = "ever-app-release.json"
     selected = ["--publisher-key", "publisher.pem"]
     options = ["--release-file", attachment, "--dry-run", "--json"]
@@ -94,6 +95,9 @@ def exercise(root, binary, router):
     assert missing["status"] == "approval_required"
     dry = json.loads(invoke("install", repo, *options, *selected))
     assert dry["status"] == "verified" and dry["name"] == "paper"
+    verified = json.loads(invoke("app", "verify", repo, *selected, "--digest", dry["package"], "--json"))
+    assert verified["status"] == "verified" and verified["package"] == packed["package"] == dry["package"]
+    assert verified["attachment"] == packed["attachment"] and verified["size"] == packed["size"]
     tagged = repo + "/releases/tag/v1.0.0"
     invoke("install", tagged, *options, *selected, "--digest", dry["package"])
     for other in (repo + "-other", repo + "/releases/tag/v2.0.0", "https://user@github.com/acme/paper"):
@@ -103,6 +107,10 @@ def exercise(root, binary, router):
     data["blobs"][0]["bytes"] = "bm90IHRoZSBzaWduZWQgYXBw"
     (root / "damaged.json").write_text(json.dumps(data))
     invoke("install", repo, "--release-file", "damaged.json", *selected, expected=2)
+    for verb in ["verify", "publish"]:
+        refused = json.loads(invoke("app", verb, repo, "--release-file", "damaged.json",
+                                   *selected, "--json", expected=2))
+        assert refused["status"] == "refused"
     assert not (root / ".ever" / "apps").exists(), "inspection changed the installation profile"
 
     def start(file, *trust):

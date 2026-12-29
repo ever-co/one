@@ -8,7 +8,7 @@ use sha2::{Digest as _, Sha256};
 
 use super::LIMIT;
 
-const ASSET: &str = "ever-app-release.json";
+pub(super) const ASSET: &str = "ever-app-release.json";
 const PREFIX: &str = "https://github.com/";
 
 #[derive(Debug, PartialEq, Eq)]
@@ -86,7 +86,7 @@ impl Source {
         )
     }
 
-    fn client() -> Result<Client> {
+    pub(super) fn client() -> Result<Client> {
         Client::builder()
             .user_agent(concat!("ever-one/", env!("CARGO_PKG_VERSION")))
             .redirect(redirect::Policy::none())
@@ -295,7 +295,7 @@ async fn get(client: &Client, url: &str, asset: bool, max: usize) -> Result<Vec<
     bounded(response, max).await
 }
 
-async fn bounded(mut response: reqwest::Response, max: usize) -> Result<Vec<u8>> {
+pub(super) async fn bounded(mut response: reqwest::Response, max: usize) -> Result<Vec<u8>> {
     let failed = || anyhow::anyhow!("release download failed");
     ensure!(
         response.content_length().is_none_or(|n| n <= max as u64),

@@ -1,4 +1,6 @@
 //! Install an independently published App. No catalog, repository checkout or install scripts.
+mod distribute;
+pub(crate) use distribute::{Publish, Verify};
 mod envelope;
 mod github;
 mod local;
@@ -335,6 +337,8 @@ fn output(json: bool, value: &Value) -> Result<()> {
             "commit",
             "publisherFingerprint",
             "package",
+            "attachment",
+            "next",
             "form",
             "target",
             "releaseFile",
