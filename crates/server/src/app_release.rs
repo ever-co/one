@@ -359,6 +359,7 @@ async fn run(args: &Install) -> Result<i32> {
         output(args.json, &report)?;
         return Ok(0);
     }
+    library::require_active(&dir)?;
     if !args.no_run && app.config.form == PackageForm::Worker {
         crate::app_dev::worker::available()?;
     }

@@ -73,6 +73,19 @@ The star marks the version selected for the next local run. Review the tag and p
 
 Rollback changes the next `ever one app run`. An already running gateway keeps serving its original copy until you stop it. Remote deployments and their data are unaffected.
 
+### Export, archive and restore offline
+
+```sh
+ever one app export one-app-example --out backup.json
+ever one app archive one-app-example
+ever one app list --archived
+ever one app restore one-app-example
+```
+
+Archive and restore show a proposed command on the first call. Check the repository and repeat that command with the printed `--digest sha256:…` to apply the change. An archive leaves the active list and cannot be launched, updated, reinstalled or rolled back until restored. The publisher, release files, tag pins and version history stay on this computer. Already running copies and remote apps stay up.
+
+Export writes the original signed attachment to a new file. Use `--archived` to select an archived App or `--digest sha256:…` to require exact contents. On another computer supply the same repository URL, the exported file via `--release-file` and an independently trusted publisher key. The export contains no saved trust decision, running state or remote data.
+
 ## Develop without a cloud account
 
 ```sh

@@ -21,7 +21,7 @@ pub(super) fn retain(dir: &Path, tag: &str, data: &[u8]) -> Result<()> {
         let prior = Installed::from_receipt(dir, &path)?;
         let current: Current = serde_json::from_slice(data)?;
         ensure!(
-            prior.app.tag == tag && prior.app.digest == current.package,
+            !prior.receipt.archived && prior.app.tag == tag && prior.app.digest == current.package,
             "retained release does not match this tag"
         );
         return Ok(());
@@ -32,7 +32,8 @@ pub(super) fn retain(dir: &Path, tag: &str, data: &[u8]) -> Result<()> {
 fn retained(dir: &Path, path: &Path, active: &Installed) -> Result<Installed> {
     let candidate = Installed::from_receipt(dir, path)?;
     ensure!(
-        candidate.source == active.source
+        !candidate.receipt.archived
+            && candidate.source == active.source
             && candidate.app.config.name == active.app.config.name
             && candidate.pem == active.pem
             && path == receipt_path(dir, &candidate.app.tag)

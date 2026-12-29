@@ -210,6 +210,41 @@ def exercise(root, binary, router):
         restored = json.loads(invoke(*rollback, "--digest", first, "--json"))
         assert restored["status"] == "selected" and restored["tag"] == "v1.0.0"
     assert start(None, selector=repo) == cached
+    # Retiring a local app neither exports implicit secrets nor allows silent reactivation.
+    archive = ["app", "archive", "paper", "--json"]
+    restore = ["app", "restore", repo, "--json"]
+    history = json.loads(invoke("app", "versions", repo, "--json"))
+    original = (cached.parent / "current.json").read_bytes()
+    assert json.loads(invoke(*archive))["package"] == first
+    invoke(*archive, "--digest", next_release["package"], expected=2)
+    assert (cached.parent / "current.json").read_bytes() == original
+    assert json.loads(invoke(*archive, "--digest", first))["status"] == "archived"
+    assert json.loads(invoke("app", "list", "--json")) == {"apps": [], "unverified": 0}
+    archived = json.loads(invoke("app", "list", "--archived", "--json"))
+    assert [app["status"] for app in archived["apps"]] == ["archived"]
+    for args in [["app", "run", "paper", "--json"], ["app", "run", tagged, "--json"],
+                 update, [*rollback, "--digest", first], ["install", repo, "--release-file", attachment, "--no-run"],
+                 [*archive, "--digest", first], [*restore, "--digest", next_release["package"]]]:
+        invoke(*args, expected=2)
+    export = ["app", "export", repo, "--out", "backup.json", "--json"]
+    invoke(*export, expected=2)
+    invoke(*export, "--archived", "--digest", next_release["package"], expected=2)
+    assert not (root / "backup.json").exists()
+    exported = json.loads(invoke(*export, "--archived", "--digest", first))
+    assert exported["attachment"] == packed["attachment"]
+    assert (root / "backup.json").read_bytes() == (root / attachment).read_bytes()
+    invoke(*export, "--archived", expected=2)
+    isolated = root / "clean"
+    isolated.mkdir()
+    imported = json.loads(invoke("install", tagged, "--release-file", "backup.json", *selected,
+                                 "--no-run", "--json", extra={"HOME":str(isolated), "USERPROFILE":str(isolated)}))
+    assert imported["package"] == first and not imported["remembered"]
+    assert json.loads(invoke(*restore))["status"] == "verified"
+    assert json.loads(invoke("app", "list", "--archived", "--json")) == archived
+    assert json.loads(invoke(*restore, "--digest", first))["status"] == "restored"
+    assert (cached.parent / "current.json").read_bytes() == original
+    assert json.loads(invoke("app", "versions", repo, "--json")) == history
+    assert start(None, selector="paper") == cached
     # Damage to older files leaves the working release in place.
     Path(installed["releaseFile"]).write_bytes((root / "damaged.json").read_bytes())
     invoke("app", "rollback", repo, "--tag", "v1.1.0", "--digest",
@@ -225,14 +260,18 @@ def exercise(root, binary, router):
     assert len(json.loads(invoke("app", "list", "--json"))["apps"]) == 2
     invoke("app", "run", "paper", "--json", expected=2)
     assert start(None, selector=repo) == cached
+    invoke("app", "archive", "paper", "--digest", first, expected=2)
     # Corrupted content must never be relaunched or silently treated as a good entry.
     cached.write_bytes((root / "damaged.json").read_bytes())
+    invoke("app", "archive", repo, "--digest", first, expected=2)
+    invoke("app", "export", repo, "--out", "bad.json", expected=2)
+    assert not (root / "bad.json").exists()
     invoke("app", "run", repo, "--json", expected=2)
     listed = json.loads(invoke("app", "list", "--json", expected=2))
     assert listed["unverified"] == 1 and len(listed["apps"]) == 1
     assert listed["apps"][0]["repository"] == other
     check_deploy_plan(root, repo, invoke)
-    print("App author, signed install, refusal, private HTTP, offline list/run, duplicate names, damage refusal and target plan passed.")
+    print("App author, signed install, refusal, private HTTP, offline list/run, archive/export/restore, duplicate names, damage refusal and target plan passed.")
 
 
 if __name__ == "__main__":

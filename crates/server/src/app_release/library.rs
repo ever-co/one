@@ -13,6 +13,7 @@ use super::{
 };
 
 pub(crate) mod history;
+pub(crate) mod retention;
 
 const RECEIPT: &str = "current.json";
 
@@ -35,6 +36,8 @@ struct Current {
     attachment: String,
     publisher: String,
     package: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    archived: bool,
 }
 
 fn trusted(dir: &Path) -> Result<String> {
@@ -85,6 +88,7 @@ pub(super) fn record(
         return Ok(false);
     }
     let _lock = lock(dir)?;
+    require_active(dir)?;
     let key = publisher::fingerprint(&trusted(dir)?)?;
     if key != report["publisherFingerprint"] {
         // A one-time key must never replace a remembered installation.
@@ -100,6 +104,7 @@ pub(super) fn record(
     check_tag(dir, app, true)?;
     let current = Current {
         schema: 1,
+        archived: false,
         repository: report["repository"]
             .as_str()
             .context("missing repository")?
@@ -148,7 +153,12 @@ struct Installed {
 
 impl Installed {
     fn open(dir: &Path) -> Result<Self> {
-        Self::from_receipt(dir, &dir.join(RECEIPT))
+        let saved = Self::from_receipt(dir, &dir.join(RECEIPT))?;
+        ensure!(
+            !saved.receipt.archived,
+            "App is archived. Use app restore first"
+        );
+        Ok(saved)
     }
 
     fn from_receipt(dir: &Path, receipt_path: &Path) -> Result<Self> {
@@ -190,7 +200,7 @@ impl Installed {
 
     fn report(&self) -> Result<Value> {
         Ok(json!({
-            "status":"installed", "name":self.app.config.name, "version":self.app.config.version,
+            "status":if self.receipt.archived { "archived" } else { "installed" }, "name":self.app.config.name, "version":self.app.config.version,
             "tag":self.app.tag, "commit":self.app.config.commit, "form":self.app.config.form.name(),
             "target":"local", "repository":self.source.repository(), "package":self.app.digest,
             "releaseFile":self.path, "publisherFingerprint":publisher::fingerprint(&self.pem)?,
@@ -199,7 +209,17 @@ impl Installed {
     }
 }
 
-fn visit(mut each: impl FnMut(Installed) -> Result<()>) -> Result<usize> {
+/// Check this before saving bytes and again under the selection lock.
+pub(super) fn require_active(dir: &Path) -> Result<()> {
+    let path = dir.join(RECEIPT);
+    if path.try_exists()? {
+        let receipt: Current = serde_json::from_slice(&read_file(&path, 4096)?)?;
+        ensure!(!receipt.archived, "App is archived. Use app restore first");
+    }
+    Ok(())
+}
+
+fn visit(archived: bool, mut each: impl FnMut(Installed) -> Result<()>) -> Result<usize> {
     let dir = super::profiles()?;
     if !dir.try_exists()? {
         return Ok(0);
@@ -219,8 +239,10 @@ fn visit(mut each: impl FnMut(Installed) -> Result<()>) -> Result<usize> {
         if !profile.join(RECEIPT).try_exists()? {
             continue;
         }
-        if let Ok(saved) = Installed::open(&profile) {
-            each(saved)?;
+        if let Ok(saved) = Installed::from_receipt(&profile, &profile.join(RECEIPT)) {
+            if saved.receipt.archived == archived {
+                each(saved)?;
+            }
         } else {
             damaged += 1;
         }
@@ -229,18 +251,27 @@ fn visit(mut each: impl FnMut(Installed) -> Result<()>) -> Result<usize> {
 }
 
 fn find(selector: &str) -> Result<Installed> {
+    find_state(selector, false)
+}
+
+fn find_state(selector: &str, archived: bool) -> Result<Installed> {
     if selector.starts_with("https://") {
         let requested = Source::parse(selector)?;
-        let installed = Installed::open(&profile(&requested)?)
+        let dir = profile(&requested)?;
+        let installed = Installed::from_receipt(&dir, &dir.join(RECEIPT))
             .map_err(|_| anyhow::anyhow!("no verified local installation for this repository"))?;
         ensure!(
             requested.tag().is_none_or(|tag| tag == installed.app.tag),
             "different release installed"
         );
+        ensure!(
+            installed.receipt.archived == archived,
+            "wrong local state. Check app list and app list --archived"
+        );
         return Ok(installed);
     }
     let mut found = None;
-    let damaged = visit(|app| {
+    let damaged = visit(archived, |app| {
         if app.app.config.name == selector {
             ensure!(
                 found.is_none(),
@@ -254,7 +285,11 @@ fn find(selector: &str) -> Result<Installed> {
         damaged == 0,
         "could not verify all named Apps; use the full repository URL"
     );
-    found.context("no remembered installation. Install with --remember-publisher first")
+    found.context(if archived {
+        "no matching archived App"
+    } else {
+        "no active installation. Check app list --archived or install with --remember-publisher"
+    })
 }
 
 #[derive(Debug, clap::Args)]
@@ -314,9 +349,9 @@ impl Select {
     }
 }
 
-pub(crate) fn list(json: bool) -> Result<i32> {
+pub(crate) fn list(json: bool, archived: bool) -> Result<i32> {
     let mut apps = Vec::new();
-    let damaged = visit(|app| {
+    let damaged = visit(archived, |app| {
         apps.push(app.report()?);
         Ok(())
     })?;
@@ -326,10 +361,14 @@ pub(crate) fn list(json: bool) -> Result<i32> {
     } else {
         let mut out = std::io::stdout().lock();
         if apps.is_empty() {
-            writeln!(
-                out,
-                "No verified local Apps. Choose to remember the publisher at install time."
-            )?;
+            if archived {
+                writeln!(out, "No verified archived Apps.")?;
+            } else {
+                writeln!(
+                    out,
+                    "No verified local Apps. Choose to remember the publisher at install time."
+                )?;
+            }
         }
         for item in apps {
             writeln!(

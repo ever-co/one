@@ -3,6 +3,7 @@
 The checks below apply to [this profile](independent-releases.md). A checked task describes the tested scope on the feature branch.
 
 - [x] Exercise static and worker authorship, signed local installation, verified offline reopening, updates and history.
+- [x] Verify offline archive and restore, export into a clean profile, preserved history, refused overwrites, changed contents and duplicate names.
 - [x] Install an unlisted public GitHub release from a clean profile. Check the first-use prompt, remembered key, exact package digest, browser response and shutdown.
 - [x] Check GitHub release upload against a local provider fixture and verify an existing asset on GitHub in read-only mode.
 - [x] Exercise folder and signed attachment uploads against a disposable server, worker and PostgreSQL instance. Recheck approval, generation and reruns.

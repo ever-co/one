@@ -30,9 +30,18 @@ pub(crate) enum Action {
     },
     /// List remembered local releases and verify them offline.
     List {
+        /// Show archived Apps instead.
+        #[arg(long)]
+        archived: bool,
         #[arg(long)]
         json: bool,
     },
+    /// Copy the verified signed attachment offline without overwriting an existing file.
+    Export(crate::app_release::library::retention::Export),
+    /// Retire a local installation. Keeps the signed releases and the publisher.
+    Archive(crate::app_release::library::retention::Change),
+    /// Reopen an archived installation for use with app run.
+    Restore(crate::app_release::library::retention::Change),
     /// Verify and list saved local versions without network access.
     Versions(crate::app_release::library::history::Versions),
     /// Select a verified retained local version. Leaves running gateways unchanged.
@@ -144,7 +153,12 @@ pub(crate) async fn command(action: Action) -> i32 {
 
 fn run(action: Action) -> anyhow::Result<i32> {
     let report = match action {
-        Action::List { json } => return crate::app_release::library::list(json),
+        Action::List { json, archived } => {
+            return crate::app_release::library::list(json, archived);
+        }
+        Action::Export(options) => return Ok(options.command()),
+        Action::Archive(options) => return Ok(options.command(true)),
+        Action::Restore(options) => return Ok(options.command(false)),
         Action::Versions(options) => return options.command(),
         Action::Rollback(options) => return Ok(options.command()),
         Action::Draft { .. }
