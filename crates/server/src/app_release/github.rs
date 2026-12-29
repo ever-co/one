@@ -8,81 +8,32 @@ use sha2::{Digest as _, Sha256};
 
 use super::LIMIT;
 
+pub(super) use ever_one_app_release::valid_tag;
+
 pub(super) const ASSET: &str = "ever-app-release.json";
-const PREFIX: &str = "https://github.com/";
 
 #[derive(Debug, PartialEq, Eq)]
-pub(super) struct Source {
-    pub slug: String,
-    pub tag: Option<String>,
-}
+pub(super) struct Source(ever_one_app_release::Source);
 
-pub(super) fn valid_tag(tag: &str) -> bool {
-    (1..=128).contains(&tag.len())
-        && tag
-            .as_bytes()
-            .first()
-            .is_some_and(u8::is_ascii_alphanumeric)
-        && tag
-            .bytes()
-            .all(|c| c.is_ascii_alphanumeric() || b"._+-".contains(&c))
-        && !tag.contains("..")
-        && !tag.ends_with('.')
+impl std::ops::Deref for Source {
+    type Target = ever_one_app_release::Source;
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
 }
 
 impl Source {
     pub(super) fn parse(raw: &str) -> Result<Self> {
-        // Parse the original spelling, before a URL parser can fold '..' or backslashes.
-        let error = "use https://github.com/OWNER/REPO or a /releases/tag/VERSION link";
-        let path = raw.strip_prefix(PREFIX).context(error)?;
-        let mut segments = path.strip_suffix('/').unwrap_or(path).split('/');
-        let owner = segments.next().context(error)?;
-        let repo = segments.next().context(error)?;
-        let repo = repo.strip_suffix(".git").unwrap_or(repo);
-        ensure!(
-            (1..=39).contains(&owner.len())
-                && !owner.starts_with('-')
-                && !owner.ends_with('-')
-                && owner
-                    .bytes()
-                    .all(|c| c.is_ascii_alphanumeric() || c == b'-')
-                && (1..=100).contains(&repo.len())
-                && !repo.ends_with('.')
-                && !repo
-                    .rsplit_once('.')
-                    .is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("git"))
-                && repo
-                    .bytes()
-                    .all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c)),
-            error
-        );
-        let tag = match segments.next() {
-            None => None,
-            Some("releases") if segments.next() == Some("tag") => {
-                let tag = segments.next().context(error)?;
-                ensure!(valid_tag(tag) && segments.next().is_none(), error);
-                Some(tag.to_owned())
-            }
-            _ => bail!(error),
-        };
-        Ok(Self {
-            slug: format!("{owner}/{repo}").to_ascii_lowercase(),
-            tag,
-        })
-    }
-
-    pub(super) fn repository(&self) -> String {
-        format!("{PREFIX}{}", self.slug)
+        ever_one_app_release::Source::parse(raw).map(Self)
     }
 
     fn endpoint(&self) -> String {
         let selection = self
-            .tag
-            .as_ref()
+            .tag()
             .map_or_else(|| "latest".to_owned(), |t| format!("tags/{t}"));
         format!(
             "https://api.github.com/repos/{}/releases/{selection}",
-            self.slug
+            self.slug()
         )
     }
 
@@ -99,7 +50,7 @@ impl Source {
         ensure!(valid_tag(tag), "invalid publisher tag");
         let url = format!(
             "https://raw.githubusercontent.com/{}/refs/tags/{tag}/publisher.pem",
-            self.slug
+            self.slug()
         );
         let response = Self::client()?
             .get(url)
@@ -117,8 +68,8 @@ impl Source {
     pub(super) async fn download(&self, require_asset_digest: bool) -> Result<(String, Vec<u8>)> {
         let client = Self::client()?;
         if !require_asset_digest {
-            let tag = match &self.tag {
-                Some(tag) => tag.clone(),
+            let tag = match self.tag() {
+                Some(tag) => tag.to_owned(),
                 None => self.latest(&client).await?,
             };
             let url = format!("{}/releases/download/{tag}/{ASSET}", self.repository());
@@ -173,11 +124,12 @@ impl Source {
         mut fetch: impl AsyncFnMut(String, bool, usize) -> Result<Vec<u8>>,
     ) -> Result<(String, Vec<u8>)> {
         let info = fetch(self.endpoint(), false, 2 * 1024 * 1024).await?;
-        let (tag, asset) = select(&info, self.tag.as_deref())?;
+        let (tag, asset) = select(&info, self.tag())?;
         ensure!(asset.digest.is_some(), "no GitHub asset digest available");
         let url = format!(
             "https://api.github.com/repos/{}/releases/assets/{}",
-            self.slug, asset.id
+            self.slug(),
+            asset.id
         );
         let bytes = fetch(url, true, asset.size).await?;
         asset.check(&bytes)?;

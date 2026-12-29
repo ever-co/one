@@ -1614,6 +1614,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "ever-one-app-release"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "base64 0.22.1",
+ "bytes",
+ "ever-app-package",
+ "ever-one-app-document",
+ "ever-one-crypto",
+ "hex",
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
 name = "ever-one-audit"
 version = "0.1.0"
 dependencies = [
@@ -5440,6 +5456,7 @@ dependencies = [
  "ever-one-app-document",
  "ever-one-app-gateway-core",
  "ever-one-app-gateway-server",
+ "ever-one-app-release",
  "ever-one-audit",
  "ever-one-auth",
  "ever-one-backup-api",

@@ -33,12 +33,11 @@ fn package(spec: &[u8]) -> ever_app_package::WrittenPackage {
 fn repository_links_are_unambiguous() {
     let source = Source::parse("https://github.com/Acme/Notes.git/").unwrap();
     assert_eq!(source.repository(), REPO);
-    assert_eq!(source.tag, None);
+    assert_eq!(source.tag(), None);
     assert_eq!(
         Source::parse(&format!("{REPO}/releases/tag/v1.0.0"))
             .unwrap()
-            .tag
-            .as_deref(),
+            .tag(),
         Some("v1.0.0")
     );
     for input in [

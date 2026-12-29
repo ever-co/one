@@ -42,7 +42,7 @@ pub(super) async fn install(
     json: bool,
 ) -> Result<()> {
     report["releaseFile"] = json!(persist(&dir, bytes)?);
-    let (running, url) = crate::app_dev::serve_package(app.snapshot()).await?;
+    let (running, url) = crate::app_dev::serve_package(super::envelope::snapshot(app)).await?;
     report["url"] = json!(url);
     report["gateway"] = json!("local");
     report["status"] = json!("serving");

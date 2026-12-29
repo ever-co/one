@@ -55,7 +55,7 @@ impl Verify {
         let source = Source::parse(&self.repository)?;
         let bytes = read_file(&self.release_file, LIMIT)?;
         let pem = String::from_utf8(read_file(&self.publisher_key, 4096)?)?;
-        let verified = envelope::verify(&source, source.tag.as_deref(), &bytes, &pem)?;
+        let verified = envelope::verify(&source, source.tag(), &bytes, &pem)?;
         ensure!(
             self.digest.as_ref().is_none_or(|d| d == &verified.digest),
             "release differs from the requested digest"
@@ -163,7 +163,8 @@ impl Checked {
         );
         let url = format!(
             "https://uploads.github.com/repos/{}/releases/{}/assets",
-            self.source.slug, release.id
+            self.source.slug(),
+            release.id
         );
         ensure!(
             release
@@ -177,7 +178,7 @@ impl Checked {
 
     async fn publish(mut self, yes: bool) -> Result<Value> {
         let client = Source::client()?;
-        let base = format!("https://api.github.com/repos/{}", self.source.slug);
+        let base = format!("https://api.github.com/repos/{}", self.source.slug());
         let release: Destination =
             metadata(&client, &format!("{base}/releases/tags/{}", self.tag)).await?;
         let commit = resolve_tag(&self.tag, async |suffix: String| {

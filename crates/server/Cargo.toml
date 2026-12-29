@@ -341,6 +341,7 @@ otlp = [
 ]
 
 [dependencies]
+ever-one-app-release = { workspace = true }
 ever-app-package = { workspace = true }
 ever-one-app-document = { workspace = true }
 ever-one-app-gateway-core = { workspace = true }

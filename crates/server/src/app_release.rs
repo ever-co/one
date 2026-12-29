@@ -22,7 +22,7 @@ use envelope::Verified;
 pub(crate) use envelope::seal;
 use github::Source;
 
-const LIMIT: usize = 96 * 1024 * 1024;
+use ever_one_app_release::LIMIT;
 
 #[derive(Debug, clap::Args)]
 #[allow(
@@ -262,7 +262,7 @@ async fn run(args: &Install) -> Result<i32> {
         ));
     }
     let (tag, bytes) = if let Some(file) = &args.release_file {
-        (source.tag.clone(), read_file(file, LIMIT)?)
+        (source.tag().map(str::to_owned), read_file(file, LIMIT)?)
     } else {
         let (tag, bytes) = source.download(args.require_asset_digest).await?;
         (Some(tag), bytes)
@@ -307,7 +307,7 @@ async fn run(args: &Install) -> Result<i32> {
     if let Some(destination) = placement {
         compatible_spec(&app.spec, true)?;
         report["attachment"] = json!(format!("sha256:{}", hex::encode(Sha256::digest(&bytes))));
-        let snapshot = app.snapshot();
+        let snapshot = envelope::snapshot(app);
         return crate::app_link::install(
             snapshot,
             destination,
