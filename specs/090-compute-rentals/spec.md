@@ -42,6 +42,23 @@ service will require separate verified approval and delegated limits.
 - A connected account never becomes a rental. Read-only plugins cannot perform changes at their providers.
 - Reload a snapshot after a price or capacity change. Its original disk basis and rate survive. Split accrued usage into UTC months by subtracting cumulative quantities at each boundary. Carry fractions of a cent across months. A running interval spanning a year boundary must reconcile exactly with the total and the sum of its product amounts.
 
+## Delivery recovery tests
+
+Use the simulator's accepted operation and quote as the input to a test-only host.
+Give the host its own clock, generation fence and persistent test disk. Reload host
+and controller state independently. Replaying a lost reply must find the same
+assignment and original delivery time. An unknown outcome blocks a second writer.
+Reject a changed assignment or workspace, stale access and a late delivery after
+cancellation. Expiry must work without the controller.
+
+Feed confirmed delivery intervals into the same usage calculation as the API.
+Exclude queue time. In the 600-second c4 case, deliver after 30 seconds, stop
+after 61 more and verify 183,000 nano-USD accrued and 1,617,000 released.
+Restart the same disk under a fresh operation and verify its marker. Restore a
+point-in-time copy to a distinct disk. A new job attempt gets no previous job data.
+Keep this exercise in the test build. The HTTP simulator continues to model
+instant delivery and stores no guest bytes.
+
 ## Gates for real service
 
 The simulator is deliberately incapable of becoming a real driver by setting a flag. Real allocation requires separate, explicitly enabled infrastructure, reviewed SKUs, a dedicated isolated host pool, independent time and spending enforcement, resource-scoped grants, accepted effective terms, auditable billing holds and reconciled usage. Require a verified access path, recovery and off-host restore drill, tenant separation, disposal receipts and an abuse response process. CI needs an authorized repository installation and a fresh isolated worker per job. Provider operations require a verified account, documented capability and separate authorization. Until these gates pass, do not advertise capacity or collect rental payments.

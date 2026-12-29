@@ -10,6 +10,9 @@ use time::{Date, Month, OffsetDateTime, format_description::well_known::Rfc3339}
 
 use super::Op;
 
+#[cfg(test)]
+mod delivery;
+
 pub(super) const MAX_SECONDS: u32 = 31 * 86_400;
 const SECOND: i64 = 1_000_000;
 const SNAP_RATE: u64 = 7;
