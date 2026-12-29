@@ -260,7 +260,7 @@ async fn serve(args: ServeArgs) -> Result<(), Failed> {
     drop(out);
     tracing::info!(%front, "serving");
     let stop = CancellationToken::new();
-    let linked = link.map(|link| tokio::spawn(link.run(stop.clone())));
+    let linked = link.map(|link| tokio::spawn(link.with_probes(&running).run(stop.clone())));
     ended(from_input).await;
     tracing::info!("draining");
     stop.cancel();

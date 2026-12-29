@@ -17,14 +17,17 @@ ever-one-app-gateway-api = { workspace = true }
 ever-one-app-gateway-core = { workspace = true }
 ever-one-core = { workspace = true }
 ever-one-crypto = { workspace = true }
+async-trait = { workspace = true }
+base64 = { workspace = true }
+ring = { workspace = true }
+serde = { workspace = true }
 axum = { workspace = true }
 serde_json = { workspace = true }
-tokio = { workspace = true, features = ["time"] }
+tokio = { workspace = true, features = ["time", "sync", "macros"] }
 tracing = { workspace = true }
 url = { workspace = true }
 
 [dev-dependencies]
-async-trait = { workspace = true }
 futures-util = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt"] }
 tower = { workspace = true, features = ["util"] }

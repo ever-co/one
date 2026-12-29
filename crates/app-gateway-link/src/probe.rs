@@ -1,0 +1,298 @@
+//! One approved stage per provider. The hub is shared only with One's authenticated
+//! link handler. Losing this process loses in-flight checks and fails the release
+//! closed. Never reconstruct a check from a later report or resend an old order.
+
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex, MutexGuard, PoisonError},
+    time::Duration,
+};
+
+use async_trait::async_trait;
+use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+use ever_one_app_gateway_api::{
+    AppProbe, AppRef, AppRoute, AppUpstream, DefaultAccess, Form, GatewayMode, GatewayWish, Place,
+    ProbeCall, ProbeMethod, ProbeResult, SignInMode,
+};
+use ever_one_app_gateway_core::{
+    NONCE_BYTES, Reach, Upstream, link_body, link_nonce,
+    probe::{Claims, LIFETIME, Outcome, Receipt, Stage},
+};
+use ever_one_core::OneError;
+use ever_one_crypto::es256::{Es256PublicKey, Es256Signer};
+use ring::rand::{SecureRandom as _, SystemRandom};
+use serde_json::Value;
+use tokio::sync::{Notify, oneshot};
+
+use super::{Clock, system_seconds};
+
+#[cfg(test)]
+mod tests;
+
+/// Supplied by the trusted promotion controller after installation, admission
+/// and approval. Never construct from a probe caller's request.
+#[derive(Clone, Copy)]
+pub struct ApprovedStage<'a> {
+    /// Installed, enforcing gateway.
+    pub wish: &'a GatewayWish,
+    /// Issuer of the pinned policy.
+    pub owner: &'a str,
+    /// Verified release envelope digest.
+    pub version: &'a str,
+    /// Route to precisely the staged port or Service, with the approved paths.
+    pub route: &'a AppRoute,
+}
+
+/// A bounded queue of single-use orders for the authenticated link. Install
+/// one clone on the link and bind the other to each release independently.
+#[derive(Clone)]
+pub struct ProbeHub(Arc<Inner>);
+
+impl Default for ProbeHub {
+    fn default() -> Self {
+        Self::with_clock(Arc::new(system_seconds))
+    }
+}
+
+struct Inner {
+    clock: Clock,
+    pending: Mutex<HashMap<String, Pending>>,
+    changed: Notify,
+}
+
+struct Pending {
+    gateway: String,
+    program: String,
+    expires: u64,
+    token: Option<String>,
+    reply: oneshot::Sender<Outcome>,
+}
+
+struct Bound {
+    hub: ProbeHub,
+    app: AppRef,
+    stage: Stage,
+    reach: Reach,
+    signer: Arc<Es256Signer>,
+}
+
+fn refused() -> OneError {
+    tracing::warn!("gateway test call refused");
+    OneError::forbidden("test_path_refused")
+}
+
+fn unavailable() -> OneError {
+    OneError::internal("gateway test call failed")
+}
+
+impl ProbeHub {
+    /// Create a hub with the same clock as the link for integration tests.
+    /// All its clones share the one time source.
+    #[must_use]
+    pub fn with_clock(clock: Clock) -> Self {
+        Self(Arc::new(Inner {
+            clock,
+            pending: Mutex::default(),
+            changed: Notify::new(),
+        }))
+    }
+
+    /// Construct a probe restricted to exactly one private release. The provider
+    /// should live only for that release's promotion.
+    ///
+    /// # Errors
+    /// Returns `test_path_refused` for a mismatched key, unsupported form or
+    /// invalid stage. A public route cannot be staged through this provider.
+    pub fn bind(
+        &self,
+        approved: ApprovedStage<'_>,
+        signer: Arc<Es256Signer>,
+    ) -> Result<Arc<dyn AppProbe>, OneError> {
+        let ApprovedStage {
+            wish,
+            owner,
+            version,
+            route,
+        } = approved;
+        if wish.mode != GatewayMode::On
+            || wish.form != Form::Server
+            || wish.place != Place::Yours
+            || wish.target != route.target
+            || wish.workspace != route.app.workspace
+            || wish.home_host == route.host
+            || route.resource.as_deref().is_none_or(str::is_empty)
+            || route.access.default == DefaultAccess::Public
+            || !route.access.public_routes.is_empty()
+            || route.sign_in.mode != SignInMode::Identity
+            || route.sign_in.headers.is_some()
+            || Es256PublicKey::from_jwk(&wish.policy_key).as_ref() != Some(signer.public())
+        {
+            return Err(refused());
+        }
+        let (reach, to) = match &route.upstream {
+            AppUpstream::Port(port) => (Reach::Node, Upstream::Port(*port)),
+            AppUpstream::Service(url) => (Reach::Cluster, Upstream::Service(url.clone())),
+            _ => return Err(refused()),
+        };
+        let stage = Stage {
+            gateway: wish.gateway.clone(),
+            program: wish.digest.clone(),
+            owner: owner.to_owned(),
+            workspace: format!("wks_{}", wish.workspace),
+            app: route.app.app.clone(),
+            environment: route.app.environment.clone(),
+            host: route.host.clone(),
+            version: version.to_owned(),
+            to,
+            checks: route.check_paths.clone(),
+            closed: route.closed_paths.clone(),
+        };
+        if !stage.permits(reach) {
+            return Err(refused());
+        }
+        Ok(Arc::new(Bound {
+            hub: self.clone(),
+            app: route.app.clone(),
+            stage,
+            reach,
+            signer,
+        }))
+    }
+
+    fn pending(&self) -> MutexGuard<'_, HashMap<String, Pending>> {
+        self.0
+            .pending
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    async fn dispatch(&self, claims: &Claims, token: String) -> Result<ProbeResult, OneError> {
+        let id = link_body(token.as_bytes());
+        let (reply, receive) = oneshot::channel();
+        {
+            let mut queue = self.pending();
+            if queue.len() >= 256
+                || queue.contains_key(&id)
+                || queue
+                    .values()
+                    .filter(|p| p.gateway == claims.stage.gateway)
+                    .count()
+                    >= 8
+            {
+                return Err(unavailable());
+            }
+            queue.insert(
+                id.clone(),
+                Pending {
+                    gateway: claims.stage.gateway.clone(),
+                    program: claims.stage.program.clone(),
+                    expires: claims.exp,
+                    token: Some(token),
+                    reply,
+                },
+            );
+        }
+        let _guard = Cancel { hub: self, id };
+        self.0.changed.notify_waiters();
+        let reply = tokio::time::timeout(Duration::from_secs(LIFETIME), receive).await;
+        match reply {
+            Ok(Ok(Outcome::Response {
+                status,
+                milliseconds,
+                body_sha256,
+            })) => Ok(ProbeResult {
+                status,
+                milliseconds,
+                body_sha256,
+            }),
+            Ok(Ok(Outcome::Refused)) => Err(refused()),
+            _ => Err(unavailable()),
+        }
+    }
+
+    /// The held policy question is already authenticated. Hand the order out
+    /// exactly once, even when two generations of a gateway are asking.
+    pub(super) async fn next(&self, gateway: &str) -> String {
+        loop {
+            let wake = self.0.changed.notified();
+            let now = (self.0.clock)();
+            let token = self
+                .pending()
+                .values_mut()
+                .find(|p| p.gateway == gateway && p.expires > now && p.token.is_some())
+                .and_then(|p| p.token.take());
+            if let Some(token) = token {
+                return token;
+            }
+            wake.await;
+        }
+    }
+
+    /// Called only after verification and a fresh report number. Stale reports
+    /// can never answer another release's question.
+    pub(super) fn accept(&self, gateway: &str, program: &Value, receipt: Receipt) {
+        let mut queue = self.pending();
+        if let Some(p) = queue.get(&receipt.id)
+            && p.gateway == gateway
+            && program.as_str() == Some(p.program.as_str())
+            && p.expires > (self.0.clock)()
+            && p.token.is_none()
+            && let Some(p) = queue.remove(&receipt.id)
+        {
+            let _ = p.reply.send(receipt.result);
+        }
+    }
+}
+
+struct Cancel<'a> {
+    hub: &'a ProbeHub,
+    id: String,
+}
+
+impl Drop for Cancel<'_> {
+    fn drop(&mut self) {
+        self.hub.pending().remove(&self.id);
+    }
+}
+
+#[async_trait]
+impl AppProbe for Bound {
+    async fn call(&self, probe: &ProbeCall) -> Result<ProbeResult, OneError> {
+        if self.app != probe.app
+            || self.stage.version != probe.version
+            || !self.stage.checks.contains(&probe.path)
+        {
+            return Err(refused());
+        }
+        let mut nonce = [0; NONCE_BYTES];
+        SystemRandom::new()
+            .fill(&mut nonce)
+            .map_err(|_| unavailable())?;
+        let iat = (self.hub.0.clock)();
+        let claims = Claims {
+            kind: "service".into(),
+            aud: self.stage.audience(),
+            stage: self.stage.clone(),
+            path: probe.path.clone(),
+            method: match probe.method {
+                ProbeMethod::Get => "GET",
+                ProbeMethod::Head => "HEAD",
+            }
+            .into(),
+            signed_in: probe.signed_in,
+            jti: link_nonce(&nonce),
+            iat,
+            exp: iat.saturating_add(LIFETIME),
+        };
+        if !claims.permits(self.reach, iat) {
+            return Err(refused());
+        }
+        let input = claims.signing_input().ok_or_else(refused)?;
+        let signature = self
+            .signer
+            .sign(input.as_bytes())
+            .map_err(|_| unavailable())?;
+        let token = format!("{input}.{}", URL_SAFE_NO_PAD.encode(signature));
+        self.hub.dispatch(&claims, token).await
+    }
+}

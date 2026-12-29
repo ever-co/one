@@ -21,7 +21,7 @@ const PLATFORM: [&str; 3] = [
 ];
 
 /// Decides a path by the app's rules.
-fn route_path(app: &App, path: &str, method: &str) -> Result<RouteDecision, Code> {
+pub(crate) fn route_path(app: &App, path: &str, method: &str) -> Result<RouteDecision, Code> {
     let methods: Vec<Option<Vec<&str>>> = app
         .public_routes
         .iter()
@@ -145,6 +145,34 @@ impl Core {
             }
             Place::App(_) | Place::Gone => Err(Code::AppGone.into()),
             Place::Nowhere => Err(Code::AppNotFound.into()),
+        }
+    }
+
+    /// Only the signed order path can issue a service identity. Its companion
+    /// anonymous request must pass through the same gate as a visitor.
+    pub(crate) fn probe_request(
+        &mut self,
+        flow: &Flow,
+        head: &Head,
+        policy: &Arc<dyn Policy>,
+        app: &Arc<App>,
+        decided: RouteDecision,
+        signed_in: bool,
+    ) -> Go<Decision> {
+        if signed_in {
+            self.forward(
+                flow,
+                head,
+                policy,
+                app,
+                decided,
+                Passed {
+                    who: None,
+                    cookie: None,
+                },
+            )
+        } else {
+            self.app_request(flow, head, policy, app, decided)
         }
     }
 

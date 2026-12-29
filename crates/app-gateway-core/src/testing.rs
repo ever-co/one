@@ -96,6 +96,7 @@ pub(crate) fn answer(need: &Need) -> Answered {
         Need::Store { op, .. } => match op {
             StoreOp::SessionGet { .. } => Answered::Session(None),
             StoreOp::HandoffTake { .. } => Answered::Handoff(None),
+            StoreOp::ProbeUse { .. } => Answered::Stale,
             StoreOp::KeysGet => Answered::Keys(KeyTable::default()),
             StoreOp::PolicyGet { .. } => Answered::Policy(None),
             _ => Answered::Done,

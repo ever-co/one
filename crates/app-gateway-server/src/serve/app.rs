@@ -8,6 +8,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
+mod probe;
+pub(crate) use probe::execute;
+
 use bytes::Bytes;
 use ever_one_app_gateway_core::{Fields, Forward, Trouble, Unanswered, Upstream, unanswered};
 use http_body_util::combinators::UnsyncBoxBody;

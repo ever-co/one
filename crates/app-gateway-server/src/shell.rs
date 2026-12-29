@@ -5,8 +5,8 @@
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use ever_one_app_gateway_core::{
-    AnswerRules, Answered, Core, Decision, Event, Fields, KeyTable, Millis, Need, Part, Refusals,
-    Reply, Settings, Step, StoreOp, Trouble,
+    AnswerRules, Answered, AuditLine, Core, Decision, Event, Fields, KeyTable, Millis, Need, Part,
+    Refusals, Reply, Settings, Step, StoreOp, Trouble,
 };
 use ever_one_crypto::es256::{Es256PublicKey, Es256Signer};
 use ring::rand::{SecureRandom as _, SystemRandom};
@@ -127,6 +127,14 @@ impl Shell {
             }
             step = self.core().resume(&mut flow, answers);
         }
+    }
+
+    /// A check only succeeds once the audit of its result is durable.
+    pub(crate) async fn record_probe(&self, line: AuditLine) -> bool {
+        matches!(
+            self.store.step(&StoreOp::ProbeAudit, &[line]).await,
+            Answered::Done
+        )
     }
 
     /// The fields of the app's answer as the browser gets them (S2 section 2, step 11).

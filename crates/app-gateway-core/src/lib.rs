@@ -61,6 +61,7 @@ mod local;
 mod own;
 mod pages;
 mod policy;
+pub mod probe;
 mod request;
 mod session;
 #[cfg(test)]
@@ -234,6 +235,7 @@ impl Core {
             Event::Request(head) => self.request(flow, head),
             Event::StillOpen(open) => self.still_open(flow, open),
             Event::Policy(offer) => self.take_policy(flow, offer),
+            Event::Probe(order) => self.probe(flow, order),
             Event::Timer => self.timer(flow),
         };
         match end {
@@ -261,7 +263,9 @@ fn said(flow: &Flow, code: Code) -> Decision {
             let page = head.wants_a_page();
             Decision::Answer(refuse(code, &flow.request_id(), page, Vec::new()))
         }
-        Event::StillOpen(_) | Event::Policy(_) => Decision::End { code: code.code() },
+        Event::StillOpen(_) | Event::Policy(_) | Event::Probe(_) => {
+            Decision::End { code: code.code() }
+        }
         Event::Timer => Decision::Rest,
     }
 }
