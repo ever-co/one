@@ -507,8 +507,8 @@ pub fn inline_volumes(workload: &Workload) -> Vec<VolumePart> {
         .collect()
 }
 
-/// The hash of a workload volume's definition: the plan's (`sha256` of its canonical JSON).
-fn part_hash(v: &ever_one_deploy_api::workload::WorkloadVolume) -> String {
+/// The plan's hash of a volume or route definition (`sha256` of its canonical JSON).
+pub(crate) fn part_hash(v: &impl serde::Serialize) -> String {
     sha256(&canonical_json(
         &serde_json::to_value(v).unwrap_or(serde_json::Value::Null),
     ))

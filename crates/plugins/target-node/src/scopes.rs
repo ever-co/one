@@ -22,6 +22,9 @@ use ever_one_edge_api::{EdgeState, Renamed};
 use serde_json::Value;
 use sqlx::{PgPool, Row};
 
+mod routes;
+pub(crate) use routes::Receipt;
+
 /// The routes' declared hosts, by route name.
 pub type Declared = BTreeMap<String, Vec<String>>;
 
@@ -96,15 +99,29 @@ impl Scopes {
         declared: &Declared,
         state: &EdgeState,
     ) -> Result<bool, OneError> {
+        self.record_routes(target, scope, subject, declared, state, None)
+            .await
+    }
+
+    pub(crate) async fn record_routes(
+        &self,
+        target: &str,
+        scope: &str,
+        subject: &Subject,
+        declared: &Declared,
+        state: &EdgeState,
+        receipt: Option<&Receipt>,
+    ) -> Result<bool, OneError> {
         let done = sqlx::query(
             "INSERT INTO p_target_node.edge_scopes
                 (target_id, scope, workspace_id, environment, resource, subject, declared, state,
-                 generation)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+                 generation, route_receipt)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
              ON CONFLICT (target_id, scope) DO UPDATE SET
                 workspace_id = excluded.workspace_id, environment = excluded.environment,
                 resource = excluded.resource, subject = excluded.subject,
                 declared = excluded.declared, state = excluded.state,
+                route_receipt = excluded.route_receipt,
                 generation = excluded.generation, updated_at = now()
              WHERE p_target_node.edge_scopes.generation < excluded.generation",
         )
@@ -117,6 +134,7 @@ impl Scopes {
         .bind(json(declared)?)
         .bind(json(&kept(state))?)
         .bind(generation(state))
+        .bind(receipt.map(json).transpose()?)
         .execute(&self.pool)
         .await
         .map_err(pg)?;
@@ -135,16 +153,28 @@ impl Scopes {
         read: u64,
         state: &EdgeState,
     ) -> Result<bool, OneError> {
+        self.replace_routes(target, scope, read, state, None).await
+    }
+
+    pub(crate) async fn replace_routes(
+        &self,
+        target: &str,
+        scope: &str,
+        read: u64,
+        state: &EdgeState,
+        receipt: Option<&Receipt>,
+    ) -> Result<bool, OneError> {
         let done = sqlx::query(
             "UPDATE p_target_node.edge_scopes
-                SET state = $4, generation = $5, updated_at = now()
-              WHERE target_id = $1 AND scope = $2 AND generation = $3",
+                SET state = $4, generation = $5, route_receipt = $6, updated_at = now()
+              WHERE target_id = $1 AND scope = $2 AND generation = $3 AND generation < $5",
         )
         .bind(target)
         .bind(scope)
         .bind(i64::try_from(read).unwrap_or(i64::MAX))
         .bind(json(&kept(state))?)
         .bind(generation(state))
+        .bind(receipt.map(json).transpose()?)
         .execute(&self.pool)
         .await
         .map_err(pg)?;
@@ -176,8 +206,16 @@ impl Scopes {
     /// # Errors
     /// The store's, or a row that does not read back.
     pub async fn sent(&self, target: &str, scope: &str) -> Result<Option<Sent>, OneError> {
+        Ok(self.recorded(target, scope).await?.map(|(sent, _)| sent))
+    }
+
+    pub(crate) async fn recorded(
+        &self,
+        target: &str,
+        scope: &str,
+    ) -> Result<Option<(Sent, Option<Receipt>)>, OneError> {
         let row = sqlx::query(
-            "SELECT subject, declared, state FROM p_target_node.edge_scopes
+            "SELECT subject, declared, state, generation, route_receipt FROM p_target_node.edge_scopes
               WHERE target_id = $1 AND scope = $2",
         )
         .bind(target)
@@ -190,11 +228,18 @@ impl Scopes {
         };
         let read = |column: &str| -> Result<Value, OneError> { row.try_get(column).map_err(pg) };
         let parse = |e: serde_json::Error| OneError::Internal(format!("edge scopes: {e}"));
-        Ok(Some(Sent {
+        let sent = Sent {
             subject: serde_json::from_value(read("subject")?).map_err(parse)?,
             declared: serde_json::from_value(read("declared")?).map_err(parse)?,
             state: serde_json::from_value(read("state")?).map_err(parse)?,
-        }))
+        };
+        let stored: i64 = row.try_get("generation").map_err(pg)?;
+        let receipt: Option<Value> = row.try_get("route_receipt").map_err(pg)?;
+        let receipt = receipt
+            .map(|v| serde_json::from_value::<Receipt>(v).map_err(parse))
+            .transpose()?
+            .filter(|r| stored == generation(&sent.state) && r.generation == sent.state.generation);
+        Ok(Some((sent, receipt)))
     }
 
     /// The scope `scope` as it was sent to each target holding it: `(target, sent)` (the

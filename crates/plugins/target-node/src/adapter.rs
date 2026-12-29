@@ -45,7 +45,7 @@ use ever_one_node_proto::runtime::{
 use ever_one_node_proto::task::{TaskState, TaskStatus};
 use serde_json::{Value, json};
 
-use crate::compile;
+use crate::{compile, scopes::Receipt};
 
 /// How long `apply` and `destroy` wait for the node by default.
 pub const WAIT: Duration = Duration::from_secs(30);
@@ -511,11 +511,11 @@ impl NodeTarget {
                 IdempotencyKey::derived(&format!("{}:edge:{}", key.as_str(), state.generation))
             };
             let payload = json!({ "scope": scope, "state": state });
-            let replayed = match self
+            let (answer, replayed) = match self
                 .send_command(link, EDGE_APPLY, payload, &edge_key)
                 .await
             {
-                Ok((_, replayed)) => replayed,
+                Ok(answer) => answer,
                 Err(TargetError::Unsupported(_)) if !crate::edge::has_scope(workload) => {
                     return Ok(refused);
                 }
@@ -532,6 +532,19 @@ impl NodeTarget {
                 }
                 Err(e) => return Err(e),
             };
+            // A replay confirms an earlier send. It cannot confirm this freshly
+            // expanded set of bindings or supersede a later scope refresh.
+            if replayed {
+                return Ok(refused);
+            }
+            if answer["generation"]
+                .as_u64()
+                .is_some_and(|n| n != state.generation)
+            {
+                return Err(TargetError::Transient(
+                    "the node acknowledged another edge generation".into(),
+                ));
+            }
             // The DNS records of the served hosts follow the node (decision 12a); a store
             // failure here never fails the rollout: the hourly DNS pass catches up.
             let serving = crate::edge::serving(
@@ -544,10 +557,14 @@ impl NodeTarget {
             if let Err(e) = names.serving(&serving).await {
                 tracing::warn!(target = %target.id, error = %e, "edge: served hosts not recorded");
             }
-            if replayed
-                || self
-                    .keep_sent(target, &scope, subject, workload, &state)
-                    .await
+            let receipt = if refused.is_empty() {
+                Receipt::applied(subject, workload, &state, &answer)
+            } else {
+                None
+            };
+            if self
+                .keep_sent(target, &scope, subject, workload, &state, receipt.as_ref())
+                .await?
             {
                 return Ok(refused);
             }
@@ -561,7 +578,7 @@ impl NodeTarget {
     }
 
     /// Records the scope sent to `target`; `false` when a refresh recorded a newer one
-    /// meanwhile. Without the store, or when it fails, there is nothing to send again.
+    /// meanwhile. A failed write must not leave an older receipt looking current.
     async fn keep_sent(
         &self,
         target: &TargetRow,
@@ -569,9 +586,10 @@ impl NodeTarget {
         subject: &Subject,
         workload: &Workload,
         state: &ever_one_edge_api::EdgeState,
-    ) -> bool {
+        receipt: Option<&Receipt>,
+    ) -> Result<bool, TargetError> {
         let Some(scopes) = &self.scopes else {
-            return true;
+            return Ok(true);
         };
         // A workload whose processes only take certificate files keeps its scope too: a renewal
         // is delivered by sending it again.
@@ -582,15 +600,12 @@ impl NodeTarget {
                 .map(|r| (r.name.clone(), r.hosts.clone()))
                 .collect();
             scopes
-                .record(&target.id, scope, subject, &declared, state)
+                .record_routes(&target.id, scope, subject, &declared, state, receipt)
                 .await
         } else {
             scopes.forget(&target.id, scope).await.map(|()| true)
         };
-        kept.unwrap_or_else(|e| {
-            tracing::warn!(target = %target.id, %scope, error = %e, "edge: the scope sent was not recorded");
-            true
-        })
+        kept.map_err(|e| TargetError::Transient(format!("recording the node's edge scope: {e}")))
     }
 
     /// Sends the scope `scope` that `target` holds again, with each route's hosts as they are now
@@ -613,7 +628,7 @@ impl NodeTarget {
         // made from the rollout's predecessor: the rollout's goes again whatever its hosts.
         let mut force = false;
         loop {
-            let Some(sent) = scopes.sent(target_id, scope).await? else {
+            let Some((sent, receipt)) = scopes.recorded(target_id, scope).await? else {
                 return Ok(false);
             };
             let read = sent.state.generation;
@@ -647,15 +662,16 @@ impl NodeTarget {
                 state.generation
             ));
             let payload = json!({ "scope": scope, "state": state });
-            match self.send_command(&link, EDGE_APPLY, payload, &key).await {
-                Ok(_) => {}
+            let answer = match self.send_command(&link, EDGE_APPLY, payload, &key).await {
+                Ok((answer, _)) => answer,
                 // A rollout sent a newer scope: start over from what it records.
                 Err(e) if stale(&e) && again < SEND_AGAIN => {
                     again += 1;
                     continue;
                 }
                 Err(e) => return Err(e.into()),
-            }
+            };
+            let receipt = receipt.and_then(|r| r.refreshed(&sent, &state, &answer));
             let serving = crate::edge::serving_routes(
                 &sent.subject,
                 routes,
@@ -665,7 +681,11 @@ impl NodeTarget {
             if let Err(e) = names.serving(&serving).await {
                 tracing::warn!(target = %target_id, error = %e, "edge: served hosts not recorded");
             }
-            if scopes.replace(target_id, scope, read, &state).await? || again >= SEND_AGAIN {
+            if scopes
+                .replace_routes(target_id, scope, read, &state, receipt.as_ref())
+                .await?
+                || again >= SEND_AGAIN
+            {
                 return Ok(true);
             }
             // A rollout recorded its scope while this one was sent: start over from it.
@@ -1266,10 +1286,21 @@ impl WorkloadTarget for NodeTarget {
         subject: &Subject,
     ) -> Result<Observed, TargetError> {
         let link = self.link(target).await?;
-        Ok(observed(
-            subject,
-            &self.node_observed(&link, subject).await?,
-        ))
+        let mut current = observed(subject, &self.node_observed(&link, subject).await?);
+        if let Some(scopes) = &self.scopes
+            && let Some((sent, receipt)) = scopes
+                .recorded(&target.id, &compile::scope(subject))
+                .await
+                .map_err(|e| TargetError::Transient(e.to_string()))?
+        {
+            if sent.subject != *subject {
+                return Err(TargetError::Transient(
+                    "the recorded node scope belongs to another subject".into(),
+                ));
+            }
+            current.routes = Receipt::observed(&sent, receipt.as_ref());
+        }
+        Ok(current)
     }
 
     async fn logs(

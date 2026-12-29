@@ -112,6 +112,11 @@ const MIGRATIONS: &[Migration] = &[
         name: "relay_usage",
         sql: include_str!("../migrations/20261201000000_relay_usage.sql"),
     },
+    Migration {
+        version: 20_261_229_000_000,
+        name: "route_receipt",
+        sql: include_str!("../migrations/20261229000000_route_receipt.sql"),
+    },
 ];
 
 /// The plugin.
