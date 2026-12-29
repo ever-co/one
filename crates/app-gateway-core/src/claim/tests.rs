@@ -112,6 +112,8 @@ fn only_atomic_success_reveals_codes_and_a_home_cookie() {
         );
         let answer = reply(decision);
         assert_eq!(answer.status == 200, success);
+        assert_eq!(answer.body.contains("href=\"/.ever/recover\""), success);
+        assert_eq!(answer.body.contains("overflow-wrap:anywhere"), success);
         assert_eq!(
             answer.body.matches("<li><code>").count(),
             if success { 10 } else { 0 }
@@ -126,6 +128,7 @@ fn only_atomic_success_reveals_codes_and_a_home_cookie() {
         assert!(!answer.body.contains(&"a".repeat(118)));
         for (i, item) in answer.body.split("<li><code>").skip(1).enumerate() {
             let recovery = item.split_once("</code>").unwrap().0;
+            assert_eq!(recovery.len(), 43);
             assert_eq!(claim.recovery[i], crate::text::sha256(recovery));
         }
     }

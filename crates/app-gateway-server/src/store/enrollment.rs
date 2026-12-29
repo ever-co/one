@@ -36,6 +36,9 @@ pub enum Admission {
 /// An enrolled gateway running against its original node file.
 #[derive(Clone)]
 pub struct Enrollment {
+    /// Pause accepting new events while the host ends every session.
+    pub(crate) access: Arc<tokio::sync::RwLock<()>>,
+    pub(crate) home: String,
     pool: SqlitePool,
     binding: Value,
     pub(crate) fingerprint: String,
@@ -95,6 +98,8 @@ impl Store {
         }
         tx.commit().await?;
         Ok(Enrollment {
+            access: Arc::default(),
+            home: settings.home.clone(),
             pool: pool.clone(),
             binding,
             fingerprint,
@@ -132,6 +137,7 @@ impl Enrollment {
     /// # Errors
     /// State could not be checked.
     pub async fn observe(&self, now: i64) -> Result<Admission, StoreError> {
+        let _active = self.access.read().await;
         let (person, offer, expires): (Option<String>, Option<Vec<u8>>, Option<i64>) =
             sqlx::query_as("SELECT person,offer,expires FROM gtw_enrollment WHERE one=1")
                 .fetch_one(&self.pool)
@@ -154,11 +160,12 @@ impl Enrollment {
     /// # Errors
     /// The gateway refused this transition or its store is unavailable.
     pub async fn arm(&self, hash: [u8; 32], expires: i64, now: i64) -> Result<(), StoreError> {
+        let _active = self.access.read().await;
         if expires <= now || expires > now.saturating_add(3600) || hash == [0; 32] {
             return Err(StoreError::Changed);
         }
         let changed = sqlx::query(
-            "UPDATE gtw_enrollment SET offer=$1,expires=$2 WHERE one=1 AND person IS NULL \
+            "UPDATE gtw_enrollment SET offer=$1,expires=$2 WHERE one=1 AND person IS NULL AND reset_at IS NULL \
             AND (offer IS NULL OR expires<=$3 OR (offer=$1 AND expires=$2)) \
             AND EXISTS (SELECT 1 FROM gtw_policy WHERE one=1)",
         )
@@ -170,6 +177,66 @@ impl Enrollment {
         if changed.rows_affected() != 1 {
             return Err(StoreError::Changed);
         }
+        Ok(())
+    }
+
+    /// Called only by the authenticated Linux host-owner socket while it
+    /// holds the event interlock exclusively. No reset enters the startup
+    /// pipe. A lost response keeps the reset pending until the link expires.
+    #[cfg(target_os = "linux")]
+    pub(crate) async fn reset(
+        &self,
+        hash: [u8; 32],
+        now: i64,
+        request: &str,
+    ) -> Result<(), StoreError> {
+        if hash == [0; 32] || now <= 0 {
+            return Err(StoreError::Changed);
+        }
+        let seconds = now / 1000;
+        let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        // Check before touching any existing session. A second owner request
+        // must never replace a live recovery link or claim a fresh server.
+        let one = sqlx::query(
+            "SELECT one FROM gtw_enrollment WHERE one=1 AND \
+            (person IS NOT NULL OR (reset_at IS NOT NULL AND expires<=$1 AND offer<>$2))",
+        )
+        .bind(seconds)
+        .bind(&hash[..])
+        .fetch_optional(&mut *tx)
+        .await?;
+        if one.is_none() {
+            return Err(StoreError::Changed);
+        }
+        // The small replay cache includes signed control orders. Preserve
+        // those entries. Only end home and app sessions and browser handoffs.
+        for sql in [
+            "DELETE FROM gtw_sessions",
+            "DELETE FROM gtw_once WHERE kind='handoff'",
+            "DELETE FROM gtw_recovery",
+        ] {
+            sqlx::query(sql).execute(&mut *tx).await?;
+        }
+        sqlx::query(
+            "UPDATE gtw_enrollment SET person=NULL,consumed=NULL,offer=$1,expires=$2,reset_at=$3,\
+            recovery_since=NULL,recovery_attempts=0 WHERE one=1",
+        )
+        .bind(&hash[..])
+        .bind(seconds.saturating_add(3600))
+        .bind(now)
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query(
+            "INSERT INTO gtw_audit(at,request,who,action,admin_by_group) \
+            VALUES($1,$2,'host-root','admin.recover.host',0)",
+        )
+        .bind(now)
+        .bind(request)
+        .execute(&mut *tx)
+        .await?;
+        // Refuse access even if the outcome of COMMIT cannot be obtained.
+        self.claimed.store(false, Ordering::Release);
+        tx.commit().await?;
         Ok(())
     }
 }

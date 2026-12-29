@@ -134,7 +134,7 @@ async fn request(path: &Path, host: &str, target: &str, fields: &str, body: &str
     }
 }
 
-async fn redeem(entry: &Path, token: &str) -> String {
+async fn redeem(entry: &Path, token: &str) -> (String, Vec<String>) {
     let fields =
         format!("Origin: https://{HOME}\r\nContent-Type: application/x-www-form-urlencoded\r\n");
     let body = format!("invite={token}");
@@ -170,6 +170,10 @@ async fn redeem(entry: &Path, token: &str) -> String {
     for expected in ["cache-control: no-store", "httponly", "secure"] {
         assert!(headers.contains(expected));
     }
+    (cookie(&ok), codes.iter().map(|s| (*s).to_owned()).collect())
+}
+
+fn cookie(ok: &Reply) -> String {
     let cookie = ok
         .headers
         .lines()
@@ -222,7 +226,7 @@ async fn claim(
     action: &Request,
     entry: &Path,
     binding: &store::Binding,
-) -> (NodeReceipt, String) {
+) -> (NodeReceipt, String, Vec<String>) {
     let c = &node.config;
     let wish = &binding.wish;
     let form = request(entry, HOME, CLAIM, "", "").await;
@@ -262,7 +266,7 @@ async fn claim(
             .is_err()
     );
     let fragment = link.expose().split_once('#').unwrap().1;
-    let cookie = redeem(entry, fragment).await;
+    let (cookie, codes) = redeem(entry, fragment).await;
     let admin = format!("Cookie: {cookie}\r\n");
     let policy = "/.ever/admin/v1/policy";
     assert_eq!(request(entry, HOME, policy, &admin, "").await.status, 200);
@@ -271,7 +275,123 @@ async fn claim(
             .await
             .is_err()
     );
-    (before, admin)
+    (before, admin, codes)
+}
+
+const RECOVER: &str = "/.ever/recover";
+const NOTICES: &str = "/.ever/admin/v1/recovery";
+
+fn origin() -> String {
+    format!("Origin: https://{HOME}\r\nContent-Type: application/x-www-form-urlencoded\r\n")
+}
+
+async fn recover(node: &LocalNode, entry: &Path, admin: &str, codes: &[String]) -> String {
+    // The local supervisor can find the socket but its actual kernel uid
+    // must not be able to issue the owner instruction.
+    let mut client = UnixStream::connect(node.recovery_socket().await.unwrap())
+        .await
+        .unwrap();
+    let command = json!({"gateway":node.config.gateway,"workspace":format!("wks_{}",node.config.workspace),
+        "home":HOME,"hash":vec![7u8;32]});
+    let _ = client.write_all(format!("{command}\n").as_bytes()).await;
+    let mut response = Vec::new();
+    let _ = timeout(Duration::from_secs(3), client.read_to_end(&mut response))
+        .await
+        .unwrap();
+    assert!(response.is_empty());
+    assert_eq!(request(entry, HOME, NOTICES, admin, "").await.status, 200);
+    assert_eq!(request(entry, HOME, NOTICES, "", "").await.status, 401);
+    let form = request(entry, HOME, RECOVER, admin, "").await;
+    assert_eq!(form.status, 200);
+    assert!(form.body.contains("name=\"token\""));
+    let head = origin();
+    let body = format!("code={}", codes[0]);
+    let wrong = head.replace(HOME, EXAMPLE);
+    assert_eq!(
+        request(entry, HOME, RECOVER, &wrong, &body).await.status,
+        403
+    );
+    assert_eq!(
+        request(entry, HOME, RECOVER, &format!("{admin}{head}"), &body)
+            .await
+            .status,
+        403
+    );
+    assert_ne!(
+        request(entry, EXAMPLE, RECOVER, &head, &body).await.status,
+        200
+    );
+    let bad = request(entry, HOME, RECOVER, &head, "code=wrong").await;
+    assert_eq!(bad.status, 400);
+    assert!(bad.body.contains("sign_in_failed"));
+    let one = request(entry, HOME, RECOVER, &head, &body);
+    let two = request(entry, HOME, RECOVER, &head, &body);
+    let (a, b) = tokio::join!(one, two);
+    let (ok, rejected) = if a.status == 200 { (a, b) } else { (b, a) };
+    assert_eq!(ok.status, 200);
+    assert_eq!(rejected.status, 400);
+    assert!(rejected.body.contains("sign_in_failed"));
+    assert!(
+        codes
+            .iter()
+            .all(|secret| !ok.body.contains(secret) && !rejected.body.contains(secret))
+    );
+    assert_eq!(request(entry, HOME, NOTICES, admin, "").await.status, 401);
+    let fresh = format!("Cookie: {}\r\n", cookie(&ok));
+    let notices = request(entry, HOME, NOTICES, &fresh, "").await;
+    assert_eq!(notices.status, 200);
+    assert_eq!(notices.body.matches("admin.recover.code").count(), 1);
+    assert!(codes.iter().all(|secret| !notices.body.contains(secret)));
+    fresh
+}
+
+async fn recovered_after_restart(entry: &Path, admin: &str, codes: &[String]) {
+    let head = origin();
+    let ask = |index: usize| format!("code={}", codes[index]);
+    let spent = request(entry, HOME, RECOVER, &head, &ask(0)).await;
+    assert_eq!(spent.status, 400);
+    assert!(spent.body.contains("sign_in_failed"));
+    let browser = format!("{admin}Accept: text/html\r\nSec-Fetch-Site: same-origin\r\n");
+    let form = request(entry, HOME, RECOVER, &browser, "").await;
+    assert_eq!(form.status, 200);
+    let token = form
+        .body
+        .split_once("name=\"token\" value=\"")
+        .unwrap()
+        .1
+        .split_once('"')
+        .unwrap()
+        .0;
+    let body = format!("{}&token={token}", ask(1));
+    let second = request(entry, HOME, RECOVER, &format!("{browser}{head}"), &body).await;
+    assert_eq!(second.status, 200);
+    assert!(second.body.contains("Review recovery activity"));
+    assert!(!second.body.contains(token));
+    assert_eq!(request(entry, HOME, NOTICES, admin, "").await.status, 401);
+    let fresh = format!("Cookie: {}\r\n", cookie(&second));
+    let notice = request(entry, HOME, NOTICES, &fresh, "").await;
+    assert_eq!(notice.status, 200);
+    assert_eq!(notice.body.matches("admin.recover.code").count(), 2);
+    let page = request(
+        entry,
+        HOME,
+        NOTICES,
+        &format!("{fresh}Accept: text/html\r\n"),
+        "",
+    )
+    .await;
+    assert_eq!(page.status, 200);
+    assert_eq!(
+        page.body
+            .matches("Administrator signed in with a recovery code")
+            .count(),
+        2
+    );
+    assert!(codes.iter().all(|secret| !page.body.contains(secret)));
+    assert_eq!(
+        request(entry, HOME, RECOVER, &head, &ask(2)).await.status,
+        429
+    );
 }
 
 async fn private_probe(
@@ -419,7 +539,9 @@ async fn first_claim_and_restart_through_actual_gateway_and_private_caddy() {
     .await
     .expect("actual signed policy report");
     let wish = &binding.wish;
-    let (before, admin) = claim(&installer, &node, &starter, pool, &action, &entry, &binding).await;
+    let (before, admin, codes) =
+        claim(&installer, &node, &starter, pool, &action, &entry, &binding).await;
+    let admin = recover(&node, &entry, &admin, &codes).await;
     private_probe(pool, &installer, &hub, &binding, upstream).await;
     let policy = "/.ever/admin/v1/policy";
     timeout(Duration::from_secs(40), async {
@@ -443,6 +565,7 @@ async fn first_claim_and_restart_through_actual_gateway_and_private_caddy() {
     let fresh = restarted.entry().await.unwrap();
     assert_ne!(request(&fresh, HOME, CLAIM, "", "").await.status, 200);
     assert_eq!(request(&fresh, HOME, policy, &admin, "").await.status, 200);
+    recovered_after_restart(&fresh, &admin, &codes).await;
     assert!(
         restarted
             .arm_first(wish, &c.owner, [9; 32], starter.now().unix_timestamp() + 60)

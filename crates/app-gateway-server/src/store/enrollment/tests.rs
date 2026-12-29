@@ -8,6 +8,114 @@ use ever_one_app_gateway_core::{
 use ever_one_crypto::es256::Es256Signer;
 use serde_json::Value;
 
+async fn installed() -> (Store, super::Enrollment) {
+    let store = Store::ephemeral().await.unwrap();
+    let node = store.enroll(&settings(), &public()).await.unwrap();
+    let Backend::Sqlite(pool) = &store.0 else {
+        panic!("SQLite")
+    };
+    sqlx::query("INSERT INTO gtw_policy (one,revision,version,kept,parts) VALUES(1,2,1,'{}','[]')")
+        .execute(pool)
+        .await
+        .unwrap();
+    node.arm([1; 32], 1050, 1020).await.unwrap();
+    let distinct = std::array::from_fn(|i| Hash([u8::try_from(i).unwrap(); 32]));
+    assert!(matches!(
+        store.step(&first(1023, 2, &distinct), &[]).await,
+        Answered::Done
+    ));
+    assert!(matches!(
+        node.observe(1023).await.unwrap(),
+        Admission::Claimed
+    ));
+    (store, node)
+}
+
+#[tokio::test]
+async fn recovery_budget_persists_and_resets_after_fifteen_minutes() {
+    let (store, _node) = installed().await;
+    let check = |at| StoreOp::RecoveryLookup {
+        hash: Hash([17; 32]),
+        at,
+    };
+    for _ in 0..5 {
+        assert!(matches!(
+            store.step(&check(2_000_000), &[]).await,
+            Answered::Recovery(None)
+        ));
+    }
+    let valid = |at| StoreOp::RecoveryLookup {
+        hash: Hash([2; 32]),
+        at,
+    };
+    assert!(matches!(
+        store.step(&valid(2_899_999), &[]).await,
+        Answered::RecoveryLimited
+    ));
+    assert!(matches!(
+        store.step(&valid(2_900_000), &[]).await,
+        Answered::Recovery(Some(_))
+    ));
+}
+
+#[tokio::test]
+async fn failed_code_redemption_keeps_the_code_and_previous_session() {
+    let (store, _node) = installed().await;
+    let Backend::Sqlite(pool) = &store.0 else {
+        panic!("SQLite")
+    };
+    sqlx::query("CREATE TRIGGER break_insert BEFORE INSERT ON gtw_sessions BEGIN SELECT RAISE(FAIL,'fixture'); END")
+        .execute(pool).await.unwrap();
+    let StoreOp::FirstClaim { mut session, .. } = first(1024, 2, &[Hash([5; 32]); 10]) else {
+        panic!("fixture")
+    };
+    let previous = StoreOp::LocalAdmin { hash: session.hash };
+    session.hash = Hash([20; 32]);
+    let hash = Hash([3; 32]);
+    let redeem = |revision| StoreOp::RecoveryUse {
+        hash,
+        session: session.clone(),
+        revision,
+    };
+    assert!(matches!(store.step(&redeem(1), &[]).await, Answered::Stale));
+    assert!(matches!(store.step(&redeem(2), &[]).await, Answered::Away));
+    assert!(matches!(store.step(&previous, &[]).await, Answered::Done));
+    let check = StoreOp::RecoveryLookup {
+        hash,
+        at: 1_025_000,
+    };
+    assert!(matches!(
+        store.step(&check, &[]).await,
+        Answered::Recovery(Some(_))
+    ));
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn failed_owner_audit_keeps_all_codes_and_sessions() {
+    let (store, node) = installed().await;
+    let Backend::Sqlite(pool) = &store.0 else {
+        panic!("SQLite")
+    };
+    sqlx::query("CREATE TRIGGER break_reset BEFORE INSERT ON gtw_audit BEGIN SELECT RAISE(FAIL,'fixture'); END")
+        .execute(pool).await.unwrap();
+    assert!(node.reset([8; 32], 1_025_000, "req_fixture").await.is_err());
+    assert!(matches!(
+        node.observe(1026).await.unwrap(),
+        Admission::Claimed
+    ));
+    let previous = StoreOp::LocalAdmin {
+        hash: Hash([5; 32]),
+    };
+    assert!(matches!(store.step(&previous, &[]).await, Answered::Done));
+    let counted: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM gtw_recovery WHERE used_at IS NULL")
+            .fetch_one(pool)
+            .await
+            .unwrap();
+    assert_eq!(counted, 10);
+}
+
 fn public() -> Value {
     let (_, signer) = Es256Signer::generate().unwrap();
     signer.public().jwk(&signer.public().thumbprint())

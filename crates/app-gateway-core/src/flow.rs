@@ -126,7 +126,7 @@ impl Flow {
         }
     }
 
-    fn read(&self, op: StoreOp) -> Go<&Answered> {
+    pub(crate) fn read(&self, op: StoreOp) -> Go<&Answered> {
         self.ask(Need::Store {
             op,
             audit: Vec::new(),

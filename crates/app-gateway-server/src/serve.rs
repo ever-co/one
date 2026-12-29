@@ -497,15 +497,7 @@ async fn handle(ctx: &Arc<Ctx>, peer: Peer, request: Request<Incoming>) -> Respo
     let decided = ctx
         .shell
         .event(Event::Request(head.clone()), (ctx.clock)(), &mut caller);
-    let result = if ctx.shell.locked() {
-        let Ok(result) = tokio::time::timeout(Duration::from_secs(8), decided).await else {
-            return away(ctx, &head);
-        };
-        result
-    } else {
-        decided.await
-    };
-    match result {
+    match decided.await {
         Ok(Decision::Answer(answer)) => reply(answer),
         Ok(Decision::Forward(forward)) => match &ctx.local {
             Some(site) => site.respond(&ctx.shell, &forward),

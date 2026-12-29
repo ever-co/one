@@ -1,10 +1,84 @@
 //! The private node parent owns both ends of this command channel. One
 //! bounded line per command, no filesystem listener and no reset operation.
 use super::{Failed, ServeArgs, system_clock};
+#[cfg(target_os = "linux")]
+use ever_one_app_gateway_server::shell::recovery;
 use ever_one_app_gateway_server::store::{Enrollment, StoreError};
 use serde::Deserialize;
 use serde_json::json;
 use tokio::io::{AsyncBufReadExt as _, AsyncReadExt as _, AsyncWriteExt as _, BufReader};
+
+#[cfg(target_os = "linux")]
+pub(super) fn listen(
+    shell: &std::sync::Arc<super::Shell>,
+    front: &super::Listen,
+    enabled: bool,
+) -> Result<Option<recovery::Listener>, Failed> {
+    if !enabled {
+        return Ok(None);
+    }
+    let super::Listen::Socket(front) = front else {
+        return Err(Failed::Said("private socket required".into()));
+    };
+    Ok(Some(recovery::Listener::bind(
+        shell.clone(),
+        &front.with_file_name(recovery::NAME),
+    )?))
+}
+
+#[cfg(target_os = "linux")]
+#[derive(Debug, clap::Args)]
+pub(super) struct Recover {
+    /// Path to admin.sock in the current private gateway generation.
+    #[arg(long)]
+    socket: std::path::PathBuf,
+    /// Confirm the exact gateway whose sessions and recovery codes will end.
+    #[arg(long)]
+    confirm_gateway: String,
+    /// The gateway's workspace, including its wks_ prefix.
+    #[arg(long)]
+    workspace: String,
+    /// The gateway's exact home hostname.
+    #[arg(long)]
+    home: String,
+}
+
+#[cfg(target_os = "linux")]
+impl Recover {
+    pub(super) fn run(self) -> std::process::ExitCode {
+        use std::{
+            io::{self, IsTerminal as _, Write as _},
+            process::ExitCode,
+        };
+        let show = || -> io::Result<()> {
+            if !io::stdout().is_terminal() {
+                return Err(io::ErrorKind::PermissionDenied.into());
+            }
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()?;
+            let link = runtime.block_on(recovery::recover(
+                &self.socket,
+                &self.confirm_gateway,
+                &self.workspace,
+                &self.home,
+            ))?;
+            writeln!(
+                io::stdout().lock(),
+                "All sessions ended. Open this one-time link privately within one hour.\n{}",
+                link.as_str()
+            )
+        };
+        if show().is_err() {
+            let _ = writeln!(
+                io::stderr().lock(),
+                "Recovery was not confirmed. Use a private terminal as root and check the current socket and gateway identity."
+            );
+            return ExitCode::FAILURE;
+        }
+        ExitCode::SUCCESS
+    }
+}
 
 pub(super) fn check(args: &ServeArgs) -> Result<(), Failed> {
     #[cfg(target_os = "linux")]

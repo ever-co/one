@@ -13,6 +13,41 @@
   ],
   "security": [{ "homeSession": [], "formToken": [] }],
   "paths": {
+    "/recovery": {
+      "get": {
+        "operationId": "showRecoveryActivity",
+        "summary": "The last 32 completed local administrator recoveries and host resets.",
+        "security": [{ "homeSession": [] }],
+        "responses": {
+          "200": {
+            "description": "Most recent events first. Times are Unix milliseconds.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["events"],
+                  "properties": {
+                    "events": {
+                      "type": "array",
+                      "maxItems": 32,
+                      "items": {
+                        "type": "object",
+                        "required": ["at", "action"],
+                        "properties": {
+                          "at": { "type": "integer" },
+                          "action": { "enum": ["admin.recover.code", "admin.recover.host"] }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Refused" }
+        }
+      }
+    },
     "/policy": {
       "get": {
         "operationId": "showPolicy",

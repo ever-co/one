@@ -48,7 +48,7 @@ ulid = { workspace = true }
 nix = { workspace = true }
 
 [target.'cfg(unix)'.dev-dependencies]
-nix = { workspace = true, features = ["resource"] }
+nix = { workspace = true, features = ["resource", "term"] }
 
 [lints]
 workspace = true

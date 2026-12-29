@@ -153,6 +153,12 @@ impl LocalNode {
         self.running.lock().await.as_ref().map(|r| r.entry.clone())
     }
 
+    /// Current server-owner socket. Only the host's root user can request
+    /// a reset. The One installer and this unprivileged supervisor cannot.
+    pub async fn recovery_socket(&self) -> Option<PathBuf> {
+        self.entry().await.map(|p| p.with_file_name("admin.sock"))
+    }
+
     /// Stop and reap only this supervisor's children. Keep identity and store.
     pub async fn shutdown(&self) {
         let mut slot = self.running.lock().await;

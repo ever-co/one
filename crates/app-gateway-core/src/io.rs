@@ -180,6 +180,9 @@ impl fmt::Debug for FirstClaim {
 pub enum Event {
     /// A request came.
     Request(Head),
+    /// The private node's recovery page. It never accepts a control-plane credential.
+    #[serde(skip)]
+    Recover(Head),
     /// The local node profile's first administrator.
     #[serde(skip)]
     Claim {
@@ -271,6 +274,28 @@ pub enum StoreOp {
         /// A live home session.
         hash: Hash,
     },
+    /// Count a recovery attempt for the enrolled administrator, and return
+    /// the person only for an unused matching code.
+    #[serde(skip)]
+    RecoveryLookup {
+        /// A one-way hash of the supplied code.
+        hash: Hash,
+        /// The attempt's timestamp.
+        at: Millis,
+    },
+    /// Consume that code, revoke the person's previous sessions, issue the
+    /// new home session and record the recovery, all in one transaction.
+    #[serde(skip)]
+    RecoveryUse {
+        /// The same one-way hash as in the lookup.
+        hash: Hash,
+        /// New home session for the person established by the code.
+        session: Box<Session>,
+        /// Policy revision under which the person is active.
+        revision: u64,
+    },
+    /// The latest audited local administrator recovery events, newest first.
+    RecoveryNotices,
     /// Writes a session and ends the one this browser had before.
     ///
     /// The session of an app is written only while a home session with the same `sid` is there. Else the
@@ -394,6 +419,12 @@ pub struct AuditLine {
 /// The answer to one [`Need`].
 #[derive(Debug, Clone)]
 pub enum Answered {
+    /// The administrator bound to an unused recovery code.
+    Recovery(Option<String>),
+    /// The account's durable recovery attempt budget was exhausted.
+    RecoveryLimited,
+    /// Timestamp and action only. No person, secret, link or hash.
+    RecoveryNotices(Vec<(Millis, String)>),
     /// The step is done.
     Done,
     /// What the step relies on is no longer so, and nothing was written.

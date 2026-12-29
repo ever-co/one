@@ -13,6 +13,13 @@ use crate::{
     text::sha256,
 };
 
+/// Construct the private, one-use invitation for an enrolled gateway.
+/// The caller checks the binding. Keep this link off logs and command lines.
+#[must_use]
+pub fn claim_link(home: &str, invitation: &str) -> String {
+    format!("https://{home}/.ever/claim#{invitation}")
+}
+
 fn codes(flow: &Flow) -> [String; 10] {
     std::array::from_fn(|i| {
         flow.random(&format!("first-admin-recovery-{i}"))
@@ -80,12 +87,10 @@ impl Core {
             let list = codes(flow)
                 .map(|code| format!("<li><code>{code}</code></li>"))
                 .join("");
-            pages::page(
-                200,
+            pages::recovery_codes(
                 &request,
-                "Save your recovery codes",
                 &format!(
-                    "<p>You’re signed in as the first administrator. Save these ten codes somewhere private. They appear only once.</p><ol>{list}</ol><p>After saving your codes, return to the installer to check the gateway status.</p>"
+                    "<p>You’re signed in as the first administrator. Save these ten codes somewhere private. They appear only once.</p><ol>{list}</ol><p>Bookmark the <a href=\"/.ever/recover\">recovery page</a> in case you lose access.</p><p>After saving your codes, return to the installer to check the gateway status.</p>"
                 ),
             )
         } else {
