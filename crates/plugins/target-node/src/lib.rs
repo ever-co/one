@@ -26,6 +26,7 @@
 )]
 
 pub mod adapter;
+pub use adapter::app_gateway;
 mod certificates;
 pub mod compile;
 pub mod edge;

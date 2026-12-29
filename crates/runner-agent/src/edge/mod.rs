@@ -31,6 +31,7 @@ pub mod app_gateway;
 pub mod container;
 pub mod firewall;
 pub mod gate;
+mod gateway_scopes;
 #[cfg(all(test, unix))]
 mod sandbox;
 pub mod traffic;
@@ -487,6 +488,9 @@ impl Edge {
             next.scopes.clear();
         }
         next.scopes.insert(key, state.clone());
+        if let Some(changed) = scope {
+            gateway_scopes::guard(&sent, &next, changed)?;
+        }
         next.generation = if scope.is_none() {
             state.generation
         } else {

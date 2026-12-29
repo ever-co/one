@@ -375,7 +375,12 @@ pub async fn refreshed(
             template.tls = Tls::Acme;
         }
         let route_owner = owner(&sent.subject, name);
-        let hosts = names.hosts(&route_owner, declared).await?.served();
+        let mut hosts = names.hosts(&route_owner, declared).await?.served();
+        if template.auth.is_app() {
+            // Policy authorizes only the declared host. A generated alias or new
+            // domain binding is never authority to serve the app on another host.
+            hosts.retain(|host| declared.contains(host));
+        }
         // The maintenance flag is runtime state (decision 7a): set or cleared, it is sent.
         template.maintenance = names.maintenance(&route_owner).await?;
         // The host rules are asked again below: none of the sent route's carries over.
@@ -384,7 +389,13 @@ pub async fn refreshed(
         template.host_redirect = None;
         let (new, provided) =
             node_routes(names, sent.subject.workspace, &template, &hosts, platform).await?;
-        let new = with_host_rules(new, &names.host_rules(&route_owner, &hosts).await?);
+        let mut new = with_host_rules(new, &names.host_rules(&route_owner, &hosts).await?);
+        if template.auth.is_app() {
+            new.retain(|r| {
+                r.host_redirect.is_none() && matches!(r.tls, Tls::Acme | Tls::Certificate { .. })
+            });
+            hosts.retain(|h| new.iter().any(|r| r.hosts.contains(h)));
+        }
         if new.len() != old.len() || new.iter().zip(&old).any(|(a, b)| a != *b) {
             changed = true;
         }
@@ -648,12 +659,9 @@ pub(crate) fn htpasswd(route: &str, text: &str) -> Result<Vec<BasicUser>, String
     Ok(users)
 }
 
-/// Why a route whose gate is an app gateway's policy is not served: nothing here could ask it.
+/// The generic workload path cannot verify an app policy or reserve its host.
 fn no_gateway(route: &str) -> String {
-    format!(
-        "route `{route}`: who may open it is in an app gateway's policy (`auth: app`), and no app \
-         gateway runs on this server"
-    )
+    format!("route `{route}`: `auth: app` requires a verified private gateway plan on this server")
 }
 
 /// What a node's edge cannot serve of `workload`'s routes yet, in words.

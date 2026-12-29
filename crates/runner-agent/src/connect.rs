@@ -849,6 +849,13 @@ struct NodeRoutes {
 #[cfg(target_os = "linux")]
 #[async_trait::async_trait]
 impl crate::edge::app_gateway::apply::Routes for NodeRoutes {
+    async fn inspect(
+        &self,
+        scopes: &[ever_one_node_proto::gateway::GatewayScope; 2],
+    ) -> ([ever_one_node_proto::gateway::GatewayPlacement; 2], bool) {
+        self.edge.gateway_scopes(scopes).await
+    }
+
     async fn ways(&self) -> crate::edge::Ways {
         self.edge.ways().await
     }

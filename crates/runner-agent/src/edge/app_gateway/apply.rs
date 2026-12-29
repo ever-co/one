@@ -45,7 +45,8 @@ use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use ever_one_node_proto::command::{Command, ErrorCode, Outcome};
 use ever_one_node_proto::gateway::{
-    GatewayApplied, GatewayApply, GatewayLooked, GatewayPin, GatewayServing,
+    GatewayApplied, GatewayApply, GatewayCheck, GatewayInspection, GatewayLooked, GatewayPin,
+    GatewayPlacement, GatewayScope, GatewayServing,
 };
 use ring::rand::{SecureRandom as _, SystemRandom};
 use tokio::sync::Mutex;
@@ -81,6 +82,12 @@ pub const REJOIN_EVERY: Duration = crate::workloads::RECONCILE_EVERY;
 /// The node's routes as the gateway needs them: the edge's and the workloads'.
 #[async_trait]
 pub trait Routes: Send + Sync {
+    /// Exact match and readiness of the two private routes. An implementation without
+    /// a way to confirm them never approves installation.
+    async fn inspect(&self, _scopes: &[GatewayScope; 2]) -> ([GatewayPlacement; 2], bool) {
+        ([GatewayPlacement::Conflict; 2], false)
+    }
+
     /// The processes of what One sent, by the way a request takes to them.
     async fn ways(&self) -> Ways;
     /// The networks of the processes an upstream names, each once: none when no workload runs it,
@@ -499,6 +506,144 @@ impl GatewayNode {
         })
     }
 
+    /// Check the kept image, identity and pin under the switch lock, then the live
+    /// scopes and networks. A damaged or partial install is never an empty node.
+    async fn inspect(&self, check: &GatewayCheck) -> Result<GatewayInspection, Refused> {
+        if let Some(why) = check.gateway.refusal() {
+            return Err(refused(ErrorCode::INVALID, why));
+        }
+        let _current = self.current.lock().await;
+        let file = self.config_dir().join(WANTED);
+        let mut status = self.look().await.map_err(failed)?;
+        // The apply path repairs damaged files. A read must never move or repair one.
+        let id = read_gateway(&self.config_dir().join(GATEWAY))?;
+        let kept = match std::fs::read(&file) {
+            Ok(bytes)
+                if id.as_ref() == Some(&check.gateway.config.gateway)
+                    && serde_json::from_slice::<GatewayApply>(&bytes).as_ref().ok()
+                        == Some(&check.gateway)
+                    && std::fs::read(self.config_dir().join(PIN))
+                        .ok()
+                        .and_then(|b| serde_json::from_slice::<GatewayPin>(&b).ok())
+                        .as_ref()
+                        == Some(&check.gateway.config.pin) =>
+            {
+                GatewayPlacement::Bound
+            }
+            Err(e)
+                if e.kind() == std::io::ErrorKind::NotFound
+                    && status.serving.is_none()
+                    && !file
+                        .with_extension("unread")
+                        .try_exists()
+                        .map_err(|_| failed("cannot check gateway state"))?
+                    && id.is_none() =>
+            {
+                GatewayPlacement::Vacant
+            }
+            _ => GatewayPlacement::Conflict,
+        };
+        // A running orphan cannot be claimed as a new installation. A matching
+        // name alone is insufficient to identify a live generation.
+        let containers = self
+            .engine
+            .containers()
+            .await
+            .map_err(|_| failed("cannot identify the running gateway"))?;
+        let prefix = format!("{}-", self.base.name);
+        let live = containers
+            .iter()
+            .filter(|c| c.state == "running" && c.name.starts_with(&prefix));
+        let gateway = match &status.serving {
+            Some(serving)
+                if live.clone().any(|c| {
+                    c.name == format!("{prefix}{}", serving.generation)
+                        && c.labels
+                            .get(super::LABEL)
+                            .is_some_and(|kind| kind == super::KIND)
+                        && c.labels.get(super::IMAGE) == Some(&check.gateway.digest)
+                        && c.labels.get(super::GENERATION) == Some(&serving.generation.to_string())
+                }) =>
+            {
+                kept
+            }
+            None if live.count() == 0 => kept,
+            _ => GatewayPlacement::Conflict,
+        };
+        let (routes, ready) = self.routes.inspect(&check.routes).await;
+        let joined = self.checked_network(&check.network, &mut status).await?;
+        Ok(GatewayInspection {
+            status,
+            gateway,
+            routes,
+            ready: ready && joined,
+        })
+    }
+
+    /// Before first install, check the prospective environment too. Once ready,
+    /// each gated process and only those processes must have joined the serving
+    /// generation on the agent's internal network. Never infer that from desire.
+    pub(super) async fn checked_network(
+        &self,
+        name: &str,
+        status: &mut GatewayLooked,
+    ) -> Result<bool, Refused> {
+        if !name.starts_with("ever-")
+            || name.len() > 255
+            || !name
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_' | b'.'))
+        {
+            return Err(refused(ErrorCode::INVALID, "invalid private network name"));
+        }
+        let unavailable = |_| failed("cannot verify the private environment network");
+        let networks = self.engine.networks().await.map_err(unavailable)?;
+        let Some(environment) = networks.iter().find(|n| n.name == name) else {
+            return Ok(false);
+        };
+        let reach = self.reach().await.map_err(failed)?;
+        status.private_network &= reach.private;
+        let mut expected = reach.gated.get(name).cloned().unwrap_or_default();
+        let members = self
+            .engine
+            .members(&environment.id)
+            .await
+            .map_err(unavailable)?;
+        if !crate::workloads::managed(&environment.labels)
+            || members
+                .iter()
+                .any(|m| m.published || !expected.contains(&m.name))
+        {
+            status.private_network = false;
+            return Ok(false);
+        }
+        let Some(serving) = &status.serving else {
+            return Ok(false);
+        };
+        if expected.is_empty() || members.len() != expected.len() {
+            return Ok(false);
+        }
+        expected.insert(format!("{}-{}", self.base.name, serving.generation));
+        let internal = super::internal_network(name);
+        let Some(gate) = networks.iter().find(|n| n.name == internal) else {
+            return Ok(false);
+        };
+        let joined = self.engine.members(&gate.id).await.map_err(unavailable)?;
+        Ok(gate.internal
+            && gate
+                .labels
+                .get(super::SERVES_LABEL)
+                .is_some_and(|s| s == name)
+            && gate
+                .labels
+                .get(super::LABEL)
+                .is_some_and(|s| s == super::KIND)
+            && joined.len() == expected.len()
+            && joined
+                .iter()
+                .all(|m| !m.published && expected.contains(&m.name)))
+    }
+
     /// After the agent starts: the gateway One asked for last serves again (the newest that
     /// listens), or starts when none runs. Says its generation; none when One never asked, or
     /// when an apply of One's has served since the agent started (it is One's from there).
@@ -789,7 +934,18 @@ pub struct GatewayLookCommand(pub Arc<GatewayNode>);
 
 #[async_trait]
 impl CommandHandler for GatewayLookCommand {
-    async fn handle(&self, _command: &Command) -> Outcome {
+    async fn handle(&self, command: &Command) -> Outcome {
+        if let Some(value) = command.payload.get("check") {
+            let Ok(check) = serde_json::from_value::<GatewayCheck>(value.clone()) else {
+                return Outcome::error(ErrorCode::INVALID, "invalid gateway check");
+            };
+            return match self.0.inspect(&check).await {
+                Ok(answer) => Outcome::Ok {
+                    value: serde_json::to_value(answer).unwrap_or_default(),
+                },
+                Err(refusal) => Outcome::error(refusal.code, refusal.message),
+            };
+        }
         match self.0.look().await {
             Ok(looked) => Outcome::Ok {
                 value: serde_json::to_value(looked).unwrap_or_default(),

@@ -15,6 +15,7 @@ workspace = true
 [dependencies]
 ever-one-plugin-api = { workspace = true }
 ever-one-deploy-api = { workspace = true }
+ever-one-app-gateway-api = { workspace = true }
 ever-one-node-proto = { workspace = true }
 ever-one-schedule-api = { workspace = true }
 ever-one-edge-api = { workspace = true }
@@ -28,6 +29,7 @@ ever-one-logs-api = { workspace = true }
 ever-one-metrics-api = { workspace = true }
 ever-one-project-registry-api = { workspace = true }
 async-trait = { workspace = true }
+base64 = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sqlx = { workspace = true }

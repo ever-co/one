@@ -1057,6 +1057,37 @@ async fn a_new_gateway_is_on_internal_networks_alone() {
     one.abort();
 }
 
+/// A report of the environment name alone cannot stand in for the actual
+/// service network. A lost join is observable and recoverable without a switch.
+#[tokio::test]
+async fn private_readback_checks_actual_membership_and_rejects_an_unrelated_peer() {
+    let node = Node::new("", true).await;
+    node.environments().await;
+    let env = "ever-prj_1-prod";
+    node.app_on("web-0", env).await;
+    node.routes.set(
+        routes(vec![route("web", "prod/res_a/web", true)], vec![]),
+        &PROCESSES,
+    );
+    node.routes.containers("prod/res_a/web", &["web-0"]);
+    let one = node.program(1);
+    let applier = node.applier();
+    applier.apply(&wanted('a')).await.unwrap();
+    let mut status = applier.look().await.unwrap();
+    assert!(applier.checked_network(env, &mut status).await.unwrap());
+    node.engine
+        .disconnect(&super::internal_network(env), "web-0")
+        .await
+        .unwrap();
+    assert!(!applier.checked_network(env, &mut status).await.unwrap());
+    applier.rejoin().await.unwrap();
+    assert!(applier.checked_network(env, &mut status).await.unwrap());
+    node.app_on("other-0", env).await;
+    assert!(!applier.checked_network(env, &mut status).await.unwrap());
+    assert!(!status.private_network);
+    one.abort();
+}
+
 /// An upstream named without its environment (`res_a/web`), which both
 /// environments run, opens no environment: none of their apps joins an internal network for it, so
 /// staging's never reach prod's (decision 5). A route that names its environment still counts.
@@ -1463,6 +1494,21 @@ async fn the_look_says_what_serves_and_changes_nothing() {
     let after = looked(look.handle(&command).await);
     assert_eq!(after["serving"]["generation"], 1);
     assert_eq!(after["serving"]["digest"], first.digest.as_str());
+    // Enhanced reads bind the entire pin and identity, never just the image.
+    // This fake route source cannot attest either scope and so fails closed.
+    let mut scoped = command.clone();
+    let scope = serde_json::json!({"scope":"env/res","route":{}});
+    scoped.payload = serde_json::json!({"check":{"gateway":first,"network":"ever-prj_1-prod","routes":[scope,scope]}});
+    let inspection = looked(look.handle(&scoped).await);
+    assert_eq!(inspection["status"], after);
+    assert_eq!(inspection["gateway"], "bound");
+    assert_eq!(
+        inspection["routes"],
+        serde_json::json!(["conflict", "conflict"])
+    );
+    assert_eq!(inspection["ready"], false);
+    scoped.payload["check"]["gateway"]["config"]["pin"]["owner"] = "cp_other".into();
+    assert_eq!(looked(look.handle(&scoped).await)["gateway"], "conflict");
     // Its container gone, nothing serves.
     let gone = node.engine.containers().await.unwrap();
     let gone = gone

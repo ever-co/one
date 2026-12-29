@@ -21,6 +21,55 @@ pub const APP_GATEWAY_APPLY: &str = "app_gateway.apply";
 /// `app_gateway.look`: what serves and how private its environments are; it changes nothing.
 pub const APP_GATEWAY_LOOK: &str = "app_gateway.look";
 
+/// Optional `check` of `app_gateway.look`. Old agents return only [`GatewayLooked`],
+/// which intentionally cannot satisfy a private release check. No keys beyond the
+/// gateway's public pin or edge certificate contents travel in this request.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct GatewayCheck {
+    /// What the controller expects to be installed.
+    pub gateway: GatewayApply,
+    /// The approved environment network, even before the first process exists.
+    pub network: String,
+    /// The home and app routes, in that order.
+    pub routes: [GatewayScope; 2],
+}
+
+/// A dedicated edge scope and its one and only HTTP route.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GatewayScope {
+    /// Environment and resource, as in `edge.apply`.
+    pub scope: String,
+    /// The exact unresolved HTTP route from the approved state's `http_routes`.
+    /// The edge owns its wire format. No certificates or other scopes are returned.
+    pub route: Value,
+}
+
+/// Whether one part of a private install can be created or reused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum GatewayPlacement {
+    /// Not installed yet.
+    Vacant,
+    /// Exactly the requested configuration.
+    Bound,
+    /// Unknown, already used for something else, or another way reaches this app.
+    Conflict,
+}
+
+/// The answer to a [`GatewayCheck`], freshly read on the node.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GatewayInspection {
+    /// The usual readback, including the live network check.
+    pub status: GatewayLooked,
+    /// Match against the full image and configuration kept on the node.
+    pub gateway: GatewayPlacement,
+    /// Match against each edge scope, in request order.
+    pub routes: [GatewayPlacement; 2],
+    /// Both routes are served, the app upstreams resolve to ready replicas and
+    /// the provider has exactly those addresses.
+    pub ready: bool,
+}
+
 /// What `app_gateway.apply` takes.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GatewayApply {
