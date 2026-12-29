@@ -910,7 +910,9 @@ const SINGLE_PROVIDERS: &[(&str, &[&str])] = &[
     ("EdgeGates", &["target-node"]),
     ("EdgeNames", &["domains"]),
     ("ExportGates", &["provisioner"]),
+    #[cfg(feature = "plugin-app-gateway")]
     ("GatewayApps", &["app-gateway"]),
+    #[cfg(feature = "plugin-app-gateway")]
     ("GatewayControls", &["app-gateway"]),
     ("FleetApps", &["apps"]),
     ("ImageSigners", &["registry"]),
