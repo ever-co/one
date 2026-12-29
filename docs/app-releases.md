@@ -38,6 +38,25 @@ Omit `--remember-publisher` to trust the supplied key for this invocation only. 
 - `--dry-run` verifies a local plan without saving or starting an app. The running installer reports `releaseFile` under the user's `.ever/apps` directory. Pass that path with `--release-file` and the same repository URL to restart offline. The installer checks the signature, identity and contents again.
 - The local host binds IPv4 loopback on a random port and serves the signed static assets at a fresh `.localhost` origin. It checks the Host header and limits scripts and requests to the same origin. Use a modern browser that resolves `.localhost`. No source code is checked out. Services, identity rules and unsupported forms are refused before launch.
 
+### Reopen an installed App
+
+Choose to remember the publisher to make the installation available by name. Add `--no-run` when you want to install it now and open it later.
+
+```sh
+ever one install https://github.com/ever-co/one-app-example \
+  --publisher-key publisher.pem --remember-publisher --no-run
+ever one app list
+ever one app run one-app-example
+```
+
+Listing and running work offline. One verifies the saved attachment again against its repository, publisher and package digest. When two repositories use the same name, give the full repository URL to `app run`. A tag or `--digest` can pin the installed version. Damaged entries are excluded from the list and reported with a nonzero exit code. With a one-time publisher key One saves the file for explicit verification but leaves the named installation unchanged.
+
+```sh
+ever one app check-update one-app-example
+```
+
+The check compares the current local package with the latest public release. It makes no changes. A different package might be newer or older. Review the printed tag and digest before running the suggested install command. One remembers the package digest at each installed tag. Both the update check and installation refuse a different package advertised at that tag. Earlier attachments remain on disk. A successful install with the remembered key selects the local version for the next run.
+
 ## Develop without a cloud account
 
 ```sh

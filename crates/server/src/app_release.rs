@@ -3,6 +3,7 @@ mod distribute;
 pub(crate) use distribute::{Publish, Verify};
 mod envelope;
 mod github;
+pub(crate) mod library;
 mod local;
 mod publisher;
 
@@ -50,6 +51,9 @@ pub(crate) struct Install {
     /// Require this exact S6 sha256:… package digest.
     #[arg(long)]
     digest: Option<String>,
+    /// Save a verified local release without starting its gateway.
+    #[arg(long, conflicts_with_all = ["target", "resource", "dry_run"])]
+    no_run: bool,
     /// Install and serve a static app on loopback (default for static apps).
     #[arg(long, conflicts_with = "target")]
     local: bool,
@@ -85,15 +89,16 @@ fn read_file(path: &Path, max: usize) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
-fn profile(source: &Source) -> Result<PathBuf> {
+fn profiles() -> Result<PathBuf> {
     let home = std::env::home_dir()
         .filter(|p| p.is_absolute())
         .context("cannot find the user home directory")?;
+    Ok(home.join(".ever").join("apps"))
+}
+
+fn profile(source: &Source) -> Result<PathBuf> {
     // Even repository names reserved by a local filesystem map to safe paths.
-    Ok(home
-        .join(".ever")
-        .join("apps")
-        .join(hex::encode(Sha256::digest(source.repository()))))
+    Ok(profiles()?.join(hex::encode(Sha256::digest(source.repository()))))
 }
 
 fn publisher(args: &Install, source: &Source) -> Result<Option<String>> {
@@ -324,16 +329,17 @@ async fn run(args: &Install) -> Result<i32> {
     if let Some(target) = &args.target {
         return deploy(args, target, &app).await;
     }
+    let dir = profile(&source)?;
+    library::check_tag(&dir, &app, false)?;
     if args.dry_run {
         report["status"] = json!("verified");
         output(args.json, &report)?;
         return Ok(0);
     }
-    let dir = profile(&source)?;
     if args.remember_publisher || (prompted && publisher::ask_to_save()) {
         remember(&dir, &pem)?;
     }
-    local::install(dir, app, &bytes, report, args.json).await?;
+    local::install(dir, app, &bytes, report, args.json, args.no_run).await?;
     Ok(0)
 }
 
@@ -355,6 +361,8 @@ fn output(json: bool, value: &Value) -> Result<()> {
             "next",
             "form",
             "target",
+            "latestTag",
+            "latestPackage",
             "releaseFile",
             "url",
         ] {

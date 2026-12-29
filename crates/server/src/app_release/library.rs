@@ -1,0 +1,305 @@
+//! Named local installs. The receipt is an index, never a trust anchor.
+//! All paths derive from canonical repository or attachment hashes.
+use std::io::Write as _;
+use std::path::{Path, PathBuf};
+
+use anyhow::{Context as _, Result, ensure};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use sha2::{Digest as _, Sha256};
+
+use super::{
+    LIMIT, Source, Verified, compatible, envelope, local, output, profile, publisher, read_file,
+};
+
+const RECEIPT: &str = "current.json";
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Current {
+    schema: u8,
+    repository: String,
+    attachment: String,
+    publisher: String,
+    package: String,
+}
+
+fn trusted(dir: &Path) -> Result<String> {
+    String::from_utf8(read_file(&dir.join("publisher.pem"), 4096)?)
+        .context("invalid saved publisher")
+}
+
+fn sha(value: &[u8]) -> String {
+    hex::encode(Sha256::digest(value))
+}
+
+/// A remembered release tag is stable even if a publisher moves a GitHub tag.
+/// Hash the tag instead of using it as a file name on the user's system.
+pub(super) fn check_tag(dir: &Path, app: &Verified, register: bool) -> Result<()> {
+    let path = dir.join(format!("tag-{}.pin", sha(app.tag.as_bytes())));
+    if register {
+        match std::fs::OpenOptions::new()
+            .create_new(true)
+            .write(true)
+            .open(&path)
+        {
+            Ok(mut file) => {
+                file.write_all(app.digest.as_bytes())?;
+                file.sync_all()?;
+                return Ok(());
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(e.into()),
+        }
+    } else if !path.try_exists()? {
+        return Ok(());
+    }
+    ensure!(
+        read_file(&path, 128)? == app.digest.as_bytes(),
+        "the signed package at this release tag changed; ask the publisher for a new tag"
+    );
+    Ok(())
+}
+
+pub(super) fn record(dir: &Path, report: &Value, bytes: &[u8], app: &Verified) -> Result<bool> {
+    if !dir.join("publisher.pem").try_exists()? {
+        return Ok(false);
+    }
+    let key = publisher::fingerprint(&trusted(dir)?)?;
+    if key != report["publisherFingerprint"] {
+        // A one-time key must never replace a remembered installation.
+        return Ok(false);
+    }
+    check_tag(dir, app, true)?;
+    let current = Current {
+        schema: 1,
+        repository: report["repository"]
+            .as_str()
+            .context("missing repository")?
+            .to_owned(),
+        attachment: sha(bytes),
+        publisher: key,
+        package: report["package"]
+            .as_str()
+            .context("missing package")?
+            .to_owned(),
+    };
+    let path = dir.join(RECEIPT);
+    let data = serde_json::to_vec(&current)?;
+    if read_file(&path, 4096).is_ok_and(|found| found == data) {
+        return Ok(true);
+    }
+    let temp = dir.join(format!(".current-{}", ulid::Ulid::new()));
+    let mut file = std::fs::OpenOptions::new()
+        .create_new(true)
+        .write(true)
+        .open(&temp)?;
+    file.write_all(&data)?;
+    file.sync_all()?;
+    drop(file);
+    std::fs::rename(temp, path)?;
+    Ok(true)
+}
+
+struct Installed {
+    source: Source,
+    pem: String,
+    app: Verified,
+    path: PathBuf,
+}
+
+impl Installed {
+    fn open(dir: &Path) -> Result<Self> {
+        ensure!(
+            dir.symlink_metadata()?.is_dir(),
+            "expected a local App directory"
+        );
+        let receipt: Current = serde_json::from_slice(&read_file(&dir.join(RECEIPT), 4096)?)?;
+        let source = Source::parse(&receipt.repository)?;
+        ensure!(
+            receipt.schema == 1
+                && source.tag().is_none()
+                && receipt.repository == source.repository()
+                && dir == profile(&source)?
+                && receipt.attachment.len() == 64
+                && receipt.attachment.bytes().all(|c| c.is_ascii_hexdigit()),
+            "invalid local App receipt"
+        );
+        let pem = trusted(dir)?;
+        publisher::check(&pem, &receipt.publisher)?;
+        let path = dir.join(format!("{}.json", receipt.attachment));
+        let bytes = read_file(&path, LIMIT)?;
+        ensure!(
+            sha(&bytes) == receipt.attachment,
+            "saved App attachment changed"
+        );
+        let app = envelope::verify(&source, None, &bytes, &pem)?;
+        compatible(&app, false)?;
+        check_tag(dir, &app, false)?;
+        ensure!(receipt.package == app.digest, "saved App package changed");
+        Ok(Self {
+            source,
+            pem,
+            app,
+            path,
+        })
+    }
+
+    fn report(&self) -> Result<Value> {
+        Ok(json!({
+            "status":"installed", "name":self.app.config.name, "version":self.app.config.version,
+            "tag":self.app.tag, "commit":self.app.config.commit, "form":self.app.config.form.name(),
+            "target":"local", "repository":self.source.repository(), "package":self.app.digest,
+            "releaseFile":self.path, "publisherFingerprint":publisher::fingerprint(&self.pem)?,
+            "assets":self.app.assets.len()
+        }))
+    }
+}
+
+fn visit(mut each: impl FnMut(Installed) -> Result<()>) -> Result<usize> {
+    let dir = super::profiles()?;
+    if !dir.try_exists()? {
+        return Ok(0);
+    }
+    let mut damaged = 0;
+    for entry in std::fs::read_dir(dir)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if !entry.file_type()?.is_dir()
+            || name.len() != 64
+            || !name.bytes().all(|b| b.is_ascii_hexdigit())
+        {
+            continue;
+        }
+        let profile = entry.path();
+        if !profile.join(RECEIPT).try_exists()? {
+            continue;
+        }
+        if let Ok(saved) = Installed::open(&profile) {
+            each(saved)?;
+        } else {
+            damaged += 1;
+        }
+    }
+    Ok(damaged)
+}
+
+fn find(selector: &str) -> Result<Installed> {
+    if selector.starts_with("https://") {
+        let requested = Source::parse(selector)?;
+        let installed = Installed::open(&profile(&requested)?)
+            .map_err(|_| anyhow::anyhow!("no verified local installation for this repository"))?;
+        ensure!(
+            requested.tag().is_none_or(|tag| tag == installed.app.tag),
+            "different release installed"
+        );
+        return Ok(installed);
+    }
+    let mut found = None;
+    let damaged = visit(|app| {
+        if app.app.config.name == selector {
+            ensure!(
+                found.is_none(),
+                "multiple Apps share this name; choose a repository URL"
+            );
+            found = Some(app);
+        }
+        Ok(())
+    })?;
+    ensure!(
+        damaged == 0,
+        "could not verify all named Apps; use the full repository URL"
+    );
+    found.context("no remembered installation. Install with --remember-publisher first")
+}
+
+#[derive(Debug, clap::Args)]
+pub(crate) struct Select {
+    /// Installed name or exact GitHub repository URL.
+    app: String,
+    /// Require this installed package digest.
+    #[arg(long)]
+    digest: Option<String>,
+    #[arg(long)]
+    json: bool,
+}
+
+impl Select {
+    async fn execute(&self, updates: bool) -> Result<()> {
+        let saved = find(&self.app)?;
+        ensure!(
+            self.digest.as_ref().is_none_or(|d| d == &saved.app.digest),
+            "installed release differs from the requested digest"
+        );
+        let mut report = saved.report()?;
+        if !updates {
+            return local::serve(saved.app, report, self.json).await;
+        }
+        let (tag, bytes) = saved.source.download(false).await?;
+        let latest = envelope::verify(&saved.source, Some(&tag), &bytes, &saved.pem)?;
+        compatible(&latest, false)?;
+        check_tag(&profile(&saved.source)?, &latest, false)?;
+        ensure!(
+            latest.config.name == saved.app.config.name,
+            "latest release changed the App name"
+        );
+        let same = latest.digest == saved.app.digest;
+        ensure!(
+            same || latest.tag != saved.app.tag,
+            "the current tag now identifies a different package"
+        );
+        report["status"] = json!(if same { "current" } else { "different" });
+        report["latestTag"] = json!(latest.tag);
+        report["latestPackage"] = json!(latest.digest);
+        if !same {
+            report["next"] = json!(format!(
+                "Review before installing with ever one install {}/releases/tag/{} --digest {}",
+                saved.source.repository(),
+                latest.tag,
+                latest.digest
+            ));
+        }
+        output(self.json, &report)
+    }
+
+    pub(crate) async fn command(&self, updates: bool) -> i32 {
+        match self.execute(updates).await {
+            Ok(()) => 0,
+            Err(error) => super::report_error(self.json, 2, &error.to_string()),
+        }
+    }
+}
+
+pub(crate) fn list(json: bool) -> Result<i32> {
+    let mut apps = Vec::new();
+    let damaged = visit(|app| {
+        apps.push(app.report()?);
+        Ok(())
+    })?;
+    apps.sort_by(|a, b| a["repository"].as_str().cmp(&b["repository"].as_str()));
+    if json {
+        output(true, &json!({"apps":apps,"unverified":damaged}))?;
+    } else {
+        let mut out = std::io::stdout().lock();
+        if apps.is_empty() {
+            writeln!(
+                out,
+                "No verified local Apps. Choose to remember the publisher at install time."
+            )?;
+        }
+        for item in apps {
+            writeln!(
+                out,
+                "{}  {}  {}",
+                item["name"].as_str().unwrap_or_default(),
+                item["version"].as_str().unwrap_or_default(),
+                item["repository"].as_str().unwrap_or_default()
+            )?;
+        }
+        if damaged > 0 {
+            writeln!(out, "Could not verify {damaged} local installation(s).")?;
+        }
+    }
+    Ok(if damaged == 0 { 0 } else { 2 })
+}

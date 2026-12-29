@@ -80,7 +80,17 @@ def exercise(directory, binary, router, pem):
            "--digest", DIGEST, "--json")
     # Use exactly the public one-argument install for the second run.
     launch(REPO)
-    print("GitHub release tag, exact digest, remembered publisher and repository-only install passed.")
+    def check(*args):
+        result = subprocess.run(command + ["app", *args, "--json"], env=env, cwd=directory,
+                                capture_output=True, timeout=100, check=True, stdin=subprocess.DEVNULL)
+        return json.loads(result.stdout)
+
+    before = check("list")
+    assert len(before["apps"]) == 1 and before["apps"][0]["package"] == DIGEST
+    update = check("check-update", "one-app-example", "--digest", DIGEST)
+    assert update["status"] == "current" and update["latestPackage"] == DIGEST
+    assert update["latestTag"] == TAG and check("list") == before
+    print("GitHub release tag, exact digest, remembered publisher, URL install and read-only update check passed.")
 
 
 if __name__ == "__main__":

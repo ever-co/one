@@ -113,9 +113,14 @@ def exercise(root, binary, router):
         assert refused["status"] == "refused"
     assert not (root / ".ever" / "apps").exists(), "inspection changed the installation profile"
 
-    def start(file, *trust):
+    assert json.loads(invoke("app", "list", "--json")) == {"apps": [], "unverified": 0}
+    assert not (root / ".ever" / "apps").exists()
+
+    def start(file, *trust, selector=None):
+        args = (["app", "run", selector, "--json", *trust] if selector else
+                ["install", repo, "--release-file", str(file), "--json", *trust])
         proc = subprocess.Popen(
-            command + ["install", repo, "--release-file", str(file), "--json", *trust],
+            command + args,
             env=env,
             cwd=root, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
             start_new_session=True,
@@ -157,11 +162,42 @@ def exercise(root, binary, router):
                     proc.terminate()
             proc.communicate(timeout=10)
 
+    saved = json.loads(invoke("install", repo, "--release-file", attachment, *selected, "--no-run", "--json"))
+    assert saved["status"] == "installed" and not saved["remembered"] and "url" not in saved
+    assert json.loads(invoke("app", "list", "--json"))["apps"] == []
+    invoke("app", "run", "paper", "--json", expected=2)
     cached = start(attachment, *selected, "--remember-publisher")
     invoke("install", repo + "-other", *options, expected=6)
     assert start(cached) == cached
+    listed = json.loads(invoke("app", "list", "--json"))
+    assert len(listed["apps"]) == 1 and listed["unverified"] == 0
+    assert listed["apps"][0]["package"] == packed["package"] and listed["apps"][0]["repository"] == repo
+    assert start(None, "--digest", dry["package"], selector="paper") == cached
+    assert start(None, selector=tagged) == cached
+    invoke("app", "run", repo + "/releases/tag/v2.0.0", "--json", expected=2)
+    invoke("app", "run", "paper", "--digest", "sha256:" + "0"*64, "--json", expected=2)
+    # Even a trusted publisher cannot silently redirect an installed tag to different content.
+    invoke("app", "pack", "--dir", "paper", "--repository", repo, "--tag", "v1.0.0",
+           "--key", "publisher.der", "--commit", "b"*40, "--out", "moved.json")
+    invoke("install", repo, "--release-file", "moved.json", "--dry-run", expected=2)
+    invoke("install", repo, "--release-file", "moved.json", "--no-run", expected=2)
+    assert json.loads(invoke("app", "list", "--json")) == listed
+    # Two independent repositories may use the same App name.
+    other = "https://github.com/other/paper"
+    invoke("app", "pack", "--dir", "paper", "--repository", other, "--tag", "v1.0.0",
+           "--key", "publisher.der", "--commit", "a"*40, "--out", "other.json")
+    invoke("install", other, "--release-file", "other.json", "--remember-publisher", *selected, "--no-run")
+    assert len(json.loads(invoke("app", "list", "--json"))["apps"]) == 2
+    invoke("app", "run", "paper", "--json", expected=2)
+    assert start(None, selector=repo) == cached
+    # Corrupted content must never be relaunched or silently treated as a good entry.
+    cached.write_bytes((root / "damaged.json").read_bytes())
+    invoke("app", "run", repo, "--json", expected=2)
+    listed = json.loads(invoke("app", "list", "--json", expected=2))
+    assert listed["unverified"] == 1 and len(listed["apps"]) == 1
+    assert listed["apps"][0]["repository"] == other
     check_deploy_plan(root, repo, invoke)
-    print("App author, signed install, refusal, private HTTP, offline restart and target plan passed.")
+    print("App author, signed install, refusal, private HTTP, offline list/run, duplicate names, damage refusal and target plan passed.")
 
 
 if __name__ == "__main__":

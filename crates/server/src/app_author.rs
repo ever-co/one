@@ -20,6 +20,15 @@ const SPEC_LIMIT: u64 = 256 * 1024;
 
 #[derive(Debug, Subcommand)]
 pub(crate) enum Action {
+    /// List remembered local releases and verify them offline.
+    List {
+        #[arg(long)]
+        json: bool,
+    },
+    /// Reopen a remembered App offline by name or repository.
+    Run(crate::app_release::library::Select),
+    /// Compare a local App with the signed latest public release. Makes no changes.
+    CheckUpdate(crate::app_release::library::Select),
     /// Create a static app in a new directory. No network or dependencies required.
     New {
         /// Lowercase project slug, for example notes.
@@ -67,6 +76,11 @@ pub(crate) enum Action {
 }
 
 pub(crate) async fn command(action: Action) -> i32 {
+    match &action {
+        Action::Run(options) => return options.command(false).await,
+        Action::CheckUpdate(options) => return options.command(true).await,
+        _ => {}
+    }
     match tokio::task::spawn_blocking(move || run(action)).await {
         Ok(Ok(code)) => code,
         Ok(Err(error)) => {
@@ -85,6 +99,10 @@ pub(crate) async fn command(action: Action) -> i32 {
 
 fn run(action: Action) -> anyhow::Result<i32> {
     let report = match action {
+        Action::List { json } => return crate::app_release::library::list(json),
+        Action::Run(_) | Action::CheckUpdate(_) => {
+            anyhow::bail!("requires the asynchronous App handler")
+        }
         Action::New {
             name, here, no_git, ..
         } => {

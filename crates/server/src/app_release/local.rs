@@ -40,8 +40,24 @@ pub(super) async fn install(
     bytes: &[u8],
     mut report: Value,
     json: bool,
+    no_run: bool,
 ) -> Result<()> {
     report["releaseFile"] = json!(persist(&dir, bytes)?);
+    let remembered = super::library::record(&dir, &report, bytes, &app)?;
+    report["remembered"] = json!(remembered);
+    if no_run {
+        report["status"] = json!("installed");
+        report["next"] = if remembered {
+            json!(format!("ever one app run {}", app.config.name))
+        } else {
+            json!("To reopen, use install with --release-file and your trusted publisher key.")
+        };
+        return output(json, &report);
+    }
+    serve(app, report, json).await
+}
+
+pub(super) async fn serve(app: Verified, mut report: Value, json: bool) -> Result<()> {
     let (running, url) = crate::app_dev::serve_package(super::envelope::snapshot(app)).await?;
     report["url"] = json!(url);
     report["gateway"] = json!("local");
