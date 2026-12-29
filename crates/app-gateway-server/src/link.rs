@@ -38,6 +38,8 @@ use crate::store::StoreError;
 use crate::vault::VaultError;
 use ever_one_app_gateway_core::probe::Receipt;
 
+mod changes;
+
 /// How long the store keeps a report: a control plane that cannot be reached from outside fetches them
 /// (S2 section 5, rule 7).
 pub const REPORTS_KEPT: Millis = 86_400_000;
@@ -148,6 +150,9 @@ pub enum LinkError {
     /// A value of the request would make the signed text ambiguous (L1).
     #[error("a value of the request cannot be signed")]
     Unsigned,
+    /// A signed marker contradicts this store or a record cannot be sent safely.
+    #[error("local change history needs reconciliation")]
+    History,
     /// The store did not do it.
     #[error(transparent)]
     Store(#[from] StoreError),
@@ -319,6 +324,8 @@ pub struct Link {
     random: SystemRandom,
     counts: Counts,
     changed: Notify,
+    /// Only action names and change markers, for the observational report.
+    recent_changes: std::sync::Mutex<Vec<Value>>,
 }
 
 /// One special answer to the held policy question. Never log the order.
@@ -367,6 +374,7 @@ impl Link {
             random: SystemRandom::new(),
             counts: Counts::default(),
             changed: Notify::new(),
+            recent_changes: std::sync::Mutex::default(),
         })
     }
 
@@ -390,6 +398,7 @@ impl Link {
             () = stop.cancelled_owned() => {}
             () = policies(&self) => {}
             () = reports(&self) => {}
+            () = changes::send(&self) => {}
         }
     }
 
@@ -552,6 +561,11 @@ impl Link {
         let stored = self.shell.policy_version().await?;
         let last = self.shell.last_policy();
         let refused = self.shell.refusals().await?;
+        let changes = self
+            .recent_changes
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
         let taken = self.counts.take();
         let link = taken.json();
         let make = |number: u64| {
@@ -566,7 +580,7 @@ impl Link {
                 },
                 "policy": { "stored": stored, "last": last, "refused": refused },
                 "link": link,
-                "changes": [],
+                "changes": changes,
                 "measures": [],
             });
             if let (Some(probe), Some(fields)) = (probe, report.as_object_mut()) {

@@ -333,6 +333,19 @@ pub trait GatewayControl: Send + Sync {
     /// The store's.
     async fn part(&self, gateway: &str, digest: &str) -> Result<Option<Vec<u8>>, OneError>;
 
+    /// Store local changes proven by the gateway's current control key.
+    /// The delivery status has no effect on a policy's `localSeen`.
+    ///
+    /// # Errors
+    /// The store's. The entire batch is retried.
+    async fn changes(
+        &self,
+        _key: &str,
+        _batch: &crate::changes::Batch,
+    ) -> Result<crate::changes::Delivery, OneError> {
+        Ok(crate::changes::Delivery::Unavailable)
+    }
+
     /// Takes in report `number` of `gateway` (S2 section 5, rule 7). A number counts once, by its value
     /// and not by its order: the copies of one gateway share one counter, so their reports come in any
     /// order. [`Reported::Seen`] for a number taken before. The numbers seen are kept 24 hours, as long

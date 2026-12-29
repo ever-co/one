@@ -57,3 +57,13 @@ Send `person` and `revision` to these POST endpoints. The gateway rejects attemp
 The existing `POST /people/remove` takes only `person`. It keeps that person out until a policy acknowledges the removal and an administrator accepts their return. A resume cannot cancel removal.
 
 A successful change commits the numbered local decision, session updates and audit record together. If the audit write fails, the change does not take effect. `GET /policy` shows local changes, including who made them and when. These local controls cannot assign groups, create grants or edit workspace roles. The [OpenAPI document](openapi.json) describes the exact request and response schemas and is also available from `ever-app-gateway openapi`.
+
+## Follow a change to the control plane
+
+The gateway applies each local restriction immediately, including while One is unavailable. It sends a separate signed history after a local write and retries on the reporting interval. The activity report identifies changes by number, random ID and action name. It cannot change a policy.
+
+One applies received restrictions when an authorized publisher next signs a policy. A removal keeps the person out even if a later policy would admit everyone from their sign-in source. A pause results in a suspended person. Closing an app affects only its named environment. Another deployment or a change of control key does not lift these restrictions.
+
+A delivery receipt means One stored a batch. Only the exact number and random ID in the signed policy's `localSeen` acknowledge its effects. If `GET /policy` shows `changesUnknown`, the policy refers to a different history. Keep the existing store and reconcile enrollment before attempting a replacement.
+
+Session termination takes effect locally. A local resume cannot authorize the publisher to restore access. Both actions stop the signed acknowledgment at the preceding change, while later restrictions still apply. Once the publisher has incorporated a suspension, the local resume operation alone cannot undo it. This release has no control-plane restoration workflow.

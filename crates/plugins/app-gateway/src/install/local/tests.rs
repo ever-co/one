@@ -473,6 +473,121 @@ async fn private_probe(
     app.abort();
 }
 
+/// Browser → local administrator API → separate signed changes → normal
+/// signed policy. No synthetic browser session or direct store writes.
+async fn local_removal(
+    pool: &sqlx::PgPool,
+    installer: &Installer,
+    config: &Config,
+    entry: &Path,
+    admin: &str,
+) -> u64 {
+    let response = request(entry, HOME, "/.ever/admin/v1/access", admin, "").await;
+    assert_eq!(response.status, 200);
+    let token = response
+        .headers
+        .lines()
+        .filter_map(|line| line.split_once(':'))
+        .find(|(name, _)| name.eq_ignore_ascii_case("x-ever-form-token"))
+        .map(|(_, value)| value.trim())
+        .unwrap();
+    let fields = format!(
+        "{admin}Origin: https://{HOME}\r\nContent-Type: application/json\r\nX-Ever-Form-Token: {token}\r\n"
+    );
+    let removed = request(
+        entry,
+        HOME,
+        "/.ever/admin/v1/people/remove",
+        &fields,
+        r#"{"person":"per_absent"}"#,
+    )
+    .await;
+    assert_eq!(removed.status, 200);
+    let (change, activity): (Value, Value) = timeout(Duration::from_secs(10), async {
+        loop {
+            let saved = sqlx::query_as(
+                "SELECT c.entry, g.report->'changes' FROM p_app_gateway.local_changes c
+                 JOIN p_app_gateway.gateways g ON g.id=c.gateway_id
+                 WHERE c.gateway_id=$1 AND c.number=1 AND g.report->'changes'->0->>'id'=c.change_id",
+            )
+            .bind(&config.gateway)
+            .fetch_optional(pool)
+            .await
+            .unwrap();
+            if let Some(record) = saved {
+                break record;
+            }
+            sleep(Duration::from_millis(100)).await;
+        }
+    })
+    .await
+    .expect("a signed local change");
+    assert_eq!(
+        activity,
+        json!([{"number":1,"id":change["change"]["id"],"action":"person.remove"}])
+    );
+    assert_eq!(
+        change["effect"],
+        json!({"action":"remove","person":"per_absent"})
+    );
+    let backend = crate::keys::backend(&installer.backends).unwrap();
+    let ready = installer
+        .keys
+        .ready(
+            &mut pool.acquire().await.unwrap(),
+            backend.as_ref(),
+            config.workspace,
+        )
+        .await
+        .unwrap()
+        .unwrap();
+    let signing = crate::keys::Signing::new(backend.as_ref(), Some(ready));
+    let mut tx = pool.begin().await.unwrap();
+    let issued = crate::publish::sign_next(
+        &mut tx,
+        &signing,
+        &config.gateway,
+        &config.owner,
+        time::OffsetDateTime::now_utc(),
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let bytes: Vec<u8> = issued
+        .parts
+        .iter()
+        .flat_map(|part| part.bytes.iter().copied())
+        .collect();
+    let doc: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(doc["localSeen"], change["change"]);
+    assert_eq!(doc["people"][0]["id"], "per_absent");
+    assert_eq!(doc["people"][0]["status"], "removed");
+    check_removal(entry, admin, issued.version).await;
+    issued.version
+}
+
+async fn check_removal(entry: &Path, admin: &str, version: u64) {
+    let policy = "/.ever/admin/v1/policy";
+    timeout(Duration::from_secs(10), async {
+        loop {
+            let response = request(entry, HOME, policy, admin, "").await;
+            assert_eq!(response.status, 200);
+            let data: Value = serde_json::from_str(&response.body).unwrap();
+            if data["version"] == version {
+                assert_eq!(data["changesUnknown"], false);
+                assert_eq!(
+                    data["changes"][0]["change"]["takes"]["person"],
+                    "per_absent"
+                );
+                break;
+            }
+            sleep(Duration::from_millis(100)).await;
+        }
+    })
+    .await
+    .expect("the issued policy reached the real gateway");
+}
+
 /// Run explicitly with administrator-pinned development binaries and a
 /// disposable PostgreSQL fixture. No HTTP listener is exposed on TCP.
 #[tokio::test]
@@ -555,6 +670,7 @@ async fn first_claim_and_restart_through_actual_gateway_and_private_caddy() {
     })
     .await
     .expect("final installer checks");
+    let version = local_removal(pool, &installer, &c, &entry, &admin).await;
     node.shutdown().await;
     let restarted = LocalNode::new(c.clone()).unwrap();
     assert!(restarted.resume().await.unwrap().private_network);
@@ -565,6 +681,7 @@ async fn first_claim_and_restart_through_actual_gateway_and_private_caddy() {
     let fresh = restarted.entry().await.unwrap();
     assert_ne!(request(&fresh, HOME, CLAIM, "", "").await.status, 200);
     assert_eq!(request(&fresh, HOME, policy, &admin, "").await.status, 200);
+    check_removal(&fresh, &admin, version).await;
     recovered_after_restart(&fresh, &admin, &codes).await;
     assert!(
         restarted

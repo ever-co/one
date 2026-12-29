@@ -722,3 +722,78 @@ async fn the_log_writes_a_few_lines_a_second_for_each_reason() {
         .find(|line| line.contains("reason=\"field\""));
     assert!(last.is_some_and(|line| line.contains("unsaid=5")), "{said}");
 }
+
+#[tokio::test]
+async fn local_changes_require_their_own_bound_non_replayable_proof() {
+    let gateway = Gateway::new("gtw_1");
+    let fake = FakeGateway::new();
+    fake.give_control_key(gateway.id, &gateway.key, gateway.jwk());
+    let one = one(Arc::new(fake), Duration::from_secs(1));
+    let entry = json!({
+        "change": {"number":1,"id":"lch_000000000000000000000001"},
+        "who":"per_local",
+        "at":42,
+        "effect":{"action":"pause","person":"per_someone"}
+    });
+    let changes = |nonce, named: &str, item: Value| Ask {
+        target: format!("{BASE}/changes"),
+        ..Ask::report(
+            &json!({"gateway":named,"workspace":"wks_1","entries":[item]}),
+            nonce,
+        )
+    };
+    let correct = changes(1, gateway.id, entry.clone());
+    let signature = correct.field(&gateway);
+    // A provider without enrollment persistence never returns success.
+    let response = send(&one, correct.request(&signature)).await;
+    assert_eq!(response.status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(
+        send(&one, correct.request(&signature)).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+
+    let wrong = changes(2, "gtw_2", entry.clone());
+    assert_eq!(
+        send(&one, wrong.request(&wrong.field(&gateway)))
+            .await
+            .status,
+        StatusCode::UNAUTHORIZED
+    );
+    let mut switched = changes(3, gateway.id, entry.clone());
+    let signed = switched.field(&gateway);
+    switched.body.push(b' ');
+    assert_eq!(
+        send(&one, switched.request(&signed)).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+
+    let change = changes(4, gateway.id, entry.clone());
+    let report = Ask {
+        target: format!("{BASE}/report"),
+        ..change.clone()
+    };
+    assert_eq!(
+        send(&one, change.request(&report.field(&gateway)))
+            .await
+            .status,
+        StatusCode::UNAUTHORIZED
+    );
+
+    let mut query = changes(5, gateway.id, entry.clone());
+    query.target.push_str("?override=yes");
+    assert_eq!(
+        send(&one, query.request(&query.field(&gateway)))
+            .await
+            .status,
+        StatusCode::BAD_REQUEST
+    );
+    let mut unknown = entry;
+    unknown["effect"]["action"] = json!("approve");
+    let invalid = changes(6, gateway.id, unknown);
+    assert_eq!(
+        send(&one, invalid.request(&invalid.field(&gateway)))
+            .await
+            .status,
+        StatusCode::UNAUTHORIZED
+    );
+}

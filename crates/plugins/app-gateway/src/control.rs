@@ -22,6 +22,8 @@ use tokio::sync::Notify;
 
 use crate::document::offer;
 
+pub(crate) mod changes;
+
 /// How long a report's number is kept, in hours: as long as the gateway keeps its reports (rule 7).
 pub const NUMBERS_KEPT: i32 = 24;
 
@@ -285,6 +287,14 @@ impl GatewayControl for Control {
 
     async fn part(&self, gateway: &str, digest: &str) -> Result<Option<Vec<u8>>, OneError> {
         part_of(&mut *self.conn().await?, gateway, digest).await
+    }
+
+    async fn changes(
+        &self,
+        key: &str,
+        batch: &ever_one_app_gateway_api::changes::Batch,
+    ) -> Result<ever_one_app_gateway_api::changes::Delivery, OneError> {
+        changes::receive(&mut *self.conn().await?, key, batch).await
     }
 
     async fn report(

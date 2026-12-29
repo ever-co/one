@@ -101,6 +101,11 @@ const MIGRATIONS: &[Migration] = &[
         name: "node_installations",
         sql: include_str!("../migrations/20261229090000_node_installations.sql"),
     },
+    Migration {
+        version: 20_261_229_103_000,
+        name: "local_changes",
+        sql: include_str!("../migrations/20261229103000_local_changes.sql"),
+    },
 ];
 
 /// The plugin: the links that tell the gateways, as `init` found them (none until a form's link

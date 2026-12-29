@@ -70,6 +70,8 @@ pub struct Shell {
     random: SystemRandom,
     /// The last decision about a policy document, as the report names it (S2 section 5, rule 7).
     last_policy: Mutex<Option<Value>>,
+    /// Refresh the change sender on a committed write or a new signed marker.
+    local_write: tokio::sync::Notify,
 }
 
 impl std::fmt::Debug for Shell {
@@ -91,6 +93,7 @@ impl Shell {
             keys: tokio::sync::Mutex::new(KeyTable::default()),
             random: SystemRandom::new(),
             last_policy: Mutex::new(None),
+            local_write: tokio::sync::Notify::new(),
         }
     }
 
@@ -247,6 +250,7 @@ impl Shell {
                 } else {
                     self.need(need, outside).await
                 };
+                self.note_local(need, &answer);
                 answers.push(answer);
             }
             step = self.core().resume(&mut flow, answers);
@@ -324,6 +328,38 @@ impl Shell {
     /// [`StoreError`]: the store is away.
     pub async fn policy_version(&self) -> Result<Option<u64>, StoreError> {
         self.store.policy_version().await
+    }
+
+    fn note_local(&self, need: &Need, answer: &Answered) {
+        if matches!(answer, Answered::Done)
+            && matches!(
+                need,
+                Need::Store {
+                    op: StoreOp::PolicyPut { .. },
+                    ..
+                }
+            )
+        {
+            self.local_write.notify_one();
+        }
+    }
+
+    pub(crate) async fn local_write(&self) {
+        self.local_write.notified().await;
+    }
+
+    /// Read the signed marker and history from one consistent snapshot.
+    pub(crate) async fn for_delivery(
+        &self,
+    ) -> Result<Option<Box<ever_one_app_gateway_core::KeptPolicy>>, StoreError> {
+        match self
+            .store
+            .step(&StoreOp::PolicyGet { newer_than: 0 }, &[])
+            .await
+        {
+            Answered::Policy(policy) => Ok(policy),
+            _ => Err(StoreError::Slow),
+        }
     }
 
     /// What was refused since the last policy that was taken.
