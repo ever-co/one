@@ -499,6 +499,34 @@ fn a_workload_compiles_to_named_processes_on_its_network() {
     assert_ne!(other[0].container_name(0), web.container_name(0));
 }
 
+/// The release owns newly created replicas, even without secrets. The process
+/// template still determines their names and whether reconciliation reuses them.
+#[test]
+fn release_labels_survive_node_retries_without_changing_replica_identity() {
+    let subject = subject("res_a");
+    let desired = workload(&digest('1'), 2, "a");
+    let compile = |release| crate::compile::compile_for(&subject, &desired, release).unwrap();
+    let direct = compile(None);
+    let release = compile(Some("rel_7"));
+    let retry = compile(Some("rel_7"));
+    assert_eq!(release, retry);
+    for (web, original) in release.iter().zip(&direct) {
+        assert!(original.release.is_empty());
+        assert_eq!(web.release, "rel_7");
+        assert_eq!(web.template, original.template);
+        for replica in 0..web.replicas {
+            assert_eq!(
+                web.container_name(replica),
+                original.container_name(replica)
+            );
+            let labels = web.labels(replica, 42);
+            assert_eq!(labels["ever.managed"], "true");
+            assert_eq!(labels["ever.resource"], "res_a");
+            assert_eq!(labels["ever.release"], "rel_7");
+        }
+    }
+}
+
 /// Spec 037 / H16 decision 16: a process's metrics endpoint reaches the node's process, and so
 /// its replicas' label; a process without one has neither.
 #[test]

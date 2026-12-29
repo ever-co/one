@@ -700,7 +700,7 @@ pub fn compile_for(
             environment: subject.environment.clone(),
             resource: subject.key(),
             process: p.name.clone(),
-            release: String::new(),
+            release: release.to_owned(),
             template: Some(template_hash(p)),
             spec_hash: hashes.get(&p.name).cloned(),
             image: p.image.reference(),
