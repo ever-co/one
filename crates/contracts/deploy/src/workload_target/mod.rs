@@ -346,8 +346,8 @@ pub struct TargetCx {
     pub budget: Option<Duration>,
     /// A correlation id for the adapter's own logs.
     pub trace: Option<String>,
-    /// The release an `apply` carries out (`rel_…`), when the caller has one: a target that fetches
-    /// a release's secrets itself (a node, spec 025 / H04) names it when it asks.
+    /// The release (`rel_…`) being applied, awaited or withdrawn. A node names it when asking
+    /// for secrets (spec 025 / H04). A `GitOps` target checks which proposal the rollout awaits.
     pub release: Option<String>,
 }
 
@@ -379,7 +379,7 @@ impl TargetCx {
         self
     }
 
-    /// Names the release the call applies.
+    /// Names the release the call applies, awaits or withdraws.
     #[must_use]
     pub fn with_release(mut self, release: impl Into<String>) -> Self {
         self.release = Some(release.into());

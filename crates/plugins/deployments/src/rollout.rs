@@ -623,7 +623,14 @@ impl Rollout {
             Err(why) => return fail(state, why),
         };
         let now = cx.now().unix_timestamp();
-        let observed = match Self::observe(adapter.as_ref(), &target, &subject).await {
+        // A target waiting for approval needs to distinguish this release from a previous
+        // one of the same workload. Planning still reads what is live before this rollout.
+        let expected = TargetCx::new().with_release(state.release.clone());
+        let observed = match adapter
+            .observe(&expected, &target, &subject)
+            .await
+            .map_err(refusal)
+        {
             Ok(observed) => observed,
             // An unreachable target pauses the rollout: its readiness clock does not run.
             Err(Refusal::Wait) => {
@@ -799,7 +806,12 @@ impl Rollout {
             return Ok(Ok(false));
         };
         match adapter
-            .withdraw(&TargetCx::new(), &target, subject, why)
+            .withdraw(
+                &TargetCx::new().with_release(state.release.clone()),
+                &target,
+                subject,
+                why,
+            )
             .await
             .map_err(refusal)
         {

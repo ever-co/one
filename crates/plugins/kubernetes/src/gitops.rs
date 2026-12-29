@@ -26,7 +26,8 @@
 use ever_one_billing_api::GatedWork;
 use ever_one_core::{OneError, WorkspaceId};
 use ever_one_deploy_api::workload_target::{
-    Capabilities, STAFF_SCOPE_KEY, STAFF_WORKSPACE_KEY, TargetDraft, TargetKind,
+    Capabilities, STAFF_SCOPE_KEY, STAFF_WORKSPACE_KEY, TargetDraft, TargetHealth, TargetKind,
+    TargetReport,
 };
 use ever_one_plugin_api::ActionContext;
 use ever_one_vcs_api::{RepoRef, WriteCx};
@@ -339,40 +340,46 @@ async fn may_attach(deps: &Deps, cx: &ActionContext, platform: bool) -> Result<(
     }
 }
 
-/// That the caller's workspace connection reads the repository and that it has `branch`.
+/// That the selected workspace connection reads the repository and that it has `branch`.
 async fn reads(
     deps: &Deps,
-    cx: &ActionContext,
-    input: &AttachInput,
+    workspace: WorkspaceId,
+    connection: &str,
+    host: &str,
+    repository: &str,
     branch: &str,
 ) -> Result<(), OneError> {
-    let (owner, name) = input.repository.split_once('/').unwrap_or_default();
+    let (owner, name) = repository.split_once('/').unwrap_or_default();
     let repo = RepoRef {
-        host: input.host.clone(),
+        host: host.to_owned(),
         owner: owner.to_owned(),
         repo: name.to_owned(),
     };
     let wcx = WriteCx {
-        workspace: cx.workspace,
-        connection: input.connection.clone(),
+        workspace,
+        connection: connection.to_owned(),
     };
     let writer = deps.writer.provider()?;
     if writer.default_branch(&wcx, &repo).await?.is_none() {
         return Err(OneError::invalid(format!(
-            "no-repository: the connection does not read `{}`",
-            input.repository
+            "no-repository: the connection does not read `{repository}`"
         )));
     }
     if writer.resolve_ref(&wcx, &repo, branch).await?.is_none() {
         return Err(OneError::invalid(format!(
-            "no-branch: `{}` has no branch `{branch}`",
-            input.repository
+            "no-branch: `{repository}` has no branch `{branch}`"
         )));
     }
     Ok(())
 }
 
-/// `kubernetes.gitops_attach`.
+/// Branch reachability is separate from the controller and workload health.
+async fn report_health(deps: &Deps, target: &str, health: TargetHealth) -> Result<(), OneError> {
+    deps.directory
+        .report(target, TargetReport::new(health, Capabilities::default()))
+        .await
+}
+
 /// The directory row's settings: the repository, branch and layout, the store its
 /// `ExternalSecret`s read through, the API server's addresses when stated, and on the
 /// platform's `fleet-v1` target its staff scope and workspace.
@@ -413,7 +420,15 @@ pub(crate) async fn attach(
     let platform = input.platform();
     may_attach(deps, cx, platform).await?;
     let branch = input.branch.clone().unwrap_or_else(|| "main".to_owned());
-    reads(deps, cx, &input, &branch).await?;
+    reads(
+        deps,
+        cx.workspace,
+        &input.connection,
+        &input.host,
+        &input.repository,
+        &branch,
+    )
+    .await?;
     if let Some(observer) = &input.observer {
         let found = store::get(&deps.pool, cx.workspace, observer).await?;
         if found.state != "active" {
@@ -493,6 +508,9 @@ pub(crate) async fn attach(
     )
     .await?;
     tx.commit().await.map_err(store::pg)?;
+    // The target is the repository branch we read above. This says nothing about whether
+    // a proposal has been merged or the workloads are running on the observer.
+    report_health(deps, &stored.target_id, TargetHealth::Healthy).await?;
     Ok(stored.view())
 }
 
@@ -611,6 +629,25 @@ pub(crate) async fn update(
     )
     .await?;
     tx.commit().await.map_err(store::pg)?;
+    // An explicit workspace update also refreshes older targets attached before health
+    // reporting. Disabling auto-merge must still work when the repository is unavailable.
+    if found.workspace_id.is_some() {
+        let health = match reads(
+            deps,
+            cx.workspace,
+            &found.connection,
+            &found.host,
+            &found.repository,
+            &found.branch,
+        )
+        .await
+        {
+            Ok(()) => TargetHealth::Healthy,
+            Err(OneError::Upstream { .. } | OneError::TooMany(_)) => TargetHealth::Unreachable,
+            Err(_) => TargetHealth::Degraded,
+        };
+        report_health(deps, &found.target_id, health).await?;
+    }
     Ok(found.view())
 }
 

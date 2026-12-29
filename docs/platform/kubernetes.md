@@ -71,6 +71,23 @@ that shows what the controller applied (the observer). Ever One checks the conne
 repository and the branch exists, then adds a `gitops` target to the workspace. Ever One writes to
 the repository only through that connection; the credential stays with the connection.
 
+On attachment, `healthy` in the compute directory means the repository connection read the
+configured branch. To recheck an existing workspace target without changing its settings,
+run `ever-one kubernetes gitops update tgt_…` and inspect `health` and `health_at` with
+`ever-one targets get tgt_… --json`. A missing branch reports `degraded`. Check the
+deployment separately to learn whether the App is running.
+
+For your own Kubernetes fleet, use the `flat` layout and attach the cluster as an observer
+if you need confirmed readiness. Keep `auto_merge` off to review the change request before
+the controller can apply it. The observer needs read access to the namespace in that request.
+
+Start with an internal Service. For a public route on a shared cluster, set the intended
+hostnames explicitly. An Ingress rule with no host can match any hostname. The default
+`flat` network policy allows incoming traffic from the same namespace. If your ingress
+controller runs in another namespace, review and add a separate policy allowing traffic
+from that controller to the intended pods and port. An observed rollout confirms the
+deployment and route objects. Test the public hostname separately.
+
 The repository can be on GitHub or GitLab:
 
 - **GitHub:** a GitHub App installation writes with a token minted for that one repository with
@@ -103,6 +120,13 @@ before the merge closes the change request with the reason and changes nothing i
 the next release's change request says "Supersedes #N". Promote into an environment placed
 on a GitOps target is refused: a release reaches the next environment by the branch cascade.
 
+New `flat` workload rollouts record the platform release ID on the Deployment and route objects
+with the `one.ever.co/release` label. The observer waits for that ID, the proposed image
+in the Deployment and current ReplicaSet, an observed generation and ready replicas.
+An older rollout still serving traffic cannot confirm the new one. The label stays off the
+pod template so a new release alone does not restart healthy pods. Closing a new proposal
+without merging it fails that rollout and leaves the previous release in place.
+
 **The fleet layout and the fleet target.** A target with the `fleet-v1` layout proposes the render
 of the registered app the resource is (spec 021: the resource's name is the app id, its
 environment maps to `dev`, `stage` or `prod`), the same files `ever-one apps render` writes, and
@@ -115,12 +139,14 @@ connection stays the one of the staff member's workspace. A platform `fleet-v1` 
 placements only from staff with `admin:apps`, whatever its offers say. No `fleet-v1` target merges
 its own change requests: `auto_merge` is refused at attach and at update, since the merge is the
 fleet's live change. Staff list the platform's targets with `scope: platform` (`--platform`).
+The registered app uses the fleet's own namespace. A merge reports delivery with an
+`unknown` runtime state, even when a workspace observer is configured.
 
 ```bash
 ever-one kubernetes gitops attach --name apps --connection github --host github.com   --repository acme/deploy --path clusters/prod --controller argocd --observer tgt_…
 ever-one kubernetes gitops list
 ever-one kubernetes gitops get tgt_…
-ever-one kubernetes gitops update tgt_… --auto-merge true --no-observer
+ever-one kubernetes gitops update tgt_… --auto-merge false
 ever-one kubernetes gitops attach --platform --name fleet --connection github --host github.com   --repository acme/k8s-gitops --layout fleet-v1 --controller argocd   # staff
 ever-one kubernetes gitops list --platform   # staff
 ever-one kubernetes gitops remove tgt_…   # the repository is left as it is
