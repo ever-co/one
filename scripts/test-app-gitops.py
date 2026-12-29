@@ -74,11 +74,11 @@ def client():
     assert deployment["releaseId"] == result["release"] and deployment["status"] == "ready"
     assert deployment["buildId"] == result["build"]
     assert deployment["target"] == target
-    Path("report.json").write_text(json.dumps({"release": result["release"]}))
+    Path("report.json").write_text(json.dumps({"release": result["release"], "build": result["build"]}))
     print("One release and build reached ready on the selected target. Repeat was unchanged.")
 
 
-def check_guest(directory, release, digest):
+def check_guest(directory, release, digest, built=False):
     items = json.loads((directory / "result.json").read_text())
     objects = {row["kind"]: row for row in items}
     assert len(items) == 3 and set(objects) == {"Deployment", "ReplicaSet", "Pod"}
@@ -97,6 +97,9 @@ def check_guest(directory, release, digest):
     assert pod["spec"]["containers"][0]["image"] == expected
     assert pod["status"]["phase"] == "Running"
     assert pod["status"]["containerStatuses"][0]["ready"]
+    if built:
+        assert pod["status"]["containerStatuses"][0]["imageID"].endswith(digest)
+        assert pod["status"]["containerStatuses"][0]["restartCount"] == 0
     print("The approved image and release match the running guest workload and owner chain.")
 
 
@@ -109,16 +112,25 @@ def exercise(root, args):
         shutil.copy(binary.resolve(strict=True), root / name)
     sandbox = ["bwrap", "--unshare-user", "--unshare-net", "--unshare-pid", "--die-with-parent",
                "--ro-bind", "/", "/", "--proc", "/proc", "--dev", "/dev", "--bind", root, root]
+    if args.build_in_guest and not args.exchange:
+        raise ValueError("--build-in-guest requires a fresh --exchange directory")
     if args.exchange:
         directory = args.exchange.resolve(strict=True)
-        if (directory / "proposal.json").exists() or (directory / "result.json").exists():
+        if any((directory / name).exists() for name in
+               ("request.json", "receipt.json", "proposal.json", "result.json", "context")):
             raise ValueError("The offline guest requires a fresh exchange directory")
-        digest = (directory / "digest.txt").read_text().strip()
-        if not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
-            raise ValueError("Expected the offline guest image digest")
-        shutil.copytree(directory / "image-files", root / "image-files")
         sandbox.extend(["--bind", directory, directory])
-        env.update(ONE_TEST_IMAGE=digest, ONE_TEST_EXCHANGE=str(directory))
+        env["ONE_TEST_EXCHANGE"] = str(directory)
+        if args.build_in_guest:
+            if (directory / "digest.txt").exists() or (directory / "image-files").exists():
+                raise ValueError("A fresh guest build cannot use a prebuilt App")
+            env["ONE_TEST_GUEST_BUILD"] = str(directory)
+        else:
+            digest = (directory / "digest.txt").read_text().strip()
+            if not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
+                raise ValueError("Expected the offline guest image digest")
+            shutil.copytree(directory / "image-files", root / "image-files")
+            env["ONE_TEST_IMAGE"] = digest
 
     def postgres(*cmd):
         subprocess.run(cmd, cwd=root, env=env, stdin=subprocess.DEVNULL,
@@ -144,7 +156,13 @@ def exercise(root, args):
                        cwd=root, env=test_env, stdin=subprocess.DEVNULL, check=True, timeout=480)
         report = json.loads((root / "report.json").read_text())
         if args.exchange:
-            check_guest(directory, report["release"], digest)
+            if args.build_in_guest:
+                receipt = json.loads((directory / "receipt.json").read_text())
+                assert receipt["request"] == json.loads((directory / "request.json").read_text())
+                assert receipt["request"]["build"] == report["build"]
+                digest = receipt["digest"]
+                assert re.fullmatch(r"sha256:[0-9a-f]{64}", digest)
+            check_guest(directory, report["release"], digest, args.build_in_guest)
     finally:
         postgres("pg_ctl", "-D", db, "-m", "fast", "-w", "stop")
 
@@ -160,5 +178,7 @@ if __name__ == "__main__":
         parser.add_argument("--router", type=Path, required=True)
         parser.add_argument("--one", type=Path, required=True)
         parser.add_argument("--exchange", type=Path, help="fresh offline guest exchange directory")
+        parser.add_argument("--build-in-guest", action="store_true",
+                            help="send the verified files and generated recipe to the guest executor")
         with tempfile.TemporaryDirectory(prefix="one-gitops-", dir="/tmp") as directory:
             exercise(Path(directory), parser.parse_args())

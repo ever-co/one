@@ -51,6 +51,34 @@ Keep that driver independent of host cluster configuration.
    exchange. The CLI's normal five-minute deadline still applies.
 
 The TLS fixture serves this snapshot to One's actual Kubernetes observer.
-The guest mode checks the proposed workload and observed rollout. The image
-build, registry push and Git host remain fixtures, and the guest driver performs
-the apply step normally handled by a GitOps controller.
+The prebuilt control checks the proposed workload and observed rollout.
+The Git host remains a fixture, and the guest driver performs the apply step
+normally handled by a GitOps controller.
+
+## Build the signed upload in the guest
+
+For a fresh build, pass both `--exchange` and `--build-in-guest`. Replace step 1
+above with this exchange. Use a disposable guest with no external network,
+a pinned local static base and a loopback-only OCI registry. Only the base
+can be preloaded. Keep the application image out of both container stores.
+
+1. Wait for `request.json`. Its `build`, `repository` and `tags` identify the
+   exact output. The build-step downloader and detector have prepared
+   `context/Dockerfile`, optional `context/Dockerfile.dockerignore` and
+   `context/public/`. Keep the job, checkout URL and credentials off the relay.
+2. Build the unchanged recipe with the local base, push the requested tags,
+   and verify the returned manifest digest against the registry. Produce an
+   SPDX inventory for this build. Atomically write `receipt.json` containing
+   the original `request` object, `digest` as `sha256:<hex>`, and `spdx` as
+   the inventory object. The test executor waits for this receipt before
+   reporting the image to the build controller.
+3. Use a guest-only mirror for `registry.builds.test` pointing to the private
+   registry. Follow steps 2 and 3 above, letting the kubelet pull the proposed
+   image by digest. The launcher checks the running container image ID,
+   ownership chain, release and readiness.
+
+This mode uses an isolated test executor in the registered test builder slot.
+The platform registry metadata and grants are fixtures. The external driver
+provides the actual image build, inventory, push, pull and HTTP checks.
+The test covers a single Linux amd64 starter and makes no production builder,
+registry authentication or supply chain attestation claims.

@@ -1,5 +1,5 @@
-//! Fetch exactly the job's leased archive. Only substitute a prebuilt test image
-//! after comparing every static file in that checkout to the signed starter.
+//! Fetch exactly the job's leased archive. The optional guest executor builds
+//! from those files. The prebuilt control checks every file before substitution.
 
 use ever_one_build_api::{
     Assignment, BuildEvent, BuildExecutor, BuildExecutors, BuildHandle, BuildJob, BuilderInfo,
@@ -14,6 +14,8 @@ use std::{
     sync::Arc,
 };
 
+mod guest;
+
 pub(super) fn attach(app: &super::App, origin: &str, root: &Path) {
     let resources = app.assembled.composition.host.resources();
     let executors = resources.get::<BuildExecutors>().unwrap();
@@ -25,6 +27,7 @@ pub(super) fn attach(app: &super::App, origin: &str, root: &Path) {
         image: std::env::var("ONE_TEST_IMAGE")
             .ok()
             .map(|s| s.parse().unwrap()),
+        guest: std::env::var_os("ONE_TEST_GUEST_BUILD").map(PathBuf::from),
     }));
 }
 
@@ -33,6 +36,7 @@ struct VerifiedCheckout {
     root: PathBuf,
     prefix: String,
     image: Option<Digest>,
+    guest: Option<PathBuf>,
 }
 
 fn replace_image(outcome: &mut Outcome, digest: &Digest) {
@@ -85,10 +89,17 @@ impl BuildExecutor for VerifiedCheckout {
             }
         }
         eprintln!("Verified the signed upload through the build-step checkout.");
+        if let Some(dir) = &self.guest {
+            assert!(self.image.is_none());
+            return guest::start(dir, &job, on, &checkout).await;
+        }
         self.inner.start(job, on, key).await
     }
 
     async fn events(&self, build: &BuildHandle, after: u64) -> Result<EventPage, ExecutorError> {
+        if let Some(dir) = &self.guest {
+            return guest::events(dir, build, after);
+        }
         let mut page = self.inner.events(build, after).await?;
         if let Some(image) = &self.image {
             for event in &mut page.events {
@@ -106,6 +117,11 @@ impl BuildExecutor for VerifiedCheckout {
     }
 
     async fn cancel(&self, build: &BuildHandle) -> Result<(), ExecutorError> {
+        if self.guest.is_some() {
+            return Err(ExecutorError::Unsupported(
+                "cancel the disposable guest".into(),
+            ));
+        }
         self.inner.cancel(build).await
     }
 }
