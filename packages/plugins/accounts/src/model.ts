@@ -136,6 +136,7 @@ export function methodWords(method: string): string {
 /** The item kinds in words, for chips and missing-scope lines. */
 const KIND_WORDS: Record<string, string> = {
   "cloud.server": "Servers",
+  "cloud.sandbox": "Sandboxes",
   "cloud.volume": "Volumes",
   "cloud.address": "Reserved addresses",
   "cloud.firewall": "Firewalls",

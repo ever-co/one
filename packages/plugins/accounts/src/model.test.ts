@@ -14,6 +14,7 @@ import {
   fixHref,
   foundHref,
   installCommands,
+  kindWords,
   listAdvice,
   mayDisconnect,
   placesOf,
@@ -33,6 +34,12 @@ import {
 import { blocker, connection, planDoc, providers } from "./test/fixtures";
 
 describe("providers", () => {
+  it("distinguishes sandbox discovery from server inventory", () => {
+    expect(kindWords("cloud.sandbox")).toBe("Sandboxes");
+    expect(kindWords("cloud.server")).toBe("Servers");
+    expect(kindWords("cloud.other")).toBe("cloud.other");
+  });
+
   it("are read field by field, and grouped by family in the dialog's order", () => {
     const all = providersOf(providers);
     expect(all.map((p) => p.id)).toEqual(["fake", "cloudy"]);

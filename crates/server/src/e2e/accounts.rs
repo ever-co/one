@@ -248,31 +248,43 @@ fn provider(answer: &Value, id: &str) -> Option<Value> {
         .cloned()
 }
 
+#[cfg(feature = "plugin-cloud-boat")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn boat_registers_only_sandbox_inventory_for_organizations() {
+    inventory_registration("boat", &["organization_id", "token"], "cloud.sandbox").await;
+}
+
 #[cfg(feature = "plugin-cloud-contabo")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn contabo_registers_its_scoped_account_and_discovery_source_when_enabled() {
-    inventory_registration("contabo", &["tenant_id", "customer_id", "token"]).await;
+    inventory_registration(
+        "contabo",
+        &["tenant_id", "customer_id", "token"],
+        "cloud.server",
+    )
+    .await;
 }
 
 #[cfg(feature = "plugin-cloud-linode")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn linode_registers_only_its_read_only_account_and_discovery_source_when_enabled() {
-    inventory_registration("linode", &["token"]).await;
+    inventory_registration("linode", &["token"], "cloud.server").await;
 }
 
 #[cfg(feature = "plugin-cloud-ovhcloud")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn ovhcloud_registers_its_project_scoped_account_and_discovery_source_when_enabled() {
-    inventory_registration("ovhcloud", &["region", "project", "token"]).await;
+    inventory_registration("ovhcloud", &["region", "project", "token"], "cloud.server").await;
 }
 
 /// Inventory plugins are opt-in. Listing the providers requires no provider credentials.
 #[cfg(any(
+    feature = "plugin-cloud-boat",
     feature = "plugin-cloud-contabo",
     feature = "plugin-cloud-linode",
     feature = "plugin-cloud-ovhcloud"
 ))]
-async fn inventory_registration(id: &str, fields: &[&str]) {
+async fn inventory_registration(id: &str, fields: &[&str], kind: &str) {
     let plugin = format!("cloud-{id}");
     let source = format!("account.{id}");
     for enabled in [false, true] {
@@ -289,7 +301,7 @@ async fn inventory_registration(id: &str, fields: &[&str]) {
         assert_eq!(account.is_some(), enabled);
         if let Some(account) = account {
             assert_eq!(account["source_kind"], source);
-            assert_eq!(account["kinds"], json!(["cloud.server"]));
+            assert_eq!(account["kinds"], json!([kind]));
             let actual = account["methods"][0]["fields"].as_array().unwrap();
             assert_eq!(actual.len(), fields.len());
             for (field, name) in actual.iter().zip(fields) {

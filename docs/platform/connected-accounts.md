@@ -5,9 +5,31 @@ what it holds next to what discovery found on your servers, and later brings it 
 page describes what the build contains today: the `accounts` plugin (connect, verify, scan,
 disconnect, adopt a server, import a project) with its API, its [console](#the-console) and
 [CLI](#the-cli), the interfaces for account providers and importers, [DigitalOcean](#digitalocean),
-the optional [Contabo](#contabo), [Linode](#linode) and [OVHcloud Public Cloud](#ovhcloud-public-cloud) connectors
+the optional [Boat](#boat), [Contabo](#contabo), [Linode](#linode) and
+[OVHcloud Public Cloud](#ovhcloud-public-cloud) connectors
 and the fake provider the tests and demos use.
 Spec 081 covers additional providers and importers.
+
+For an existing machine without an account connector, follow [manual fleet enrolment](#manual-fleet-enrolment).
+
+## Manual fleet enrolment
+
+You can add a Linux VM that you administer without disclosing its cloud API token. This is the
+current path for an existing Hetzner Cloud VM. The installation's provisioning integration is
+separate. It does not import your project or refresh your account inventory.
+
+1. In the workspace that will manage the VM, create a short-lived, single-use
+   [enrolment token](/platform/compute#enrolment-tokens). Choose the agent policy and server group
+   for that workload. A permitted automation can use `compute.node_tokens.create` with
+   `{"name":"build-host","uses":1,"expires_in_hours":1}`.
+2. Run the returned install command on the intended machine. Treat it as a secret. Do not copy
+   the command, token or any cloud credentials into an agent conversation or build log.
+3. Check that the [server and node agent](/platform/compute#servers-and-the-node-agent) are
+   connected. Verify the group, placement policy and reported capabilities before assigning work.
+
+The provider continues to bill the VM. [Removing the agent](/platform/compute#uninstall-the-agent)
+leaves the VM in the provider account. A temporary sandbox or a machine you cannot administer
+is unsuitable for this flow.
 
 ## Connecting an account
 
@@ -704,6 +726,7 @@ on the same pages and are compared scan to scan the same way.
 | Kind | What it is | Facts that may be stored |
 |---|---|---|
 | `cloud.server` | a server | region, zone, size, vCPUs, memory, disk, architecture, image, addresses, status, created, monthly estimate |
+| `cloud.sandbox` | a provider-managed sandbox | status, size, health, access, snapshot availability |
 | `cloud.volume` | a block storage volume | region, size, file system, attached |
 | `cloud.address` | a reserved address | address, family, region, assigned |
 | `cloud.firewall` | a firewall | inbound rules (port, protocol, number of sources), number of outbound rules, number of servers it applies to |
@@ -783,6 +806,34 @@ A cloud provider plugin (the `cloud` contract) can also list what an account hol
 optional `inventory` capability. One plugin and one credential then serve both "create machines"
 and "see what is there". Every call such a plugin makes goes through its outbound allow-list, with
 a timeout and a cap on the size of the answer it reads.
+
+### Boat
+
+The `cloud-boat` plugin lists sandboxes billed to one organization. It is off by default. To
+enable it, set `"cloud-boat": { "enabled": true }` in the server's plugin configuration and
+check `ever-one accounts providers` for `boat`.
+
+1. Create an [expiring organization key](https://docs.boat.dev/api-keys) with the
+   [`account.read` and `sandbox.read` permissions](https://docs.boat.dev/api-keys/scopes).
+   Copy the organization's `team_` ID from [GET /orgs](https://docs.boat.dev/api/reference/account/list-organizations).
+   Personal wallets and organization names cannot identify a connection.
+2. In **Infrastructure → Connected accounts**, choose **Boat** and enter the organization ID
+   and key. For the CLI, replace `TEAM_ID` in
+   `ever-one accounts connect boat --field organization_id=TEAM_ID --token-stdin`
+   and pipe the key in from a secret manager.
+3. Open **Found** to review sandbox IDs, lifecycle status and snapshot availability. An MCP
+   agent with `discovery:read` can use `discovery__items__list` with source `account.boat` and
+   kind `cloud.sandbox`. Keep the key out of agent conversations.
+
+Each scan confirms organization membership and [lists sandboxes](https://docs.boat.dev/api/reference/sandboxes/list-sandboxes)
+using the selected ID. The organization can pay for sandboxes created by other members.
+Every row must confirm the same billed organization. A missing or mismatched organization
+leaves the scan incomplete. Ever One displays the sandbox ID in place of its free-form name
+and excludes desktop links, network addresses, email, labels and command data.
+
+Sandbox inventory has no **Adopt** action. It cannot enroll machines, run commands, wake an
+archived sandbox or create snapshots. The provider continues billing the organization. When
+the key expires, disconnect and reconnect with a fresh key for the same organization.
 
 ### Contabo
 

@@ -17,6 +17,8 @@ use serde_json::Value;
 
 /// A server (a virtual machine or a dedicated one).
 pub const SERVER: &str = "cloud.server";
+/// A provider-managed sandbox. It cannot be enrolled as a server.
+pub const SANDBOX: &str = "cloud.sandbox";
 /// A block storage volume.
 pub const VOLUME: &str = "cloud.volume";
 /// A reserved or floating address.
@@ -38,7 +40,7 @@ pub const PROJECT: &str = "app.project";
 
 /// Every account kind, in the order a page groups them.
 pub const ALL: &[&str] = &[
-    SERVER, VOLUME, ADDRESS, FIREWALL, BALANCER, DATABASE, BUCKET, CLUSTER, ZONE, PROJECT,
+    SERVER, SANDBOX, VOLUME, ADDRESS, FIREWALL, BALANCER, DATABASE, BUCKET, CLUSTER, ZONE, PROJECT,
 ];
 
 /// The kinds, as H59 registers them.
@@ -51,6 +53,15 @@ pub const SPECS: &[KindSpec] = &[
         adoptable: false,
         verbs: &[],
         summary: &["region", "size", "ipv4"],
+    },
+    KindSpec {
+        id: SANDBOX,
+        title: "Sandbox",
+        plural: "Sandboxes",
+        description: "A sandbox in a connected account. Inventory only.",
+        adoptable: false,
+        verbs: &[],
+        summary: &["status", "size", "access"],
     },
     KindSpec {
         id: VOLUME,
@@ -158,6 +169,7 @@ pub fn facts_of(kind: &str) -> &'static [&'static str] {
             "estimate_basis",
             "one_node",
         ],
+        SANDBOX => &["status", "size", "health", "access", "snapshot_available"],
         VOLUME => &["region", "size_gb", "filesystem", "attached"],
         ADDRESS => &["ip", "family", "region", "assigned"],
         FIREWALL => &["inbound", "outbound_rules", "applies_to_count"],
@@ -320,8 +332,8 @@ mod tests {
     use super::{ALL, DATABASE, SERVER, SPECS, facts_of, keep_facts, register, spec};
 
     #[test]
-    fn the_ten_kinds_are_well_formed_and_registered_once() {
-        assert_eq!(SPECS.len(), 10);
+    fn account_kinds_are_well_formed_and_registered_once() {
+        assert_eq!(SPECS.len(), 11);
         assert_eq!(ALL.len(), SPECS.len());
         for id in ALL {
             let spec = spec(id).unwrap();
@@ -333,7 +345,7 @@ mod tests {
             }
         }
         let kinds = ItemKinds::new();
-        assert_eq!(register(&kinds), 10);
+        assert_eq!(register(&kinds), SPECS.len());
         assert_eq!(
             register(&kinds),
             0,

@@ -10,7 +10,7 @@
 //!   ([`AccountProvider::list`], [`AccountProvider::describe`]). Read-only by contract: a provider
 //!   makes list and get calls only, which the conformance kit ([`testing`], feature `testing`)
 //!   proves on recorded requests. Providers register into the [`AccountProviders`] slot;
-//! - [`kinds`]: the ten item kinds an account reports, each with the allow-list of facts that may
+//! - [`kinds`]: the item kinds an account reports, each with the allow-list of facts that may
 //!   be stored about it ([`kinds::facts_of`]);
 //! - [`source`]: an account as a discovery source (`account.<provider>`): the [`source::AccountSource`]
 //!   adapter a provider registers into H59's `Sources`, and the [`source::AccountScans`] slot the
