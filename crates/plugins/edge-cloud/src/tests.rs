@@ -111,7 +111,7 @@ impl CustomerLedger for World {
         assert_eq!(call.target, self.subject.target);
         // The customer's clock advances independently of the test host. In
         // particular a host adjustment must not make a new plan future-dated.
-        let statement = call.sql.replace(
+        let statement = call.statement.sql().replace(
             "unixepoch()",
             "unixepoch((SELECT stamp FROM test_clock),'unixepoch')",
         );

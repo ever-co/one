@@ -6,6 +6,7 @@
 mod assets;
 mod bundle;
 mod client;
+mod d1;
 
 #[cfg(test)]
 mod tests;
@@ -67,6 +68,13 @@ impl Cloudflare {
 impl EdgeCloudProvider for Cloudflare {
     fn id(&self) -> &'static str {
         "cloudflare"
+    }
+
+    async fn query_ledger(
+        &self,
+        request: &ever_one_edge_cloud_api::LedgerRequest<'_>,
+    ) -> Result<Option<ever_one_edge_cloud_api::Reading>, Error> {
+        d1::query(self, request).await
     }
 
     async fn preflight(&self, call: &Call<'_>, package: Package<'_>) -> Result<(), Error> {

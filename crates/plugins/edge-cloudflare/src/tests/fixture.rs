@@ -272,6 +272,26 @@ impl Fixture {
         }
     }
 
+    pub(super) fn ledger(
+        &self,
+        p: &UploadPlan,
+        db: &str,
+    ) -> ever_one_edge_cloud_api::AccountLedger {
+        use ever_one_edge_cloud_api::{AccountLedger, LedgerAccount};
+        let scope = LedgerAccount {
+            workspace: p.workspace,
+            account: p.account.clone(),
+            connection: p.connection.clone(),
+            target: p.target.clone(),
+            database: db.into(),
+        };
+        AccountLedger::new(
+            scope,
+            Arc::new(Cloudflare::client(&self.provider.base).unwrap()),
+            self.lender.clone(),
+        )
+    }
+
     pub(super) async fn session<'a>(
         &'a self,
         plan: &'a UploadPlan,
@@ -348,8 +368,9 @@ async fn answer(
         .path_and_query()
         .unwrap()
         .as_str()
-        .strip_prefix(&format!("/client/v4/accounts/{ACCOUNT}/workers/"))
+        .strip_prefix(&format!("/client/v4/accounts/{ACCOUNT}/"))
         .unwrap();
+    let path = path.strip_prefix("workers/").unwrap_or(path);
     let bucket = path == "assets/upload?base64=true";
     assert_eq!(
         headers["authorization"],
@@ -386,6 +407,7 @@ async fn answer(
     }
     let mut status = StatusCode::OK;
     let result = match path {
+        p if p == format!("d1/database/{VERSION}/query") => super::ledger::reply(case, &body),
         "scripts/paper/subdomain" if case == Case::UnknownVisibility => json!({"enabled":false}),
         "scripts/paper/subdomain" => {
             json!({"enabled":case == Case::Public || (case == Case::PublicAfter && !log.posts.is_empty()),"previews_enabled":case == Case::Preview})

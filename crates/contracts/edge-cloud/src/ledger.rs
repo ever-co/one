@@ -1,5 +1,8 @@
 //! Customer-owned account ledger, separate from the control plane's copy.
 
+mod account;
+pub use account::{AccountLedger, LedgerAccount, LedgerRequest};
+
 use super::ProviderError;
 use async_trait::async_trait;
 
@@ -18,8 +21,8 @@ pub struct LedgerCall<'a> {
     pub account: &'a str,
     /// Target selecting this installation's own ledger.
     pub target: &'a str,
-    /// Single statement with numbered parameters.
-    pub sql: String,
+    /// Operation selected by the controller.
+    pub statement: LedgerStatement,
     /// Bound text parameters.
     pub args: Vec<String>,
 }
@@ -42,4 +45,62 @@ pub trait CustomerLedger: Send + Sync {
     /// Execute against this target's database once. Zero rows indicates an
     /// ownership conflict, changed record or lost lease. Reject multiple rows.
     async fn execute(&self, call: LedgerCall<'_>) -> Result<Option<Reading>, ProviderError>;
+}
+
+// Claim and renewal are conditional on *both* resources still being ours.
+// Neither a matching name alone nor the local PostgreSQL copy is sufficient.
+const OWNED: &str = "
+WITH owned AS (
+ SELECT 1 WHERE (SELECT value FROM meta WHERE key='control_plane')=?1
+ AND EXISTS (SELECT 1 FROM records WHERE target=?2 AND app=?3 AND environment=?4
+    AND kind='script' AND state='owned' AND name=?5 AND provider_id=?5
+    AND version=CAST(?6 AS INTEGER) AND settings_hash=?7 AND release=?8 AND region=?9)
+ AND EXISTS (SELECT 1 FROM records WHERE target=?2 AND kind='gateway'
+    AND state='owned' AND name=?10 AND provider_id=?10)
+ AND (CAST(?11 AS INTEGER) = 0 OR unixepoch() - CAST(?11 AS INTEGER) BETWEEN 0 AND 86399)
+ AND unixepoch() - CAST(?12 AS INTEGER) BETWEEN 0 AND 86399
+) ";
+const INSPECT: &str = "SELECT unixepoch() AS now, 0 AS fence, 0 AS until FROM owned";
+const CLAIM: &str = "
+INSERT INTO leases(scope,holder,person,place,reason,until,fence)
+ SELECT ?13,?14,?15,?1,'upload',unixepoch()+120,1 FROM owned WHERE 1
+ ON CONFLICT(scope) DO UPDATE SET holder=excluded.holder,person=excluded.person,
+    place=excluded.place,reason=excluded.reason,until=excluded.until,fence=leases.fence+1
+ WHERE leases.until <= unixepoch()
+ RETURNING unixepoch() AS now, fence, until";
+const RENEW: &str = "
+UPDATE leases SET until=CASE WHEN until<=unixepoch()+90 THEN unixepoch()+120 ELSE until END
+ WHERE scope=?13 AND holder=?14 AND person=?15 AND place=?1 AND fence=CAST(?16 AS INTEGER)
+ AND until>unixepoch() AND EXISTS (SELECT 1 FROM owned)
+ RETURNING unixepoch() AS now, fence, until";
+
+/// The only supported account ledger operations. A driver cannot accept free-form SQL.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LedgerStatement {
+    /// Read ownership under the database clock.
+    Inspect,
+    /// Acquire a free or expired lease, incrementing the fence.
+    Claim,
+    /// Renew only the same unexpired generation.
+    Renew,
+}
+
+impl LedgerStatement {
+    /// SQLite dialect for customer account storage. Execute as a single statement.
+    #[must_use]
+    pub fn sql(self) -> String {
+        let action = match self {
+            Self::Inspect => INSPECT,
+            Self::Claim => CLAIM,
+            Self::Renew => RENEW,
+        };
+        format!("{OWNED}{action}")
+    }
+    const fn arity(self) -> usize {
+        match self {
+            Self::Inspect => 12,
+            Self::Claim => 15,
+            Self::Renew => 16,
+        }
+    }
 }

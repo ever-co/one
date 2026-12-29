@@ -14,7 +14,10 @@ use ever_one_core::WorkspaceId;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
-pub use ledger::{CustomerLedger, LedgerCall, Reading};
+pub use ledger::{
+    AccountLedger, CustomerLedger, LedgerAccount, LedgerCall, LedgerRequest, LedgerStatement,
+    Reading,
+};
 pub use session::{Call, EdgeControl, EdgeSession, EdgeUse, Fence, Operation, Phase, TIMEOUT};
 
 /// Explicit storage region chosen at setup (decision 19). Absence cannot be
@@ -197,6 +200,15 @@ pub enum ProviderError {
 pub trait EdgeCloudProvider: Send + Sync {
     /// Stable account provider id.
     fn id(&self) -> &'static str;
+
+    /// Read or fence the installation's account ledger once.
+    /// No response or an ambiguous write must leave the lease unconfirmed.
+    async fn query_ledger(
+        &self,
+        _request: &LedgerRequest<'_>,
+    ) -> Result<Option<Reading>, ProviderError> {
+        Err(ProviderError::Unsupported("account ledger"))
+    }
 
     /// Validate the bundle, owned deployment and private path without a write.
     async fn preflight(&self, call: &Call<'_>, package: Package<'_>) -> Result<(), ProviderError>;

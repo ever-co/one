@@ -99,22 +99,28 @@ impl<'a> Api<'a> {
     ) -> Result<(u16, Value), Error> {
         self.call.check(Phase::Before(op)).await?;
         let result = match request.bearer_auth(jwt.unwrap_or(self.token)).send().await {
-            Ok(response) => self.decode(response).await,
+            Ok(response) => Self::decode(response, "workers").await,
             Err(_) => Err(Error::Unavailable),
         };
+        if let Err(Error::RateLimited(until)) = &result {
+            self.call.block(*until).await?;
+        }
         if op != Operation::Read {
             self.call.check(Phase::After(op)).await?;
         }
         result
     }
 
-    async fn decode(&self, response: Response) -> Result<(u16, Value), Error> {
+    pub(super) async fn decode(
+        response: Response,
+        permission: &'static str,
+    ) -> Result<(u16, Value), Error> {
         let status = response.status().as_u16();
         match status {
             200..=299 => (),
             401 => return Err(Error::Unauthorized),
             402 => return Err(Error::PlanNeeded),
-            403 => return Err(Error::MissingRight("workers")),
+            403 => return Err(Error::MissingRight(permission)),
             404 => return Err(Error::NotFound),
             409 | 412 => return Err(Error::Conflict("provider state changed")),
             413 => return Err(Error::Quota("upload size")),
@@ -129,7 +135,6 @@ impl<'a> Api<'a> {
                 let until = OffsetDateTime::now_utc()
                     .unix_timestamp()
                     .saturating_add(seconds);
-                self.call.block(until).await?;
                 return Err(Error::RateLimited(until));
             }
             408 | 500..=599 => return Err(Error::Unavailable),

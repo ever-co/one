@@ -2,36 +2,11 @@
 //! are one parameterized SQLite statement in the named account database.
 
 use ever_one_core::Principal;
-use ever_one_edge_cloud_api::{EdgeUse, Phase, ProviderError as Error, Region, TIMEOUT};
+use ever_one_edge_cloud_api::{
+    EdgeUse, LedgerStatement, Phase, ProviderError as Error, Region, TIMEOUT,
+};
 
 use crate::{Controller, Evidence, LedgerCall, Reading};
-
-// Claim and renewal are conditional on *both* resources still being ours.
-// Neither a matching name alone nor the local PostgreSQL copy is sufficient.
-const OWNED: &str = "
-WITH owned AS (
- SELECT 1 WHERE (SELECT value FROM meta WHERE key='control_plane')=?1
- AND EXISTS (SELECT 1 FROM records WHERE target=?2 AND app=?3 AND environment=?4
-    AND kind='script' AND state='owned' AND name=?5 AND provider_id=?5
-    AND version=CAST(?6 AS INTEGER) AND settings_hash=?7 AND release=?8 AND region=?9)
- AND EXISTS (SELECT 1 FROM records WHERE target=?2 AND kind='gateway'
-    AND state='owned' AND name=?10 AND provider_id=?10)
- AND (CAST(?11 AS INTEGER) = 0 OR unixepoch() - CAST(?11 AS INTEGER) BETWEEN 0 AND 86399)
- AND unixepoch() - CAST(?12 AS INTEGER) BETWEEN 0 AND 86399
-) ";
-const INSPECT: &str = "SELECT unixepoch() AS now, 0 AS fence, 0 AS until FROM owned";
-const CLAIM: &str = "
-INSERT INTO leases(scope,holder,person,place,reason,until,fence)
- SELECT ?13,?14,?15,?1,'upload',unixepoch()+120,1 FROM owned WHERE 1
- ON CONFLICT(scope) DO UPDATE SET holder=excluded.holder,person=excluded.person,
-    place=excluded.place,reason=excluded.reason,until=excluded.until,fence=leases.fence+1
- WHERE leases.until <= unixepoch()
- RETURNING unixepoch() AS now, fence, until";
-const RENEW: &str = "
-UPDATE leases SET until=CASE WHEN until<=unixepoch()+90 THEN unixepoch()+120 ELSE until END
- WHERE scope=?13 AND holder=?14 AND person=?15 AND place=?1 AND fence=CAST(?16 AS INTEGER)
- AND until>unixepoch() AND EXISTS (SELECT 1 FROM owned)
- RETURNING unixepoch() AS now, fence, until";
 
 impl Controller {
     pub(crate) async fn observe(
@@ -66,7 +41,7 @@ impl Controller {
             args.push(self.holder.clone());
             args.push(actor.account().ok_or(Error::Unauthorized)?.to_string());
             if phase == &Phase::Open {
-                CLAIM
+                LedgerStatement::Claim
             } else {
                 let (run, hash, generation) =
                     self.lease.get().ok_or(Error::Conflict("no active lease"))?;
@@ -74,10 +49,10 @@ impl Controller {
                     return Err(Error::Conflict("different operation"));
                 }
                 args.push(generation.to_string());
-                RENEW
+                LedgerStatement::Renew
             }
         } else {
-            INSPECT
+            LedgerStatement::Inspect
         };
         // One call to the account ledger and, at Before, the provider request.
         self.charge(p, usage, 1 + i32::from(matches!(phase, Phase::Before(_))))
@@ -92,7 +67,7 @@ impl Controller {
                 provider: &p.provider,
                 account: &p.account,
                 target: &p.target,
-                sql: format!("{OWNED}{operation}"),
+                statement: operation,
                 args,
             })
             .await;

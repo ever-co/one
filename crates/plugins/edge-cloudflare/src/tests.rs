@@ -1,6 +1,7 @@
 #![allow(clippy::unwrap_used, reason = "Assertions over local fixtures")]
 
 mod fixture;
+mod ledger;
 
 use ever_one_edge_cloud_api::{EdgeUse, Operation, Phase, ProviderError as Error};
 use time::OffsetDateTime;
