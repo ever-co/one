@@ -1,0 +1,164 @@
+#!/usr/bin/env python3
+"""Exercise a signed install via the real router, One server and GitOps observer.
+
+Uses a new socket-only PostgreSQL cluster and a loopback-only Bubblewrap sandbox.
+The optional offline guest exchanges only proposed files and workload objects.
+"""
+import argparse
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from urllib.parse import quote
+
+TEST = "e2e::kubernetes::install::signed_release_install"
+
+
+def client():
+    root = Path.cwd()
+    if (root != Path.home() or not str(root).startswith("/tmp/one-gitops-")
+            or not re.fullmatch(r"http://127\.0\.0\.1:[0-9]+", os.environ["ONE_URL"])):
+        raise ValueError("The test client runs only in its temporary loopback sandbox")
+    project, target = os.environ["ONE_TEST_PROJECT"], os.environ["ONE_TEST_TARGET"]
+    repository = "https://github.com/acme/paper"
+    command = ["ever", "one"]
+    author_env = {k: os.environ[k] for k in ("PATH", "HOME", "TMPDIR")}
+
+    def author(*args):
+        subprocess.run(command + ["app", *args], env=author_env, capture_output=True,
+                       check=True, timeout=30)
+
+    def invoke(*args, expected=0):
+        proc = subprocess.run(command + [*args, "--json"], capture_output=True,
+                              timeout=330, text=True)
+        doc = json.loads(proc.stdout or "{}")
+        if proc.returncode != expected:
+            raise RuntimeError((args[0], proc.returncode, expected, doc.get("status")))
+        return doc
+
+    def resources():
+        return invoke("resources", "list", "--project", project, "--env", "development")
+
+    author("new", "paper", "--public", "--no-git")
+    author("keygen", "--out", "publisher.der")
+    author("pack", "--dir", "paper", "--repository", repository, "--tag", "v1.0.0",
+           "--key", "publisher.der", "--commit", "a" * 40, "--out", "public.json")
+    install = ["install", repository, "--publisher-key", "publisher.pem", "--release-file",
+               "public.json", "--project", project, "--target", target]
+    plan = invoke(*install, "--dry-run")
+    assert plan["status"] == "planned" and plan["environment"] == "development"
+    assert plan["create"]["placement"]["target"] == target
+    spec = plan["create"]["spec"]
+    assert spec["processes"][0]["ports"][0]["expose"] == "internal" and not spec["routes"]
+    assert invoke(*install, expected=6)["status"] == "approval_required"
+    assert invoke(*install, "--approve-plan", "sha256:" + "0" * 64, expected=2)["status"] == "refused"
+    assert resources() == []
+    print("Signed release preview and approval refusals passed. No resources created.", flush=True)
+
+    approval = ["--approve-plan", plan["planHash"]]
+    result = invoke(*install, *approval)
+    assert result["status"] == "ready" and result["ready"]
+    assert result["target"] == target and result["environment"] == "development"
+    replay = invoke(*install, *approval)
+    assert replay["status"] == "unchanged" and replay["deployment"] == result["deployment"]
+    rows = resources()
+    assert len(rows) == 1 and rows[0]["id"] == result["resource"]
+    assert rows[0]["current_release_id"] == result["release"]
+    assert rows[0]["observed_generation"] == result["generation"]
+    assert len(invoke("builds", "list", "--resource", result["resource"])["builds"]) == 1
+    deployment = invoke("deployments", "get", result["deployment"])
+    assert deployment["releaseId"] == result["release"] and deployment["status"] == "ready"
+    assert deployment["buildId"] == result["build"]
+    assert deployment["target"] == target
+    Path("report.json").write_text(json.dumps({"release": result["release"]}))
+    print("One release and build reached ready on the selected target. Repeat was unchanged.")
+
+
+def check_guest(directory, release, digest):
+    items = json.loads((directory / "result.json").read_text())
+    objects = {row["kind"]: row for row in items}
+    assert len(items) == 3 and set(objects) == {"Deployment", "ReplicaSet", "Pod"}
+    deployment = objects["Deployment"]
+    assert deployment["metadata"]["labels"]["one.ever.co/release"] == release
+    expected = deployment["spec"]["template"]["spec"]["containers"][0]["image"]
+    assert expected.endswith("@" + digest)
+    for child, parent in (("Pod", "ReplicaSet"), ("ReplicaSet", "Deployment")):
+        refs = objects[child]["metadata"]["ownerReferences"]
+        assert any(ref.get("controller") and ref["uid"] == objects[parent]["metadata"]["uid"]
+                   for ref in refs)
+        template = objects[parent]["spec"]["template"]
+        assert template["spec"]["containers"][0]["image"] == expected
+        assert objects[parent]["status"]["readyReplicas"] == 1
+    pod = objects["Pod"]
+    assert pod["spec"]["containers"][0]["image"] == expected
+    assert pod["status"]["phase"] == "Running"
+    assert pod["status"]["containerStatuses"][0]["ready"]
+    print("The approved image and release match the running guest workload and owner chain.")
+
+
+def exercise(root, args):
+    env = {k: os.environ[k] for k in ("PATH", "LD_LIBRARY_PATH") if k in os.environ}
+    env.update(HOME=str(root), TMPDIR=str(root))
+    # A concurrent build can replace a CLI during the rollout. Replay must
+    # use the same placement rules that produced the approved plan.
+    for name, binary in (("ever", args.router), ("ever-one", args.one)):
+        shutil.copy(binary.resolve(strict=True), root / name)
+    sandbox = ["bwrap", "--unshare-user", "--unshare-net", "--unshare-pid", "--die-with-parent",
+               "--ro-bind", "/", "/", "--proc", "/proc", "--dev", "/dev", "--bind", root, root]
+    if args.exchange:
+        directory = args.exchange.resolve(strict=True)
+        if (directory / "proposal.json").exists() or (directory / "result.json").exists():
+            raise ValueError("The offline guest requires a fresh exchange directory")
+        digest = (directory / "digest.txt").read_text().strip()
+        if not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
+            raise ValueError("Expected the offline guest image digest")
+        shutil.copytree(directory / "image-files", root / "image-files")
+        sandbox.extend(["--bind", directory, directory])
+        env.update(ONE_TEST_IMAGE=digest, ONE_TEST_EXCHANGE=str(directory))
+
+    def postgres(*cmd):
+        subprocess.run(cmd, cwd=root, env=env, stdin=subprocess.DEVNULL,
+                       capture_output=True, timeout=60, check=True)
+
+    binary = args.test_binary.resolve(strict=True)
+    tests = subprocess.check_output([binary, "--list", "--ignored", "--exact", TEST],
+                                    cwd=root, env=env, text=True, timeout=15)
+    if f"{TEST}: test" not in tests:
+        raise ValueError("Build the One server test executable with the default features first")
+    db = root / "pg"
+    postgres("initdb", "-D", db, "-U", "onesmoke", "-A", "trust", "--locale=C",
+             "--encoding=UTF8", "--no-sync")
+    postgres("pg_ctl", "-D", db, "-o", f"-h '' -k {root} -F -c max_connections=320",
+             "-l", root / "pg.log", "-w", "start")
+    try:
+        test_env = dict(env, PATH=str(root) + os.pathsep + env["PATH"],
+                        ONE_TEST_CLIENT=str(Path(__file__).resolve()), ONE_TEST_ROOT=str(root),
+                        ONE_E2E_DB_ROLES="isolated", ONE_E2E_APPS_AT_ONCE="1",
+                        ONE_DB_PLUGIN_MAX_CONNECTIONS="2",
+                        DATABASE_URL="postgres://onesmoke@localhost/postgres?host=" + quote(str(root), safe=""))
+        subprocess.run(sandbox + [binary, "--ignored", "--exact", TEST, "--nocapture"],
+                       cwd=root, env=test_env, stdin=subprocess.DEVNULL, check=True, timeout=480)
+        report = json.loads((root / "report.json").read_text())
+        if args.exchange:
+            check_guest(directory, report["release"], digest)
+    finally:
+        postgres("pg_ctl", "-D", db, "-m", "fast", "-w", "stop")
+
+
+if __name__ == "__main__":
+    if not __debug__:
+        raise RuntimeError("Run without Python optimization to preserve assertions")
+    if sys.argv[1:] == ["--client"]:
+        client()
+    else:
+        parser = argparse.ArgumentParser(description=__doc__)
+        parser.add_argument("--test-binary", type=Path, required=True)
+        parser.add_argument("--router", type=Path, required=True)
+        parser.add_argument("--one", type=Path, required=True)
+        parser.add_argument("--exchange", type=Path, help="fresh offline guest exchange directory")
+        with tempfile.TemporaryDirectory(prefix="one-gitops-", dir="/tmp") as directory:
+            exercise(Path(directory), parser.parse_args())

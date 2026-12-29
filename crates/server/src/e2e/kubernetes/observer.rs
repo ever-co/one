@@ -40,7 +40,7 @@ pub(super) async fn check_branch_health(app: &super::App, alice: &mut Client, id
     }
 }
 
-async fn observer(alice: &mut Client, app: &super::App, api: &FakeApiServer) -> String {
+pub(super) async fn observer(alice: &mut Client, app: &super::App, api: &FakeApiServer) -> String {
     api.answer_with(cluster(published(&[])));
     let (server, ca) = api.serve_tls().await;
     let (status, attached) = alice
@@ -60,7 +60,7 @@ async fn observer(alice: &mut Client, app: &super::App, api: &FakeApiServer) -> 
 }
 
 /// Return the proposed Deployment with a controller's status and a settled current replica set.
-fn observed(deployment: &Value) -> (Value, Value) {
+pub(super) fn observed(deployment: &Value) -> (Value, Value) {
     let mut live = deployment.clone();
     live["metadata"]["uid"] = json!("deployment-uid");
     live["metadata"]["generation"] = json!(3);
