@@ -17,9 +17,15 @@ pub(crate) fn available() -> Result<()> {
     anyhow::bail!("local worker execution requires Linux x86-64 or WSL with Bubblewrap")
 }
 
+#[derive(PartialEq, Eq)]
 pub(crate) struct Bundle {
     pub(crate) name: String,
-    config: Vec<u8>,
+    modules: String,
+    flags: &'static str,
+    date: String,
+    front: &'static str,
+    binding: String,
+    services: String,
 }
 
 // A module's code is text, never a Cap'n Proto expression, import or path.
@@ -106,21 +112,59 @@ pub(crate) fn build(
     } else {
         "dispatch"
     };
-    let config = format!(
-        r#"using Workerd = import "/workerd/workerd.capnp";
+    Ok(Bundle {
+        name: name.to_owned(),
+        modules,
+        flags,
+        date: date.to_owned(),
+        front,
+        binding,
+        services,
+    })
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+impl Bundle {
+    fn config(&self, keys: &super::gateway::LocalKeys, url: &str) -> Vec<u8> {
+        let Self {
+            modules,
+            flags,
+            date,
+            front,
+            binding,
+            services,
+            ..
+        } = self;
+        let script = literal(include_str!("worker/services.js"));
+        let public = literal(&keys.public);
+        let issuer = literal(&keys.origin);
+        let environment = literal(keys.environment);
+        let url = literal(url);
+        let extra = if binding.is_empty() {
+            String::new()
+        } else {
+            format!(",{binding}")
+        };
+        format!(
+            r#"using Workerd = import "/workerd/workerd.capnp";
 const config :Workerd.Config = (
   services = [
    (name = "app", worker = (modules = [{modules}], compatibilityDate = "{date}",
-      compatibilityFlags = [{flags}], bindings = [{binding}], globalOutbound = "internet")),{services}
+      compatibilityFlags = [{flags}], globalOutbound = "internet", bindings = [
+        (name="EVER", service="ever"), (name="EVER_ENVIRONMENT", text={environment}),
+        (name="EVER_APP_URL", text={url}), (name="EVER_APP_ID", text="app_local"),
+        (name="EVER_GATEWAY_URL", text={issuer}){extra}
+      ])),{services}
+   (name="ever", worker=(modules=[(name="services.js", esModule={script})],
+      compatibilityDate="{date}", globalOutbound="internet",
+      bindings=[(name="ISSUER",text={issuer}), (name="PUBLIC_KEYS",json={public})])),
    (name = "internet", network = (allow = [], deny = ["0.0.0.0/0","::/0"])),
   ],
   sockets = [(name = "http", http = (), service = "{front}")],
 );"#
-    );
-    Ok(Bundle {
-        name: name.to_owned(),
-        config: config.into_bytes(),
-    })
+        )
+        .into_bytes()
+    }
 }
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
@@ -152,15 +196,20 @@ pub(crate) async fn serve(
             .unwrap_or_default(),
     );
     let mut runtime = linux::Runtime::new()?;
-    runtime.load(&bundle.config).await?;
     let (listener, host, url) = super::reserve(port).await?;
-    let running = super::gateway::worker(
-        listener,
+    let (gateway, keys) = super::gateway::worker(
+        &listener,
         &host,
         runtime.socket(),
         selection.as_ref().map(|_| reader),
     )
     .await?;
+    runtime.load(&bundle.config(&keys, &url)).await?;
+    let running = tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        gateway.start_local_process(listener),
+    )
+    .await??;
     report["url"] = json!(url);
     report["status"] = json!("serving");
     report["gateway"] = json!("local");
@@ -184,8 +233,8 @@ pub(crate) async fn serve(
                 }
                 let next=reload(root).await.filter(|b|b.name==bundle.name);
                 if let Some(next)=next{
-                    if !paused && next.config==bundle.config {continue;}
-                    if runtime.load(&next.config).await.is_ok() {
+                    if !paused && next==bundle {continue;}
+                    if runtime.load(&next.config(&keys,&url)).await.is_ok() {
                         bundle=next;
                         if paused {
                             let _=writeln!(std::io::stderr(),"Worker preview resumed.");
@@ -215,7 +264,7 @@ pub(crate) async fn serve(
     _report: Value,
     _json: bool,
 ) -> Result<()> {
-    drop((bundle.name, bundle.config));
+    drop(bundle);
     anyhow::bail!("local worker execution requires Linux x86-64 or WSL with Bubblewrap")
 }
 

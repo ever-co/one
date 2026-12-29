@@ -152,25 +152,72 @@ async fn prepare(
 }
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub(super) struct LocalKeys {
+    pub(super) public: String,
+    pub(super) origin: String,
+    pub(super) environment: &'static str,
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub(super) async fn worker(
-    listener: TcpListener,
+    listener: &TcpListener,
     host: &str,
     path: std::path::PathBuf,
     selection: Option<tokio::sync::watch::Receiver<ever_one_app_gateway_core::PreviewPerson>>,
-) -> Result<Running> {
+) -> Result<(Serve, LocalKeys)> {
+    use ever_one_app_gateway_core::{Head, Peer};
+    use ever_one_app_gateway_server::{serve::KEY_SET_PATH, shell::Nothing};
+
+    let environment = if selection.is_some() {
+        "local"
+    } else {
+        "development"
+    };
+    let port = listener.local_addr()?.port();
     let serve = prepare(
-        &listener,
+        listener,
         host,
         "app_local",
-        listener.local_addr()?.port(),
+        port,
         Apps::Inner(path),
         selection,
     )
     .await?;
-    Ok(
-        tokio::time::timeout(Duration::from_secs(10), serve.start_local_process(listener))
-            .await??,
-    )
+    // The local store and key pair are fresh for each run. Obtain only the public key set,
+    // from the same gateway event that answers the well-known URL. No external fetch.
+    let shell = &serve.shell;
+    let now = (serve.clock)();
+    shell.event(Event::Timer, now, &mut Nothing).await?;
+    let home = format!("apps.localhost:{port}");
+    let head = Head {
+        method: "GET".into(),
+        host: home.clone(),
+        path: KEY_SET_PATH.into(),
+        query: None,
+        fields: vec![],
+        peer: Peer::Address("127.0.0.1".into()),
+    };
+    let Decision::Answer(reply) = shell.event(Event::Request(head), now, &mut Nothing).await?
+    else {
+        bail!("missing local issuer")
+    };
+    let document: serde_json::Value = serde_json::from_str(&reply.body)?;
+    anyhow::ensure!(
+        reply.status == 200
+            && document["keys"]
+                .as_array()
+                .is_some_and(|keys| !keys.is_empty()
+                    && keys.iter().all(|key| key.get("d").is_none()
+                        && key["use"] == "sig"
+                        && key["alg"] == "ES256")),
+        "missing gateway public keys"
+    );
+    let keys = LocalKeys {
+        public: reply.body,
+        origin: format!("http://{home}"),
+        environment,
+    };
+    Ok((serve, keys))
 }
 
 pub(super) async fn start(listener: TcpListener, host: &str, site: LocalSite) -> Result<Running> {

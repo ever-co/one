@@ -109,12 +109,20 @@ export default {
         origin, keys = fetch("keys")
         probe = """
 export default {
-  async fetch(req) {
+  async fetch(req, env) {
     const decode = value => Uint8Array.from(atob(value.replace(/-/g,"+").replace(/_/g,"/")), c=>c.charCodeAt(0));
     const read = value => JSON.parse(new TextDecoder().decode(decode(value)));
     const [header, payload, signature] = req.headers.get("X-Ever-Identity").split(".");
     const h = read(header);
-    const jwk = TRUSTED_KEYS.find(key => key.kid === h.kid);
+    const path = "/.well-known/ever-apps/jwks.json";
+    const home = env.EVER_GATEWAY_URL;
+    const keys = (await (await env.EVER.fetch(home + path)).json()).keys;
+    if (home !== TRUSTED_ORIGIN || env.EVER_APP_ID !== "app_local" || env.EVER_ENVIRONMENT !== "local" ||
+        env.EVER_APP_TOKEN || !keys.every(key => TRUSTED_KEYS.some(k => k.kid === key.kid && k.x === key.x && k.y === key.y)) ||
+        (await env.EVER.fetch("https://example.invalid" + path)).status !== 403 ||
+        (await env.EVER.fetch(home + "/.ever/admin/v1/access")).status !== 404)
+      return new Response("wrong binding");
+    const jwk = keys.find(key => key.kid === h.kid);
     const alg = {name:"ECDSA", namedCurve:"P-256", hash:"SHA-256"};
     if (!jwk || h.typ !== "ever-identity+jwt" || h.alg !== "ES256") return new Response("wrong key");
     const key = await crypto.subtle.importKey("jwk", jwk, alg, false, ["verify"]);
@@ -157,6 +165,11 @@ export default {
         eventually(lambda: identity() == visitor)
         invoke(*select)
         eventually(lambda: identity() == ana)
+        updated = updated.replace("async fetch(req) {", """async fetch(req, env) {
+    if (new URL(req.url).pathname === "/profile") {
+      const pub = await env.EVER.fetch(env.EVER_GATEWAY_URL + "/.well-known/ever-apps/jwks.json");
+      return Response.json({ environment:env.EVER_ENVIRONMENT, keys:(await pub.json()).keys.map(k=>k.kid) });
+    }""")
         entry.write_text(updated)
         eventually(lambda: fetch("/") == (200, "café".encode()))
 
@@ -176,9 +189,14 @@ export default {
     invoke(*options, "--resource", "res_test", "--dry-run", "--json", expected=2)
     with serving(*options, "--remember-publisher") as fetch:
         assert fetch("/") == (200, "café".encode())
+        installed = json.loads(fetch("/profile")[1])
+        assert installed["environment"] == "development" and installed["keys"]
+        assert not {k["kid"] for k in keys}.intersection(installed["keys"])
     entry.write_text("export default {}")
     with serving("app", "run", "clock") as fetch:
         assert fetch("/") == (200, "café".encode())
+        restarted = json.loads(fetch("/profile")[1])
+        assert restarted["environment"] == "development" and restarted["keys"] != installed["keys"]
     assert json.loads(invoke("app", "versions", "clock", "--json"))["versions"][0]["current"]
     # The worker may also serve an independent, prebuilt browser bundle.
     mixed = "https://github.com/acme/hybrid"

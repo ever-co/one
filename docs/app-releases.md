@@ -144,6 +144,18 @@ ever one dev as Visitor
 
 Ana has the sample administrator role. Ben is a user. Visitor is anonymous and is the initial setting. One remembers the choice per folder under your home directory. Add `--dir PATH` to select the project from elsewhere. Start without deployment credentials, a remote environment or a services URL. The preview has its own temporary keys and a signed local policy. The gateway signs a short-lived identity for each test person in environment `local`. No browser session, workspace membership or account is created. Static files and installed releases never receive a test person. Custom groups and live service grants are outside this preview.
 
+Workers receive `EVER_APP_ID`, `EVER_APP_URL`, `EVER_ENVIRONMENT`, `EVER_GATEWAY_URL` and the private `EVER` binding. The last of these can read the public key set for this gateway. Use the gateway URL supplied to the worker, never an address taken from the incoming identity.
+
+```js
+const response = await env.EVER.fetch(
+  new Request(env.EVER_GATEWAY_URL + "/.well-known/ever-apps/jwks.json")
+)
+if (!response.ok) throw new Error("Gateway keys unavailable")
+const { keys } = await response.json()
+```
+
+This retrieves public keys only. Before using identity claims check the signature, key id, algorithm (`ES256`), type (`ever-identity+jwt`), issuer, audience (`app:<app id>:<environment>`) and validity times. Each gateway run has its own signing key. Installed workers use environment `development` and cannot see the development folder's selection.
+
 Signed workers use the same `ever one install URL` and `ever one app run NAME` commands. Verification, listing and saving with `--no-run` work without the runtime. The shared package format requires ASCII JavaScript. Enable ASCII output in your bundler for strings containing non-ASCII characters. Only run code from publishers you trust. A valid signature identifies a publisher. It cannot certify what a program does.
 
 One builds its own runtime configuration. It supplies the modules and a private Unix listener inside an isolated environment, with no inherited application credentials, project directory or external networking. The browser only connects to the loopback gateway. The gateway restricts browser content to the same origin and filters worker response headers. This preview supports up to 256 JavaScript modules totaling 10 MiB. External service bindings, custom limits, external calls, redirects, cookies and login flows need a different profile. The local process runs without a cloud account and does not activate a Cloudflare version.
