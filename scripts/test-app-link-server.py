@@ -73,6 +73,14 @@ def exercise(directory, binary, router):
                     except OSError:
                         return False
                 wait_for(listening, 60)
+                if any(p["id"] == "app-gateway" for p in json.loads(run(binary, "plugins").stdout)):
+                    try:
+                        with build_opener(ProxyHandler({})).open(
+                                origin + "/v1/app-gateway/link/policy?after=0", timeout=10):
+                            raise AssertionError("Anonymous gateway policy request succeeded")
+                    except HTTPError as exc:
+                        assert exc.code == 401, ("Unsigned policy request", exc.code)
+                    print("Gateway control route rejected unsigned policy request.")
                 scenario(root, env, origin, binary, router)
             finally:
                 server.terminate()

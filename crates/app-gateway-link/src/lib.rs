@@ -11,12 +11,14 @@
 //! - the text the gateway signed is made again from the request as it came (the method, the target with
 //!   its query) and the body's hash that the field carries (form 2), and checked with that key;
 //! - a nonce is taken once per gateway within 70 seconds, at most [`NONCES_PER_GATEWAY`] in that time;
+//! - a gateway has at most [`IN_FLIGHT_PER_GATEWAY`] proven requests in flight, and one more gets 503;
 //! - only then is the body read, within [`BODY_WAIT`]: none for a question, at most [`BODY_MOST`] for a
 //!   report, and it must have the hash that was signed;
 //! - a report's number counts once ([`Reported::Seen`]).
 //!
 //! Every check that fails answers the same plain 401. Only One's log says which one failed (L4), and it
-//! never writes a value of the request; once the key is found, it names the gateway.
+//! never writes a value of the request; once the key is found, it names the gateway. It writes at most
+//! [`LOG_LINES_PER_SECOND`] lines a second for each reason, so requests nobody proved cannot flood it.
 //!
 //! The question for a newer policy is held at most [`LINK_HOLD_S`], the number the gateways wait for
 //! with a margin (L5).
@@ -52,6 +54,14 @@ pub const BODY_WAIT: Duration = Duration::from_secs(20);
 /// that time. Past this bound it is refused until its oldest nonces end, so that no key makes One's
 /// memory grow.
 pub const NONCES_PER_GATEWAY: usize = 1024;
+/// The most proven requests of one gateway that One serves at once (RN5). A gateway holds one question
+/// for its policy, asks for its parts one by one and reports once a minute, two of its generations ask
+/// during a switch, and a node's relay carries at most 16 at once too. One more is answered 503, so a
+/// control key that leaked cannot tie up One's tasks or buffers.
+pub const IN_FLIGHT_PER_GATEWAY: usize = 16;
+/// The most lines a second that One's log writes for one reason a request is refused, or for the link
+/// being away or a gateway busy (N6). The next line written says how many were not (`unsaid`).
+pub const LOG_LINES_PER_SECOND: u64 = 10;
 
 /// Why a request of a gateway is refused. Only One's log names it (L4).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -135,6 +145,97 @@ impl Nonces {
     }
 }
 
+/// The proven requests each gateway has in flight (RN5). Only a proven request counts, so only a gateway
+/// whose key One knows has an entry, and the entry goes with its last request.
+#[derive(Debug, Default)]
+pub struct InFlight {
+    by_gateway: Mutex<HashMap<String, usize>>,
+}
+
+impl InFlight {
+    /// A place for one more request of `gateway`, kept until it is dropped; none when the gateway has
+    /// [`IN_FLIGHT_PER_GATEWAY`] in flight.
+    #[must_use]
+    pub fn enter(self: &Arc<Self>, gateway: &str) -> Option<Place> {
+        let mut by_gateway = self
+            .by_gateway
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let count = by_gateway.entry(gateway.to_owned()).or_default();
+        if *count >= IN_FLIGHT_PER_GATEWAY {
+            return None;
+        }
+        *count += 1;
+        Some(Place {
+            flights: Arc::clone(self),
+            gateway: gateway.to_owned(),
+        })
+    }
+
+    /// How many gateways have a request in flight.
+    #[must_use]
+    pub fn gateways(&self) -> usize {
+        self.by_gateway
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .len()
+    }
+}
+
+/// A request's place among those of its gateway in flight, given back when it is dropped.
+#[derive(Debug)]
+pub struct Place {
+    flights: Arc<InFlight>,
+    gateway: String,
+}
+
+impl Drop for Place {
+    fn drop(&mut self) {
+        let mut by_gateway = self
+            .flights
+            .by_gateway
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if let Some(count) = by_gateway.get_mut(&self.gateway) {
+            *count = count.saturating_sub(1);
+            if *count == 0 {
+                by_gateway.remove(&self.gateway);
+            }
+        }
+    }
+}
+
+/// The lines One's log wrote in the current second for each reason, and those it did not write since its
+/// last line (N6).
+#[derive(Debug, Default)]
+struct Said(Mutex<HashMap<&'static str, Lines>>);
+
+#[derive(Debug, Default)]
+struct Lines {
+    second: u64,
+    written: u64,
+    unsaid: u64,
+}
+
+impl Said {
+    /// Whether a line for `reason` at `now`, in seconds, is written, and if so how many were not since
+    /// the last one.
+    fn say(&self, reason: &'static str, now: u64) -> Option<u64> {
+        let mut said = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let lines = said.entry(reason).or_default();
+        if lines.second != now {
+            lines.second = now;
+            lines.written = 0;
+        }
+        if lines.written >= LOG_LINES_PER_SECOND {
+            lines.unsaid = lines.unsaid.saturating_add(1);
+            return None;
+        }
+        lines.written += 1;
+        Some(std::mem::take(&mut lines.unsaid))
+    }
+}
+
 /// A clock: seconds since 1970.
 pub type Clock = Arc<dyn Fn() -> u64 + Send + Sync>;
 
@@ -149,6 +250,8 @@ pub struct LinkApi {
     hold: Duration,
     clock: Clock,
     nonces: Arc<Nonces>,
+    flights: Arc<InFlight>,
+    said: Arc<Said>,
 }
 
 impl fmt::Debug for LinkApi {
@@ -176,6 +279,8 @@ impl LinkApi {
             hold: Duration::from_secs(LINK_HOLD_S),
             clock: Arc::new(system_seconds),
             nonces: Arc::default(),
+            flights: Arc::default(),
+            said: Arc::default(),
         })
     }
 
@@ -221,9 +326,10 @@ impl LinkApi {
     /// signature and the nonce; last the body, at most `most` bytes (0 for a question) within
     /// [`BODY_WAIT`], with the hash that was signed. So One reads no byte of a body before the gateway's
     /// key has signed the request, and a request taken once is not read again. Nothing of the request
-    /// counts before all of them hold.
+    /// counts before all of them hold. A proven request takes a place among its gateway's in flight
+    /// before its body is read, and keeps it until it is answered.
     async fn prove(&self, request: Request, most: usize) -> Result<Proven, StatusCode> {
-        let control = self.controls.get().map_err(|error| away(&error))?;
+        let control = self.controls.get().map_err(|error| self.away(&error))?;
         let uri = request
             .extensions()
             .get::<OriginalUri>()
@@ -234,20 +340,20 @@ impl LinkApi {
         );
         let (head, body) = request.into_parts();
         let now = (self.clock)();
-        let field = field_of(&head.headers).ok_or_else(|| refuse(Refused::Field, None))?;
+        let field = field_of(&head.headers).ok_or_else(|| self.refuse(Refused::Field, None))?;
         let host = host_of(&head);
         if !host.is_some_and(|host| self.hosts.iter().any(|one| one.eq_ignore_ascii_case(host))) {
-            return Err(refuse(Refused::Host, None));
+            return Err(self.refuse(Refused::Host, None));
         }
         if !link_fresh(field.time, now) {
-            return Err(refuse(Refused::Time, None));
+            return Err(self.refuse(Refused::Time, None));
         }
         let jwk = control.key(&field.gateway, &field.key).await;
-        let jwk = jwk.map_err(|error| away(&error))?;
+        let jwk = jwk.map_err(|error| self.away(&error))?;
         let key = jwk
             .and_then(|jwk| Es256PublicKey::from_jwk(&Value::Object(jwk)))
             .filter(|key| key.thumbprint() == field.key)
-            .ok_or_else(|| refuse(Refused::Key, None))?;
+            .ok_or_else(|| self.refuse(Refused::Key, None))?;
         // From here the gateway is one that One gave this key: the log may name it.
         let gateway = Some(field.gateway.as_str());
         let signed = LinkRequest {
@@ -262,35 +368,78 @@ impl LinkApi {
         };
         let text = signed
             .text()
-            .ok_or_else(|| refuse(Refused::Text, gateway))?;
+            .ok_or_else(|| self.refuse(Refused::Text, gateway))?;
         if !key.verifies(text.as_bytes(), &field.signature) {
-            return Err(refuse(Refused::Signature, gateway));
+            return Err(self.refuse(Refused::Signature, gateway));
         }
         self.nonces
             .take(&field.gateway, &field.nonce, now)
-            .map_err(|reason| refuse(reason, gateway))?;
+            .map_err(|reason| self.refuse(reason, gateway))?;
+        let place = self
+            .flights
+            .enter(&field.gateway)
+            .ok_or_else(|| self.busy(&field.gateway))?;
         // The gateway signed this request: now its body is read, and it must be the one it signed.
         let read = tokio::time::timeout(self.body_wait, axum::body::to_bytes(body, most)).await;
         let body = read
             .ok()
             .and_then(Result::ok)
             .filter(|body| link_body(body) == field.body)
-            .ok_or_else(|| refuse(Refused::Body, gateway))?;
+            .ok_or_else(|| self.refuse(Refused::Body, gateway))?;
         Ok(Proven {
             gateway: field.gateway,
             target,
             body,
             control,
+            _place: place,
         })
+    }
+
+    /// The plain 401 of every failed check (L4). The log names the check and no value of the request;
+    /// once the key is found, it also names the gateway, whose id One gave it, so that an operator sees
+    /// which gateway has a wrong clock or key.
+    fn refuse(&self, reason: Refused, gateway: Option<&str>) -> StatusCode {
+        if let Some(unsaid) = self.said.say(reason.word(), (self.clock)()) {
+            tracing::info!(
+                reason = reason.word(),
+                gateway,
+                unsaid,
+                "a request of a gateway is refused"
+            );
+        }
+        StatusCode::UNAUTHORIZED
+    }
+
+    /// What answers is away, or there is no `app-gateway` plugin: the gateway asks again later.
+    fn away(&self, error: &OneError) -> StatusCode {
+        if let Some(unsaid) = self.said.say("away", (self.clock)()) {
+            tracing::warn!(%error, unsaid, "the link cannot answer a gateway now");
+        }
+        StatusCode::SERVICE_UNAVAILABLE
+    }
+
+    /// A proven gateway with [`IN_FLIGHT_PER_GATEWAY`] requests in flight: it asks again later, as
+    /// it does after the relay's 503.
+    fn busy(&self, gateway: &str) -> StatusCode {
+        if let Some(unsaid) = self.said.say("busy", (self.clock)()) {
+            tracing::warn!(
+                gateway,
+                unsaid,
+                "a gateway has too many requests in flight; one more is answered 503"
+            );
+        }
+        StatusCode::SERVICE_UNAVAILABLE
     }
 }
 
-/// A request that holds: its gateway, its target as it came, its body, and what answers it.
+/// A request that holds: its gateway, its target as it came, its body, what answers it, and its place
+/// among its gateway's in flight until it is answered.
 struct Proven {
     gateway: String,
     target: String,
     body: Bytes,
     control: Arc<dyn GatewayControl>,
+    _place: Place,
 }
 
 async fn policy(State(api): State<Arc<LinkApi>>, request: Request) -> Response {
@@ -306,7 +455,7 @@ async fn policy(State(api): State<Arc<LinkApi>>, request: Request) -> Response {
         Ok(Ok(Some(offer))) => (StatusCode::OK, axum::Json(offer)).into_response(),
         // Nothing newer while the question was held; the gateway asks again.
         Ok(Ok(None)) | Err(_) => StatusCode::NO_CONTENT.into_response(),
-        Ok(Err(error)) => away(&error).into_response(),
+        Ok(Err(error)) => api.away(&error).into_response(),
     }
 }
 
@@ -328,7 +477,7 @@ async fn part(
             (StatusCode::OK, kind, bytes).into_response()
         }
         Ok(None) => StatusCode::NOT_FOUND.into_response(),
-        Err(error) => away(&error).into_response(),
+        Err(error) => api.away(&error).into_response(),
     }
 }
 
@@ -339,12 +488,12 @@ async fn report(State(api): State<Arc<LinkApi>>, request: Request) -> Response {
     };
     let gateway = Some(proven.gateway.as_str());
     let Ok(report) = serde_json::from_slice::<Value>(&proven.body) else {
-        return refuse(Refused::Body, gateway).into_response();
+        return api.refuse(Refused::Body, gateway).into_response();
     };
     let number = report.get("number").and_then(Value::as_u64);
     let named = report.get("gateway").and_then(Value::as_str);
     let Some(number) = number.filter(|_| named == gateway) else {
-        return refuse(Refused::Body, gateway).into_response();
+        return api.refuse(Refused::Body, gateway).into_response();
     };
     match proven
         .control
@@ -352,27 +501,9 @@ async fn report(State(api): State<Arc<LinkApi>>, request: Request) -> Response {
         .await
     {
         Ok(Reported::Taken) => StatusCode::NO_CONTENT.into_response(),
-        Ok(Reported::Seen) => refuse(Refused::Number, gateway).into_response(),
-        Err(error) => away(&error).into_response(),
+        Ok(Reported::Seen) => api.refuse(Refused::Number, gateway).into_response(),
+        Err(error) => api.away(&error).into_response(),
     }
-}
-
-/// The plain 401 of every failed check (L4). The log names the check and no value of the request;
-/// once the key is found, it also names the gateway, whose id One gave it, so that an operator sees
-/// which gateway has a wrong clock or key.
-fn refuse(reason: Refused, gateway: Option<&str>) -> StatusCode {
-    tracing::info!(
-        reason = reason.word(),
-        gateway,
-        "a request of a gateway is refused"
-    );
-    StatusCode::UNAUTHORIZED
-}
-
-/// What answers is away, or there is no `app-gateway` plugin: the gateway asks again later.
-fn away(error: &OneError) -> StatusCode {
-    tracing::warn!(%error, "the link cannot answer a gateway now");
-    StatusCode::SERVICE_UNAVAILABLE
 }
 
 fn field_of(headers: &HeaderMap) -> Option<LinkField> {

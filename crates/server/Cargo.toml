@@ -155,6 +155,7 @@ plugin-hello = ["dep:ever-one-plugin-hello"]
 plugin-auth = ["dep:ever-one-plugin-auth"]
 plugin-teams = ["dep:ever-one-plugin-teams"]
 plugin-approvals = ["dep:ever-one-plugin-approvals"]
+plugin-app-gateway = ["dep:ever-one-plugin-app-gateway"]
 plugin-previews = ["dep:ever-one-plugin-previews"]
 plugin-volumes = ["dep:ever-one-plugin-volumes"]
 plugin-databases = ["dep:ever-one-plugin-databases"]
@@ -344,6 +345,7 @@ otlp = [
 ever-one-app-release = { workspace = true }
 ever-app-package = { workspace = true }
 ever-one-app-document = { workspace = true }
+ever-one-app-gateway-api = { workspace = true }
 ever-one-app-gateway-core = { workspace = true }
 ever-one-app-gateway-server = { workspace = true }
 hex = { workspace = true }
@@ -372,6 +374,7 @@ ever-one-plugin-hello = { workspace = true, optional = true }
 ever-one-plugin-auth = { workspace = true, optional = true }
 ever-one-plugin-teams = { workspace = true, optional = true }
 ever-one-plugin-approvals = { workspace = true, optional = true }
+ever-one-plugin-app-gateway = { workspace = true, optional = true }
 ever-one-plugin-previews = { workspace = true, optional = true }
 ever-one-plugin-volumes = { workspace = true, optional = true }
 ever-one-plugin-databases = { workspace = true, optional = true }

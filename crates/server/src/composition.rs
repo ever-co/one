@@ -261,6 +261,12 @@ pub(crate) fn plugins() -> Vec<Assembled> {
         "plugin-approvals",
         ever_one_plugin_approvals::ApprovalsPlugin::new()
     );
+    // Signed policy publication and control for app gateways (spec 088 / H67).
+    with_surface!(
+        out,
+        "plugin-app-gateway",
+        ever_one_plugin_app_gateway::AppGatewayPlugin::new()
+    );
     // Preview environments (spec 033 / H12).
     with_surface!(
         out,
@@ -904,6 +910,8 @@ const SINGLE_PROVIDERS: &[(&str, &[&str])] = &[
     ("EdgeGates", &["target-node"]),
     ("EdgeNames", &["domains"]),
     ("ExportGates", &["provisioner"]),
+    ("GatewayApps", &["app-gateway"]),
+    ("GatewayControls", &["app-gateway"]),
     ("FleetApps", &["apps"]),
     ("ImageSigners", &["registry"]),
     ("ImageVerifiers", &["registry"]),
@@ -1087,6 +1095,8 @@ macro_rules! single_provider_slots {
             ever_one_provisioner_api::ExportGates,
             ever_one_runner_api::JobIdentities,
             ever_one_notify_api::NotifyChannels,
+            ever_one_app_gateway_api::GatewayApps,
+            ever_one_app_gateway_api::GatewayControls,
             ever_one_resources_api::fleet::FleetApps,
             ever_one_resources_api::PreviewShares,
             ever_one_resources_api::ClusterNamespaces,

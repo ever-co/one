@@ -304,6 +304,8 @@ pub(crate) fn shared_slots(staff: &ever_one_staff_api::Staff) -> Resources {
         .with(ever_one_notify_api::NotifyChannels::new())
         .with(ever_one_notify_api::NotifyEvents::new())
         .with(ever_one_model_gateway_api::ModelGateways::new())
+        .with(ever_one_app_gateway_api::GatewayApps::new())
+        .with(ever_one_app_gateway_api::GatewayControls::new())
         .with(ever_one_vcs_api::VcsProviders::new())
         .with(ever_one_storage_api::Storages::new())
         .with(ever_one_runner_api::Runners::new())

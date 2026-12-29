@@ -2608,6 +2608,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "ever-one-plugin-app-gateway"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "axum",
+ "base64 0.22.1",
+ "ever-app-policy",
+ "ever-app-spec",
+ "ever-one-app-gateway-api",
+ "ever-one-app-gateway-link",
+ "ever-one-core",
+ "ever-one-crypto",
+ "ever-one-http-api",
+ "ever-one-plugin-api",
+ "ever-one-programs",
+ "ever-one-secrets-api",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "time",
+ "tokio",
+ "tower",
+ "tracing",
+ "ulid",
+ "zeroize",
+]
+
+[[package]]
 name = "ever-one-plugin-approvals"
 version = "0.1.0"
 dependencies = [
@@ -5515,6 +5543,7 @@ dependencies = [
  "ever-one-adopted",
  "ever-one-analytics-api",
  "ever-one-app-document",
+ "ever-one-app-gateway-api",
  "ever-one-app-gateway-core",
  "ever-one-app-gateway-server",
  "ever-one-app-release",
@@ -5564,6 +5593,7 @@ dependencies = [
  "ever-one-plugin-analytics-db",
  "ever-one-plugin-api",
  "ever-one-plugin-app-document",
+ "ever-one-plugin-app-gateway",
  "ever-one-plugin-approvals",
  "ever-one-plugin-apps",
  "ever-one-plugin-assistant",

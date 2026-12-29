@@ -171,6 +171,7 @@ members = [
   "crates/plugins/logs",            # stored, queryable, live logs
   "crates/plugins/deployments",     # deployments, env pointers, promote/rollback
   "crates/plugins/approvals",       # protected environments: approval rules, freezes (spec 044 / H23)
+  "crates/plugins/app-gateway",     # gateway policy management (spec 088 / H67)
   "crates/plugins/previews",        # preview environments: per-ref copies of a project (spec 033 / H12)
   "crates/plugins/deploy-fake",     # deploy target for tests / offline
   "crates/plugins/compute",         # runner + sandbox selection per team/project
@@ -610,6 +611,7 @@ ever-one-plugin-dns-route53 = { path = "crates/plugins/dns-route53" }
 ever-one-plugin-logs = { path = "crates/plugins/logs" }
 ever-one-plugin-deployments = { path = "crates/plugins/deployments" }
 ever-one-plugin-approvals = { path = "crates/plugins/approvals" }
+ever-one-plugin-app-gateway = { path = "crates/plugins/app-gateway" }
 ever-one-plugin-previews = { path = "crates/plugins/previews" }
 ever-one-plugin-deploy-fake = { path = "crates/plugins/deploy-fake" }
 ever-one-plugin-compute = { path = "crates/plugins/compute" }

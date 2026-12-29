@@ -1,0 +1,44 @@
+[package]
+name = "ever-one-plugin-app-gateway"
+description = "The app gateway at One (spec 088 / H67): the gateways, the apps they serve, their signed policy documents."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ever-one-plugin-api = { workspace = true }
+async-trait = { workspace = true }
+# The document as the gateway reads it, written by the gateway's own shared crate.
+ever-app-policy = { workspace = true }
+# The rights an app asks for and their hash (decision 75), as the contract compares them.
+ever-app-spec = { workspace = true }
+ever-one-app-gateway-api = { workspace = true }
+# The link the gateways call, served under the plugin's routes.
+ever-one-app-gateway-link = { workspace = true }
+ever-one-http-api = { workspace = true }
+axum = { workspace = true }
+ever-one-core = { workspace = true }
+# The workspace's policy key (ES256), its private half in the secrets backend (H09).
+ever-one-crypto = { workspace = true }
+# The program that tells each gateway a change signed for (H02).
+ever-one-programs = { workspace = true }
+ever-one-secrets-api = { workspace = true }
+base64 = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sqlx = { workspace = true }
+time = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+ulid = { workspace = true }
+zeroize = { workspace = true }
+
+[dev-dependencies]
+tower = { workspace = true, features = ["util"] }

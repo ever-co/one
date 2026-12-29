@@ -13,6 +13,7 @@
 )]
 
 use std::io::Write;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::task::Poll;
 use std::time::{Duration, Instant};
@@ -27,7 +28,10 @@ use ever_one_app_gateway_core::{
     LINK_AHEAD_S, LINK_FIELD, LINK_HOLD_S, LINK_VALID_S, LinkField, LinkRequest, link_body,
     link_nonce,
 };
-use ever_one_app_gateway_link::{BODY_MOST, Clock, LinkApi, NONCES_PER_GATEWAY, Nonces, Refused};
+use ever_one_app_gateway_link::{
+    BODY_MOST, Clock, IN_FLIGHT_PER_GATEWAY, InFlight, LOG_LINES_PER_SECOND, LinkApi,
+    NONCES_PER_GATEWAY, Nonces, Refused,
+};
 use ever_one_core::OneError;
 use ever_one_crypto::es256::Es256Signer;
 use serde_json::{Map, Value, json};
@@ -596,4 +600,125 @@ fn nonces_are_kept_per_gateway_for_the_window_and_bounded() {
     nonces
         .take("gtw_1", "n0", NOW + 72)
         .expect("an ended nonce is no repeat");
+}
+
+/// RN5: a gateway has at most so many requests in flight; another gateway is not held back by it, and
+/// a place comes back when its request ends. The count of a gateway goes with its last request.
+#[test]
+fn requests_in_flight_are_bounded_per_gateway() {
+    let flights = Arc::new(InFlight::default());
+    let mut places: Vec<_> = (0..IN_FLIGHT_PER_GATEWAY)
+        .map(|_| flights.enter("gtw_1").expect("room"))
+        .collect();
+    assert!(flights.enter("gtw_1").is_none(), "one more");
+    let other = flights.enter("gtw_2").expect("the bound is per gateway");
+    drop(places.pop());
+    let again = flights.enter("gtw_1").expect("a place came back");
+    assert_eq!(flights.gateways(), 2);
+    drop((places, again, other));
+    assert_eq!(flights.gateways(), 0, "no entry is left behind");
+}
+
+/// RN5 through the router: with as many questions held as a gateway may have, one more of it is
+/// answered 503 before its body is read, another gateway still gets in, and once the questions end
+/// the gateway gets in again.
+#[tokio::test]
+async fn a_gateway_with_its_requests_in_flight_gets_503_for_one_more() {
+    let (document, signer) = Es256Signer::generate().expect("a key");
+    let gateway = Gateway {
+        id: "gtw_1",
+        key: signer.public().thumbprint(),
+        signer,
+    };
+    let signer = Es256Signer::from_pkcs8(&document).expect("the same key");
+    let other = Gateway {
+        id: "gtw_2",
+        key: gateway.key.clone(),
+        signer,
+    };
+    let hold = Duration::from_secs(3);
+    let one = one(Arc::new(Silent(gateway.jwk())), hold);
+    let mut questions = Vec::new();
+    for nonce in 0..IN_FLIGHT_PER_GATEWAY {
+        let ask = Ask::get("policy?after=0", 100 + u8::try_from(nonce).expect("few"));
+        let request = ask.request(&ask.field(&gateway));
+        let one = one.clone();
+        questions.push(tokio::spawn(async move { send(&one, request).await }));
+    }
+    tokio::time::sleep(Duration::from_millis(800)).await;
+    let ask = Ask::report(&json!({ "gateway": gateway.id, "number": 1 }), 1);
+    let mut unread = ask.request(&ask.field(&gateway));
+    *unread.body_mut() = never_read();
+    let busy = send(&one, unread).await;
+    assert_eq!(busy.status, StatusCode::SERVICE_UNAVAILABLE, "{busy:?}");
+    let ask = Ask::get(&format!("parts/{}", digest(1)), 2);
+    let elsewhere = send(&one, ask.request(&ask.field(&other))).await;
+    assert_eq!(elsewhere.status, StatusCode::NOT_FOUND, "{elsewhere:?}");
+    for question in questions {
+        let answer = question.await.expect("the task");
+        assert_eq!(answer.status, StatusCode::NO_CONTENT, "{answer:?}");
+    }
+    let ask = Ask::get(&format!("parts/{}", digest(1)), 3);
+    let again = send(&one, ask.request(&ask.field(&gateway))).await;
+    assert_eq!(again.status, StatusCode::NOT_FOUND, "{again:?}");
+}
+
+/// N6: requests nobody proved cannot flood One's log. It writes at most so many lines a second for a
+/// reason, and the next line it writes says how many it did not.
+#[tokio::test]
+async fn the_log_writes_a_few_lines_a_second_for_each_reason() {
+    let log = Log::default();
+    let writer = log.clone();
+    let logger = tracing_subscriber::fmt()
+        .with_writer(move || writer.clone())
+        .with_ansi(false)
+        .with_max_level(tracing::Level::DEBUG)
+        .finish();
+    let _logged = tracing::subscriber::set_default(logger);
+    let gateway = Gateway::new("gtw_1");
+    let controls = GatewayControls::new();
+    controls
+        .install(Arc::new(Silent(gateway.jwk())))
+        .expect("the slot takes it");
+    let now = Arc::new(AtomicU64::new(NOW));
+    let seconds = Arc::clone(&now);
+    let clock: Clock = Arc::new(move || seconds.load(Ordering::SeqCst));
+    let api = LinkApi::new(controls, AUDIENCE).expect("an origin");
+    let one = Router::new().nest(BASE, api.with_clock(clock).router());
+    let bare = || {
+        let ask = Ask::get("policy?after=0", 1);
+        let mut bare = ask.request("");
+        bare.headers_mut().remove(LINK_FIELD);
+        bare
+    };
+    let lines = |log: &Log| log.text().matches("reason=\"field\"").count();
+    let more = LOG_LINES_PER_SECOND + 5;
+    for _ in 0..more {
+        let answer = send(&one, bare()).await;
+        assert_eq!(answer.status, StatusCode::UNAUTHORIZED);
+    }
+    assert_eq!(
+        u64::try_from(lines(&log)).expect("few"),
+        LOG_LINES_PER_SECOND,
+        "{}",
+        log.text()
+    );
+    // Another reason in the same second has lines of its own.
+    let ask = Ask {
+        time: NOW - 61,
+        ..Ask::get("policy?after=0", 2)
+    };
+    let answer = send(&one, ask.request(&ask.field(&gateway))).await;
+    assert_eq!(answer.status, StatusCode::UNAUTHORIZED);
+    assert!(log.text().contains("reason=\"time\""), "{}", log.text());
+    // The next second writes again, and says how many it did not.
+    now.store(NOW + 1, Ordering::SeqCst);
+    let answer = send(&one, bare()).await;
+    assert_eq!(answer.status, StatusCode::UNAUTHORIZED);
+    let said = log.text();
+    let last = said
+        .lines()
+        .rev()
+        .find(|line| line.contains("reason=\"field\""));
+    assert!(last.is_some_and(|line| line.contains("unsaid=5")), "{said}");
 }
