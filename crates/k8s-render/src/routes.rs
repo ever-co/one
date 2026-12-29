@@ -58,7 +58,7 @@ fn route_object_name(route: &Route, cx: &Context) -> String {
     names::child_name(&cx.resource_name(), &format!("route-{}", route.name))
 }
 
-fn refusals(route: &Route, cx: &Context, api: &RouteApi) -> Vec<String> {
+fn refusals(route: &Route, cx: &Context, api: &RouteApi, gated: bool) -> Vec<String> {
     let mut out = Vec::new();
     let at = format!("routes/{}", route.name);
     match api {
@@ -88,7 +88,8 @@ fn refusals(route: &Route, cx: &Context, api: &RouteApi) -> Vec<String> {
         out.push(no_certificate);
     }
     match route.auth {
-        RouteAuth::None => {}
+        RouteAuth::None if !gated => {}
+        RouteAuth::App if gated => {}
         RouteAuth::App => out.push(format!(
             "{at}: who may open it is in an app gateway's policy (`auth: app`), and no app gateway \
              runs in this cluster"
@@ -247,7 +248,7 @@ pub fn render(
     let refused: Vec<String> = workload
         .routes
         .iter()
-        .flat_map(|r| refusals(r, cx, api))
+        .flat_map(|r| refusals(r, cx, api, false))
         .collect();
     if !refused.is_empty() {
         return Err(refused);
@@ -265,6 +266,50 @@ pub fn render(
             RouteApi::None => None,
         })
         .collect())
+}
+
+/// The private render has already checked the exact host and the sole root path.
+/// Only this path may substitute the gateway, never a second app Service backend.
+pub(crate) fn gated(
+    workload: &Workload,
+    route: &Route,
+    cx: &Context,
+    gateway_namespace: &str,
+    listener: &str,
+) -> Result<Value, Vec<String>> {
+    let refused = refusals(route, cx, &cx.route_api, true);
+    if !refused.is_empty() {
+        return Err(refused);
+    }
+    let backend =
+        json!({"name": super::app_gateway::FRONT, "port": super::app_gateway::FRONT_PORT});
+    match &cx.route_api {
+        RouteApi::Gateway { namespace, name } => {
+            let mut object = http_route(workload, route, cx, namespace, name);
+            object["spec"]["parentRefs"][0]["sectionName"] = json!(listener);
+            object["spec"]["rules"][0]["backendRefs"] = json!([{
+                "name": backend["name"], "port": backend["port"], "namespace": gateway_namespace
+            }]);
+            Ok(object)
+        }
+        RouteApi::Ingress {
+            class: Some(class),
+            nginx: true,
+        } => {
+            // Ingress can only reference a Service in its own namespace.
+            let mut object = ingress(route, cx, Some(class), true);
+            object["metadata"]["namespace"] = json!(gateway_namespace);
+            object["metadata"]["annotations"]["nginx.ingress.kubernetes.io/ssl-redirect"] =
+                json!("true");
+            object["spec"]["rules"][0]["http"]["paths"][0]["backend"] = json!({"service": {
+                "name": backend["name"], "port": { "number": backend["port"] }
+            }});
+            Ok(object)
+        }
+        _ => Err(vec![
+            "private routes require a named HTTPS listener or TLS ingress-nginx class".into(),
+        ]),
+    }
 }
 
 #[cfg(test)]

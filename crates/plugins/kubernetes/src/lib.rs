@@ -46,6 +46,7 @@
 
 mod actions;
 pub mod adapter;
+pub mod app_gateway;
 mod attach;
 mod connection;
 mod detach;

@@ -347,6 +347,70 @@ plan.
 **Not on clusters yet** (refused by name when a plan is made): volumes, jobs, file mounts, and
 secret references resolved at rollout. Internal TLS between processes is not built yet.
 
+### Private app releases
+
+The ordinary workload path still refuses `auth: app`. The control plane can use
+`KubernetesTarget::private_app` on an attached, workspace-owned cluster. This is a
+Rust adapter. It requires the gateway's policy publisher and test-call provider.
+An empty provider slot blocks promotion. The general CLI, GitOps and export
+paths do not activate private routes.
+
+Use the installed One service account with managed namespaces, a trusted ingress
+controller and a network plugin that enforces both ingress and egress. The server
+requires two schedulable nodes and a dedicated PostgreSQL role and schema. The
+cluster must support one of these paths.
+
+* Gateway API v1 needs a named, programmed HTTPS listener on port 443, certificate
+  references, and a [ReferenceGrant](https://gateway-api.sigs.k8s.io/reference/api-types/referencegrant/)
+  for the gateway's front Service. Allow the account to read that Gateway and
+  configure the listener to accept routes from the two managed namespaces.
+* The Ingress path requires a named ingress-nginx class, a `ClusterIssuer` and an
+  admitted TLS certificate for each host. Each Ingress lives beside the gateway.
+
+Pass the approved placement, gateway settings and digest of the verified release
+envelope in `PrivateRelease`. The workload must have one process, one TCP port,
+one HTTP readiness path and a single exact-host `auth: app` route at `/`. This
+path supports 1–32 replicas and private IPv4 pod and Service addresses.
+
+Build the gateway from the checkout root with
+`docker build -f deploy/docker/app-gateway/Dockerfile -t ever-app-gateway .`.
+The resulting image includes the TLS bridge with its low-port file capability
+removed. After the approved image has a registry digest, use the same pinned
+image for `Gateway.image` and `Gateway.bridge`. The bridge runs in a separate
+container without the database connection or the sealing keys.
+
+1. Review the installation and candidate manifests. Pin both the gateway and Caddy
+   images by digest. Caddy binds to loopback in each gateway pod and carries the
+   gateway's signed control link to One over HTTPS. Only its front Service is a
+   route backend. Its separate key Service is for the apps.
+2. Call `prepare()`. Provision the referenced Secret in the gateway namespace.
+   The `store` field holds the dedicated PostgreSQL URL and `keys` holds the
+   gateway sealing keys. Keep these out of the release and the workload. Use the
+   installation's public pin for first contact and register the gateway's control
+   identity with One.
+3. Call `stage()`. Retry a pending gateway rollout when both replicas are ready.
+   A Job must reach the key listener and fail to reach the restricted gateway
+   front before the adapter starts app pods. Each release receives a distinct
+   internal Service and Deployment.
+   The gateway and app occupy separate restricted namespaces. Kubernetes combines
+   [network policies](https://kubernetes.io/docs/concepts/services-networking/network-policies/)
+   additively, so the adapter rejects another policy or exposed Service in either
+   namespace. Keep namespace write access restricted to the installation.
+4. Bind the release digest to `candidate().upstream` in the trusted gateway
+   test-call provider. Use that address in `AppRoute` with the approved private
+   access rules. `check_host()` runs a fresh Job and reports `private_network`.
+   A timeout when connecting to each app pod and its Service counts only between
+   successful control connections. A refusal or a DNS failure proves nothing.
+5. Hold the deployment lease during `promote()`. It repeats isolation, verifies
+   the signed and anonymous responses and rechecks the same ready pods, manifests
+   and TLS endpoints. Only `Published::Accepted` means the publisher accepted the
+   switch. Confirm policy delivery through the control plane. Keep the prior
+   release until its retention window ends. Returning to it requires new checks.
+
+The tests use a loopback Kubernetes API fixture and launch both gateway processes
+against a disposable PostgreSQL schema. A real controller, network plugin and
+policy delivery still need verification on a designated test cluster.
+
 ### The kube-sandbox
 
 `tools/kube-sandbox/up.sh <name>` brings up a disposable kind cluster with the Gateway API CRDs,

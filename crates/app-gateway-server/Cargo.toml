@@ -34,6 +34,7 @@ tracing-subscriber = { workspace = true }
 zeroize = { workspace = true }
 
 [dev-dependencies]
+ever-one-k8s-render = { workspace = true }
 ever-one-app-gateway-api = { workspace = true }
 ever-one-app-gateway-link = { workspace = true }
 ever-one-core = { workspace = true }

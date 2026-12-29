@@ -23,6 +23,7 @@ ever-one-tenancy = { workspace = true }
 ever-one-crypto = { workspace = true }
 ever-one-outbound = { workspace = true }
 ever-one-deploy-api = { workspace = true }
+ever-one-app-gateway-api = { workspace = true }
 ever-one-resources-api = { workspace = true }
 ever-one-secrets-api = { workspace = true }
 ever-one-billing-api = { workspace = true }
