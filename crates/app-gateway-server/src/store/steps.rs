@@ -141,6 +141,22 @@ macro_rules! steps {
                         let handoff = bound.map(|bound| value::<Handoff>(bound, "gtw_once"));
                         Ok(Answered::Handoff(handoff.transpose()?.map(Box::new)))
                     }
+                    StoreOp::ProbeUse{hash,ends_at,revision}=>{
+                        // The policy key may have changed on another replica after
+                        // verification. Refuse on drift or a previously used nonce.
+                        let sql = "INSERT INTO gtw_once (hash, kind, bound, ends_at) \
+                                   SELECT $1, 'probe', '', $2 WHERE \
+                                   COALESCE((SELECT revision FROM gtw_policy WHERE one = 1), 0) = $3 \
+                                   ON CONFLICT (hash) DO NOTHING";
+                        let saved = sqlx::query(sql)
+                            .bind(&hash.0[..])
+                            .bind(number(*ends_at, "gtw_once")?)
+                            .bind(number(*revision, "gtw_policy")?)
+                            .execute(on)
+                            .await?;
+                        Ok(done(saved.rows_affected() == 1))
+                    }
+                    StoreOp::ProbeAudit => Ok(Answered::Done),
                     StoreOp::KeysGet => Ok(Answered::Keys(keys(on).await?)),
                     StoreOp::KeysPut { was, keys } => put_keys(on, *was, keys).await.map(done),
                     StoreOp::PolicyGet { newer_than } => {

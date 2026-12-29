@@ -56,6 +56,10 @@ impl ControlPlane {
 
     /// The document in one part, and its head with the signature of this key.
     pub(crate) fn offer(&self, document: &Value) -> (Offer, Offered) {
+        Self::offer_with(&self.0, document)
+    }
+
+    pub(crate) fn offer_with(signer: &Es256Signer, document: &Value) -> (Offer, Offered) {
         let bytes = serde_json::to_vec(document).expect("JSON");
         let part = part_of(&bytes);
         let head = json!({
@@ -67,7 +71,7 @@ impl ControlPlane {
             "version": document["version"],
         });
         let head = serde_json::to_vec(&head).expect("JSON");
-        let signature = self.0.sign(&head).expect("a signature").to_vec();
+        let signature = signer.sign(&head).expect("a signature").to_vec();
         let offer = Offer {
             head: CoreBytes(head),
             signature: CoreBytes(signature),

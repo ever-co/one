@@ -5,7 +5,7 @@
 //! It reads no request itself and decides nothing: every request goes to the core as an [`Event`], and what
 //! the core decides is carried out (decision 5).
 
-mod app;
+pub(crate) mod app;
 mod local;
 pub use local::{AssetLookup, LocalAsset, LocalSite};
 mod copies;
@@ -142,6 +142,7 @@ pub(crate) struct Ctx {
 /// A program that serves.
 #[derive(Debug)]
 pub struct Running {
+    pub(crate) context: std::sync::Weak<Ctx>,
     /// Where the front listener listens; for a port, the one it got.
     pub front: Listen,
     /// Where the services listener listens, when there is one; the port it got.
@@ -285,6 +286,7 @@ impl Serve {
             .transpose()?;
         let timer = tokio::spawn(minutes(Arc::clone(&ctx)));
         Ok(Running {
+            context: Arc::downgrade(&ctx),
             front,
             services,
             limits: self.limits,

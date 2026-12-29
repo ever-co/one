@@ -46,6 +46,8 @@ struct Claims<'a> {
     sub: &'a str,
     kind: &'a str,
     #[serde(skip_serializing_if = "Option::is_none")]
+    release: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     email: Option<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     email_verified: Option<bool>,
@@ -72,6 +74,33 @@ impl Core {
         app: &App,
         who: Option<(&Session, &[String])>,
     ) -> Go<String> {
+        if let crate::Event::Probe(order) = &flow.event {
+            let Some((release, expires)) = order.service_release() else {
+                return Err(crate::pages::Code::NoAccess.into());
+            };
+            let key = self.signing_key(flow)?;
+            let now = flow.now / 1000;
+            let claims = Claims {
+                iss: self.origin(&self.settings.home),
+                aud: format!("app:{}:{}", app.id, app.environment),
+                sub: "svc_probe",
+                kind: "service",
+                release: Some(&release),
+                email: None,
+                email_verified: None,
+                name: None,
+                picture: None,
+                roles: &["user".to_owned()],
+                wks: &self.settings.workspace,
+                env: &app.environment,
+                sid: None,
+                iat: now,
+                nbf: now,
+                exp: expires,
+                jti: flow.random("jti").to_string(),
+            };
+            return token(flow, &key, &claims);
+        }
         let wanted = TokenFor {
             session: who.map(|(session, _)| session.hash),
             app: app.id.clone(),
@@ -93,6 +122,7 @@ impl Core {
             aud: format!("app:{}:{}", app.id, app.environment),
             sub: person.map_or("nobody", |p| &p.id),
             kind: if person.is_some() { "person" } else { "nobody" },
+            release: None,
             email,
             email_verified: email.and(person).map(|p| p.email_verified),
             name: person.and_then(|p| p.name.as_deref()),
@@ -106,21 +136,7 @@ impl Core {
             exp: now.saturating_add(GOOD_FOR_S),
             jti: flow.random("jti").to_string(),
         };
-        let header = Header {
-            alg: "ES256",
-            typ: "ever-identity+jwt",
-            kid: &key,
-        };
-        let part = |json: serde_json::Result<Vec<u8>>| {
-            json.map(|json| b64(&json))
-                .map_err(|_| crate::pages::Code::Fault)
-        };
-        let unsigned = format!(
-            "{}.{}",
-            part(serde_json::to_vec(&header))?,
-            part(serde_json::to_vec(&claims))?
-        );
-        let text = format!("{unsigned}.{}", b64(flow.sign(&key, &unsigned)?));
+        let text = token(flow, &key, &claims)?;
         if self.tokens.len() >= MOST {
             self.tokens.clear();
         }
@@ -134,4 +150,22 @@ impl Core {
         );
         Ok(text)
     }
+}
+
+fn token(flow: &Flow, key: &str, claims: &Claims<'_>) -> Go<String> {
+    let header = Header {
+        alg: "ES256",
+        typ: "ever-identity+jwt",
+        kid: key,
+    };
+    let part = |json: serde_json::Result<Vec<u8>>| {
+        json.map(|json| b64(&json))
+            .map_err(|_| crate::pages::Code::Fault)
+    };
+    let unsigned = format!(
+        "{}.{}",
+        part(serde_json::to_vec(&header))?,
+        part(serde_json::to_vec(claims))?
+    );
+    Ok(format!("{unsigned}.{}", b64(flow.sign(key, &unsigned)?)))
 }

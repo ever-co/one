@@ -23,6 +23,8 @@
 //! The question for a newer policy is held at most [`LINK_HOLD_S`], the number the gateways wait for
 //! with a margin (L5).
 
+pub mod probe;
+
 use std::collections::{HashMap, VecDeque};
 use std::fmt;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -242,6 +244,7 @@ pub type Clock = Arc<dyn Fn() -> u64 + Send + Sync>;
 /// One's side of the link.
 #[derive(Clone)]
 pub struct LinkApi {
+    probes: Option<probe::ProbeHub>,
     controls: GatewayControls,
     body_wait: Duration,
     audience: String,
@@ -273,6 +276,7 @@ impl LinkApi {
         let (audience, hosts) = origin_of(audience)?;
         Some(Self {
             controls,
+            probes: None,
             body_wait: BODY_WAIT,
             audience,
             hosts,
@@ -288,6 +292,14 @@ impl LinkApi {
     #[must_use]
     pub const fn hold(&self) -> Duration {
         self.hold
+    }
+
+    /// Also carry signed test orders for approved stages. No extra HTTP route
+    /// is exposed and only an authenticated gateway can receive its own order.
+    #[must_use]
+    pub fn with_probes(mut self, probes: probe::ProbeHub) -> Self {
+        self.probes = Some(probes);
+        self
     }
 
     /// The same with another hold, for a test that cannot wait [`LINK_HOLD_S`].
@@ -451,7 +463,22 @@ async fn policy(State(api): State<Arc<LinkApi>>, request: Request) -> Response {
         return StatusCode::BAD_REQUEST.into_response();
     };
     let newer = proven.control.newer(&proven.gateway, after, api.hold);
-    match tokio::time::timeout(api.hold, newer).await {
+    let order = async {
+        match &api.probes {
+            Some(hub) => hub.next(&proven.gateway).await,
+            None => std::future::pending().await,
+        }
+    };
+    let answer = tokio::select! {
+        biased;
+        token = order => return (
+            StatusCode::OK,
+            [(header::CACHE_CONTROL, "no-store")],
+            axum::Json(serde_json::json!({"probe": token}))
+        ).into_response(),
+        newer = tokio::time::timeout(api.hold, newer) => newer,
+    };
+    match answer {
         Ok(Ok(Some(offer))) => (StatusCode::OK, axum::Json(offer)).into_response(),
         // Nothing newer while the question was held; the gateway asks again.
         Ok(Ok(None)) | Err(_) => StatusCode::NO_CONTENT.into_response(),
@@ -495,12 +522,30 @@ async fn report(State(api): State<Arc<LinkApi>>, request: Request) -> Response {
     let Some(number) = number.filter(|_| named == gateway) else {
         return api.refuse(Refused::Body, gateway).into_response();
     };
+    let receipt = if let Some(probe) = report.get("probe") {
+        let Ok(receipt) =
+            serde_json::from_value::<ever_one_app_gateway_core::probe::Receipt>(probe.clone())
+        else {
+            return api.refuse(Refused::Body, gateway).into_response();
+        };
+        if !receipt.valid() {
+            return api.refuse(Refused::Body, gateway).into_response();
+        }
+        Some(receipt)
+    } else {
+        None
+    };
     match proven
         .control
         .report(&proven.gateway, number, &report)
         .await
     {
-        Ok(Reported::Taken) => StatusCode::NO_CONTENT.into_response(),
+        Ok(Reported::Taken) => {
+            if let (Some(hub), Some(receipt)) = (&api.probes, receipt) {
+                hub.accept(&proven.gateway, &report["program"]["digest"], receipt);
+            }
+            StatusCode::NO_CONTENT.into_response()
+        }
         Ok(Reported::Seen) => api.refuse(Refused::Number, gateway).into_response(),
         Err(error) => api.away(&error).into_response(),
     }

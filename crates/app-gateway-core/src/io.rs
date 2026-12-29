@@ -170,6 +170,9 @@ pub enum Event {
     /// The control plane offers a policy document. Only its head: the parts are asked for when the head is
     /// good ([`Need::Parts`]).
     Policy(Offer),
+    /// An order from the signed control link, never a request from a visitor.
+    #[serde(skip)]
+    Probe(Box<crate::probe::Order>),
     /// The start of the program, and then every minute: keys, and the policy that the store has.
     Timer,
 }
@@ -266,6 +269,17 @@ pub enum StoreOp {
         /// The code's hash.
         hash: Hash,
     },
+    /// Atomically take an order once with the policy revision used to verify it.
+    ProbeUse {
+        /// A purpose-separated hash of the gateway and nonce.
+        hash: Hash,
+        /// First time the replay record can be discarded.
+        ends_at: Millis,
+        /// Expected policy revision, zero before the first publication.
+        revision: u64,
+    },
+    /// Record a refused order or the outcome of an attempted call.
+    ProbeAudit,
     /// Answered by [`Answered::Keys`].
     KeysGet,
     /// Writes the whole table of keys, if its revision is still `was`; else [`Answered::Stale`].

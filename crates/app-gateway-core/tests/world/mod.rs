@@ -663,6 +663,8 @@ impl Store {
                 self.handoffs.insert(handoff.hash, (**handoff).clone());
                 Answered::Done
             }
+            StoreOp::ProbeUse { .. } => Answered::Stale,
+            StoreOp::ProbeAudit => Answered::Done,
             StoreOp::HandoffTake { hash } => {
                 Answered::Handoff(self.handoffs.remove(hash).map(Box::new))
             }

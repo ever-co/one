@@ -32,10 +32,11 @@ use serde_json::{Value, json};
 use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 
-use crate::serve::Clock;
+use crate::serve::{Clock, Ctx, Running, app};
 use crate::shell::{Outside, Shell};
 use crate::store::StoreError;
 use crate::vault::VaultError;
+use ever_one_app_gateway_core::probe::Receipt;
 
 /// How long the store keeps a report: a control plane that cannot be reached from outside fetches them
 /// (S2 section 5, rule 7).
@@ -305,6 +306,7 @@ impl Counts {
 
 /// The link of one copy of the program.
 pub struct Link {
+    context: Option<std::sync::Weak<Ctx>>,
     shell: Arc<Shell>,
     gateway: String,
     settings: LinkSettings,
@@ -317,6 +319,13 @@ pub struct Link {
     random: SystemRandom,
     counts: Counts,
     changed: Notify,
+}
+
+/// One special answer to the held policy question. Never log the order.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Ordered {
+    probe: String,
 }
 
 impl fmt::Debug for Link {
@@ -346,6 +355,7 @@ impl Link {
         let (audience, host) = settings.origin().ok_or(LinkError::Unsigned)?;
         let (key, signer) = shell.control(clock()).await?;
         Ok(Self {
+            context: None,
             shell,
             gateway,
             settings,
@@ -358,6 +368,14 @@ impl Link {
             counts: Counts::default(),
             changed: Notify::new(),
         })
+    }
+
+    /// Enable signed checks through the serving gateway's own app transport.
+    /// A different or stopped gateway cannot be used to carry a check.
+    #[must_use]
+    pub fn with_probes(mut self, running: &Running) -> Self {
+        self.context = Some(running.context.clone());
+        self
     }
 
     /// The control key, whose public half the installation gives One.
@@ -469,6 +487,18 @@ impl Link {
                 return Ok(Asked::Wait);
             }
         }
+        if let Ok(order) = serde_json::from_slice::<Ordered>(&body) {
+            if let Some(ctx) = self.context.as_ref().and_then(std::sync::Weak::upgrade)
+                && Arc::ptr_eq(&ctx.shell, &self.shell)
+                && let Some(program) = &self.settings.digest
+            {
+                let receipt = app::execute(&ctx, order.probe, program).await;
+                self.report_with(Some(&receipt)).await?;
+            } else {
+                Counts::one(&self.counts.refused);
+            }
+            return Ok(Asked::Again);
+        }
         let Ok(offer) = serde_json::from_slice::<Offer>(&body) else {
             Counts::one(&self.counts.unreadable);
             tracing::warn!("the control plane's policy cannot be read; the one in force stays");
@@ -514,6 +544,10 @@ impl Link {
     /// carry the count with `last: null`. The report the decision wakes carries both; One takes the
     /// lagging one as it is, never as an error.
     async fn report(&self) -> Result<u64, LinkError> {
+        self.report_with(None).await
+    }
+
+    async fn report_with(&self, probe: Option<&Receipt>) -> Result<u64, LinkError> {
         let now = (self.clock)();
         let stored = self.shell.policy_version().await?;
         let last = self.shell.last_policy();
@@ -521,7 +555,7 @@ impl Link {
         let taken = self.counts.take();
         let link = taken.json();
         let make = |number: u64| {
-            json!({
+            let mut report = json!({
                 "gateway": self.gateway,
                 "number": number,
                 "at": now,
@@ -534,8 +568,11 @@ impl Link {
                 "link": link,
                 "changes": [],
                 "measures": [],
-            })
-            .to_string()
+            });
+            if let (Some(probe), Some(fields)) = (probe, report.as_object_mut()) {
+                fields.insert("probe".into(), json!(probe));
+            }
+            report.to_string()
         };
         // Once the store has it, a report keeps its counts for a day even when it is not sent: the control
         // plane can fetch it (rule 7). Only one that the store did not keep gives them back.

@@ -419,6 +419,8 @@ const fn name(op: &StoreOp) -> &'static str {
         StoreOp::SessionsEnd { .. } => "sessions end",
         StoreOp::HandoffPut { .. } => "handoff put",
         StoreOp::HandoffTake { .. } => "handoff take",
+        StoreOp::ProbeUse { .. } => "test call",
+        StoreOp::ProbeAudit => "test audit",
         StoreOp::KeysGet => "keys get",
         StoreOp::KeysPut { .. } => "keys put",
         StoreOp::PolicyGet { .. } => "policy get",
