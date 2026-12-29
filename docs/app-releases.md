@@ -172,6 +172,8 @@ The link lives in the ignored `.ever/link.json` and needs approval on each compu
 
 The plan checks the resource and calculates a content digest without uploading. Review the destination before confirming the upload. In automation `--yes` confirms the plan for the linked destination. Only the checked document and public assets enter the archive. One validates it and updates the resource source if its generation still matches. One then asks its deployment pipeline to build that upload at that generation. The same rules apply to signed installations with `--resource`. A repeat with the same content and generation checks the previous deployment. It does not queue a duplicate.
 
+New static resources include a readiness probe for `GET /` on the HTTP port. Every supported static release supplies an index page. Existing resources keep their current probes. If an earlier resource has different settings, inspect it and choose it explicitly with `--resource`.
+
 You need a server with upload support in both the build controller and the builder. Keep the build executor's network path to storage or the platform available. One waits up to five minutes for the deployment. Success requires a ready deployment, its current release and the requested generation running. Follow the printed deployment ID with `ever one deployments get dpl_ID` for longer rollouts. A pending approval exits 6. A failed, unconfirmed or unobserved deployment does not return success. If the server accepted the source but did not confirm the rollout, One reports `source_updated` and exits 1. Inspect the resource before trying again.
 
 ## Verify the CLI

@@ -224,7 +224,8 @@ impl Destination {
             "labels":{"app-origin":&origin[..40]}, "placement":{"target":target},
             "spec":{"build":{"strategy":"static","output_dir":"public","spa":app.index},
                 "source":{"kind":"none"},
-                "processes":[{"name":"web","ports":[{"name":"http","port":8080,"expose":expose}]}],
+                "processes":[{"name":"web","ports":[{"name":"http","port":8080,"expose":expose}],
+                    "probes":{"port":"http","readiness":"/"}}],
                 "routes":routes}
         });
         let rows = request(

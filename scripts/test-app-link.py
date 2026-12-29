@@ -219,6 +219,8 @@ def exercise(directory, binary, router):
                 planned = invoke(*new_app, "--dry-run")
                 spec = planned["create"]["spec"]
                 port = spec["processes"][0]["ports"][0]
+                assert spec["processes"][0]["probes"] == {
+                    "port": "http", "readiness": "/"}
                 if kind == "node":
                     assert port["expose"] == "public" and len(spec["routes"]) == 1
                 else:

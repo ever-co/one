@@ -282,6 +282,8 @@ def scenario(root, env, origin, binary, router):
     assert auto["status"] == "planned" and auto["environment"] == "development"
     assert auto["create"]["placement"]["target"] == target["id"]
     assert auto["create"]["spec"]["processes"][0]["ports"][0]["port"] == 8080
+    assert auto["create"]["spec"]["processes"][0]["probes"] == {
+        "port": "http", "readiness": "/"}
     assert invoke(*options, *wrong, expected=2)["status"] == "refused"
     assert invoke(*options, expected=6)["status"] == "approval_required"
     def placed():
