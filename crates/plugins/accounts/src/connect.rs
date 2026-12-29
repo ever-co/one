@@ -617,15 +617,18 @@ pub(crate) async fn reverify(
     })?;
     let mut credential = open(deps, connection).await?;
     let checked = check(&provider, workspace, &connection.id, &mut credential).await;
-    if calls == Calls::CountAfter {
+    let counted = if calls == Calls::CountAfter {
         let attempted = match &checked {
             Ok((_, probes)) => probes.calls,
             Err((_, _, attempted)) => *attempted,
         };
-        store::count(&deps.pool, &connection.id, attempted).await?;
-    }
+        store::count(&deps.pool, &connection.id, attempted).await
+    } else {
+        Ok(())
+    };
     let outcome = match checked {
         Ok((_, probed)) => {
+            counted?;
             let lost = connection
                 .kinds_readable
                 .iter()
@@ -688,13 +691,14 @@ pub(crate) async fn reverify(
         Err((AccountError::Unauthorized(_), _, _)) => Outcome::Revoked,
         Err((_, clean, _)) => Outcome::Unavailable(clean),
     };
-    match outcome {
-        Outcome::Revoked => {
-            let updated = revoke(deps, principal, connection).await?;
-            Ok((Outcome::Revoked, updated))
-        }
-        other => Ok((other, connection.clone())),
-    }
+    // A failed budget write must not leave a refused credential usable.
+    let updated = if matches!(outcome, Outcome::Revoked) {
+        revoke(deps, principal, connection).await?
+    } else {
+        connection.clone()
+    };
+    counted?;
+    Ok((outcome, updated))
 }
 
 /// [`revoke`]'s `UPDATE`, without its `RETURNING` (`$1` the workspace, `$2` the connection).

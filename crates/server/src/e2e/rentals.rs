@@ -197,8 +197,10 @@ async fn read_only_quote_is_non_binding_and_scoped_to_its_caller() {
     let mut reader = keyed(&app, &key);
     let list = tools(&mut reader).await;
     let estimate = named(&list, "compute__rentals__quote").unwrap();
-    assert_eq!(estimate["annotations"]["readOnlyHint"], true);
-    assert!(named(&list, "compute__rentals__quote_status").is_some());
+    assert_eq!(estimate["annotations"]["readOnlyHint"], false);
+    assert_eq!(estimate["annotations"]["destructiveHint"], false);
+    let status = named(&list, "compute__rentals__quote_status").unwrap();
+    assert_eq!(status["annotations"]["readOnlyHint"], true);
     assert!(named(&list, "compute__rentals__request_approval").is_none());
     assert!(named(&list, "compute__rentals__create").is_none());
     let actions = get(&mut reader, "/v1/actions").await;

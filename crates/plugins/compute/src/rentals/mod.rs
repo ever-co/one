@@ -275,6 +275,10 @@ impl Action for SimulationAction {
             Op::Commit(_) | Op::Stop(_) | Op::RequestApproval | Op::DecideApproval
         )
     }
+    fn read_only(&self) -> bool {
+        // Even a non-binding estimate stores a quote in a limited journal slot.
+        self.route.method() == "get"
+    }
     fn allows_mcp(&self, principal: &Principal) -> bool {
         // A cookie-authenticated tool must never act as its own human reviewer.
         match self.route.op {

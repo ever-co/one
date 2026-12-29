@@ -636,7 +636,7 @@ function TeamRentals() {
                 loading={data.loading}
                 onClick={() => {
                   if (activeTab() === "approvals") setQueueVersion((v) => v + 1);
-                  else refetch();
+                  refetch();
                 }}
               >
                 Refresh
