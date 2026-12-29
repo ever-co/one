@@ -20,7 +20,7 @@ mod fleet;
     feature = "plugin-registry-fake",
     feature = "plugin-vcs-fake",
 ))]
-mod install;
+pub(super) mod install;
 mod observer;
 mod operator;
 mod preview;

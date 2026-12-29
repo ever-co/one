@@ -17,7 +17,7 @@ use async_trait::async_trait;
 use axum::http::{Method, StatusCode};
 use ever_one_deploy_api::workload::Workload;
 use ever_one_deploy_api::workload_target::{
-    IdempotencyKey, Subject, TargetCx, TargetDirectory, TargetKind, WorkloadTargets,
+    IdempotencyKey, PlanAction, Subject, TargetCx, TargetDirectory, TargetKind, WorkloadTargets,
 };
 use ever_one_node_proto::{Command, Outcome};
 use ever_one_runner_agent::engine::FakeEngine;
@@ -41,7 +41,7 @@ impl CommandHandler for Recorded {
     async fn handle(&self, command: &Command) -> Outcome {
         self.0.lock().unwrap().push(command.payload.clone());
         Outcome::Ok {
-            value: json!({ "applied": true }),
+            value: json!({ "generation": command.payload["state"]["generation"] }),
         }
     }
 }
@@ -203,7 +203,7 @@ async fn a_binding_change_sends_the_nodes_scope_again_without_a_rollout() {
 
     // The rollout: the node is sent the scope with the route's generated host.
     let cx = TargetCx::new();
-    let key = IdempotencyKey::derived(&format!("e2e-edgerefresh-{t}"));
+    let rollout_key = IdempotencyKey::derived(&format!("e2e-edgerefresh-{t}"));
     let observed = adapter.observe(&cx, &target, &subject).await.unwrap();
     let plan = adapter
         .plan(&cx, &target, &workload, &observed)
@@ -211,7 +211,10 @@ async fn a_binding_change_sends_the_nodes_scope_again_without_a_rollout() {
         .unwrap();
     let mut applied = false;
     for _ in 0..crate::e2e::looks(200) {
-        match adapter.apply(&cx, &target, &plan, key.clone()).await {
+        match adapter
+            .apply(&cx, &target, &plan, rollout_key.clone())
+            .await
+        {
             Ok(_) => {
                 applied = true;
                 break;
@@ -234,6 +237,18 @@ async fn a_binding_change_sends_the_nodes_scope_again_without_a_rollout() {
     .await
     .unwrap();
     assert_eq!(kept, 1, "the scope sent is kept");
+    let active = adapter.observe(&cx, &target, &subject).await.unwrap();
+    assert_eq!(active.routes.len(), 1);
+    assert!(active.routes[0].hash.is_some());
+    let unchanged = adapter
+        .plan(&cx, &target, &workload, &active)
+        .await
+        .unwrap();
+    assert_eq!(unchanged.routes[0].action, PlanAction::Noop);
+    let mut changed = workload.clone();
+    changed.routes[0].path = "/changed".into();
+    let delta = adapter.plan(&cx, &target, &changed, &active).await.unwrap();
+    assert_ne!(delta.routes[0].action, PlanAction::Noop);
 
     // A verified domain is bound to the route: a refresh is queued, and it sends the scope again
     // with both hosts, newer, without a rollout.
@@ -382,6 +397,14 @@ async fn a_binding_change_sends_the_nodes_scope_again_without_a_rollout() {
     assert_eq!(status, StatusCode::OK);
     refresh.run(payload.clone()).await;
     assert_eq!(edge.count(), 4);
+    assert_eq!(
+        adapter
+            .observe(&cx, &target, &subject)
+            .await
+            .unwrap()
+            .routes,
+        active.routes
+    );
     let (routes, certificates) = edge.routes();
     assert_eq!(routes.len(), 1, "{routes:?}");
     let mut hosts = routes[0].2.clone();
@@ -401,6 +424,46 @@ async fn a_binding_change_sends_the_nodes_scope_again_without_a_rollout() {
     refresh.run(payload.clone()).await;
     assert_eq!(edge.count(), 5);
     assert_eq!(edge.last().1, vec![generated.clone()]);
+    let removed = adapter.observe(&cx, &target, &subject).await.unwrap();
+    assert_eq!(
+        removed.routes[0].hash, None,
+        "lost a previously served host"
+    );
+    let replay = adapter
+        .apply(&cx, &target, &plan, rollout_key)
+        .await
+        .unwrap();
+    assert!(replay.replayed);
+    assert_eq!(edge.count(), 5);
+    assert_eq!(
+        adapter
+            .observe(&cx, &target, &subject)
+            .await
+            .unwrap()
+            .routes,
+        removed.routes
+    );
+    // A legacy row has no route receipt. A refresh cannot substitute for a new rollout.
+    sqlx::query("UPDATE p_target_node.edge_scopes SET route_receipt = NULL WHERE target_id = $1 AND resource = $2")
+        .bind(&target_id).bind(&resource_id).execute(pool).await.unwrap();
+    let old = adapter.observe(&cx, &target, &subject).await.unwrap();
+    assert_eq!(old.routes[0].hash, None);
+    let fresh = IdempotencyKey::derived(&format!("e2e-edgerefresh-fresh-{t}"));
+    for _ in 0..crate::e2e::looks(200) {
+        match adapter.apply(&cx, &target, &plan, fresh.clone()).await {
+            Ok(_) => break,
+            Err(e) if e.may_pass() => tokio::time::sleep(Duration::from_millis(200)).await,
+            Err(e) => panic!("the fresh apply failed: {e}"),
+        }
+    }
+    assert_eq!(
+        adapter
+            .observe(&cx, &target, &subject)
+            .await
+            .unwrap()
+            .routes,
+        active.routes
+    );
 
     // Destroyed: an empty scope, and nothing kept to send again.
     let destroy_key = IdempotencyKey::derived(&format!("e2e-edgerefresh-destroy-{t}"));

@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Exercise a signed install via the real router, One server and GitOps observer.
+"""Exercise a signed install via the real router, One server and selected target.
 
 Uses a new socket-only PostgreSQL cluster and a loopback-only Bubblewrap sandbox.
-The optional offline guest exchanges only proposed files and workload objects.
+An offline guest can run either the GitOps proposal or a linked node agent.
 """
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -16,6 +17,7 @@ import tempfile
 from urllib.parse import quote
 
 TEST = "e2e::kubernetes::install::signed_release_install"
+NODE_TEST = "e2e::link::app_install::signed_release_install"
 
 
 def client():
@@ -37,6 +39,18 @@ def client():
                               timeout=330, text=True)
         doc = json.loads(proc.stdout or "{}")
         if proc.returncode != expected:
+            if args[0] == "install" and "select a healthy workspace" in doc.get("reason", ""):
+                print("The CLI refused an unhealthy or unavailable workspace target.", flush=True)
+            if args[0] == "install" and os.environ.get("ONE_TEST_NODE"):
+                rows = resources()
+                if rows:
+                    row = rows[0]
+                    print("Last resource phase", row.get("status", {}).get("phase"),
+                          "generation observed", row.get("generation") == row.get("observed_generation"),
+                          flush=True)
+            if args[0] == "install" and doc.get("deployment"):
+                row = invoke("deployments", "get", doc["deployment"])
+                print("Unexpected install response, last deployment state", row.get("status"), flush=True)
             raise RuntimeError((args[0], proc.returncode, expected, doc.get("status")))
         return doc
 
@@ -47,13 +61,31 @@ def client():
     author("keygen", "--out", "publisher.der")
     author("pack", "--dir", "paper", "--repository", repository, "--tag", "v1.0.0",
            "--key", "publisher.der", "--commit", "a" * 40, "--out", "public.json")
+    node = os.environ.get("ONE_TEST_NODE")
+    destination = ["--target", target]
+    if node == "group":
+        rows = invoke("app", "targets", "--server-group", "guests")
+        assert rows["serverGroup"] == "guests" and len(rows["targets"]) == 1
+        member = rows["targets"][0]
+        assert member["id"] == target and member["kind"] == "node"
+        destination = ["--server-group", "guests"]
+        print("The server group selected the linked node without an explicit target ID.", flush=True)
     install = ["install", repository, "--publisher-key", "publisher.pem", "--release-file",
-               "public.json", "--project", project, "--target", target]
+               "public.json", "--project", project, *destination]
     plan = invoke(*install, "--dry-run")
     assert plan["status"] == "planned" and plan["environment"] == "development"
     assert plan["create"]["placement"]["target"] == target
     spec = plan["create"]["spec"]
-    assert spec["processes"][0]["ports"][0]["expose"] == "internal" and not spec["routes"]
+    port = spec["processes"][0]["ports"][0]
+    if node:
+        assert plan["targetKind"] == "node"
+        assert port["expose"] == "public" and port["port"] == 8080
+        assert spec["routes"] == [{"name": "web", "process": "web", "port": "http"}]
+        if node == "group":
+            assert plan["serverGroup"] == "guests"
+            assert plan["create"]["placement"]["constraints"] == {"group": "guests"}
+    else:
+        assert port["expose"] == "internal" and not spec["routes"]
     assert invoke(*install, expected=6)["status"] == "approval_required"
     assert invoke(*install, "--approve-plan", "sha256:" + "0" * 64, expected=2)["status"] == "refused"
     assert resources() == []
@@ -74,7 +106,10 @@ def client():
     assert deployment["releaseId"] == result["release"] and deployment["status"] == "ready"
     assert deployment["buildId"] == result["build"]
     assert deployment["target"] == target
-    Path("report.json").write_text(json.dumps({"release": result["release"], "build": result["build"]}))
+    report = {key: result[key] for key in ("release", "resource", "build")}
+    if node:
+        report["selector"] = node
+    Path("report.json").write_text(json.dumps(report))
     print("One release and build reached ready on the selected target. Repeat was unchanged.")
 
 
@@ -103,6 +138,18 @@ def check_guest(directory, release, digest, built=False):
     print("The approved image and release match the running guest workload and owner chain.")
 
 
+def check_node(directory, report, digest):
+    observed = json.loads((directory / "node-result.json").read_text())
+    assert observed["release"] == report["release"]
+    assert observed["resource"] == report["resource"]
+    assert observed["digest"] == digest and observed["registryPull"] is True
+    public = directory / "context" / "public"
+    expected = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in public.iterdir()}
+    assert set(expected) == {"index.html", "health.json", "ever-app.css"}
+    assert observed["http"] == expected
+    print("The managed container matches the approved resource, release, pushed image and served bytes.")
+
+
 def exercise(root, args):
     env = {k: os.environ[k] for k in ("PATH", "LD_LIBRARY_PATH") if k in os.environ}
     env.update(HOME=str(root), TMPDIR=str(root))
@@ -114,10 +161,18 @@ def exercise(root, args):
                "--ro-bind", "/", "/", "--proc", "/proc", "--dev", "/dev", "--bind", root, root]
     if args.build_in_guest and not args.exchange:
         raise ValueError("--build-in-guest requires a fresh --exchange directory")
+    if args.node_group:
+        if not args.node:
+            raise ValueError("--node-group requires --node")
+        env["ONE_TEST_NODE_GROUP"] = "1"
+    if args.node:
+        if not args.build_in_guest:
+            raise ValueError("--node requires --build-in-guest and a private offline guest")
+        env["ONE_TEST_NODE_RELAY"] = str(Path(__file__).with_name("test-app-node-link.py").resolve(strict=True))
     if args.exchange:
         directory = args.exchange.resolve(strict=True)
         if any((directory / name).exists() for name in
-               ("request.json", "receipt.json", "proposal.json", "result.json", "context")):
+               ("request.json", "receipt.json", "proposal.json", "result.json", "node-result.json", "context")):
             raise ValueError("The offline guest requires a fresh exchange directory")
         sandbox.extend(["--bind", directory, directory])
         env["ONE_TEST_EXCHANGE"] = str(directory)
@@ -137,9 +192,10 @@ def exercise(root, args):
                        capture_output=True, timeout=60, check=True)
 
     binary = args.test_binary.resolve(strict=True)
-    tests = subprocess.check_output([binary, "--list", "--ignored", "--exact", TEST],
+    selected = NODE_TEST if args.node else TEST
+    tests = subprocess.check_output([binary, "--list", "--ignored", "--exact", selected],
                                     cwd=root, env=env, text=True, timeout=15)
-    if f"{TEST}: test" not in tests:
+    if f"{selected}: test" not in tests:
         raise ValueError("Build the One server test executable with the default features first")
     db = root / "pg"
     postgres("initdb", "-D", db, "-U", "onesmoke", "-A", "trust", "--locale=C",
@@ -152,8 +208,9 @@ def exercise(root, args):
                         ONE_E2E_DB_ROLES="isolated", ONE_E2E_APPS_AT_ONCE="1",
                         ONE_DB_PLUGIN_MAX_CONNECTIONS="2",
                         DATABASE_URL="postgres://onesmoke@localhost/postgres?host=" + quote(str(root), safe=""))
-        subprocess.run(sandbox + [binary, "--ignored", "--exact", TEST, "--nocapture"],
-                       cwd=root, env=test_env, stdin=subprocess.DEVNULL, check=True, timeout=480)
+        subprocess.run(sandbox + [binary, "--ignored", "--exact", selected, "--nocapture"],
+                       cwd=root, env=test_env, stdin=subprocess.DEVNULL, check=True,
+                       timeout=560 if args.node else 480)
         report = json.loads((root / "report.json").read_text())
         if args.exchange:
             if args.build_in_guest:
@@ -162,7 +219,11 @@ def exercise(root, args):
                 assert receipt["request"]["build"] == report["build"]
                 digest = receipt["digest"]
                 assert re.fullmatch(r"sha256:[0-9a-f]{64}", digest)
-            check_guest(directory, report["release"], digest, args.build_in_guest)
+            if args.node:
+                assert report["selector"] == ("group" if args.node_group else "direct")
+                check_node(directory, report, digest)
+            else:
+                check_guest(directory, report["release"], digest, args.build_in_guest)
     finally:
         postgres("pg_ctl", "-D", db, "-m", "fast", "-w", "stop")
 
@@ -180,5 +241,9 @@ if __name__ == "__main__":
         parser.add_argument("--exchange", type=Path, help="fresh offline guest exchange directory")
         parser.add_argument("--build-in-guest", action="store_true",
                             help="send the verified files and generated recipe to the guest executor")
+        parser.add_argument("--node", action="store_true",
+                            help="deploy to the offline guest's real node agent instead of GitOps")
+        parser.add_argument("--node-group", action="store_true",
+                            help="on a linked node, select through a new disposable server group")
         with tempfile.TemporaryDirectory(prefix="one-gitops-", dir="/tmp") as directory:
             exercise(Path(directory), parser.parse_args())

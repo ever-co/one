@@ -507,8 +507,8 @@ pub fn inline_volumes(workload: &Workload) -> Vec<VolumePart> {
         .collect()
 }
 
-/// The hash of a workload volume's definition: the plan's (`sha256` of its canonical JSON).
-fn part_hash(v: &ever_one_deploy_api::workload::WorkloadVolume) -> String {
+/// The plan's hash of a volume or route definition (`sha256` of its canonical JSON).
+pub(crate) fn part_hash(v: &impl serde::Serialize) -> String {
     sha256(&canonical_json(
         &serde_json::to_value(v).unwrap_or(serde_json::Value::Null),
     ))
@@ -700,7 +700,7 @@ pub fn compile_for(
             environment: subject.environment.clone(),
             resource: subject.key(),
             process: p.name.clone(),
-            release: String::new(),
+            release: release.to_owned(),
             template: Some(template_hash(p)),
             spec_hash: hashes.get(&p.name).cloned(),
             image: p.image.reference(),
