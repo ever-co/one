@@ -500,12 +500,10 @@ async fn scoped_replay_and_ordinary_apply_guard_survive_controller_restart() {
         .execute(&pool)
         .await
         .unwrap();
-    sqlx::raw_sql(include_str!(
-        "../../../migrations/20261115190000_edge_scopes.sql"
-    ))
-    .execute(&pool)
-    .await
-    .unwrap();
+    // Use the plugin's actual schema, including the versioned route receipts.
+    for migration in crate::MIGRATIONS {
+        sqlx::raw_sql(migration.sql).execute(&pool).await.unwrap();
+    }
     let scopes = crate::scopes::Scopes::new(pool.clone());
     let mut f = Fixture::new();
     f.adapter = f.adapter.with_scopes(scopes.clone());
