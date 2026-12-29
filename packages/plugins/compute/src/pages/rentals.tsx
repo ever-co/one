@@ -476,6 +476,7 @@ function TeamRentals() {
         >
           <Section
             title="Team simulations"
+            class="mb-6 max-sm:[&_[role=tablist]]:grid max-sm:[&_[role=tablist]]:grid-cols-2"
             actions={
               <Button variant="secondary" size="sm" loading={data.loading} onClick={refetch}>
                 Refresh

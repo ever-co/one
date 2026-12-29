@@ -219,16 +219,17 @@ pub(crate) struct Probed {
 }
 
 /// Verifies `credential` (15 s), then probes one page of each kind the provider lists (by four,
-/// 20 s in all). `Err` carries the provider's error, already cleaned of the credential's values.
+/// 20 s in all). Keep the request count on failures too, including a refused token.
 pub(crate) async fn check(
     provider: &Arc<dyn AccountProvider>,
     workspace: WorkspaceId,
     connection: &str,
     credential: &mut Credential,
-) -> Result<(Verified, Probed), (AccountError, String)> {
-    let clean = |credential: &Credential, e: AccountError| {
+) -> Result<(Verified, Probed), (AccountError, String, i32)> {
+    let read_cost = store::read_cost(provider.as_ref());
+    let clean = |credential: &Credential, e: AccountError, calls: i32| {
         let text = credential.redact(&e.to_string());
-        (e, text)
+        (e, text, calls)
     };
     let verified = match tokio::time::timeout(
         VERIFY_TIMEOUT,
@@ -237,11 +238,12 @@ pub(crate) async fn check(
     .await
     {
         Ok(Ok(verified)) => verified,
-        Ok(Err(e)) => return Err(clean(credential, e)),
+        Ok(Err(e)) => return Err(clean(credential, e, read_cost)),
         Err(_) => {
             return Err(clean(
                 credential,
                 AccountError::Transient("the provider did not answer in time".into()),
+                read_cost,
             ));
         }
     };
@@ -251,7 +253,6 @@ pub(crate) async fn check(
     let credential = &*credential;
     let kinds = provider.capabilities();
     let started = Instant::now();
-    let read_cost = store::read_cost(provider.as_ref());
     let mut probed = Probed {
         calls: read_cost,
         ..Probed::default()
@@ -270,16 +271,24 @@ pub(crate) async fn check(
             }
         }))
         .await;
-        for (kind, answer) in answers {
-            let used = match &answer {
+        // join_all already started every probe in this batch. A refusal in the
+        // first response must not hide requests made for the remaining kinds.
+        for (_, answer) in &answers {
+            let used = match answer {
                 Ok(Ok(page)) => i32::try_from(page.calls).unwrap_or(i32::MAX).max(read_cost),
                 _ => read_cost,
             };
             probed.calls = probed.calls.saturating_add(used);
+        }
+        for (kind, answer) in answers {
             match answer {
                 Ok(Ok(_)) => probed.readable.push(kind.to_owned()),
                 Ok(Err(AccountError::Unauthorized(why))) => {
-                    return Err(clean(credential, AccountError::Unauthorized(why)));
+                    return Err(clean(
+                        credential,
+                        AccountError::Unauthorized(why),
+                        probed.calls,
+                    ));
                 }
                 Ok(Err(AccountError::Forbidden { .. } | AccountError::Unsupported(_))) => {
                     probed.missing.push(kind.to_owned());
@@ -416,7 +425,7 @@ pub(crate) async fn connect(
     let id = ids::connection();
     let (verified, probed) = check(&provider, workspace, &id, &mut credential)
         .await
-        .map_err(|(e, clean)| errors::from_provider(&e, &clean))?;
+        .map_err(|(e, clean, _)| errors::from_provider(&e, &clean))?;
     if probed.readable.is_empty() {
         return Err(errors::refuse(
             Reason::NothingReadable,
@@ -607,11 +616,16 @@ pub(crate) async fn reverify(
         )
     })?;
     let mut credential = open(deps, connection).await?;
-    let outcome = match check(&provider, workspace, &connection.id, &mut credential).await {
+    let checked = check(&provider, workspace, &connection.id, &mut credential).await;
+    if calls == Calls::CountAfter {
+        let attempted = match &checked {
+            Ok((_, probes)) => probes.calls,
+            Err((_, _, attempted)) => *attempted,
+        };
+        store::count(&deps.pool, &connection.id, attempted).await?;
+    }
+    let outcome = match checked {
         Ok((_, probed)) => {
-            if calls == Calls::CountAfter {
-                store::count(&deps.pool, &connection.id, probed.calls).await?;
-            }
             let lost = connection
                 .kinds_readable
                 .iter()
@@ -671,8 +685,8 @@ pub(crate) async fn reverify(
                 updated,
             ));
         }
-        Err((AccountError::Unauthorized(_), _)) => Outcome::Revoked,
-        Err((_, clean)) => Outcome::Unavailable(clean),
+        Err((AccountError::Unauthorized(_), _, _)) => Outcome::Revoked,
+        Err((_, clean, _)) => Outcome::Unavailable(clean),
     };
     match outcome {
         Outcome::Revoked => {
@@ -897,7 +911,10 @@ mod tests {
                 burst: 1,
             }
         }
-        async fn verify(&self, _cx: &AccountCx<'_>) -> Result<Verified, AccountError> {
+        async fn verify(&self, cx: &AccountCx<'_>) -> Result<Verified, AccountError> {
+            if cx.credential.get("token").is_none() {
+                return Err(AccountError::Unauthorized("missing fixture token".into()));
+            }
             Ok(Verified {
                 external_id: "fixture-one".into(),
                 ..Verified::default()
@@ -910,6 +927,9 @@ mod tests {
             _page: Option<&str>,
         ) -> Result<ListPage, AccountError> {
             assert!(cx.credential.external_id().is_some());
+            if cx.credential.get("denied").is_some() {
+                return Err(AccountError::Unauthorized("refused probe".into()));
+            }
             Ok(ListPage::default())
         }
         async fn describe(
@@ -954,6 +974,27 @@ mod tests {
         assert!(credential_of(&Two, input(Some("oauth"), &[("token", "t")])).is_err());
         let big = "x".repeat(super::MAX_FIELD_BYTES + 1);
         assert!(credential_of(&Two, input(None, &[("token", &big)])).is_err());
+    }
+
+    #[tokio::test]
+    async fn refused_checks_count_only_the_attempted_provider_reads() {
+        let provider: Arc<dyn AccountProvider> = Arc::new(Two);
+        for (mut credential, expected) in [
+            (Credential::new(), 2),
+            (
+                Credential::new()
+                    .with("token", "fixture")
+                    .with("denied", "yes"),
+                4,
+            ),
+        ] {
+            let Err((AccountError::Unauthorized(_), _, calls)) =
+                check(&provider, WorkspaceId::new(), "acc_local", &mut credential).await
+            else {
+                panic!("fixture should refuse the check")
+            };
+            assert_eq!(calls, expected);
+        }
     }
 
     #[tokio::test]
