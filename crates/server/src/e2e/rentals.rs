@@ -71,6 +71,23 @@ fn assert_usage(report: &Value, intervals: usize) {
         assert_eq!(amount(report, key), total);
     }
     let accrued = amount(report, "accruedNanoUsd");
+    let mut total = 0;
+    for period in report["periods"].as_array().unwrap().iter().rev() {
+        let products = ["vmNanoUsd", "runnerNanoUsd", "snapshotNanoUsd"]
+            .iter()
+            .map(|key| amount(period, key))
+            .sum::<u64>();
+        assert_eq!(amount(period, "accruedNanoUsd"), products);
+        assert_eq!(
+            amount(period, "openingRemainderNanoUsd"),
+            total % NANOS_PER_CENT
+        );
+        let cents = total / NANOS_PER_CENT;
+        total += products;
+        assert_eq!(amount(period, "wholeCents"), total / NANOS_PER_CENT - cents);
+        assert_eq!(amount(period, "remainderNanoUsd"), total % NANOS_PER_CENT);
+    }
+    assert_eq!(total, accrued);
     assert_eq!(
         accrued + amount(report, "heldNanoUsd") + amount(report, "availableNanoUsd"),
         amount(report, "limitNanoUsd")

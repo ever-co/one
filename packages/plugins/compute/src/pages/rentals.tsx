@@ -10,6 +10,7 @@ import {
 import {
   Alert,
   Button,
+  DataTable,
   Dialog,
   Field,
   formatDateTime,
@@ -329,6 +330,56 @@ function UsageHistory(props: { usage: ReturnType<typeof usageView> }) {
     <Show when={props.usage}>
       {(usage) => (
         <>
+          <Show when={usage().periods.length > 0}>
+            <div class="mb-6 space-y-3">
+              <h3 class="text-sm font-medium">Monthly usage (UTC)</h3>
+              <div class="tabular-nums">
+                <DataTable
+                  caption="Simulated usage in USD by UTC month, newest first"
+                  rows={usage().periods}
+                  rowKey={(row) => row.month}
+                  columns={[
+                    {
+                      id: "month",
+                      header: "Month",
+                      card: "title",
+                      cell: (row) => <time dateTime={row.month}>{row.month}</time>,
+                    },
+                    { id: "vm", header: "VMs", align: "right", cell: (row) => row.vm },
+                    {
+                      id: "runner",
+                      header: "CI runners",
+                      align: "right",
+                      cell: (row) => row.runner,
+                    },
+                    {
+                      id: "snapshot",
+                      header: "Snapshots",
+                      align: "right",
+                      cell: (row) => row.snapshot,
+                    },
+                    {
+                      id: "total",
+                      header: "Total",
+                      align: "right",
+                      cell: (row) => <span class="font-medium">{row.total}</span>,
+                    },
+                    {
+                      id: "remainder",
+                      header: "Remainder",
+                      align: "right",
+                      cell: (row) => row.remainder,
+                    },
+                  ]}
+                />
+              </div>
+              <p class="text-xs text-muted-foreground">
+                Each total covers only that month's usage. After adding the previous remainder, the
+                simulator carries any fraction of a cent into the next month.
+              </p>
+            </div>
+            <h3 class="mb-2 text-sm font-medium">Usage intervals</h3>
+          </Show>
           <p class="text-sm text-muted-foreground">
             Each VM restart opens a new interval. The simulator sets aside part of your budget for
             active intervals and releases any unused amount when they end.

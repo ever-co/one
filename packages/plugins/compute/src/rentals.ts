@@ -34,6 +34,18 @@ export interface Rental {
   recoverUntil?: string;
 }
 
+interface UsagePeriod {
+  /** Calendar month in UTC (YYYY-MM). */
+  month: string;
+  accruedNanoUsd: string;
+  vmNanoUsd: string;
+  runnerNanoUsd: string;
+  snapshotNanoUsd: string;
+  openingRemainderNanoUsd: string;
+  wholeCents: string;
+  remainderNanoUsd: string;
+}
+
 /** Latest interval first. Starting a VM again reuses its resource ID but changes operationId. */
 export interface Usage {
   mode: string;
@@ -43,6 +55,7 @@ export interface Usage {
   accruedNanoUsd: string;
   heldNanoUsd: string;
   availableNanoUsd: string;
+  periods?: UsagePeriod[];
   items: (Rental & { startedAt: string; heldNanoUsd: string })[];
 }
 
@@ -101,6 +114,15 @@ export function usageView(usage: Usage | null) {
     ],
     limit: usd(usage.limitNanoUsd),
     asOf: usage.asOf,
+    // The server splits intervals at UTC boundaries. Its accrued total excludes the prior carry.
+    periods: (usage.periods ?? []).map((period) => ({
+      month: period.month,
+      vm: usd(period.vmNanoUsd),
+      runner: usd(period.runnerNanoUsd),
+      snapshot: usd(period.snapshotNanoUsd),
+      total: usd(period.accruedNanoUsd),
+      remainder: usd(period.remainderNanoUsd),
+    })),
     intervals: usage.items,
   };
 }

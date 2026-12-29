@@ -88,6 +88,10 @@ Open **Usage** or run `ever-one rentals usage` to see the simulated team balance
 
 The JSON response splits total accrued usage into whole cents and a remainder in nano-USD. For example, 3,334 seconds across two c4 intervals at 3,000 nano-USD per second totals 10,002,000 nano-USD. That is one cent plus 2,000 nano-USD. The simulator preserves that remainder across intervals and never rounds a job up to a cent.
 
+The Usage tab and the `periods` array group accrued usage by UTC calendar month, newest first. Each month shows the VM, CI runner and snapshot amounts separately. Unused holds are excluded. Months with zero accrued cost are omitted. A second that spans midnight counts only once, in the month where it began.
+
+In the API, `accruedNanoUsd` is the cost of the month alone. Add `openingRemainderNanoUsd` from the last active month to determine `wholeCents` and the new `remainderNanoUsd`. For example, if December ends with 9,999,000 nano-USD and January adds 3,000, the January row shows one whole cent and carries 2,000 nano-USD forward. These are simulated amounts. No invoice is created.
+
 - VMs and snapshot retention run for up to 31 days per order. CI jobs run for up to six hours. Elapsed time rounds up once to the next second. A zero-length interval costs zero.
 - The snapshot quote shows the maximum for your chosen GiB limit. Confirmation checks the full maximum against simulated credit and holds only the cost of the original disk size. Restoring preserves the original copy.
 - The example budget is shared across the team's simulation history. Completed usage and remaining holds both count. There are at most 256 saved intervals per team, including restarts. Up to 32 unexpired quotes per caller and 256 per team can be outstanding. Use a dedicated test workspace for extended trials.

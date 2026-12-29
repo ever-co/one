@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use ever_one_core::OneError;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use time::{OffsetDateTime, format_description::well_known::Rfc3339};
+use time::{Date, Month, OffsetDateTime, format_description::well_known::Rfc3339};
 
 use super::Op;
 
@@ -241,6 +241,66 @@ impl Lease {
     }
 }
 
+#[derive(Default)]
+struct Period {
+    vm: u64,
+    runner: u64,
+    snapshot: u64,
+}
+
+/// Split a continuous interval at UTC month boundaries. Subtract cumulative
+/// quantities so a second straddling midnight never appears on both sides.
+fn periods(leases: &[Lease], now: i64) -> Result<Vec<Value>, OneError> {
+    let mut months = BTreeMap::<String, Period>::new();
+    for lease in leases {
+        let mut cursor = lease.start;
+        let until = now.min(lease.end());
+        while cursor < until {
+            let date = OffsetDateTime::from_unix_timestamp_nanos(i128::from(cursor) * 1000)
+                .map_err(OneError::internal)?
+                .date();
+            let year = date.year() + i32::from(date.month() == Month::December);
+            let next = Date::from_calendar_date(year, date.month().next(), 1)
+                .map_err(OneError::internal)?
+                .midnight()
+                .assume_utc()
+                .unix_timestamp()
+                * SECOND;
+            let end = until.min(next);
+            let amount = lease.accrued(end) - lease.accrued(cursor);
+            if amount > 0 {
+                let month = format!("{:04}-{:02}", date.year(), u8::from(date.month()));
+                let period = months.entry(month).or_default();
+                match lease.quote.kind {
+                    Kind::Vm => period.vm += amount,
+                    Kind::Runner => period.runner += amount,
+                    Kind::Snapshot => period.snapshot += amount,
+                }
+            }
+            cursor = end;
+        }
+    }
+
+    // Calculate carry in chronological order, then present the newest month first.
+    let mut rows = Vec::with_capacity(months.len());
+    let mut carry = 0;
+    for (month, p) in months {
+        let accrued = p.vm + p.runner + p.snapshot;
+        let total = accrued + carry;
+        rows.push(json!({
+            "month":month,"accruedNanoUsd":accrued.to_string(),
+            "vmNanoUsd":p.vm.to_string(),"runnerNanoUsd":p.runner.to_string(),
+            "snapshotNanoUsd":p.snapshot.to_string(),
+            "openingRemainderNanoUsd":carry.to_string(),
+            "wholeCents":(total / CENT).to_string(),
+            "remainderNanoUsd":(total % CENT).to_string(),
+        }));
+        carry = total % CENT;
+    }
+    rows.reverse();
+    Ok(rows)
+}
+
 #[derive(Serialize, Deserialize)]
 struct Receipt {
     fingerprint: Value,
@@ -350,6 +410,7 @@ impl Simulation {
             "availableNanoUsd":LIMIT.saturating_sub(exposure).to_string(),
             "wholeCents":(accrued / CENT).to_string(),
             "remainderNanoUsd":(accrued % CENT).to_string(),
+            "periods":periods(&self.leases, now)?,
             "items":items
         }))
     }

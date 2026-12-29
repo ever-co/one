@@ -320,6 +320,7 @@ fn usage_history_counts_each_generation_and_carries_subcent_amounts() {
     let mut s = Simulation::default();
     let empty = invoke(&mut s, "compute.rentals.usage", json!({}), NOW);
     assert_eq!(empty["availableNanoUsd"], "100000000000");
+    assert_eq!(empty["periods"], json!([]));
     assert_eq!(empty["items"], json!([]));
     let first = invoke(&mut s, "compute.rentals.quote", vm(3600), NOW);
     let guest = invoke(
@@ -361,6 +362,83 @@ fn usage_history_counts_each_generation_and_carries_subcent_amounts() {
         invoke(&mut s, "compute.rentals.usage", json!({}), t + SEC),
         done
     );
+}
+
+#[test]
+fn periods_split_cumulative_seconds_and_carry_credit_across_a_year() {
+    let mut s = Simulation::default();
+    let midnight = 1_798_761_600 * SEC; // 2027-01-01T00:00:00Z
+    let start = midnight - 3333 * SEC + SEC / 2;
+    let q = invoke(&mut s, "compute.rentals.quote", vm(3334), start);
+    invoke(
+        &mut s,
+        "compute.rentals.create",
+        confirm(&q, "new-year"),
+        start,
+    );
+    let at = invoke(&mut s, "compute.rentals.usage", json!({}), midnight);
+    assert_eq!(at["periods"].as_array().unwrap().len(), 1);
+    assert_eq!(at["periods"][0]["month"], "2026-12");
+    assert_eq!(at["periods"][0]["remainderNanoUsd"], "9999000");
+    let now = midnight + 2 * SEC;
+    let done = invoke(&mut s, "compute.rentals.usage", json!({}), now);
+    assert_eq!(done["periods"][1], at["periods"][0]);
+    assert_eq!(
+        done["periods"][0],
+        json!({
+            "month":"2027-01","vmNanoUsd":"3000","runnerNanoUsd":"0","snapshotNanoUsd":"0",
+            "accruedNanoUsd":"3000","openingRemainderNanoUsd":"9999000",
+            "wholeCents":"1","remainderNanoUsd":"2000"
+        })
+    );
+    assert_eq!(done["accruedNanoUsd"], "10002000");
+    let mut reloaded = serde_json::from_value(serde_json::to_value(s).unwrap()).unwrap();
+    assert_eq!(
+        invoke(&mut reloaded, "compute.rentals.usage", json!({}), now),
+        done
+    );
+}
+
+#[test]
+fn periods_count_a_runner_once_and_keep_snapshot_storage_separate() {
+    let mut s = Simulation::default();
+    let q = invoke(&mut s, "compute.rentals.quote", vm(1), NOW);
+    let guest = invoke(
+        &mut s,
+        "compute.rentals.create",
+        confirm(&q, "period-vm"),
+        NOW,
+    );
+    let capture = json!({"kind":"snapshot","region":"test-1","seconds":86400,"sourceId":guest["id"],"gib":64});
+    let q = invoke(&mut s, "compute.rentals.quote", capture, NOW);
+    invoke(
+        &mut s,
+        "compute.snapshots.create",
+        confirm(&q, "period-disk"),
+        NOW,
+    );
+    let job = json!({"kind":"runner","region":"test-1","size":"c8","seconds":125,
+                     "repository":"example/repo","jobRef":"build-42-1"});
+    let q = invoke(&mut s, "compute.rentals.quote", job, NOW);
+    invoke(
+        &mut s,
+        "compute.runners.create",
+        confirm(&q, "period-job"),
+        NOW,
+    );
+    let done = invoke(
+        &mut s,
+        "compute.rentals.usage",
+        json!({}),
+        NOW + 86400 * SEC,
+    );
+    let month = &done["periods"][0];
+    assert_eq!(month["vmNanoUsd"], "3000");
+    assert_eq!(month["runnerNanoUsd"], "750000");
+    assert_eq!(month["snapshotNanoUsd"], "19353600");
+    assert_eq!(month["accruedNanoUsd"], done["accruedNanoUsd"]);
+    assert_eq!(month["wholeCents"], "2");
+    assert_eq!(month["remainderNanoUsd"], "106600");
 }
 
 #[test]

@@ -85,6 +85,7 @@ test("usage keeps every restart and displays server totals without rounding to c
     { label: "Available", value: "$0.999990993" },
   ]);
   assert.equal(view.limit, "$1.00");
+  assert.deepEqual(view.periods, []); // Older simulators still show totals and intervals.
   assert.deepEqual(
     view.intervals.map((row) => row.operationId),
     ["op_restart", "op_copy", "op_first"],
@@ -92,6 +93,59 @@ test("usage keeps every restart and displays server totals without rounding to c
   assert.equal(usageView(null), null);
   assert.equal(usageView({ ...usage, mode: "live" }), null);
   assert.equal(usageView({ ...usage, currency: "EUR" }), null);
+});
+
+test("monthly usage preserves UTC order and keeps prior fractions out of new usage", () => {
+  const usage = {
+    mode: "simulation",
+    currency: "USD",
+    limitNanoUsd: "1000000000",
+    accruedNanoUsd: "10002007",
+    heldNanoUsd: "0",
+    availableNanoUsd: "989997993",
+    items: [],
+    periods: [
+      {
+        month: "2027-01",
+        vmNanoUsd: "4000000",
+        runnerNanoUsd: "1000000",
+        snapshotNanoUsd: "7",
+        accruedNanoUsd: "5000007",
+        openingRemainderNanoUsd: "5002000",
+        wholeCents: "1",
+        remainderNanoUsd: "2007",
+      },
+      {
+        month: "2026-12",
+        vmNanoUsd: "5002000",
+        runnerNanoUsd: "0",
+        snapshotNanoUsd: "0",
+        accruedNanoUsd: "5002000",
+        openingRemainderNanoUsd: "0",
+        wholeCents: "0",
+        remainderNanoUsd: "5002000",
+      },
+    ],
+  };
+  assert.deepEqual(usageView(usage).periods, [
+    {
+      month: "2027-01",
+      vm: "$0.004",
+      runner: "$0.001",
+      snapshot: "$0.000000007",
+      total: "$0.005000007",
+      remainder: "$0.000002007",
+    },
+    {
+      month: "2026-12",
+      vm: "$0.005002",
+      runner: "$0.00",
+      snapshot: "$0.00",
+      total: "$0.005002",
+      remainder: "$0.005002",
+    },
+  ]);
+  assert.deepEqual(usageView({ ...usage, periods: [] }).periods, []);
 });
 
 test("new quotes only contain fields appropriate to their resource", () => {
