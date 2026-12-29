@@ -248,6 +248,12 @@ fn provider(answer: &Value, id: &str) -> Option<Value> {
         .cloned()
 }
 
+#[cfg(feature = "plugin-cloud-contabo")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn contabo_registers_its_scoped_account_and_discovery_source_when_enabled() {
+    inventory_registration("contabo", &["tenant_id", "customer_id", "token"]).await;
+}
+
 #[cfg(feature = "plugin-cloud-linode")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn linode_registers_only_its_read_only_account_and_discovery_source_when_enabled() {
@@ -261,7 +267,11 @@ async fn ovhcloud_registers_its_project_scoped_account_and_discovery_source_when
 }
 
 /// Inventory plugins are opt-in. Listing the providers requires no provider credentials.
-#[cfg(any(feature = "plugin-cloud-linode", feature = "plugin-cloud-ovhcloud"))]
+#[cfg(any(
+    feature = "plugin-cloud-contabo",
+    feature = "plugin-cloud-linode",
+    feature = "plugin-cloud-ovhcloud"
+))]
 async fn inventory_registration(id: &str, fields: &[&str]) {
     let plugin = format!("cloud-{id}");
     let source = format!("account.{id}");

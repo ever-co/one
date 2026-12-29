@@ -522,6 +522,11 @@ pub(crate) fn plugins() -> Vec<Assembled> {
     );
     headless!(
         out,
+        "plugin-cloud-contabo",
+        ever_one_plugin_cloud_contabo::ContaboPlugin
+    );
+    headless!(
+        out,
         "plugin-cloud-digitalocean",
         ever_one_plugin_cloud_digitalocean::DigitalOceanPlugin::new()
     );

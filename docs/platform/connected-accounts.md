@@ -5,7 +5,7 @@ what it holds next to what discovery found on your servers, and later brings it 
 page describes what the build contains today: the `accounts` plugin (connect, verify, scan,
 disconnect, adopt a server, import a project) with its API, its [console](#the-console) and
 [CLI](#the-cli), the interfaces for account providers and importers, [DigitalOcean](#digitalocean),
-the optional [Linode](#linode) and [OVHcloud Public Cloud](#ovhcloud-public-cloud) connectors
+the optional [Contabo](#contabo), [Linode](#linode) and [OVHcloud Public Cloud](#ovhcloud-public-cloud) connectors
 and the fake provider the tests and demos use.
 Spec 081 covers additional providers and importers.
 
@@ -783,6 +783,35 @@ A cloud provider plugin (the `cloud` contract) can also list what an account hol
 optional `inventory` capability. One plugin and one credential then serve both "create machines"
 and "see what is there". Every call such a plugin makes goes through its outbound allow-list, with
 a timeout and a cap on the size of the answer it reads.
+
+### Contabo
+
+The `cloud-contabo` plugin discovers existing instances for one tenant and customer per
+connection. It ships with the server's standard features and is off by default. To enable it,
+set `"cloud-contabo": { "enabled": true }` in the server's plugin configuration and check
+`ever-one accounts providers` for `contabo`.
+
+1. Use a [Contabo account](https://docs.contabo.com/docs/account-management/user-management/)
+   with an `apiPermission` role granting only `GET` on `/v1/compute/instances` and
+   `/v1/compute/instances/{instanceId}`. Obtain a temporary OAuth access token outside Ever One.
+   Find `tenantId` and `customerId` on an instance you can already see through the
+   [Contabo API](https://api.contabo.com/). Keep passwords and client secrets in your own
+   credential store.
+2. In **Infrastructure → Connected accounts**, choose **Contabo** and enter both IDs and the
+   token without a `Bearer` prefix. For the CLI, replace both placeholders in
+   `ever-one accounts connect contabo --field tenant_id=TENANT_ID --field customer_id=CUSTOMER_ID --token-stdin`
+   and pipe the token in from a secret manager.
+3. Open **Found** and choose **Adopt** on an instance you control. Follow the
+   [enrollment instructions](#adopting-a-server) to join your fleet. To let an MCP agent
+   review the inventory, grant `discovery:read` and use `discovery__items__list` with the
+   source `account.contabo`. Keep the token out of agent conversations.
+
+The connector only reads instance lists and individual instance details. Every instance
+must match both IDs. An empty account cannot prove its identity, so connecting requires at
+least one visible instance. If a later scan returns zero instances, mismatched IDs or an
+incomplete page, Ever One keeps the previous inventory. The provider continues billing for
+your machines. When the token expires, disconnect and reconnect with a fresh token for the
+same tenant and customer. Enrolled agents keep running.
 
 ### DigitalOcean
 

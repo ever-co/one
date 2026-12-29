@@ -100,6 +100,7 @@ default = [
   "plugin-billing",
   "plugin-payments-fake",
   "plugin-payments-stripe",
+  "plugin-cloud-contabo",
   "plugin-cloud-digitalocean",
   "plugin-cloud-linode",
   "plugin-cloud-ovhcloud",
@@ -239,6 +240,7 @@ plugin-webhooks = ["dep:ever-one-plugin-webhooks"]
 plugin-billing = ["dep:ever-one-plugin-billing"]
 plugin-payments-fake = ["dep:ever-one-plugin-payments-fake"]
 plugin-payments-stripe = ["dep:ever-one-plugin-payments-stripe"]
+plugin-cloud-contabo = ["dep:ever-one-plugin-cloud-contabo"]
 plugin-cloud-digitalocean = ["dep:ever-one-plugin-cloud-digitalocean"]
 plugin-cloud-linode = ["dep:ever-one-plugin-cloud-linode"]
 plugin-cloud-ovhcloud = ["dep:ever-one-plugin-cloud-ovhcloud"]
@@ -455,6 +457,7 @@ ever-one-plugin-webhooks = { workspace = true, optional = true }
 ever-one-plugin-billing = { workspace = true, optional = true }
 ever-one-plugin-payments-fake = { workspace = true, optional = true }
 ever-one-plugin-payments-stripe = { workspace = true, optional = true }
+ever-one-plugin-cloud-contabo = { workspace = true, optional = true }
 ever-one-plugin-cloud-digitalocean = { workspace = true, optional = true }
 ever-one-plugin-cloud-linode = { workspace = true, optional = true }
 ever-one-plugin-cloud-ovhcloud = { workspace = true, optional = true }

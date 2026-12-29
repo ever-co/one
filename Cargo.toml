@@ -182,6 +182,7 @@ members = [
   "crates/plugins/billing",         # plans, usage meters, spend cap, gates (spec 001 D18, spec 004)
   "crates/plugins/payments-fake",   # payment provider for tests, demos, self-hosting (opt-in)
   "crates/plugins/payments-stripe", # Stripe: subscriptions, Checkout, meter events, customer credit
+  "crates/plugins/cloud-contabo", # Read-only connected Contabo accounts
   "crates/plugins/cloud-digitalocean", # DigitalOcean droplets for managed servers + connected clouds
   "crates/plugins/cloud-linode", # Read-only connected Linode accounts
   "crates/plugins/cloud-ovhcloud", # Read-only connected OVHcloud Public Cloud projects
@@ -618,6 +619,7 @@ ever-one-plugin-webhooks = { path = "crates/plugins/webhooks" }
 ever-one-plugin-billing = { path = "crates/plugins/billing" }
 ever-one-plugin-payments-fake = { path = "crates/plugins/payments-fake" }
 ever-one-plugin-payments-stripe = { path = "crates/plugins/payments-stripe" }
+ever-one-plugin-cloud-contabo = { path = "crates/plugins/cloud-contabo" }
 ever-one-plugin-cloud-digitalocean = { path = "crates/plugins/cloud-digitalocean" }
 ever-one-plugin-cloud-linode = { path = "crates/plugins/cloud-linode" }
 ever-one-plugin-cloud-ovhcloud = { path = "crates/plugins/cloud-ovhcloud" }
