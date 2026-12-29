@@ -673,8 +673,9 @@ function TeamRentals() {
           >
             <Show when={!manage()}>
               <p class="mb-4 text-sm text-muted-foreground">
-                You can view quotes. A team member with compute management access can run
-                simulations.
+                You can view quotes. Placing an order requires{" "}
+                {view().catalog.agentLimits ? "compute:manage and compute:spend" : "compute:manage"}
+                .
               </p>
             </Show>
             <Show when={manage() && !canCommit(view().catalog, true, can("compute:spend"))}>
@@ -761,8 +762,9 @@ function TeamRentals() {
                         {(row) => (
                           <li class="flex flex-wrap items-center justify-between gap-4 py-4 text-sm">
                             <div class="min-w-0 space-y-1">
-                              <p class="break-all font-medium">
-                                {row.id} · {row.state}
+                              <p class="flex flex-wrap gap-x-2 font-medium">
+                                <span class="break-all">{row.id}</span>
+                                <span class="whitespace-nowrap">{row.state}</span>
                               </p>
                               <p class="break-all text-xs text-muted-foreground">
                                 {row.repository ?? row.sourceId ?? view().catalog.imageId} ·{" "}
@@ -856,6 +858,13 @@ function TeamRentals() {
 }
 
 export default function Rentals() {
+  // Personal budget totals and in-flight confirmations belong to this session.
+  const scope = () => {
+    const session = me();
+    return (
+      session && JSON.stringify([session.workspace.id, session.account.id, session.via_api_key])
+    );
+  };
   return (
     <>
       <PageHeader
@@ -864,8 +873,8 @@ export default function Rentals() {
         icon={<ServerPlus class="h-4 w-4" />}
         description="Simulate VMs, CI runners and disk snapshots. No machines are provisioned and no charges apply."
       />
-      <Show when={me()?.workspace.id} keyed>
-        {(_workspaceId) => <TeamRentals />}
+      <Show when={scope()} keyed>
+        {(_scope) => <TeamRentals />}
       </Show>
     </>
   );

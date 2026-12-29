@@ -1041,10 +1041,33 @@ fn upstream(e: impl std::fmt::Display) -> OneError {
     }
 }
 
-#[async_trait]
-impl Authorizer for TenancyAuthorizer {
-    async fn authorize_key_scopes(
+impl TenancyAuthorizer {
+    /// Recheck a key after a plugin waits for a database lock. For a shared
+    /// pool use the caller's connection so queued writers cannot exhaust it.
+    /// In isolated mode only the core pool has access to the key table.
+    ///
+    /// # Errors
+    /// Refuses a stale, unscoped or non-personal key, or a failed database read.
+    pub async fn recheck_key_scopes(
         &self,
+        plugin_pool: &PgPool,
+        connection: &mut sqlx::PgConnection,
+        principal: &Principal,
+        workspace: WorkspaceId,
+        required: &[&str],
+    ) -> ever_one_core::Result<()> {
+        // Clones share the same pool's options object. Never infer identity
+        // from the database address or matching settings across login roles.
+        if std::ptr::eq(plugin_pool.options(), self.pool.options()) {
+            Self::check_key(connection, principal, workspace, required).await
+        } else {
+            self.authorize_key_scopes(principal, workspace, required)
+                .await
+        }
+    }
+
+    async fn check_key(
+        connection: &mut sqlx::PgConnection,
         principal: &Principal,
         workspace: WorkspaceId,
         required: &[&str],
@@ -1072,13 +1095,26 @@ impl Authorizer for TenancyAuthorizer {
         .bind(account.to_string())
         .bind(workspace.to_string())
         .bind(required)
-        .fetch_one(&self.pool)
+        .fetch_one(connection)
         .await
         .map_err(upstream)?;
         if !live {
             return Err(OneError::forbidden("explicit API key scopes required"));
         }
         Ok(())
+    }
+}
+
+#[async_trait]
+impl Authorizer for TenancyAuthorizer {
+    async fn authorize_key_scopes(
+        &self,
+        principal: &Principal,
+        workspace: WorkspaceId,
+        required: &[&str],
+    ) -> ever_one_core::Result<()> {
+        let mut connection = self.pool.acquire().await.map_err(upstream)?;
+        Self::check_key(&mut connection, principal, workspace, required).await
     }
 
     async fn authorize_scoped(

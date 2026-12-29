@@ -546,6 +546,67 @@ async fn rejected_automated_quote_stays_rejected_on_retry() {
     assert_usage(&get(&mut agent, USAGE).await, 0);
 }
 
+/// A request can be authenticated before a pause and only obtain the workspace
+/// lock after it. Wait for a PostgreSQL lock edge instead of guessing a delay.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn pause_while_waiting_for_the_journal_prevents_review_and_commit() {
+    use std::time::Duration;
+
+    let Some(app) = limited_simulator().await else {
+        return;
+    };
+    let (mut owner, workspace, _) = team_owner(&app, "rental-wait").await;
+    for commit in [false, true] {
+        let (status, issued) = owner.call(Method::POST, "/v1/account/api-keys",
+            Some(json!({"name":"rental-wait","scopes":["compute:read","compute:manage","compute:spend"]}))).await;
+        assert_eq!(status, StatusCode::CREATED);
+        let mut agent = keyed(&app, issued["key"].as_str().unwrap());
+        let id = issued["id"].as_str().unwrap();
+        let (path, body) = if commit {
+            (
+                VMS.to_string(),
+                authorize_order(&mut owner, &mut agent, "paused-writer").await,
+            )
+        } else {
+            let q = post(&mut agent, QUOTE, vm(600), StatusCode::OK).await;
+            (
+                format!("{VMS}/quotes/{}/request", q["quoteId"].as_str().unwrap()),
+                json!({}),
+            )
+        };
+        let mut lock = app.inspect().begin().await.unwrap();
+        let pid: i32 = sqlx::query_scalar(
+            "SELECT pg_backend_pid() FROM p_compute.rental_simulations WHERE workspace_id=$1 FOR UPDATE")
+            .bind(&workspace).fetch_one(&mut *lock).await.unwrap();
+        let pause = async {
+            tokio::time::timeout(Duration::from_secs(15), async {
+                loop {
+                    let waiting: bool = sqlx::query_scalar(
+                        "SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid)))")
+                        .bind(pid).fetch_one(app.inspect()).await.unwrap();
+                    if waiting { break; }
+                    tokio::time::sleep(Duration::from_millis(25)).await;
+                }
+            }).await.expect("request never reached the journal lock");
+            let (status, _) = owner
+                .call(
+                    Method::POST,
+                    &format!("/v1/account/api-keys/{id}:pause"),
+                    None,
+                )
+                .await;
+            assert_eq!(status, StatusCode::NO_CONTENT);
+            lock.commit().await.unwrap();
+        };
+        let ((status, _), ()) = tokio::join!(agent.call(Method::POST, &path, Some(body)), pause);
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        if !commit {
+            assert_eq!(get(&mut owner, APPROVALS).await["items"], json!([]));
+        }
+        assert_usage(&get(&mut owner, USAGE).await, 0);
+    }
+}
+
 /// A quote must not outlive the caller's authority to accept it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn pausing_a_manager_key_after_a_quote_prevents_commit() {
