@@ -4,6 +4,7 @@ mod fleet;
 pub(crate) use fleet::targets;
 mod placement;
 mod rollout;
+mod status;
 mod upload;
 
 use std::io::{IsTerminal as _, Read as _, Write as _};
@@ -31,6 +32,9 @@ pub(crate) struct Link {
 
 #[derive(Debug, clap::Args)]
 pub(crate) struct Status {
+    /// Inspect visible App resources in all App projects without a folder link.
+    #[arg(long)]
+    all: bool,
     #[arg(long)]
     json: bool,
 }
@@ -73,7 +77,14 @@ fn output(json: bool, value: &Value) -> Result<()> {
     } else {
         for key in [
             "name",
+            "configuredHosts",
             "state",
+            "history",
+            "lastDeployment",
+            "lastState",
+            "lastRelease",
+            "lastBuild",
+            "needsAttention",
             "repository",
             "tag",
             "package",
@@ -381,24 +392,31 @@ async fn inspect(json: bool) -> Result<i32> {
     }
     let (binding, resource) = linked(&app).await?;
     let mut result = report(&binding, &resource);
-    let phase = field(&resource["status"]["phase"]).unwrap_or_else(|_| "unknown".to_owned());
-    let ready = phase == "running"
-        && resource["generation"].is_i64()
-        && resource["generation"] == resource["observed_generation"];
-    result["ready"] = json!(ready);
-    result["observedGeneration"] = json!(resource["observed_generation"].as_i64());
-    result["state"] = json!(phase);
-    result["next"] = if ready {
-        json!("ever one deploy --plan")
-    } else {
-        json!(format!("ever one resources get {}", binding.resource))
-    };
+    status::describe(&resource, &mut result).await?;
+    let attention = result["needsAttention"] == true;
+    if !attention {
+        result["next"] = json!("ever one deploy --plan");
+    }
     output(json, &result)?;
-    Ok(i32::from(!ready))
+    Ok(i32::from(attention))
 }
 
 pub(crate) async fn status(args: Status) -> i32 {
-    finish(inspect(args.json).await, args.json)
+    let report = async {
+        if args.all {
+            status::all(args.json).await
+        } else {
+            inspect(args.json).await
+        }
+    };
+    let result = tokio::time::timeout(std::time::Duration::from_secs(60), report)
+        .await
+        .unwrap_or_else(|_| {
+            Err(anyhow::anyhow!(
+                "status timed out. Check the platform connection"
+            ))
+        });
+    finish(result, args.json)
 }
 
 fn receipt(root: &Path, binding: &Binding, upload: &str) -> std::path::PathBuf {

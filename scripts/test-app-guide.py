@@ -4,13 +4,82 @@ import http.client
 import json
 import os
 from pathlib import Path
+import shutil
 import signal
 import subprocess
 import tempfile
 from urllib.parse import urlsplit
 
 
-def exercise(home, binary, router):
+def installed_sdk(home, invoke, guide, sdk):
+    project = home / "pinned"
+    invoke("app", "new", "pinned", "--no-git")
+    agents = project / "AGENTS.md"
+    agents.write_text(agents.read_text() +
+                      "\n[App SDK](node_modules/@ever-co/app-sdk/agents/authoring.md)\n")
+    root = project / "node_modules"
+    scoped = root / "@ever-co"
+    scoped.mkdir(parents=True)
+    package = scoped / "app-sdk"
+    store = root / ".pnpm" / "app-sdk" / "node_modules" / "@ever-co" / "app-sdk"
+    topics = store / "agents"
+    topics.mkdir(parents=True)
+    package.symlink_to(Path("..") / store.relative_to(root), target_is_directory=True)
+    meta = store / "package.json"
+    entry = topics / "authoring.md"
+    identity = topics / "identity.md"
+    check = ["app", "guide", "check", "--dir", "pinned", "--json"]
+    write = ["app", "guide", "write", "--dir", "pinned", "--json"]
+    show = ["app", "guide", "show", "--dir", "pinned"]
+    invoke(*check, fail=True)
+    for version in ("0.1.2", "0.1.3"):
+        meta.write_text(json.dumps({"name": "@ever-co/app-sdk", "version": version,
+                                    "scripts": {"prepare": "exit 1"}}))
+        # Missing or outdated guidance must never be treated as up to date.
+        invoke(*check, fail=True)
+        invoke(*show, fail=True)
+        entry.write_text(f"<!-- @ever-co/app-sdk {version} -->\n[Identity](identity.md)\n")
+        identity.write_text(f"Identity {version}\n[Guide](authoring.md)\n")
+        assert invoke(*show) == entry.read_text()
+        assert invoke(*show, "--topic", "identity") == identity.read_text()
+        assert invoke(*show, "--bundled") == guide
+        for action in (check, write):
+            result = json.loads(invoke(*action))
+            assert result["sdk"] == version and result["topics"] == 2 and not result["saved"]
+        assert not (project / ".ever").exists()
+    for bad in ("../identity", "identity.md", "../../package", "unknown", "/etc/passwd"):
+        invoke(*show, "--topic", bad, fail=True)
+    identity.write_text("[Broken](gone.md)\n")
+    invoke(*check, fail=True)
+    identity.write_text("[Outside](../package.json)\n")
+    invoke(*check, fail=True)
+    identity.write_text("invalid escape" + chr(27))
+    invoke(*show, "--topic", "identity", fail=True)
+    identity.rename(topics / "invalid.md")
+    identity.symlink_to(agents)
+    invoke(*check, fail=True)
+    invoke(*show, "--topic", "identity", fail=True)
+    package.rename(scoped / "local")
+    external = home / "other" / "node_modules" / "@ever-co" / "app-sdk"
+    external.mkdir(parents=True)
+    package.symlink_to(external, target_is_directory=True)
+    invoke(*show, fail=True)
+    invoke(*check, fail=True)
+    package.rename(scoped / "outside")
+    if sdk:
+        # A local, unpacked SDK tarball supplied by the test operator.
+        shutil.copytree(sdk, package, symlinks=True)
+        version = json.loads((package / "package.json").read_text())["version"]
+        installed = json.loads(invoke(*check))
+        assert installed["sdk"] == version and installed["topics"] >= 11
+        assert invoke(*show) == (package / "agents/authoring.md").read_text()
+        for topic in ("identity", "testing", "security", "setup", "build"):
+            assert invoke(*show, "--topic", topic) == (package / f"agents/{topic}.md").read_text()
+        assert not (project / ".ever").exists()
+        print(f"Installed SDK {version} checked with {installed['topics']} linked topics.")
+
+
+def exercise(home, binary, router, sdk):
     command = [str(router), "one"] if router else [str(binary)]
     sentinel = "fixture-credential-private"
     env = dict(PATH=str(binary.parent) + os.pathsep + os.environ["PATH"], HOME=str(home),
@@ -32,6 +101,18 @@ def exercise(home, binary, router):
         assert term in prompt
     invoke("prompt", "build", "--idea", env["ONE_URL"], fail=True)
     invoke("prompt", "build", "--idea", "bad\nnew line", fail=True)
+    setup = invoke("prompt", "setup")
+    for term in ("Person", "Agent", "Stop", "Never request", "name servers", "--plan", "Ctrl+C"):
+        assert term in setup
+    steps = setup.strip().split("\n\n", 1)[1].splitlines()
+    assert len(steps) == 7
+    for i, step in enumerate(steps, 1):
+        person = i in (2, 4, 5, 7)
+        assert step.startswith(f"{i}. {'Person' if person else 'Agent'} — ")
+        assert "stop" in step.lower()
+    for phrase in ("send your password", "paste your key", "give me the code", "https://"):
+        assert phrase not in setup.lower()
+    installed_sdk(home, invoke, guide, sdk)
     for name in ("notes", "worker"):
         options = ["--template", "worker"] if name == "worker" else []
         invoke("app", "new", name, "--no-git", *options)
@@ -92,6 +173,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("binary", type=Path)
     parser.add_argument("--router", type=Path)
+    parser.add_argument("--sdk", type=Path, help="Unpacked App SDK package directory")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="one-guide-") as directory:
-        exercise(Path(directory), args.binary.resolve(), args.router and args.router.resolve())
+        exercise(Path(directory), args.binary.resolve(), args.router and args.router.resolve(),
+                 args.sdk and args.sdk.resolve())

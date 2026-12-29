@@ -5,6 +5,8 @@ use serde_json::json;
 use std::io::Write as _;
 use std::path::{Component, Path, PathBuf};
 
+mod sdk;
+use sdk::Installed;
 const BODY: &str = include_str!("guide/authoring.md");
 const PROMPT: &str = include_str!("guide/build.md");
 pub(super) const STARTER: &str = include_str!("guide/starter.md");
@@ -13,8 +15,17 @@ const FILE: &str = ".ever/agents/authoring.md";
 
 #[derive(Debug, clap::Subcommand)]
 pub(crate) enum Guide {
-    /// Print the bundled guide, without a project or a network.
-    Show,
+    /// Read the installed SDK guide or fall back to this CLI's offline guide.
+    Show {
+        #[arg(long, default_value = ".")]
+        dir: PathBuf,
+        /// Read one installed SDK topic, for example "identity".
+        #[arg(long, conflicts_with = "bundled")]
+        topic: Option<String>,
+        /// Read the CLI copy without inspecting the project.
+        #[arg(long)]
+        bundled: bool,
+    },
     /// Save this version's guidance without replacing an existing file.
     Write {
         #[arg(long, default_value = ".")]
@@ -22,7 +33,7 @@ pub(crate) enum Guide {
         #[arg(long)]
         json: bool,
     },
-    /// Check AGENTS.md local file links and any saved guide against this CLI.
+    /// Check project links and the installed SDK guide or saved CLI guide.
     Check {
         #[arg(long, default_value = ".")]
         dir: PathBuf,
@@ -33,6 +44,8 @@ pub(crate) enum Guide {
 
 #[derive(Debug, clap::Subcommand)]
 pub(crate) enum Prompt {
+    /// Print local and hosted setup instructions, including owner-only decisions.
+    Setup,
     /// Print a self-contained request for a local preview with explicit approval stops.
     Build {
         /// Short, non-confidential description. Do not include URLs or credentials.
@@ -43,7 +56,14 @@ pub(crate) enum Prompt {
 
 impl Prompt {
     pub(crate) fn print(self) -> Result<()> {
-        let Self::Build { idea } = self;
+        let Self::Build { idea } = self else {
+            write!(
+                std::io::stdout().lock(),
+                "{}",
+                include_str!("guide/setup.md")
+            )?;
+            return Ok(());
+        };
         let mut message = PROMPT.to_owned();
         if let Some(idea) = idea {
             let idea = idea.trim();
@@ -100,13 +120,25 @@ fn linked(root: &Path, target: &str) -> Result<()> {
     Ok(())
 }
 
-fn check(root: &Path) -> Result<usize> {
+fn check(root: &Path, sdk: Option<&Installed>) -> Result<usize> {
     let source = String::from_utf8(read_file(&root.join("AGENTS.md"), SPEC_LIMIT)?)
         .context("expected UTF-8 AGENTS.md")?;
     ensure!(
         !source.trim().is_empty() && source.lines().count() <= 150,
         "expected 1 to 150 lines in AGENTS.md"
     );
+    check_links(&source, |target| {
+        if let Some(sdk) = sdk
+            && sdk.linked(target)?
+        {
+            return Ok(());
+        }
+        linked(root, target)
+    })
+    .context("check AGENTS.md")
+}
+
+fn check_links(source: &str, mut validate: impl FnMut(&str) -> Result<()>) -> Result<usize> {
     let mut count = 0;
     for (index, line) in source.lines().enumerate() {
         let mut tail = line;
@@ -116,15 +148,14 @@ fn check(root: &Path) -> Result<usize> {
                 || (line.trim_start().starts_with('[') && line.contains("]:"))
                 || line.contains("<http")
                 || line.contains("href=")),
-            "use inline local file links at AGENTS.md line {number}"
+            "use inline local file links at line {number}"
         );
         while let Some((_, link)) = tail.split_once("](") {
             let (target, rest) = link
                 .split_once(')')
-                .with_context(|| format!("incomplete link at AGENTS.md line {number}"))?;
-            linked(root, target).with_context(|| {
-                format!("broken or unsupported link at AGENTS.md line {number}")
-            })?;
+                .with_context(|| format!("incomplete link at line {number}"))?;
+            validate(target)
+                .with_context(|| format!("broken or unsupported link at line {number}"))?;
             count += 1;
             tail = rest;
         }
@@ -173,8 +204,23 @@ fn sync(root: &Path, write: bool) -> Result<bool> {
 impl Guide {
     pub(super) fn command(self) -> Result<i32> {
         let (dir, write, json) = match self {
-            Self::Show => {
-                write!(std::io::stdout().lock(), "{}", bundled())?;
+            Self::Show {
+                dir,
+                topic,
+                bundled: use_cli,
+            } => {
+                let sdk = if use_cli {
+                    None
+                } else {
+                    Installed::find(&dir.canonicalize()?)?
+                };
+                let guide = if let Some(sdk) = sdk {
+                    sdk.show(topic.as_deref())?
+                } else {
+                    ensure!(topic.is_none(), "install the App SDK to read a topic");
+                    bundled()
+                };
+                write!(std::io::stdout().lock(), "{guide}")?;
                 return Ok(0);
             }
             Self::Write { dir, json } => (dir, true, json),
@@ -182,14 +228,27 @@ impl Guide {
         };
         let root = dir.canonicalize()?;
         linked(&root, DOCUMENT).context("open an App folder with .works/works.yml")?;
-        let saved = sync(&root, write)?;
-        let links = if write { None } else { Some(check(&root)?) };
+        let sdk = Installed::find(&root)?;
+        let links = if write {
+            None
+        } else {
+            Some(check(&root, sdk.as_ref())?)
+        };
+        let topics = sdk.as_ref().map(Installed::check).transpose()?;
+        let saved = sdk.is_none() && sync(&root, write)?;
         let mut out = std::io::stdout().lock();
         if json {
             writeln!(
                 out,
                 "{}",
-                json!({"version":VERSION,"status":"ok","saved":saved,"links":links})
+                json!({"version":VERSION,"status":"ok","saved":saved,"links":links,
+                    "sdk":sdk.as_ref().map(|s|&s.version),"topics":topics})
+            )?;
+        } else if let Some(sdk) = sdk {
+            writeln!(
+                out,
+                "Using @ever-co/app-sdk {} guidance in node_modules/@ever-co/app-sdk/agents/authoring.md.",
+                sdk.version
             )?;
         } else if write {
             writeln!(out, "Ever One {VERSION} guide available at {FILE}.")?;

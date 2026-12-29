@@ -18,6 +18,8 @@ The checks below apply to [this profile](independent-releases.md). A checked tas
 - [x] Verify the bundled SDK model client against workerd. Check Unicode text, streamed replies, simulated tools, denied and missing classes and invalid input.
 - [x] Check the local echo fixture, including class restrictions, a simulated function request, streamed responses, hot reload and rejection of an install that would need a live model.
 - [x] Exercise extra test people, role samples and group grants with the signed policy and SDK. Refuse invalid settings and recheck changed roles on restart.
+- [x] Check the packaged SDK guide after upgrade, invalid metadata and missing topics. Verify setup instructions and agent boundaries through the router.
+- [x] Verify workspace status, incomplete resource listings, redaction and a failed deployment with the previous release still healthy.
 - [ ] Add a local switch page and the remaining local service fixtures.
 - [x] Compare framework, start and port with 33 existing build and deploy fixtures. Refuse an ambiguous stack, monorepo or unknown layout. Verify a Zero static output and require explicit acceptance of a private proposal.
 - [ ] Extend the detector to multi-component drafts, build-adapter compatibility, commented provider JSON, managed catalog suggestions and complete target capability comparison.

@@ -167,6 +167,9 @@ def scenario(root, env, origin, binary, router):
     assert env["ONE_API_KEY"] not in (app / ".ever/link.json").read_text()
     first = invoke("status", expected=1)
     assert not first["ready"]
+    empty = invoke("status", "--all", expected=1)
+    assert empty["attention"] >= 1 and not empty["limited"]
+    assert any(item["resource"] == rid and not item["ready"] for item in empty["apps"])
     (app / ".env").write_text("private fixture")
     (app / ".ever/secrets.env").write_text("private fixture")
     (app / "unrelated.txt").write_text("unrelated fixture")
@@ -212,6 +215,13 @@ def scenario(root, env, origin, binary, router):
         assert state["observedGeneration"] == current["observed_generation"] == current["generation"]
         assert state["state"] == current["status"]["phase"] == "running"
         assert state["release"] == report["release"] == current["current_release_id"]
+        workspace = invoke("status", "--all")
+        listed = next(item for item in workspace["apps"] if item["resource"] == rid)
+        assert not listed["needsAttention"] and listed["projectSlug"] == project["slug"]
+        for item in (listed, state):
+            assert item["lastDeployment"] == report["deployment"] and item["lastState"] == "ready"
+            assert item["lastRelease"] == report["release"] and item["lastBuild"] == report["build"]
+            assert env["ONE_API_KEY"] not in json.dumps(item)
         builds = invoke("builds", "list", "--resource", rid)["builds"]
         assert len(builds) == count
         build = api("/v1/builds/" + report["build"])
@@ -343,6 +353,16 @@ def scenario(root, env, origin, binary, router):
     assert len(invoke("resources", "list", "--project", fresh["slug"], "--env", "development")) == 1
     assert len(api("/v1/sources/resources/" + actual["resource"] + "/uploads")["uploads"]) == 1
     print("First public folder deploy, changed-file refusal, automatic link and reuse passed.")
+    app = root
+    workspace = invoke("status", "--all")
+    assert workspace["count"] == 3 and not workspace["attention"] and not workspace["limited"]
+    assert [row["projectSlug"] for row in workspace["apps"]] == sorted(
+        [project["slug"], other["slug"], fresh["slug"]])
+    assert {row["resource"]: row["lastDeployment"] for row in workspace["apps"]} == {
+        rid: accepted["deployment"], created["resource"]: created["deployment"],
+        actual["resource"]: actual["deployment"]}
+    assert all(row["ready"] and row["lastRelease"] == row["release"] for row in workspace["apps"])
+    print("Workspace status matched all three projects and their exact current deployments.")
 
 
 if __name__ == "__main__":

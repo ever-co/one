@@ -20,6 +20,8 @@ def exercise(directory, binary, router):
     deployment = "dpl_01arz3ndektsv4rrffq69g5fax"
     release_id = "rel_01ARZ3NDEKTSV4RRFFQ69G5FAW"
     outcome = "ready"
+    history = []
+    workspace_apps = []
     archives = []
     resource = {
         "id": RESOURCE, "name": "paper", "project_id": "project-fixture",
@@ -57,6 +59,13 @@ def exercise(directory, binary, router):
                 if self.path == "/v1/actions/resources.get":
                     assert data == {"resource": RESOURCE}
                     result = resource
+                elif self.path == "/v1/actions/projects.list":
+                    assert data == {}
+                    result = [{"slug": "samples", "kind": "app"}, {"slug": "unrelated"}]
+                elif self.path == "/v1/actions/deployments.list":
+                    assert data["limit"] == 1
+                    assert data["resource"] == RESOURCE or any(r["id"] == data["resource"] for r in workspace_apps)
+                    result = {"items": history}
                 elif self.path == "/v1/actions/projects.get":
                     assert data == {"slug": "samples"}
                     result = {"slug": "samples", "kind": "app"}
@@ -64,7 +73,7 @@ def exercise(directory, binary, router):
                     result = [{"name": "development", "kind": "development", "protected": False,
                                "id": "env_fixture", "project_id": "project-fixture"}]
                 elif self.path == "/v1/actions/resources.list":
-                    result = []
+                    result = workspace_apps if data == {"project": "samples", "kind": "app", "limit": 500} else []
                 elif self.path == "/v1/actions/compute.targets.list":
                     assert data == {"scope": "workspace"}
                     result = [target, *extra_targets]
@@ -152,7 +161,35 @@ def exercise(directory, binary, router):
             assert invoke("deploy", "--yes", expected=2)["state"] == "error"
             gitops["observer"] = "tgt_cluster"
             assert "local-fixture" not in (app / ".ever/link.json").read_text()
+            assert not invoke("status", expected=1)["ready"]
+            resource["current_release_id"] = "rel_missing"
+            assert not invoke("status", expected=1)["ready"]
+            resource["current_release_id"] = release_id
             assert invoke("status")["ready"]
+            assert invoke("status", "--all")["count"] == 0
+            workspace_apps.extend(dict(resource, id=f"res_{i:026d}", name=f"app-{i}") for i in range(500))
+            large = invoke("status", "--all", expected=1)
+            assert large["count"] == 500 and large["limited"] and not large["attention"]
+            workspace_apps[:] = [resource]
+            assert invoke("status", "--all")["apps"][0]["history"] == "empty"
+            history.append({"id": deployment, "status": "error", "resourceId": RESOURCE,
+                            "releaseId": None, "env": "development", "projectId": "project-fixture",
+                            "message": "untrusted-detail", "url": "https://private.invalid"})
+            state = invoke("status", expected=1)
+            assert state["ready"] and state["needsAttention"] and state["lastState"] == "error"
+            assert state["lastRelease"] is None and state["release"] == release_id
+            assert "untrusted-detail" not in json.dumps(state) and "private.invalid" not in json.dumps(state)
+            resource["spec"]["routes"] = [{"hosts": ["paper.example.org", "*.test", "bad/test"]}]
+            workspace = invoke("status", "--all", expected=1)
+            assert workspace["count"] == workspace["attention"] == 1
+            assert workspace["apps"][0]["configuredHosts"] == ["paper.example.org"]
+            assert workspace["next"] == "ever one deployments get " + deployment
+            resource["spec"].pop("routes")
+            history[0]["resourceId"] = "res_other"
+            assert invoke("status", "--all", expected=2)["state"] == "error"
+            history[0].update(resourceId=RESOURCE, status="ready", releaseId=release_id)
+            assert invoke("status", "--all")["attention"] == 0
+            history.clear()
             resource["status"]["phase"] = "degraded"
             assert not invoke("status", expected=1)["ready"]
             resource["status"]["phase"] = "running"

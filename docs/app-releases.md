@@ -235,13 +235,16 @@ ever one app guide show
 ever one app guide check
 ever one app guide write
 ever one prompt build --idea "A team checklist"
+ever one prompt setup
 ```
 
-`show` prints the authoring guide bundled with this CLI. `check` checks the project's `AGENTS.md` before CI runs the app. Keep this file within 150 lines. Use inline Markdown links to project files such as `[Overview](README.md)`. This offline check supports plain relative file paths, without spaces, anchors, external URLs or symlinks. It checks the starter format and does not render general Markdown. Add `--dir PATH` and `--json` to `check` or `write` for automation.
+`show` reads the installed `@ever-co/app-sdk` guide from `node_modules` and checks its version against the package metadata. For an SDK that includes guidance, use `ever one app guide show --topic identity` to open a topic. It reads files only. It never imports JavaScript or invokes the package manager. In folders without that package, `show` prints the CLI's bundled guide. Use `--bundled` to inspect the CLI fallback without inspecting a project.
 
-`write` saves a local copy in `.ever/agents/authoring.md`. It never overwrites different content. If the file exists, `check` also compares it with this version of the CLI. Keep edits separately when refreshing it. An app with an SDK should follow the guidance for its exact SDK version.
+`check` validates the project's `AGENTS.md` before CI runs the app. Keep this file within 150 lines. Use inline Markdown links to project files such as `[Overview](README.md)`. This offline check supports plain relative file paths without spaces, anchors, external URLs or symlinks. The installed SDK directory alone can link into this project's local pnpm store. An App can link to `node_modules/@ever-co/app-sdk/agents/authoring.md`. One follows the SDK guide's local topic links and rejects missing topics, an incorrect version marker or links outside that guide. It checks the starter format and does not render general Markdown. Add `--dir PATH` and `--json` to `check` or `write` for automation.
 
-`prompt build` prints a request you can review and give to a coding agent. Omit `--idea` or give a short non-confidential phrase. The prompt asks for local tests and stops before any new grant, signing or deployment. The command itself launches no agent and reads no app or workspace configuration.
+With an installed SDK, `write` checks the SDK guidance in place and leaves the project unchanged. Without that package, `write` saves a local copy in `.ever/agents/authoring.md`. It never overwrites different content. If the file exists, `check` also compares it with this version of the CLI. Keep edits separately when refreshing it. An app with an SDK should follow the guidance for its exact SDK version.
+
+`prompt build` prints a request you can review and give to a coding agent. Omit `--idea` or give a short non-confidential phrase. The prompt asks for local tests and stops before any new grant, signing or deployment. The command itself launches no agent and reads no app or workspace configuration. `ever one prompt setup` prints a separate checklist for getting a first App running. It separates local checks from owner decisions about trust, hosting, DNS, access and billing.
 
 ## Publish the app
 
@@ -347,12 +350,18 @@ New static resources include a readiness probe for `GET /` on the HTTP port. Eve
 
 You need a server with upload support in both the build controller and the builder. Keep the build executor's network path to storage or the platform available. One waits up to five minutes for the deployment. Success requires a ready deployment, its current release and the requested generation running. Follow the printed deployment ID with `ever one deployments get dpl_ID` for longer rollouts. A pending approval exits 6. A failed, unconfirmed or unobserved deployment does not return success. If the server accepted the source but did not confirm the rollout, One reports `source_updated` and exits 1. Inspect the resource before trying again.
 
+### Check deployment status
+
+Run `ever one status` in the linked folder. Use `ever one status --all` from any folder to list visible base App resources across App projects in the current workspace. Add `--json` to either command for scripts. Workspace status needs project and resource read access. The response flags a project that reaches the 500-resource listing limit. Deployment history needs separate read access and appears as `unavailable` if it cannot be read.
+
+`configuredHosts` comes from explicit resource routes. Check public reachability separately. `ready` requires a current release ID, a running resource and a matching observed generation. `lastDeployment` and `lastState` report the most recent visible deployment, which may have failed while the previous release stayed ready. Inspect the suggested deployment before retrying. Exit 0 means no detected issue, 1 means attention is needed and 2 means the resource check could not complete.
+
 ## Verify the CLI
 
 From the repository root, `python3 scripts/test-app-draft.py /path/to/ever-one` compares draft results with the existing detector fixtures and expected Dockerfiles. Add `--router /path/to/ever` and put the directory containing the matching One executable on PATH to exercise the router.
 
 
-Use `python3 scripts/test-app-guide.py /path/to/ever-one --router /path/to/ever` on Linux to check both starter guides, dead links, preservation of edits, the printed build instructions and the local preview.
+Use `python3 scripts/test-app-guide.py /path/to/ever-one --router /path/to/ever` on Linux to check both starter guides, dead links, preservation of edits, the printed build instructions and the local preview. Add `--sdk PATH` with an unpacked SDK directory to check the packaged guide.
 
 From the repository root, run `python3 scripts/test-app-install.py /path/to/ever-one --router /path/to/ever`. The test uses an isolated home, a disposable publisher, a loopback browser endpoint and a local deployment API fixture. It needs no cloud credentials. Use `scripts/test-app-dev.py` with the same arguments to exercise the development gateway, file refresh and clean shutdown. Run `scripts/test-app-link.py` the same way with `zstd` available to inspect the archive and check placement, approval, status and repeat uploads. On Linux with the PostgreSQL server tools on PATH, run `scripts/test-app-link-server.py` as an ordinary user for the real control plane. It starts a disposable database and One server with a test target and inspects the normalized archives in storage.
 

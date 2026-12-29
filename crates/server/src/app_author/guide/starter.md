@@ -1,6 +1,6 @@
 # Working on this App
 
-Read the [project overview](README.md) and [App document](.works/works.yml) first. Use `ever one app guide show` for the installed CLI's offline guidance. Run `ever one app guide write` to save a local copy. Prefer the installed SDK's own guidance for its APIs.
+Read the [project overview](README.md) and [App document](.works/works.yml) first. Use `ever one app guide show` for the installed App SDK's guidance. Without the SDK, it shows the CLI's offline guide. Run `ever one app guide write` to save that fallback.
 
 ## Local workflow
 
