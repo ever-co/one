@@ -5450,6 +5450,7 @@ dependencies = [
  "ever-one-account-api",
  "ever-one-adopted",
  "ever-one-analytics-api",
+ "ever-one-approvals-api",
  "ever-one-audit",
  "ever-one-auth",
  "ever-one-backup-api",

@@ -35,7 +35,9 @@
 )]
 
 mod actions;
+mod inbox;
 pub mod overrides;
+mod records;
 pub mod requests;
 pub mod rules;
 
@@ -125,6 +127,7 @@ struct Deps {
     pool: PgPool,
     tenancy: TenancyAuthorizer,
     catalog: ResourceCatalog,
+    records: records::Records,
     /// Durable programs to wake on a decision; `None` in a build that runs none.
     programs: Option<ever_one_programs::Starter>,
 }
@@ -258,7 +261,18 @@ impl Plugin for ApprovalsPlugin {
             }))
             .map_err(|e| PluginError::init(MANIFEST.id, e))?;
         }
+        let records = records::Records {
+            kinds: r
+                .get::<ever_one_approvals_api::ApprovalKinds>()
+                .unwrap_or_default(),
+            programs: programs.clone(),
+        };
+        if let Some(slot) = r.get::<ever_one_approvals_api::ApprovalRecords>() {
+            slot.install(Arc::new(records.clone()))
+                .map_err(|e| PluginError::init(MANIFEST.id, e))?;
+        }
         let _ = self.deps.set(Deps {
+            records,
             pool,
             tenancy,
             catalog: r.get::<ResourceCatalog>().unwrap_or_default(),
@@ -278,6 +292,7 @@ impl Plugin for ApprovalsPlugin {
             .map(|d| {
                 vec![Arc::new(Sweep {
                     pool: d.pool.clone(),
+                    records: d.records.clone(),
                     programs: d.programs.clone(),
                 }) as Arc<dyn JobHandler>]
             })
@@ -310,6 +325,8 @@ impl HttpSurface for ApprovalsPlugin {
                     .delete(delete_rule)
                     .post(rule_op),
             )
+            .route("/inbox", get(inbox::list))
+            .route("/inbox/{id}", get(inbox::get).post(inbox::answer))
             .route("/requests", get(list_requests))
             .route("/requests/{id}", get(get_request).post(request_op))
             .with_state(deps)
@@ -324,6 +341,9 @@ impl HttpSurface for ApprovalsPlugin {
 
     fn event_fields(&self) -> &'static [(&'static str, &'static [&'static str])] {
         &[
+            ("approvals.asked", records::EVENT_FIELDS),
+            ("approvals.answered", records::EVENT_FIELDS),
+            ("approvals.ended", records::EVENT_FIELDS),
             ("approval.requested", requests::EVENT_FIELDS),
             ("approval.approved", requests::EVENT_FIELDS),
             ("approval.rejected", requests::EVENT_FIELDS),
@@ -337,6 +357,7 @@ impl HttpSurface for ApprovalsPlugin {
 
 /// [`requests::sweep`] as a job.
 struct Sweep {
+    records: records::Records,
     pool: PgPool,
     programs: Option<ever_one_programs::Starter>,
 }
@@ -348,6 +369,9 @@ impl JobHandler for Sweep {
     }
 
     async fn run(&self, _payload: serde_json::Value) -> JobOutcome {
+        if let Err(error) = self.records.expire(&self.pool).await {
+            return JobOutcome::Retry(error.to_string());
+        }
         match requests::sweep(&self.pool, self.programs.as_ref()).await {
             Ok(_) => JobOutcome::Done,
             Err(e) => JobOutcome::Retry(e.to_string()),

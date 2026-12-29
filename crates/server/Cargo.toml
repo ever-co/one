@@ -520,6 +520,7 @@ ever-one-ledger = { workspace = true }
 ever-one-secrets-api = { workspace = true }
 ever-one-dns-api = { workspace = true }
 ever-one-deploy-api = { workspace = true }
+ever-one-approvals-api = { workspace = true }
 ever-one-node-proto = { workspace = true }
 ever-one-discovery-api = { workspace = true }
 ever-one-account-api = { workspace = true }

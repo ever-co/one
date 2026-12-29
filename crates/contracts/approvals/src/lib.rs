@@ -166,6 +166,17 @@ pub trait Approvals: Send + Sync {
         question: &Question,
     ) -> Result<Ticket, OneError>;
 
+    /// Present a changed question from the same requester on the same release.
+    ///
+    /// # Errors
+    /// The request is stale, unmodified or does not permit changes.
+    async fn revise(
+        &self,
+        tx: &mut Transaction<'_, Postgres>,
+        ticket: &Ticket,
+        question: &Question,
+    ) -> Result<Ticket, OneError>;
+
     /// Compare both digests, the version and the subject while holding the row lock.
     ///
     /// # Errors
