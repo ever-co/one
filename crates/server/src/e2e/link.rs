@@ -29,6 +29,19 @@ use tokio_util::sync::CancellationToken;
 
 use super::{App, Client, billing_until, pay, served_app, unique};
 
+/// Signed installation onto an isolated guest with a linked agent and real engine.
+#[cfg(all(
+    unix,
+    feature = "plugin-target-node",
+    feature = "plugin-domains",
+    feature = "plugin-kubernetes",
+    feature = "plugin-compute",
+    feature = "plugin-builds",
+    feature = "plugin-builder-fake",
+    feature = "plugin-registry-fake",
+    feature = "plugin-vcs-fake",
+))]
+mod app_install;
 /// The node runtime over this link (spec 026 / H05).
 #[cfg(feature = "plugin-target-node")]
 mod ask;

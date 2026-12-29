@@ -16,7 +16,7 @@ use std::{
 
 mod guest;
 
-pub(super) fn attach(app: &super::App, origin: &str, root: &Path) {
+pub(in crate::e2e) fn attach(app: &super::App, origin: &str, root: &Path) {
     let resources = app.assembled.composition.host.resources();
     let executors = resources.get::<BuildExecutors>().unwrap();
     let inner = executors.get("fake").unwrap();

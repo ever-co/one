@@ -21,9 +21,9 @@ use super::{
     observer, unique,
 };
 
-mod executor;
+pub(in crate::e2e) mod executor;
 
-async fn create(alice: &mut Client, path: &str, body: Value) -> Value {
+pub(in crate::e2e) async fn create(alice: &mut Client, path: &str, body: Value) -> Value {
     let (status, result) = alice.call(Method::POST, path, Some(body)).await;
     assert_eq!(status, StatusCode::CREATED, "{path}");
     result
