@@ -17,7 +17,7 @@ Use synthetic repository names and job references. Simulation records are saved 
 1. Open **Rentals**, choose **Machines**, then **New VM**. Select a size and enter a time limit in seconds.
 2. Review the simulated maximum and the per-second and hourly rates. A quote lasts five minutes. It does not reserve anything.
 3. Confirm to create a simulated VM. Check its ID and accrued usage. Stop it to release the remaining simulated charge. You can start the same ID again at its original size for up to 72 hours after stopping.
-4. To keep a separate simulated disk version, select the VM and request a snapshot. Specify a storage ceiling large enough for the entire source disk. Restore a ready snapshot to create a separate VM with at least that much disk space.
+4. To keep a separate simulated disk version, select the VM and request a snapshot. Specify a storage ceiling large enough for the entire source disk. Restore a ready snapshot to create a separate VM with a disk at least as large as the original disk.
 
 There is no shell or file content in the simulator. The VM starts immediately and the clock keeps running while you are away. Reload the list to check a deadline. An expired simulation remains visible in the history.
 
@@ -30,7 +30,7 @@ ever-one rentals catalog --json
 ever-one rentals quote --kind vm --size c4 --seconds 600 --json
 ```
 
-Read the quote. Set `QUOTE_ID` to its `quoteId` and `LIMIT` to the maximum you approve in nano-USD, an integer string. One dollar is one billion nano-USD. The server rejects a limit below the quote.
+Read the quote. Set `QUOTE_ID` to its `quoteId` and `LIMIT` to the maximum you approve in nano-USD, an integer string. One dollar is one billion nano-USD. The server rejects a limit below the quote. Run the following commands one at a time. Set `VM_ID` from the create response's `id`. For each subsequent quote, use the same two fields for the corresponding pair of variables, such as `START_QUOTE` and `START_LIMIT` or `RESTORE_QUOTE` and `RESTORE_LIMIT`.
 
 ```sh
 ever-one rentals create --quote-id "$QUOTE_ID" --max-nano-usd "$LIMIT" --request-key demo-vm-01 --yes --json

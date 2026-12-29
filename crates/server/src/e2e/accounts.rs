@@ -294,11 +294,7 @@ async fn preview_requires_connect_access_and_leaves_no_inventory_or_credential()
             _: &Credential,
             _: std::time::Instant,
         ) -> Result<Vec<ProviderObject>, AccountError> {
-            Ok(vec![ProviderObject::new(
-                kinds::SERVER,
-                "123",
-                self.0.clone(),
-            )])
+            Ok(vec![ProviderObject::new(kinds::SERVER, "123", &self.0)])
         }
     }
 

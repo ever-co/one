@@ -124,12 +124,39 @@ async fn read_only_conformance_including_expired_tokens_and_provider_backoff() {
 }
 
 #[tokio::test]
+async fn changed_api_region_or_project_is_refused_before_any_request() {
+    let f = Fixture::new().await;
+    let other = "22222222333344445555666666666666";
+    for mut changed in [
+        credential("ca", PROJECT, TOKEN),
+        credential("eu", other, TOKEN),
+    ] {
+        changed.bind_external_id(&format!("eu:{PROJECT}"));
+        let cx = f.cx(&changed);
+        for error in [
+            f.provider.verify(&cx).await.unwrap_err(),
+            f.provider.list(&cx, kinds::SERVER, None).await.unwrap_err(),
+            f.provider
+                .describe(&cx, kinds::SERVER, ID, false)
+                .await
+                .unwrap_err(),
+        ] {
+            assert!(matches!(error, AccountError::Unauthorized(_)));
+            let text = error.to_string();
+            assert!(!text.contains(PROJECT) && !text.contains(other) && !text.contains(TOKEN));
+        }
+    }
+    assert!(f.requests().is_empty());
+}
+
+#[tokio::test]
 async fn identity_requires_the_expected_active_project_and_survives_token_rotation() {
     let f = Fixture::new().await;
     let a = f.provider.verify(&f.cx(&f.credential())).await.unwrap();
     assert_eq!(a.external_id, format!("eu:{PROJECT}"));
     f.server.require_bearer("replacement-fixture");
-    let renewed = credential("eu", PROJECT, "replacement-fixture");
+    let mut renewed = credential("eu", PROJECT, "replacement-fixture");
+    renewed.bind_external_id(&a.external_id);
     assert_eq!(a, f.provider.verify(&f.cx(&renewed)).await.unwrap());
     let other = credential("ca", PROJECT, "replacement-fixture");
     assert_ne!(

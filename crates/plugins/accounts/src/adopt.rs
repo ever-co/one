@@ -1015,7 +1015,14 @@ pub(crate) async fn keep_to_budget(
             ),
         ));
     }
-    if !store::spend(&deps.pool, &connection.id, 1, store::hourly_limit(provider)).await? {
+    if !store::spend(
+        &deps.pool,
+        &connection.id,
+        store::read_cost(provider),
+        store::hourly_limit(provider),
+    )
+    .await?
+    {
         let seconds = now.unix_timestamp();
         let hour_ends =
             OffsetDateTime::from_unix_timestamp(seconds - seconds.rem_euclid(3600) + 3600).ok();

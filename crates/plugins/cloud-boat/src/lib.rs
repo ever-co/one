@@ -136,6 +136,15 @@ fn scope(credential: &Credential) -> Result<Scope<'_>, AccountError> {
             "expected a Boat team_ organization ID".into(),
         ));
     }
+    // The secret backend can rotate fields independently of the saved connection.
+    if credential
+        .external_id()
+        .is_some_and(|expected| expected != org)
+    {
+        return Err(AccountError::Unauthorized(
+            "the credential selects a different Boat organization".into(),
+        ));
+    }
     let key = field("token");
     if !key
         .strip_prefix("boat_")
@@ -409,6 +418,10 @@ impl AccountProvider for Boat {
     }
     fn capabilities(&self) -> Vec<&'static str> {
         vec![kinds::SANDBOX]
+    }
+    fn read_cost(&self) -> u32 {
+        // Check membership and then the selected wallet, even on an empty page.
+        2
     }
     fn rate_budget(&self) -> RateBudget {
         RateBudget {

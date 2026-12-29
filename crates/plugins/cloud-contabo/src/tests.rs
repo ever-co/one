@@ -129,13 +129,43 @@ async fn read_only_conformance_paging_revocation_and_retry_after() {
 }
 
 #[tokio::test]
+async fn changed_tenant_or_customer_is_refused_before_any_request() {
+    let f = Fixture::new().await;
+    for mut changed in [
+        credential("US", "54321", TOKEN),
+        credential("DE", "12345", TOKEN),
+    ] {
+        changed.bind_external_id("DE:54321");
+        let cx = f.cx(&changed);
+        for error in [
+            f.provider.verify(&cx).await.unwrap_err(),
+            f.provider.list(&cx, kinds::SERVER, None).await.unwrap_err(),
+            f.provider
+                .list(&cx, kinds::SERVER, Some("2:101"))
+                .await
+                .unwrap_err(),
+            f.provider
+                .describe(&cx, kinds::SERVER, "1", false)
+                .await
+                .unwrap_err(),
+        ] {
+            assert!(matches!(error, AccountError::Unauthorized(_)));
+            let text = error.to_string();
+            assert!(!text.contains("54321") && !text.contains("12345") && !text.contains(TOKEN));
+        }
+    }
+    assert!(f.requests().is_empty());
+}
+
+#[tokio::test]
 async fn verifies_both_ids_across_token_rotation_and_refuses_an_unverifiable_empty_account() {
     let f = Fixture::new().await;
     let cred = f.credential();
     let before = f.provider.verify(&f.cx(&cred)).await.unwrap();
     assert_eq!(before.external_id, "DE:54321");
     f.server.require_bearer("replacement-fixture");
-    let new = credential("DE", "54321", "replacement-fixture");
+    let mut new = credential("DE", "54321", "replacement-fixture");
+    new.bind_external_id(&before.external_id);
     let cx = f.cx(&new);
     let after = f.provider.verify(&cx).await.unwrap();
     assert_eq!(before, after);

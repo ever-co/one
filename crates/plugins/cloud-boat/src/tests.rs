@@ -147,13 +147,38 @@ async fn read_only_conformance_scoped_paging_revocation_and_retry_after() {
 }
 
 #[tokio::test]
+async fn changed_organization_is_refused_before_any_request() {
+    let f = Fixture::new().await;
+    let mut changed = credential(OTHER, TOKEN);
+    changed.bind_external_id(ORG);
+    let cx = f.cx(&changed);
+    for error in [
+        f.provider.verify(&cx).await.unwrap_err(),
+        f.provider
+            .list(&cx, kinds::SANDBOX, None)
+            .await
+            .unwrap_err(),
+        f.provider
+            .describe(&cx, kinds::SANDBOX, ONE, false)
+            .await
+            .unwrap_err(),
+    ] {
+        assert!(matches!(error, AccountError::Unauthorized(_)));
+        let text = error.to_string();
+        assert!(!text.contains(ORG) && !text.contains(OTHER) && !text.contains(TOKEN));
+    }
+    assert!(f.requests().is_empty());
+}
+
+#[tokio::test]
 async fn empty_organization_keeps_identity_across_key_rotation_and_ignores_active_wallet() {
     let f = Fixture::new().await;
     let good = f.credential();
     let before = f.provider.verify(&f.cx(&good)).await.unwrap();
     assert_eq!(before.external_id, ORG);
     f.server.require_bearer("boat_replaced");
-    let new = credential(ORG, "boat_replaced");
+    let mut new = credential(ORG, "boat_replaced");
+    new.bind_external_id(&before.external_id);
     f.server.answer(page("", vec![], false));
     assert_eq!(before, f.provider.verify(&f.cx(&new)).await.unwrap());
     let list = f
@@ -269,6 +294,7 @@ async fn preserves_lifecycle_and_does_not_advertise_or_describe_servers() {
     let good = f.credential();
     let cx = f.cx(&good);
     assert_eq!(f.provider.capabilities(), vec![kinds::SANDBOX]);
+    assert_eq!(f.provider.read_cost(), 2);
     assert!(matches!(
         f.provider.describe(&cx, kinds::SERVER, ONE, false).await,
         Err(AccountError::Unsupported(_))

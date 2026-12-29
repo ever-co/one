@@ -267,7 +267,9 @@ async fn budget_allows(deps: &Deps, connection: &Connection) -> Result<bool, One
     let Some(provider) = deps.providers.get(&connection.provider) else {
         return Ok(true);
     };
-    let calls = i32::try_from(provider.capabilities().len() + 1).unwrap_or(i32::MAX);
+    let calls = i32::try_from(provider.capabilities().len() + 1)
+        .unwrap_or(i32::MAX)
+        .saturating_mul(store::read_cost(provider.as_ref()));
     store::spend(
         &deps.pool,
         &connection.id,

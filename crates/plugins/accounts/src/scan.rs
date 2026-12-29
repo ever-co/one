@@ -392,7 +392,8 @@ async fn list_kind(
         still_current(deps, connection)
             .await
             .map_err(Stop::Changed)?;
-        match store::spend(&deps.pool, &connection.id, 1, limit).await {
+        let reserved = store::read_cost(provider.as_ref());
+        match store::spend(&deps.pool, &connection.id, reserved, limit).await {
             Ok(true) => {}
             Ok(false) => {
                 return Ok(KindEnd::with(
@@ -421,13 +422,18 @@ async fn list_kind(
         match answer {
             Ok(listed) => {
                 retries = 0;
-                if listed.calls > 1 {
-                    let _ = store::count(
-                        &deps.pool,
-                        &connection.id,
-                        i32::try_from(listed.calls - 1).unwrap_or(i32::MAX),
-                    )
-                    .await;
+                let used = i32::try_from(listed.calls).unwrap_or(i32::MAX);
+                if used > reserved
+                    && store::count(&deps.pool, &connection.id, used - reserved)
+                        .await
+                        .is_err()
+                {
+                    items.truncate(kind_start);
+                    *found = 0;
+                    return Ok(KindEnd::with(
+                        ProbeStatus::Failed,
+                        "the budget could not be updated",
+                    ));
                 }
                 if let Err(note) =
                     guard.accept(kind, &listed, MAX_ITEMS.saturating_sub(items.len()))

@@ -363,6 +363,11 @@ pub(crate) async fn places(
         .map_err(pg)
 }
 
+/// Requests spent by one check or page, including any membership lookup.
+pub(crate) fn read_cost(provider: &dyn ever_one_account_api::AccountProvider) -> i32 {
+    i32::try_from(provider.read_cost().max(1)).unwrap_or(i32::MAX)
+}
+
 /// The calls a connection may make in an hour on its own (scans and the nightly verification):
 /// half the provider's hourly rate, at least one.
 pub(crate) fn hourly_limit(provider: &dyn ever_one_account_api::AccountProvider) -> i32 {

@@ -155,6 +155,15 @@ fn scope(credential: &Credential) -> Result<Scope<'_>, AccountError> {
             "expected a lowercase Public Cloud project ID".into(),
         ));
     }
+    // The region selects the API host and is part of the verified project identity.
+    if credential
+        .external_id()
+        .is_some_and(|expected| expected.split_once(':') != Some((region, project)))
+    {
+        return Err(AccountError::Unauthorized(
+            "the credential selects a different OVHcloud project".into(),
+        ));
+    }
     let token = field("token");
     if token.is_empty() || !token.bytes().all(|b| b.is_ascii_graphic()) {
         return Err(AccountError::Invalid(

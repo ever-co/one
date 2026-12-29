@@ -457,6 +457,12 @@ pub trait AccountProvider: Send + Sync {
     /// Its rate limit per account.
     fn rate_budget(&self) -> RateBudget;
 
+    /// Requests to reserve for one credential check or a single inventory page.
+    /// Providers that validate scope with an additional API read must include it.
+    fn read_cost(&self) -> u32 {
+        1
+    }
+
     /// The POST paths that only read (a query API), so the read-only proof accepts them.
     fn read_posts(&self) -> &'static [&'static str] {
         &[]
@@ -468,7 +474,7 @@ pub trait AccountProvider: Send + Sync {
         false
     }
 
-    /// Checks the credential with one cheap authenticated call.
+    /// Checks the credential using the declared number of authenticated reads.
     ///
     /// # Errors
     /// [`AccountError::Unauthorized`] for a refused credential; the others as they come.

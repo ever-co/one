@@ -251,7 +251,11 @@ pub(crate) async fn check(
     let credential = &*credential;
     let kinds = provider.capabilities();
     let started = Instant::now();
-    let mut probed = Probed::default();
+    let read_cost = store::read_cost(provider.as_ref());
+    let mut probed = Probed {
+        calls: read_cost,
+        ..Probed::default()
+    };
     for batch in kinds.chunks(PROBES_AT_ONCE) {
         let left = PROBES_TIMEOUT.saturating_sub(started.elapsed());
         let answers = futures_util::future::join_all(batch.iter().map(|kind| {
@@ -267,7 +271,11 @@ pub(crate) async fn check(
         }))
         .await;
         for (kind, answer) in answers {
-            probed.calls += 1;
+            let used = match &answer {
+                Ok(Ok(page)) => i32::try_from(page.calls).unwrap_or(i32::MAX).max(read_cost),
+                _ => read_cost,
+            };
+            probed.calls = probed.calls.saturating_add(used);
             match answer {
                 Ok(Ok(_)) => probed.readable.push(kind.to_owned()),
                 Ok(Err(AccountError::Unauthorized(why))) => {
@@ -602,7 +610,7 @@ pub(crate) async fn reverify(
     let outcome = match check(&provider, workspace, &connection.id, &mut credential).await {
         Ok((_, probed)) => {
             if calls == Calls::CountAfter {
-                store::count(&deps.pool, &connection.id, probed.calls + 1).await?;
+                store::count(&deps.pool, &connection.id, probed.calls).await?;
             }
             let lost = connection
                 .kinds_readable
@@ -880,6 +888,9 @@ mod tests {
         fn capabilities(&self) -> Vec<&'static str> {
             vec!["cloud.server"]
         }
+        fn read_cost(&self) -> u32 {
+            2
+        }
         fn rate_budget(&self) -> RateBudget {
             RateBudget {
                 per_hour: 10,
@@ -952,9 +963,10 @@ mod tests {
         let mut credential = Credential::new().with("token", "fixture-token");
         credential.bind_external_id("");
         for _ in 0..2 {
-            check(&provider, workspace, "acc_local", &mut credential)
+            let (_, probed) = check(&provider, workspace, "acc_local", &mut credential)
                 .await
                 .unwrap();
+            assert_eq!(probed.calls, 4, "two requests each for verify and probe");
             assert_eq!(credential.external_id(), Some("fixture-one"));
         }
         let mut legacy = Credential::new().with("token", "fixture-token");

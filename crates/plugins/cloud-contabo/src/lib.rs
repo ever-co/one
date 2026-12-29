@@ -143,6 +143,15 @@ fn scope(credential: &Credential) -> Result<Scope<'_>, AccountError> {
             ));
         }
     }
+    // Match both selectors to the verified connection before sending a bearer.
+    if credential
+        .external_id()
+        .is_some_and(|expected| expected.split_once(':') != Some((tenant, customer)))
+    {
+        return Err(AccountError::Unauthorized(
+            "the credential selects a different Contabo account".into(),
+        ));
+    }
     let token = field("token");
     if token.is_empty() || !token.bytes().all(|b| b.is_ascii_graphic()) {
         return Err(AccountError::Invalid(
