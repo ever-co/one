@@ -362,4 +362,6 @@ For the worker test, run `python3 scripts/test-app-worker.py /path/to/ever-one /
 
 To check the TypeScript App SDK in the worker, build `@ever-co/app-sdk` in its workspace and bundle its `dist/index.js` entry with `esbuild --bundle --platform=neutral --format=esm --target=es2023 --outfile=/tmp/app-sdk.mjs`. Add `--sdk /tmp/app-sdk.mjs` to the worker test command for a separate integration run. It uses `withApp` and `app.requireRole` with the actual gateway binding, switches from Visitor to Ben to Ana, denies cross-site access and verifies that a signed install and offline restart both remain anonymous.
 
+For an SDK build that includes `app.ai(request)`, run the same integration command with `--sdk /tmp/app-sdk.mjs --models`. It exercises `models.list()` and `chat.completions.create()` through the private worker binding. The example uses the local model fixture only, including streaming and simulated tool calls. No provider credentials are needed.
+
 For the opt-in public GitHub test, run `python3 scripts/test-public-app-install.py /path/to/ever-one /path/to/publisher.pem --router /path/to/ever`. The test checks the example key fingerprint before use.

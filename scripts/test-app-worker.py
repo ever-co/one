@@ -112,7 +112,53 @@ people:
 
 
 
-def exercise(home, binary, runtime, router, sdk=None):
+def exercise_models(home, sdk, invoke, serving, eventually):
+    """Run the bundled model client entry points against local workerd."""
+    invoke("app", "new", "chat", "--template", "worker", "--no-git")
+    root = home / "chat"
+    manifest = root / ".works/works.yml"
+    original = manifest.read_text()
+    manifest.write_text(original + """  ai:
+    classes:
+      - name: chat
+        purpose: Offline testing
+""")
+    (root / "dist/app-sdk.mjs").write_bytes(sdk.read_bytes())
+    (root / "dist/index.js").write_text("""
+import { withApp } from "./app-sdk.mjs";
+export default {
+  fetch: withApp(async (request, {app}) => {
+    const path = new URL(request.url).pathname;
+    const ai = app.ai(request);
+    if (path === "/models") return Response.json(await ai.models.list());
+    const body = {model:path === "/denied" ? "reasoning" : "chat",
+      messages:path === "/empty" ? [] : [{role:"user", content:path.includes("tool") ? "#tool" : "Hello 世界"}],
+      tools:[{type:"function", function:{name:"lookup"}}]};
+    if (path.includes("stream")) return ai.chat.completions.create({...body,stream:true});
+    return Response.json(await ai.chat.completions.create(body));
+  })
+};
+""")
+    invoke("dev", "as", "Ben", "--dir", "chat")
+    with serving("dev", "--dir", "chat") as fetch:
+        def reply(path):
+            status, body = fetch(path)
+            assert status == 200, (path, status, body[:100])
+            return json.loads(body)
+        assert [m["id"] for m in reply("/models")["data"]] == ["chat"]
+        assert reply("/")["choices"][0]["message"]["content"] == "Echo: Hello 世界"
+        assert reply("/tool")["choices"][0]["message"]["tool_calls"][0]["function"]["name"] == "lookup"
+        for path, part in [("/stream", "Echo: Hello 世界"), ("/tool-stream", "lookup")]:
+            code, body = fetch(path)
+            assert code == 200 and part in body.decode() and body.strip().endswith(b"data: [DONE]")
+        assert fetch("/denied")[0] == 403
+        assert fetch("/empty")[0] == 400
+        manifest.write_text(original)
+        eventually(lambda: fetch("/models")[0] == 503)
+    print("Bundled model client, private workerd binding, streaming, tools and error handling passed.")
+
+
+def exercise(home, binary, runtime, router, sdk=None, models=False):
     repo = "https://github.com/acme/clock"
     env = dict(PATH=str(binary.parent) + os.pathsep + os.environ["PATH"], HOME=str(home),
                ONE_APP_WORKERD=str(runtime))
@@ -177,6 +223,8 @@ def exercise(home, binary, runtime, router, sdk=None):
                 raise RuntimeError("local worker did not reach expected state")
             time.sleep(.2)
 
+    if models:
+        return exercise_models(home, sdk, invoke, serving, eventually)
     if sdk:
         return exercise_sdk(home, sdk, invoke, serving, eventually)
 
@@ -417,7 +465,10 @@ if __name__ == "__main__":
     parser.add_argument("workerd", type=Path)
     parser.add_argument("--router", type=Path)
     parser.add_argument("--sdk", type=Path, help="Run the separate bundled App SDK integration test")
+    parser.add_argument("--models", action="store_true", help="Exercise the SDK model client")
     args = parser.parse_args()
+    if args.models and not args.sdk:
+        parser.error("--models requires --sdk")
     with tempfile.TemporaryDirectory(prefix="one-worker-test-") as directory:
         exercise(Path(directory), args.binary.resolve(), args.workerd.resolve(),
-                 args.router and args.router.resolve(), args.sdk and args.sdk.resolve())
+                 args.router and args.router.resolve(), args.sdk and args.sdk.resolve(), args.models)
