@@ -7,9 +7,18 @@ export interface MachineSize {
   nanoUsdPerSecond: string;
 }
 
+interface AgentLimits {
+  scope: "workspace-account";
+  perOrderNanoUsd: string;
+  budgetNanoUsd: string;
+  maxConcurrent: number;
+  maxSeconds: number;
+}
+
 export interface Catalog {
   enabled: boolean;
   agentApprovalRequired?: boolean;
+  agentLimits?: AgentLimits;
   mode: string;
   region: string;
   imageId: string;
@@ -57,6 +66,12 @@ export interface Usage {
   heldNanoUsd: string;
   availableNanoUsd: string;
   periods?: UsagePeriod[];
+  agentBudget?: {
+    limits: AgentLimits;
+    active: number;
+    committedNanoUsd: string;
+    availableNanoUsd: string;
+  };
   items: (Rental & { startedAt: string; heldNanoUsd: string })[];
 }
 
@@ -71,6 +86,7 @@ export interface Quote {
 }
 
 interface ApprovalQuote extends Quote {
+  agentLimits?: AgentLimits;
   operation: "create" | "start" | "restore" | "runner" | "snapshot";
   approval: "pending" | "approved";
   requester: { kind: "key" | "assistant" | "workflow"; accountId: string };
@@ -112,11 +128,20 @@ export function simulationEnabled(catalog: Catalog): boolean {
   return catalog.enabled === true && catalog.mode === "simulation" && catalog.currency === "USD";
 }
 
-export function approvalsEnabled(catalog: Catalog, manage: boolean, viaApiKey?: boolean) {
+export function canCommit(catalog: Catalog, manage: boolean, spend: boolean) {
+  return manage && (catalog.agentLimits === undefined || spend);
+}
+
+export function approvalsEnabled(
+  catalog: Catalog,
+  manage: boolean,
+  viaApiKey?: boolean,
+  spend = false,
+) {
   return (
     simulationEnabled(catalog) &&
     catalog.agentApprovalRequired === true &&
-    manage &&
+    canCommit(catalog, manage, spend) &&
     viaApiKey === false
   );
 }
@@ -148,6 +173,24 @@ function approvalIntent({ operation, intent }: ApprovalQuote) {
   throw new Error("Unknown simulation request");
 }
 
+function limitSummary(limits: AgentLimits) {
+  if (
+    limits?.scope !== "workspace-account" ||
+    !/^[1-9]\d{0,11}$/.test(required(limits.budgetNanoUsd)) ||
+    !/^[1-9]\d{0,11}$/.test(required(limits.perOrderNanoUsd)) ||
+    BigInt(limits.budgetNanoUsd) > 100_000_000_000n ||
+    BigInt(limits.perOrderNanoUsd) > BigInt(limits.budgetNanoUsd) ||
+    !Number.isSafeInteger(limits.maxConcurrent) ||
+    limits.maxConcurrent < 1 ||
+    limits.maxConcurrent > 256 ||
+    !Number.isSafeInteger(limits.maxSeconds) ||
+    limits.maxSeconds < 1 ||
+    limits.maxSeconds > 2_678_400
+  )
+    throw new Error("Invalid simulation limits");
+  return `${usd(limits.budgetNanoUsd)} across this account’s keys · ${usd(limits.perOrderNanoUsd)} per order · ${limits.maxConcurrent} active at once · ${limits.maxSeconds} s maximum`;
+}
+
 export function approvalRows(queue: ApprovalList) {
   if (queue.mode !== "simulation" || !Array.isArray(queue.items))
     throw new Error("Invalid simulation queue");
@@ -174,6 +217,7 @@ export function approvalRows(queue: ApprovalList) {
       expiresAt: quote.expiresAt,
       totalNanoUsd,
       maximum: usd(totalNanoUsd),
+      ...(quote.agentLimits === undefined ? {} : { limits: limitSummary(quote.agentLimits) }),
     };
   });
 }
@@ -194,6 +238,7 @@ export function decisionRequest(
     current.requester !== row.requester ||
     current.operation !== row.operation ||
     current.terms !== row.terms ||
+    current.limits !== row.limits ||
     current.expiresAt !== row.expiresAt
   )
     throw new Error("The queue changed. Review the current quote.");
@@ -223,6 +268,7 @@ export function usd(nano: string, units = 1): string {
 /** The resource lists omit earlier intervals. Only the server can report the team's totals. */
 export function usageView(usage: Usage | null) {
   if (usage?.mode !== "simulation" || usage.currency !== "USD") return null;
+  const budget = usage.agentBudget;
   return {
     totals: [
       { label: "Accrued", value: usd(usage.accruedNanoUsd) },
@@ -230,6 +276,16 @@ export function usageView(usage: Usage | null) {
       { label: "Available", value: usd(usage.availableNanoUsd) },
     ],
     limit: usd(usage.limitNanoUsd),
+    ...(budget
+      ? {
+          agentBudget: {
+            limits: limitSummary(budget.limits),
+            available: usd(budget.availableNanoUsd),
+            active: budget.active,
+            committed: usd(budget.committedNanoUsd),
+          },
+        }
+      : {}),
     asOf: usage.asOf,
     // The server splits intervals at UTC boundaries. Its accrued total excludes the prior carry.
     periods: (usage.periods ?? []).map((period) => ({

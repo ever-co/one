@@ -15,12 +15,13 @@ use axum::{
     Json, Router,
     routing::{get, post},
 };
-use ever_one_core::{OneError, Principal};
+use ever_one_core::{Authorizer, OneError, Principal};
 use ever_one_http_api::{ApiError, ApiResult, CurrentPrincipal};
 use ever_one_plugin_api::{Action, ActionContext};
 use serde::Serialize;
 use serde_json::{Value, json};
 
+pub(super) use self::model::AgentLimits;
 use self::model::{Kind, Order, Simulation};
 use crate::{Deps, pg, targets::Http};
 
@@ -252,6 +253,28 @@ struct SimulationAction {
     deps: Option<Deps>,
 }
 
+impl SimulationAction {
+    fn limits(&self) -> Option<AgentLimits> {
+        self.deps.as_ref()?.settings.rental_agent_limits
+    }
+
+    fn review_required(&self) -> bool {
+        self.limits().is_some()
+            || self
+                .deps
+                .as_ref()
+                .is_some_and(|d| d.settings.rental_agent_approval)
+    }
+
+    fn protected(&self) -> bool {
+        self.limits().is_some()
+            && matches!(
+                self.route.op,
+                Op::Commit(_) | Op::RequestApproval | Op::DecideApproval
+            )
+    }
+}
+
 #[async_trait]
 impl Action for SimulationAction {
     fn name(&self) -> &'static str {
@@ -264,10 +287,35 @@ impl Action for SimulationAction {
         self.route.schema()
     }
     fn permission(&self) -> &'static str {
-        if self.destructive() || matches!(self.route.op, Op::Approvals) {
+        if self.protected() {
+            "compute:spend"
+        } else if self.destructive() || matches!(self.route.op, Op::Approvals) {
             "compute:manage"
         } else {
             "compute:read"
+        }
+    }
+    fn additional_permissions(&self) -> &'static [&'static str] {
+        if self.protected() {
+            &["compute:manage"]
+        } else {
+            &[]
+        }
+    }
+    fn explicit_key_scopes(&self) -> bool {
+        self.protected()
+    }
+    fn allows_principal(&self, principal: &Principal) -> bool {
+        let session = matches!(
+            principal,
+            Principal::Account { .. } | Principal::WorkspaceSession { .. }
+        );
+        match self.route.op {
+            Op::Approvals | Op::DecideApproval => session,
+            Op::Commit(_) | Op::RequestApproval if self.limits().is_some() => {
+                session || matches!(principal, Principal::ApiKey { .. })
+            }
+            _ => true,
         }
     }
     fn destructive(&self) -> bool {
@@ -285,10 +333,7 @@ impl Action for SimulationAction {
         match self.route.op {
             Op::Approvals | Op::DecideApproval => false,
             Op::Quote | Op::RequestApproval | Op::QuoteStatus | Op::Commit(_)
-                if self
-                    .deps
-                    .as_ref()
-                    .is_some_and(|d| d.settings.rental_agent_approval) =>
+                if self.review_required() =>
             {
                 matches!(principal, Principal::ApiKey { .. })
             }
@@ -303,7 +348,10 @@ impl Action for SimulationAction {
         if matches!(self.route.op, Op::Catalog) {
             let mut catalog = model::catalog(deps.settings.rental_simulation);
             if deps.settings.rental_simulation {
-                catalog["agentApprovalRequired"] = json!(deps.settings.rental_agent_approval);
+                catalog["agentApprovalRequired"] = json!(self.review_required());
+                if let Some(limits) = self.limits() {
+                    catalog["agentLimits"] = limits.view();
+                }
             }
             return Ok(catalog);
         }
@@ -312,15 +360,8 @@ impl Action for SimulationAction {
                 "compute simulation is disabled".into(),
             ));
         }
-        if matches!(self.route.op, Op::DecideApproval | Op::Approvals)
-            && !matches!(
-                cx.principal,
-                Principal::Account { .. } | Principal::WorkspaceSession { .. }
-            )
-        {
-            return Err(OneError::forbidden(
-                "a signed-in manager must review this simulation",
-            ));
+        if !self.allows_principal(&cx.principal) {
+            return Err(OneError::forbidden("unsupported simulation principal"));
         }
         execute(deps, cx, self.route, input).await
     }
@@ -389,6 +430,21 @@ async fn execute(
         .map_err(OneError::internal)?
         .unwrap_or_default();
     state.agent_approval = deps.settings.rental_agent_approval;
+    state.agent_limits = deps.settings.rental_agent_limits;
+    // The order may have queued behind another writer. Recheck the key after
+    // acquiring the journal lock, even on a replay. Stop and cancel stay usable.
+    if state.agent_limits.is_some()
+        && matches!(route.op, Op::Commit(_))
+        && matches!(cx.principal, Principal::ApiKey { .. })
+    {
+        deps.tenancy
+            .authorize_key_scopes(
+                &cx.principal,
+                cx.workspace,
+                &["compute:spend", "compute:manage"],
+            )
+            .await?;
+    }
     let now = events::clock(&mut tx).await?;
     let result = state.execute(&identity, route.op, input, now)?;
     if result.changed {

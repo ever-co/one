@@ -106,11 +106,64 @@ enum Approval {
     Rejected,
 }
 
+/// One policy per installation. Each workspace accounts separately, across all
+/// API keys held by the same account, including keys rotated since an order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct AgentLimits {
+    per_order_nano_usd: u64,
+    budget_nano_usd: u64,
+    max_concurrent: u32,
+    max_seconds: u32,
+}
+
+impl AgentLimits {
+    pub(crate) fn validate(self) -> Result<(), &'static str> {
+        if self.per_order_nano_usd == 0
+            || self.per_order_nano_usd > self.budget_nano_usd
+            || self.budget_nano_usd > LIMIT
+            || !(1..=256).contains(&self.max_concurrent)
+            || !(1..=MAX_SECONDS).contains(&self.max_seconds)
+        {
+            return Err(
+                "invalid rental_agent_limits: positive order cap within the account and simulation budgets, concurrency 1-256 and duration 1-2678400 required",
+            );
+        }
+        Ok(())
+    }
+
+    pub(super) fn view(self) -> Value {
+        json!({
+            "perOrderNanoUsd":self.per_order_nano_usd.to_string(),
+            "budgetNanoUsd":self.budget_nano_usd.to_string(),
+            "maxConcurrent":self.max_concurrent,
+            "maxSeconds":self.max_seconds,
+            "scope":"workspace-account",
+        })
+    }
+
+    fn check_order(self, q: &Quote) -> Result<(), OneError> {
+        if q.seconds > self.max_seconds || q.maximum > self.per_order_nano_usd {
+            return Err(OneError::forbidden(
+                "simulated order exceeds the agent's per-order limits",
+            ));
+        }
+        Ok(())
+    }
+}
+
+fn key_owner(caller: &str) -> Option<&str> {
+    let (owner, key) = caller.strip_prefix("key:")?.split_once(':')?;
+    (!owner.is_empty() && !key.is_empty()).then_some(owner)
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 struct Quote {
     caller: String,
     #[serde(default)]
     approval: Option<Approval>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    agent_limits: Option<AgentLimits>,
     expires: i64,
     order: Order,
     source_generation: Option<String>,
@@ -155,6 +208,9 @@ impl Quote {
             reply["logicalGiB"] = json!(self.disk());
         } else if self.kind == Kind::Vm {
             reply["recoverySeconds"] = json!(RECOVERY / SECOND);
+        }
+        if let Some(limits) = self.agent_limits {
+            reply["agentLimits"] = limits.view();
         }
         if let Some(state) = self.approval {
             let mut identity = self.caller.split(':');
@@ -336,6 +392,8 @@ pub(super) struct Simulation {
     // Installation policy comes from the current host, never from a saved journal.
     #[serde(skip)]
     pub(super) agent_approval: bool,
+    #[serde(skip)]
+    pub(super) agent_limits: Option<AgentLimits>,
     // A clock correction cannot reopen a stopped lease or undo released credit.
     last_change: i64,
     quotes: BTreeMap<String, Quote>,
@@ -499,6 +557,18 @@ impl Simulation {
         if matches!(op, Op::QuoteStatus) {
             return Ok(Outcome::read(q.response(id)?));
         }
+        // A manager can still reject a stale request. A replacement policy
+        // requires a fresh quote and a new human decision before any commitment.
+        if !(deciding && input["decision"] == "reject") {
+            if q.agent_limits != self.agent_limits {
+                return Err(OneError::conflict(
+                    "agent limits changed, request a new quote",
+                ));
+            }
+            if let Some(limits) = q.agent_limits {
+                limits.check_order(q)?;
+            }
+        }
         // The quote ID is the idempotency key. A repeat cannot reopen a rejected
         // request, change its cost, replace its caller or move the expiry.
         let previous = q
@@ -532,6 +602,73 @@ impl Simulation {
     // Use this same exposure for admission and for the balance seen by every client.
     fn exposure(&self, now: i64) -> u64 {
         self.leases.iter().map(|lease| lease.exposure(now)).sum()
+    }
+
+    fn check_limits(&self, q: &Quote, caller: &str, max: &str, now: i64) -> Result<(), OneError> {
+        if caller.starts_with("user:") {
+            return Ok(());
+        }
+        if q.agent_limits != self.agent_limits {
+            return Err(OneError::conflict(
+                "agent limits changed, request a new quote",
+            ));
+        }
+        let Some(limits) = self.agent_limits else {
+            return Ok(());
+        };
+        let owner = key_owner(caller)
+            .ok_or_else(|| OneError::forbidden("an explicit API key is required"))?;
+        if q.approval != Some(Approval::Approved) || max != q.maximum.to_string() {
+            return Err(OneError::forbidden(
+                "exact approved simulation ceiling required",
+            ));
+        }
+        limits.check_order(q)?;
+        // This runs while holding the same workspace lock as the receipt,
+        // usage, scheduled close and admission audit. A retry never re-reserves.
+        let (exposure, active) = self.agent_exposure(owner, now);
+        if q.maximum > limits.budget_nano_usd.saturating_sub(exposure) {
+            return Err(OneError::conflict("simulated agent budget exhausted"));
+        }
+        if active >= limits.max_concurrent {
+            return Err(OneError::conflict(
+                "simulated agent concurrency limit reached",
+            ));
+        }
+        Ok(())
+    }
+
+    fn agent_exposure(&self, owner: &str, now: i64) -> (u64, u32) {
+        let mut exposure = 0;
+        let mut active = 0;
+        for lease in self
+            .leases
+            .iter()
+            .filter(|l| key_owner(&l.quote.caller) == Some(owner))
+        {
+            exposure += lease.exposure(now);
+            if now < lease.end() {
+                active += 1;
+            }
+        }
+        (exposure, active)
+    }
+
+    fn usage_for(&self, caller: &str, now: i64) -> Result<Value, OneError> {
+        let mut report = self.usage(now)?;
+        // Never expose a credential identifier or another member's attribution.
+        if let Some(limits) = self.agent_limits
+            && let Some(owner) = key_owner(caller).or_else(|| caller.strip_prefix("user:"))
+        {
+            let (exposure, active) = self.agent_exposure(owner, now);
+            report["agentBudget"] = json!({
+                "limits":limits.view(),
+                "committedNanoUsd":exposure.to_string(),
+                "availableNanoUsd":limits.budget_nano_usd.saturating_sub(exposure).to_string(),
+                "active":active,
+            });
+        }
+        Ok(report)
     }
 
     fn usage(&self, now: i64) -> Result<Value, OneError> {
@@ -653,8 +790,10 @@ impl Simulation {
         };
         let q = Quote {
             caller: caller.to_owned(),
-            approval: (self.agent_approval && !caller.starts_with("user:"))
-                .then_some(Approval::Required),
+            approval: ((self.agent_approval || self.agent_limits.is_some())
+                && !caller.starts_with("user:"))
+            .then_some(Approval::Required),
+            agent_limits: self.agent_limits.filter(|_| !caller.starts_with("user:")),
             expires: now + 300 * SECOND,
             order,
             size,
@@ -720,6 +859,7 @@ impl Simulation {
                 "maxNanoUsd must cover this simulated quote",
             ));
         }
+        self.check_limits(q, caller, max, now)?;
         let (_, _, generation) = self.resolve(&q.intent, now)?;
         if generation != q.source_generation {
             return Err(OneError::conflict("source changed, request a new quote"));
@@ -789,7 +929,7 @@ impl Simulation {
     fn apply(&mut self, caller: &str, op: Op, input: Value, now: i64) -> Result<Outcome, OneError> {
         match op {
             Op::Catalog => return Ok(Outcome::read(catalog(true))),
-            Op::Usage => return Ok(Outcome::read(self.usage(now)?)),
+            Op::Usage => return Ok(Outcome::read(self.usage_for(caller, now)?)),
             Op::Approvals => return Ok(Outcome::read(self.approvals(caller, now)?)),
             Op::RequestApproval | Op::DecideApproval | Op::QuoteStatus => {
                 return self.review(caller, op, &input, now);

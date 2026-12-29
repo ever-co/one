@@ -160,9 +160,14 @@ async fn permitted(
         }
         _ => None,
     };
-    let mut actions = deps.actions.permitted(&|p| {
-        granted.contains(p) && scopes.as_ref().is_none_or(|s| s.iter().any(|x| x == p))
-    });
+    let cx = ActionContext {
+        principal: principal.clone(),
+        workspace,
+    };
+    let mut actions = deps
+        .actions
+        .discover(&deps.tenancy, &cx, &granted, scopes.as_deref())
+        .await?;
     actions.retain(|a| a.allows_mcp(principal));
     Ok(actions)
 }

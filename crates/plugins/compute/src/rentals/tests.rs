@@ -14,6 +14,183 @@ fn request(s: &mut Simulation, caller: &str, op: Op, input: Value, now: i64) -> 
     s.execute(caller, op, input, now).unwrap().response
 }
 
+fn policy(budget: u64, active: u32) -> super::AgentLimits {
+    let limits: super::AgentLimits = serde_json::from_value(json!({
+        "per_order_nano_usd":1_800_000,"budget_nano_usd":budget,
+        "max_concurrent":active,"max_seconds":600
+    }))
+    .unwrap();
+    limits.validate().unwrap();
+    limits
+}
+
+fn reviewed(s: &mut Simulation, caller: &str, intent: Value) -> Value {
+    let q = request(s, caller, Op::Quote, intent, NOW);
+    assert_eq!(q["approval"], "required");
+    request(
+        s,
+        caller,
+        Op::RequestApproval,
+        json!({"id":q["quoteId"]}),
+        NOW,
+    );
+    let accepted = request(
+        s,
+        MANAGER,
+        Op::DecideApproval,
+        json!({"id":q["quoteId"],"decision":"approve","maxNanoUsd":q["totalNanoUsd"]}),
+        NOW,
+    );
+    assert_eq!(accepted["approval"], "approved");
+    q
+}
+
+#[test]
+fn limits_reject_invalid_settings_instead_of_falling_back() {
+    let good = serde_json::to_value(policy(2_000_000, 1)).unwrap();
+    for (field, n) in [
+        ("max_concurrent", 0),
+        ("max_concurrent", 257),
+        ("max_seconds", 0),
+        ("max_seconds", 2_678_401),
+        ("budget_nano_usd", 100_000_000_001_u64),
+        ("per_order_nano_usd", 0),
+        ("per_order_nano_usd", 2_000_001),
+    ] {
+        let mut bad = good.clone();
+        bad[field] = json!(n);
+        assert!(
+            serde_json::from_value::<super::AgentLimits>(bad)
+                .unwrap()
+                .validate()
+                .is_err()
+        );
+    }
+    let mut unknown = good;
+    unknown["maximum"] = json!(1);
+    assert!(serde_json::from_value::<super::AgentLimits>(unknown).is_err());
+}
+
+#[test]
+fn rotated_keys_share_one_budget_and_early_stop_releases_only_unused_credit() {
+    let mut s = Simulation::default();
+    s.agent_limits = Some(policy(2_000_000, 2));
+    let other = "key:account-one:credential-two";
+    let first = reviewed(&mut s, CLIENT, vm(600));
+    let second = reviewed(&mut s, other, vm(600));
+    assert_eq!(first["agentLimits"]["budgetNanoUsd"], "2000000");
+    assert_eq!(first["agentLimits"]["perOrderNanoUsd"], "1800000");
+    assert_eq!(first["agentLimits"]["maxConcurrent"], 2);
+    assert_eq!(first["agentLimits"]["scope"], "workspace-account");
+    let create = Op::Commit(Order::Create);
+    let a = confirm(&first, "strict-first");
+    let b = confirm(&second, "strict-second");
+    let r = request(&mut s, CLIENT, create, a.clone(), NOW);
+    assert!(s.execute(other, create, b.clone(), NOW).is_err());
+    let mut reloaded: Simulation =
+        serde_json::from_value(serde_json::to_value(&s).unwrap()).unwrap();
+    assert!(reloaded.agent_limits.is_none());
+    assert!(reloaded.execute(other, create, b.clone(), NOW).is_err());
+    reloaded.agent_limits = Some(policy(2_000_000, 2));
+    assert!(reloaded.execute(other, create, b.clone(), NOW).is_err());
+    let at = NOW + 61 * SEC;
+    request(
+        &mut reloaded,
+        CLIENT,
+        Op::Stop(Kind::Vm),
+        json!({"id":r["id"],"requestKey":"stop-first"}),
+        at,
+    );
+    request(&mut reloaded, other, create, b, at);
+    let usage = request(&mut reloaded, CLIENT, Op::Usage, json!({}), at);
+    assert_eq!(usage["items"].as_array().unwrap().len(), 2);
+    assert_eq!(usage["accruedNanoUsd"], "183000");
+    assert_eq!(usage["heldNanoUsd"], "1800000");
+    let budget = &usage["agentBudget"];
+    assert_eq!(budget["availableNanoUsd"], "17000");
+    assert_eq!(budget["committedNanoUsd"], "1983000");
+    assert_eq!(budget["active"], 1);
+    assert_eq!(
+        request(&mut reloaded, MANAGER, Op::Usage, json!({}), at)["agentBudget"],
+        *budget
+    );
+    let outsider = request(&mut reloaded, "key:other:sample", Op::Usage, json!({}), at);
+    assert_eq!(outsider["agentBudget"]["availableNanoUsd"], "2000000");
+    assert!(!usage.to_string().contains("credential-one"));
+    assert_eq!(
+        request(&mut reloaded, CLIENT, create, a, NOW + 400 * SEC),
+        r
+    );
+}
+
+#[test]
+fn strict_quotation_and_approval_preserve_the_same_limits() {
+    let mut s = Simulation::default();
+    s.agent_approval = true;
+    let legacy = reviewed(&mut s, CLIENT, vm(10));
+    s.agent_limits = Some(policy(2_000_000, 1));
+    let create = Op::Commit(Order::Create);
+    assert!(
+        s.execute(CLIENT, create, confirm(&legacy, "old-quote"), NOW)
+            .is_err()
+    );
+    for intent in [
+        vm(601),
+        json!({"kind":"runner","size":"c8","region":"test-1",
+        "seconds":301,"repository":"example/repo","jobRef":"build"}),
+    ] {
+        let q = request(&mut s, CLIENT, Op::Quote, intent, NOW);
+        assert!(
+            s.execute(CLIENT, Op::RequestApproval, json!({"id":q["quoteId"]}), NOW)
+                .is_err()
+        );
+    }
+    let q = reviewed(&mut s, CLIENT, vm(60));
+    let mut high = confirm(&q, "strict-higher");
+    high["maxNanoUsd"] = json!("180001");
+    assert!(s.execute(CLIENT, create, high, NOW).is_err());
+    s.agent_limits = Some(policy(3_000_000, 1));
+    assert!(
+        s.execute(CLIENT, create, confirm(&q, "strict-change"), NOW)
+            .is_err()
+    );
+    let reject = json!({"id":q["quoteId"],"decision":"reject","maxNanoUsd":q["totalNanoUsd"]});
+    request(&mut s, MANAGER, Op::DecideApproval, reject, NOW);
+    assert_eq!(
+        request(&mut s, CLIENT, Op::Usage, json!({}), NOW)["items"],
+        json!([])
+    );
+}
+
+#[test]
+fn concurrency_spans_products_and_credentials_but_not_other_accounts() {
+    let mut s = Simulation::default();
+    s.agent_limits = Some(policy(10_000_000, 1));
+    let other = "key:account-two:credential-three";
+    let key = "key:account-one:credential-two";
+    let first = reviewed(&mut s, CLIENT, vm(1));
+    let second = reviewed(
+        &mut s,
+        key,
+        json!({"kind":"runner","size":"c4","region":"test-1",
+        "repository":"example/repo","jobRef":"sample-1","seconds":5}),
+    );
+    let independent = reviewed(&mut s, other, vm(10));
+    let create = Op::Commit(Order::Create);
+    request(&mut s, CLIENT, create, confirm(&first, "strict-first"), NOW);
+    request(
+        &mut s,
+        other,
+        create,
+        confirm(&independent, "strict-other"),
+        NOW,
+    );
+    let run = Op::Commit(Order::Runner);
+    let accept = confirm(&second, "strict-runner");
+    assert!(s.execute(key, run, accept.clone(), NOW + SEC - 1).is_err());
+    request(&mut s, key, run, accept, NOW + SEC);
+}
+
 #[test]
 fn approval_is_a_bound_decision_and_never_reserves_the_quote() {
     let mut s = Simulation::default();

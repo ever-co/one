@@ -2,13 +2,14 @@
 //!
 //! Every surface that is not a hand-built page reaches the platform through actions — the
 //! assistant's tools, `GET/POST /v1/actions`, the MCP server and the operator CLI. An action
-//! declares its input as JSON Schema, the **one** permission it needs, and whether it is
+//! declares its input as JSON Schema, the permissions it needs, and whether it is
 //! destructive (the assistant then asks the person to confirm before it runs).
 //!
 //! [`invoke`] is the only way to run one: it authorises `permission` for the principal **in the
 //! workspace the call names** before `run` sees the input, so an action body never has to repeat
 //! the check, and an assistant acting on someone's behalf can never exceed that person's role.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, PoisonError, RwLock};
 
 use async_trait::async_trait;
@@ -52,6 +53,22 @@ pub trait Action: Send + Sync {
 
     /// The permission token checked in the context's workspace before [`Action::run`].
     fn permission(&self) -> &'static str;
+
+    /// Also required, on the very same object or workspace as the primary token.
+    fn additional_permissions(&self) -> &'static [&'static str] {
+        &[]
+    }
+
+    /// Require an API key to name all permissions explicitly. Empty scopes cannot
+    /// inherit a role for such an action. Session access is a separate decision.
+    fn explicit_key_scopes(&self) -> bool {
+        false
+    }
+
+    /// Surface-independent principal restriction, also applied on direct calls.
+    fn allows_principal(&self, _principal: &Principal) -> bool {
+        true
+    }
 
     /// Destructive actions need an explicit confirmation from the person before an assistant
     /// runs them (deleting, removing someone, revoking).
@@ -131,6 +148,12 @@ pub struct ActionInfo {
     pub input_schema: serde_json::Value,
     /// Required permission.
     pub permission: &'static str,
+    /// Additional required tokens. Omitted on existing single-permission actions.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub additional_permissions: Vec<&'static str>,
+    /// An API key must explicitly list the required tokens.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub explicit_key_scopes: bool,
     /// Needs confirmation.
     pub destructive: bool,
 }
@@ -144,6 +167,8 @@ impl ActionInfo {
             description: action.description(),
             input_schema: action.input_schema(),
             permission: action.permission(),
+            additional_permissions: action.additional_permissions().to_vec(),
+            explicit_key_scopes: action.explicit_key_scopes(),
             destructive: action.destructive(),
         }
     }
@@ -241,9 +266,88 @@ impl ActionRegistry {
     pub fn permitted(&self, granted: &dyn Fn(&str) -> bool) -> Vec<Arc<dyn Action>> {
         self.all()
             .into_iter()
-            .filter(|a| granted(a.permission()))
+            .filter(|a| permissions(a.as_ref()).all(granted))
             .collect()
     }
+
+    /// Filter discovery using the same actor restriction and key semantics as
+    /// invocation. The caller supplies raw key scopes in addition to role grants.
+    #[must_use]
+    fn permitted_for(
+        &self,
+        principal: &Principal,
+        granted: &dyn Fn(&str) -> bool,
+        scopes: Option<&[String]>,
+    ) -> Vec<Arc<dyn Action>> {
+        self.permitted(granted)
+            .into_iter()
+            .filter(|a| a.allows_principal(principal))
+            .filter(|a| {
+                !matches!(principal, Principal::ApiKey { .. })
+                    || match scopes {
+                        None | Some([]) => !a.explicit_key_scopes(),
+                        Some(literal) => {
+                            permissions(a.as_ref()).all(|p| literal.iter().any(|token| token == p))
+                        }
+                    }
+            })
+            .collect()
+    }
+
+    /// Discover actions using the caller's grants anywhere and their raw key scopes.
+    /// For protected workspace actions, two unrelated project grants cannot
+    /// substitute for the workspace role. Check each distinct policy once per
+    /// listing. Invocation always checks again.
+    ///
+    /// # Errors
+    /// Propagates an authorization service failure. Ordinary denials omit the action.
+    pub async fn discover(
+        &self,
+        authorizer: &dyn Authorizer,
+        cx: &ActionContext,
+        granted: &BTreeSet<String>,
+        scopes: Option<&[String]>,
+    ) -> Result<Vec<Arc<dyn Action>>, OneError> {
+        let mut decisions = BTreeMap::new();
+        let mut visible = Vec::new();
+        for action in self.permitted_for(&cx.principal, &|p| granted.contains(p), scopes) {
+            if action.scoping() == Scoping::Filtered && !action.additional_permissions().is_empty()
+            {
+                continue;
+            }
+            if action.scoping() == Scoping::Workspace
+                && (action.explicit_key_scopes() || !action.additional_permissions().is_empty())
+            {
+                let policy = (
+                    action.explicit_key_scopes(),
+                    permissions(action.as_ref()).collect::<Vec<_>>(),
+                );
+                let allowed = if let Some(&known) = decisions.get(&policy) {
+                    known
+                } else {
+                    let allowed =
+                        match authorize(authorizer, action.as_ref(), cx, &serde_json::Value::Null)
+                            .await
+                        {
+                            Ok(_) => true,
+                            Err(OneError::Forbidden(_) | OneError::NotFound(_)) => false,
+                            Err(error) => return Err(error),
+                        };
+                    decisions.insert(policy, allowed);
+                    allowed
+                };
+                if !allowed {
+                    continue;
+                }
+            }
+            visible.push(action);
+        }
+        Ok(visible)
+    }
+}
+
+fn permissions(action: &dyn Action) -> impl Iterator<Item = &'static str> {
+    std::iter::once(action.permission()).chain(action.additional_permissions().iter().copied())
 }
 
 /// Authorises, validates and runs one action. The input is checked against the action's declared
@@ -312,27 +416,55 @@ pub async fn authorize(
     cx: &ActionContext,
     input: &serde_json::Value,
 ) -> Result<Option<AccessScope>, OneError> {
-    let permission = action.permission();
+    if !action.allows_principal(&cx.principal) {
+        return Err(OneError::forbidden("action unavailable to this principal"));
+    }
+    if action.explicit_key_scopes() && matches!(cx.principal, Principal::ApiKey { .. }) {
+        authorizer
+            .authorize_key_scopes(
+                &cx.principal,
+                cx.workspace,
+                &permissions(action).collect::<Vec<_>>(),
+            )
+            .await?;
+    }
     match action.scoping() {
-        Scoping::Workspace => authorizer
-            .authorize(&cx.principal, cx.workspace, permission)
-            .await
-            .map(|()| None),
-        Scoping::Filtered => authorizer
-            .authorize_anywhere(&cx.principal, cx.workspace, permission)
-            .await
-            .map(|()| None),
-        Scoping::Object => {
+        Scoping::Workspace => {
+            for permission in permissions(action) {
+                authorizer
+                    .authorize(&cx.principal, cx.workspace, permission)
+                    .await?;
+            }
+            Ok(None)
+        }
+        Scoping::Filtered => {
+            // A filtered list currently narrows its result with one permission.
+            // Two grants held somewhere need not overlap on any one row.
+            if !action.additional_permissions().is_empty() {
+                return Err(OneError::forbidden(
+                    "multiple permissions require a common scope",
+                ));
+            }
             authorizer
-                .authorize_anywhere(&cx.principal, cx.workspace, permission)
+                .authorize_anywhere(&cx.principal, cx.workspace, action.permission())
                 .await?;
+            Ok(None)
+        }
+        Scoping::Object => {
+            for permission in permissions(action) {
+                authorizer
+                    .authorize_anywhere(&cx.principal, cx.workspace, permission)
+                    .await?;
+            }
             // The lookup reads the input: refuse a malformed one as every action does, first.
             crate::schema::validate(&action.input_schema(), input)
                 .map_err(|why| OneError::invalid(format!("invalid-input: {why}")))?;
             let scope = action.object_scope(cx, input).await?;
-            authorizer
-                .authorize_scoped(&cx.principal, cx.workspace, permission, &scope)
-                .await?;
+            for permission in permissions(action) {
+                authorizer
+                    .authorize_scoped(&cx.principal, cx.workspace, permission, &scope)
+                    .await?;
+            }
             Ok(Some(scope))
         }
     }
@@ -558,6 +690,171 @@ mod tests {
         registry.register([Arc::new(Echo) as Arc<dyn Action>]);
         assert_eq!(registry.permitted(&|p| p == "test:read").len(), 1);
         assert!(registry.permitted(&|_| false).is_empty());
+    }
+
+    struct Reserve(super::Scoping);
+
+    #[async_trait]
+    impl Action for Reserve {
+        fn name(&self) -> &'static str {
+            "test.reserve"
+        }
+        fn description(&self) -> &'static str {
+            "Check both permissions."
+        }
+        fn input_schema(&self) -> Value {
+            json!({"type":"object"})
+        }
+        fn permission(&self) -> &'static str {
+            "test:spend"
+        }
+        fn additional_permissions(&self) -> &'static [&'static str] {
+            &["test:manage"]
+        }
+        fn explicit_key_scopes(&self) -> bool {
+            true
+        }
+        fn scoping(&self) -> super::Scoping {
+            self.0
+        }
+        async fn object_scope(
+            &self,
+            _cx: &ActionContext,
+            input: &Value,
+        ) -> Result<ever_one_core::AccessScope, OneError> {
+            Ok(ever_one_core::AccessScope::project(required_str(
+                input, "project",
+            )?))
+        }
+        async fn run(&self, _cx: &ActionContext, _input: Value) -> Result<Value, OneError> {
+            Ok(json!(true))
+        }
+    }
+
+    #[tokio::test]
+    async fn discovery_requires_both_grants_and_literal_key_scopes() {
+        let registry = ActionRegistry::new();
+        let action = Reserve(super::Scoping::Workspace);
+        let info = serde_json::to_value(super::ActionInfo::of(&action)).unwrap();
+        assert_eq!(info["permission"], "test:spend");
+        assert_eq!(info["additional_permissions"], json!(["test:manage"]));
+        assert_eq!(info["explicit_key_scopes"], true);
+        let legacy = serde_json::to_value(super::ActionInfo::of(&Echo)).unwrap();
+        assert!(legacy.get("additional_permissions").is_none());
+        assert!(legacy.get("explicit_key_scopes").is_none());
+        registry.register([Arc::new(action) as Arc<dyn Action>]);
+        let key = Principal::ApiKey {
+            account: AccountId::new(),
+            workspace: WorkspaceId::new(),
+            key: "test".into(),
+            team_sso: false,
+        };
+        assert!(registry.permitted(&|p| p == "test:spend").is_empty());
+        assert!(registry.permitted_for(&key, &|_| true, None).is_empty());
+        let scopes = ["test:spend".to_owned(), "test:manage".to_owned()];
+        let granted = scopes.clone().into_iter().collect();
+        let projects = Bound { anywhere: true };
+        assert!(
+            registry
+                .discover(&projects, &cx(), &granted, None)
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(
+            registry
+                .discover(&Split, &cx(), &granted, None)
+                .await
+                .unwrap()
+                .len(),
+            1
+        );
+        let key_cx = ActionContext {
+            principal: key.clone(),
+            ..cx()
+        };
+        assert!(
+            registry
+                .discover(&Split, &key_cx, &granted, Some(&scopes))
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        for n in 0..=2 {
+            let shown = registry.permitted_for(&key, &|_| true, Some(&scopes[..n]));
+            assert_eq!(shown.len(), usize::from(n == 2));
+        }
+        assert_eq!(
+            registry
+                .permitted_for(&cx().principal, &|_| true, None)
+                .len(),
+            1
+        );
+    }
+
+    struct Split;
+
+    #[async_trait]
+    impl Authorizer for Split {
+        async fn authorize(
+            &self,
+            _: &Principal,
+            _: WorkspaceId,
+            _: &str,
+        ) -> ever_one_core::Result<()> {
+            Ok(())
+        }
+        async fn authorize_scoped(
+            &self,
+            _: &Principal,
+            _: WorkspaceId,
+            token: &str,
+            object: &ever_one_core::AccessScope,
+        ) -> ever_one_core::Result<()> {
+            match (object.project.as_deref(), token) {
+                (Some("both"), _) | (Some("a"), "test:spend") | (Some("b"), "test:manage") => {
+                    Ok(())
+                }
+                _ => Err(OneError::forbidden("wrong object")),
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn one_invocation_cannot_combine_different_objects_or_inherit_key_scopes() {
+        let cx = cx();
+        let target = Reserve(super::Scoping::Object);
+        for project in ["a", "b", "both"] {
+            let got = super::authorize(&Split, &target, &cx, &json!({"project":project})).await;
+            assert_eq!(got.is_ok(), project == "both");
+        }
+        let op = Reserve(super::Scoping::Workspace);
+        assert!(
+            super::authorize(&Only("test:spend"), &op, &cx, &json!({}))
+                .await
+                .is_err()
+        );
+        assert!(super::authorize(&Split, &op, &cx, &json!({})).await.is_ok());
+        let key = ActionContext {
+            workspace: cx.workspace,
+            principal: Principal::ApiKey {
+                account: AccountId::new(),
+                workspace: cx.workspace,
+                key: "sample".to_owned(),
+                team_sso: false,
+            },
+        };
+        assert!(
+            super::authorize(&Split, &op, &key, &json!({}))
+                .await
+                .is_err()
+        );
+        let list = Reserve(super::Scoping::Filtered);
+        assert!(
+            super::authorize(&Split, &list, &cx, &json!({}))
+                .await
+                .is_err()
+        );
     }
 
     #[test]

@@ -124,6 +124,54 @@ Repeated requests keep the original status. Acceptance rechecks the budget and s
 generation. Stop and cancellation stay available without another review. These decisions
 apply only to the simulator and grant no permission to spend real funds.
 
+## Set a shared limit for an account's keys
+
+To practice delegation with a fixed budget, merge the following example into
+`ONE_PLUGIN_CONFIG` and restart the API. This option also turns on manager review.
+The catalog then reports `agentApprovalRequired` and `agentLimits`.
+
+```json
+{
+  "compute": {
+    "rental_simulation": true,
+    "rental_agent_limits": {
+      "per_order_nano_usd": 1800000,
+      "budget_nano_usd": 2000000,
+      "max_concurrent": 2,
+      "max_seconds": 600
+    }
+  }
+}
+```
+
+Each member gets the same limits in each team. All their personal API keys in that
+team share one cumulative budget, including usage from older keys. Minting a new key
+or changing the calendar month doesn't reset usage. The team budget still applies.
+
+1. Give the agent a personal key explicitly scoped to `compute:read`, `compute:manage`
+   and `compute:spend`. The member must hold the permissions in the workspace.
+   An empty scope list cannot place an order. Use this key for the CLI, API or MCP.
+   Built-in assistant and workflow identities cannot request or place limited orders.
+2. Follow the [review steps](#review-an-agents-order). The manager needs both
+   `compute:manage` and `compute:spend` for decisions and direct console orders.
+   Direct human orders count toward the team budget only. Stopping a VM or cancelling a
+   runner requires management access and stays available without spending access.
+3. Use exactly the approved `totalNanoUsd` as `maxNanoUsd`. A changed policy requires
+   a new quote and decision. The server checks availability again on acceptance.
+4. Open **Your API keys in this team** or run `ever-one rentals usage --json`.
+   The `agentBudget` section shows your keys' combined accrued and held amount,
+   available balance and active interval count. It never names a key.
+
+For example, one 600-second c4 request reserves $0.0018 of the sample $0.002
+budget. A second such order cannot fit, even with separate approvals. Stopping after
+exactly 61 seconds leaves $0.000183 accrued and $0.001817 available. VM starts,
+restores, runners and retained snapshots also count. No money changes hands.
+
+Use positive integer limits. The per-order amount cannot exceed the account budget,
+which cannot exceed 100,000,000,000 nano-USD. Choose 1–256 simultaneous intervals and
+1–2,678,400 seconds per interval. Invalid limits prevent startup. Omit
+`rental_agent_limits` to use the ordinary simulation settings.
+
 ## Limits and usage
 
 Open **Usage** or run `ever-one rentals usage` to see the simulated team balance at a single point in time. Accrued usage plus the remaining holds plus available credit equals the test budget. Each restart adds another interval with the same VM ID and a new operation ID.

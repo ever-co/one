@@ -32,6 +32,17 @@ fn vm(seconds: u32) -> Value {
     json!({"kind":"vm","size":"c4","region":"test-1","imageId":"linux-test","seconds":seconds})
 }
 
+async fn limited_simulator() -> Option<App> {
+    app_with(
+        "http://localhost:8970",
+        json!({"compute":{"rental_simulation":true,"rental_agent_limits":{
+            "per_order_nano_usd":1_800_000,"budget_nano_usd":2_000_000,
+            "max_concurrent":2,"max_seconds":600
+        }}}),
+    )
+    .await
+}
+
 fn confirm(quote: &Value, key: &str) -> Value {
     json!({"quoteId":quote["quoteId"],"requestKey":key,"maxNanoUsd":quote["totalNanoUsd"]})
 }
@@ -250,6 +261,130 @@ async fn read_only_quote_is_non_binding_and_scoped_to_its_caller() {
         post(&mut reader, QUOTE, bad, StatusCode::BAD_REQUEST).await;
     }
     assert_eq!(get(&mut owner, VMS).await["items"], json!([]));
+}
+
+/// An unrestricted legacy key can still stop a VM. It cannot inherit spending
+/// from the owner, even by bypassing discovery and calling the action directly.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn strict_orders_require_explicit_scopes_on_every_surface() {
+    let Some(app) = limited_simulator().await else {
+        return;
+    };
+    let (mut owner, _, _) = team_owner(&app, "rental-scope").await;
+    for scopes in [
+        json!([]),
+        json!(["compute:read", "compute:manage"]),
+        json!(["compute:read", "compute:spend"]),
+    ] {
+        let can_stop = scopes.as_array().unwrap().is_empty()
+            || scopes
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|t| t == "compute:manage");
+        let key = personal_key(&mut owner, scopes).await;
+        let mut agent = keyed(&app, &key);
+        let list = tools(&mut agent).await;
+        assert!(named(&list, "compute__rentals__quote").is_some());
+        assert_eq!(named(&list, "compute__rentals__stop").is_some(), can_stop);
+        for action in [
+            "rentals__create",
+            "rentals__start",
+            "rentals__request_approval",
+            "runners__create",
+            "snapshots__create",
+            "snapshots__restore",
+        ] {
+            assert!(named(&list, &format!("compute__{action}")).is_none());
+        }
+        let actions = get(&mut agent, "/v1/actions").await;
+        assert!(named(&actions, "compute.rentals.create").is_none());
+        let q = post(&mut agent, QUOTE, vm(1), StatusCode::OK).await;
+        let order = confirm(&q, "not-allowed");
+        post(&mut agent, VMS, order.clone(), StatusCode::FORBIDDEN).await;
+        post(
+            &mut agent,
+            CREATE,
+            json!({"input":order}),
+            StatusCode::FORBIDDEN,
+        )
+        .await;
+        assert_mcp_denied(&mut agent, "compute__rentals__create", order).await;
+        assert_mcp_denied(
+            &mut agent,
+            "compute__rentals__request_approval",
+            json!({"id":q["quoteId"]}),
+        )
+        .await;
+    }
+    assert_eq!(get(&mut owner, APPROVALS).await["items"], json!([]));
+    assert_usage(&get(&mut owner, USAGE).await, 0);
+}
+
+async fn authorize_order(owner: &mut Client, agent: &mut Client, request: &str) -> Value {
+    let q = tool(agent, 1, "compute__rentals__quote", vm(600)).await;
+    assert_eq!(q["agentLimits"]["budgetNanoUsd"], "2000000");
+    let id = q["quoteId"].as_str().unwrap();
+    let pending = tool(
+        agent,
+        2,
+        "compute__rentals__request_approval",
+        json!({"id":id}),
+    )
+    .await;
+    assert_eq!(pending["approval"], "pending");
+    post(
+        owner,
+        &format!("{VMS}/quotes/{id}/decide"),
+        json!({"decision":"approve","maxNanoUsd":q["totalNanoUsd"]}),
+        StatusCode::OK,
+    )
+    .await;
+    confirm(&q, request)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn two_keys_cannot_reserve_more_than_their_shared_agent_budget() {
+    let Some(app) = limited_simulator().await else {
+        return;
+    };
+    let (mut owner, _, _) = team_owner(&app, "rental-grant").await;
+    let scopes = json!(["compute:read", "compute:manage", "compute:spend"]);
+    let mut a = keyed(&app, &personal_key(&mut owner, scopes.clone()).await);
+    let mut b = keyed(&app, &personal_key(&mut owner, scopes).await);
+    let actions = get(&mut a, "/v1/actions").await;
+    let info = named(&actions, "compute.rentals.create").unwrap();
+    assert_eq!(info["permission"], "compute:spend");
+    assert_eq!(info["additional_permissions"], json!(["compute:manage"]));
+    assert_eq!(info["explicit_key_scopes"], true);
+    assert!(named(&actions, "compute.rentals.decide_approval").is_none());
+    let one = authorize_order(&mut owner, &mut a, "reserve-first").await;
+    let two = authorize_order(&mut owner, &mut b, "reserve-second").await;
+    let (left, right) = tokio::join!(
+        a.call(Method::POST, VMS, Some(one.clone())),
+        b.call(Method::POST, CREATE, Some(json!({"input":two})))
+    );
+    let (winner, request, receipt) = match (left.0, right.0) {
+        (StatusCode::OK, StatusCode::CONFLICT) => (&mut a, one, left.1),
+        (StatusCode::CONFLICT, StatusCode::OK) => (&mut b, two, right.1),
+        pair => panic!("expected one reservation and one budget refusal: {pair:?}"),
+    };
+    let replay = tool(winner, 3, "compute__rentals__create", request).await;
+    assert_eq!(receipt, replay);
+    assert_usage(&get(&mut owner, USAGE).await, 1);
+    let stop = format!("{VMS}/{}/stop", receipt["id"].as_str().unwrap());
+    let mut manager = keyed(
+        &app,
+        &personal_key(&mut owner, json!(["compute:manage"])).await,
+    );
+    let stopped = post(
+        &mut manager,
+        &stop,
+        json!({"requestKey":"safe-stop"}),
+        StatusCode::OK,
+    )
+    .await;
+    assert_eq!(stopped["heldNanoUsd"], "0");
 }
 
 /// A manager's API key can request review but cannot exercise the manager's session

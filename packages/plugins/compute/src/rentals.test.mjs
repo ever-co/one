@@ -4,6 +4,7 @@ import {
   approvalRows,
   approvalsEnabled,
   availableOrders,
+  canCommit,
   commitRequest,
   decisionRequest,
   machineSizes,
@@ -67,6 +68,91 @@ const pending = {
 };
 const reviewRow = (change = {}) =>
   approvalRows({ mode: "simulation", items: [{ ...pending, ...change }] })[0];
+
+const agentLimits = {
+  scope: "workspace-account",
+  perOrderNanoUsd: "1800000",
+  budgetNanoUsd: "2000000",
+  maxConcurrent: 2,
+  maxSeconds: 600,
+};
+
+test("limited commitments require both permissions and only a session can review", () => {
+  const limited = { ...catalog, agentApprovalRequired: true, agentLimits };
+  assert.equal(canCommit(catalog, true, false), true);
+  for (const [manage, spend] of [
+    [false, true],
+    [true, false],
+    [false, false],
+    [true, true],
+  ]) {
+    assert.equal(canCommit(limited, manage, spend), manage && spend);
+    assert.equal(approvalsEnabled(limited, manage, false, spend), manage && spend);
+    assert.equal(approvalsEnabled(limited, manage, true, spend), false);
+    assert.equal(approvalsEnabled(limited, manage, undefined, spend), false);
+  }
+});
+
+test("review binds each limit shown to the manager, including the account ceiling", () => {
+  const row = reviewRow({ agentLimits });
+  assert.equal(
+    row.limits,
+    "$0.002 across this account’s keys · $0.0018 per order · 2 active at once · 600 s maximum",
+  );
+  assert.deepEqual(decisionRequest(row, "approve", [row], 0).body, {
+    decision: "approve",
+    maxNanoUsd: "42000",
+  });
+  for (const change of [
+    { maxConcurrent: 1 },
+    { maxSeconds: 599 },
+    { perOrderNanoUsd: "1799999" },
+    { budgetNanoUsd: "2000001" },
+  ]) {
+    const changed = reviewRow({ agentLimits: { ...agentLimits, ...change } });
+    assert.throws(() => decisionRequest(row, "approve", [changed], 0), /queue changed/);
+  }
+  assert.throws(() => decisionRequest(row, "approve", [reviewRow()], 0), /queue changed/);
+  for (const change of [
+    { maxConcurrent: 0 },
+    { maxConcurrent: 257 },
+    { maxSeconds: 2.5 },
+    { maxSeconds: 2678401 },
+    { scope: "key" },
+    { budgetNanoUsd: "100000000001" },
+    { budgetNanoUsd: "2e6" },
+    { perOrderNanoUsd: "2000001" },
+    { perOrderNanoUsd: "0" },
+    { perOrderNanoUsd: 1800000 },
+  ])
+    assert.throws(() => reviewRow({ agentLimits: { ...agentLimits, ...change } }));
+});
+
+test("personal key budget uses the server's committed amount independently of team totals", () => {
+  const usage = {
+    mode: "simulation",
+    currency: "USD",
+    limitNanoUsd: "100000000000",
+    accruedNanoUsd: "200000",
+    heldNanoUsd: "0",
+    availableNanoUsd: "99999800000",
+    items: [],
+    agentBudget: {
+      limits: agentLimits,
+      committedNanoUsd: "183000",
+      availableNanoUsd: "1817000",
+      active: 0,
+    },
+  };
+  const budget = usageView(usage).agentBudget;
+  assert.deepEqual(budget, {
+    limits: reviewRow({ agentLimits }).limits,
+    available: "$0.001817",
+    committed: "$0.000183",
+    active: 0,
+  });
+  assert.equal(usageView({ ...usage, agentBudget: undefined }).agentBudget, undefined);
+});
 
 test("approval describes all five intents without forwarding requester metadata", () => {
   assert.deepEqual(reviewRow(), {

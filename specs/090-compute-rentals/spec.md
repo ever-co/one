@@ -39,6 +39,34 @@ The option defaults to false. It never lets an automated client accept legal ter
 delegate spending. Manager session identity is sufficient for simulated review. A real
 service will require separate verified approval and delegated limits.
 
+### Optional agent limits
+
+`compute.rental_agent_limits` is absent by default. When present it implies review.
+The configured policy applies independently to each (workspace, account). Only live,
+explicitly scoped personal API keys can request review or commit for an automated
+caller. Require the workspace role and key to each grant both `compute:spend` and
+`compute:manage`. A browser session needs both permissions to decide or place an
+order. A stop or cancel still requires only management. Quotes and usage require read.
+
+Expose `permission`, `additional_permissions` and `explicit_key_scopes` in the
+action descriptor when applicable. Discover and invoke against the same principal
+and workspace policy. Never combine unrelated project grants. Validate scope again
+after waiting for the journal lock. Keep the primary token alone on legacy actions.
+
+Bind the policy values to automated quotes and show them on review. Reject requests,
+approvals or new commitments under different limits. Allow a stale rejection.
+Before accepting, check exact approved maximum, duration, per-order cap, concurrency
+and remaining budget under the journal lock. Sum accrued usage plus holds on all
+the member's key intervals, including retired keys and earlier generations. Use the
+same clock and attribution for `usage.agentBudget`. Exclude human activity and other
+members from this subtotal. Keep the independent team limit and idempotent receipts.
+
+### Acceptance checks
+
+- Race two personal keys with separate approved VM quotes that only fit individually. Expect one admission, one conflict, one interval and a stable replay across surfaces. A manage-only key can close the admitted interval.
+- Reject empty, partial, retired or paused key authority. A policy change invalidates pending acceptance. Show the manager all limits and the requester before confirmation. Do not send key identifiers to the browser.
+- Verify the caller's subtotal against a 61-second early stop. Check that expiry releases concurrency, accrued usage persists across key rotation, and malformed limits prevent startup.
+
 - With the simulator off, offers are empty and lifecycle tools are absent.
 - With automated review on, exercise request, status, rejection, approval, revocation and expiry. Prove an agent cannot decide via either a key or a cookie-authenticated MCP call. Confirm only the original credential can consume an approved quote. A repeated request or decision cannot extend the quote or reverse rejection.
 - List, quote and inspect as a reader. Reject commits even with a valid quote. Fail closed on foreign credentials and resources.

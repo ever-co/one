@@ -2029,6 +2029,20 @@ pub(crate) fn openapi(actions: &[Arc<dyn Action>]) -> Option<utoipa::openapi::Op
             description.push_str(
                 " Simulation only. Check `enabled` in GET /v1/compute/rentals/catalog before using other simulator operations.",
             );
+            if matches!(
+                name,
+                "compute.rentals.create"
+                    | "compute.rentals.start"
+                    | "compute.runners.create"
+                    | "compute.snapshots.create"
+                    | "compute.snapshots.restore"
+                    | "compute.rentals.request_approval"
+                    | "compute.rentals.decide_approval"
+            ) {
+                description.push_str(
+                    " When the catalog includes agentLimits, both compute:manage and compute:spend are required. Keys must explicitly name both scopes. Decisions require a manager session.",
+                );
+            }
         }
         let mut operation = json!({
             "operationId": name,

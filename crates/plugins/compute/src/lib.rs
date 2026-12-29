@@ -120,7 +120,12 @@ pub static MANIFEST: PluginManifest = PluginManifest {
         // The SSH bootstrap of a server (spec 025 / H04) is a durable program.
         Capability::ProgramsRun,
     ],
-    permissions: &["compute:read", "compute:write", "compute:manage"],
+    permissions: &[
+        "compute:read",
+        "compute:write",
+        "compute:manage",
+        "compute:spend",
+    ],
     outbound_hosts: &[],
     env: &["AGENTOS_TOKEN", "VERCEL_TOKEN", "VERCEL_SANDBOX_TOKEN"],
     storage: &[],
@@ -254,6 +259,8 @@ struct Settings {
     rental_simulation: bool,
     /// Require a signed-in manager to review automated orders in the simulator.
     rental_agent_approval: bool,
+    /// Strict simulation review, with one budget for all of a member's keys in the team.
+    rental_agent_limits: Option<rentals::AgentLimits>,
     /// The image servers run the agent from.
     agent_image: String,
     /// Servers a team may have at once (all kinds).
@@ -278,6 +285,7 @@ impl Default for Settings {
         Self {
             rental_simulation: false,
             rental_agent_approval: false,
+            rental_agent_limits: None,
             agent_image: "ghcr.io/ever-co/ever-one-runner:latest".into(),
             max_servers: 10,
             platform_workspace: None,
@@ -689,6 +697,12 @@ impl Plugin for ComputePlugin {
         true
     }
 
+    fn extra_verbs(&self) -> &'static [(&'static str, &'static str)] {
+        // The rental actions require the workspace role. A target binding alone
+        // cannot delegate the team's budget.
+        &[("spend", "admin")]
+    }
+
     fn sealed_columns(&self) -> &'static [ever_one_plugin_api::SealedColumn] {
         &[
             ever_one_plugin_api::SealedColumn {
@@ -753,6 +767,11 @@ impl Plugin for ComputePlugin {
             serde_json::from_value(cx.config().clone())
                 .map_err(|e| ever_one_plugin_api::PluginError::config(MANIFEST.id, e))?
         };
+        if let Some(limits) = settings.rental_agent_limits {
+            limits
+                .validate()
+                .map_err(|why| ever_one_plugin_api::PluginError::config(MANIFEST.id, why))?;
+        }
         let deps = Deps {
             pool: r.require::<PgPool>(MANIFEST.id)?,
             tenancy: r.require::<TenancyAuthorizer>(MANIFEST.id)?,

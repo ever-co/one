@@ -34,6 +34,7 @@ import {
   availableOrders,
   base,
   type Catalog,
+  canCommit,
   commitRequest,
   decisionRequest,
   machineSizes,
@@ -88,6 +89,7 @@ function QuoteDialog(props: {
   const [quote, setQuote] = createSignal<Quote>();
   const [expired, setExpired] = createSignal(false);
   const [retry, setRetry] = createSignal(false);
+  const eligible = () => canCommit(props.catalog, can("compute:manage"), can("compute:spend"));
   let expiry: ReturnType<typeof setTimeout> | undefined;
   let requestKey = "";
   const controller = new AbortController();
@@ -136,7 +138,7 @@ function QuoteDialog(props: {
 
   async function submit() {
     const current = quote();
-    if (!current || busy() || !can("compute:manage")) return;
+    if (!current || busy() || !eligible()) return;
     if (!retry() && Date.parse(current.expiresAt) <= Date.now()) {
       setExpired(true);
       return;
@@ -299,7 +301,7 @@ function QuoteDialog(props: {
             <Button variant="secondary" disabled={busy()} onClick={edit}>
               Edit
             </Button>
-            <Show when={can("compute:manage")}>
+            <Show when={eligible()}>
               <Button
                 loading={busy()}
                 disabled={expired() && !retry()}
@@ -459,7 +461,30 @@ function ApprovalQueue(props: { refresh: number }) {
       : "This permanently rejects the unused simulation quote.";
     setConfirmation({
       title: `${label}?`,
-      description: `${row.operation}. ${row.terms}. Simulated maximum ${row.maximum} USD. Quote ${row.quoteId} for ${row.requester} expires ${formatDateTime(row.expiresAt)}. ${effect}`,
+      description: `Simulated maximum ${row.maximum} USD. ${effect}`,
+      details: (
+        <dl class="space-y-3 text-sm tabular-nums [overflow-wrap:anywhere]">
+          <div>
+            <dt class="font-medium">{row.operation}</dt>
+            <dd>{row.terms}</dd>
+          </div>
+          <Show when={row.limits}>
+            <div>
+              <dt class="font-medium">Agent limits</dt>
+              <dd>{row.limits}</dd>
+            </div>
+          </Show>
+          <div>
+            <dt class="font-medium">Requester</dt>
+            <dd>{row.requester}</dd>
+          </div>
+          <div>
+            <dt class="font-medium">Quote</dt>
+            <dd>{row.quoteId}</dd>
+            <dd>Expires {formatDateTime(row.expiresAt)}</dd>
+          </div>
+        </dl>
+      ),
       action: label,
       destructive: !approving,
       failure: "Could not record this simulation decision",
@@ -514,6 +539,9 @@ function ApprovalQueue(props: { refresh: number }) {
                     <div class="min-w-0 space-y-1 [overflow-wrap:anywhere]">
                       <p class="font-medium">{row.operation}</p>
                       <p>{row.terms}</p>
+                      <Show when={row.limits}>
+                        <p class="text-xs tabular-nums text-muted-foreground">{row.limits}</p>
+                      </Show>
                       <p class="text-xs text-muted-foreground">Requester · {row.requester}</p>
                       <p class="text-xs text-muted-foreground">Quote · {row.quoteId}</p>
                     </div>
@@ -574,7 +602,7 @@ function TeamRentals() {
     return (
       session &&
       catalog &&
-      approvalsEnabled(catalog, manage(), session.via_api_key) &&
+      approvalsEnabled(catalog, manage(), session.via_api_key, can("compute:spend")) &&
       session.account.id
     );
   };
@@ -649,6 +677,12 @@ function TeamRentals() {
                 simulations.
               </p>
             </Show>
+            <Show when={manage() && !canCommit(view().catalog, true, can("compute:spend"))}>
+              <p class="mb-4 text-sm text-muted-foreground">
+                You can view quotes, stop VMs and cancel jobs. New orders and approvals require
+                compute:spend.
+              </p>
+            </Show>
             <Show
               when={view().usage}
               fallback={
@@ -672,6 +706,18 @@ function TeamRentals() {
                   <p class="text-xs text-muted-foreground tabular-nums">
                     Simulation budget {usage().limit} USD · Updated {formatDateTime(usage().asOf)}
                   </p>
+                  <Show when={usage().agentBudget}>
+                    {(budget) => (
+                      <div class="space-y-1 border-t border-border pt-3 text-sm tabular-nums">
+                        <p class="font-medium">Your API keys in this team</p>
+                        <p>
+                          {budget().available} available · {budget().committed} accrued and held ·{" "}
+                          {budget().active} active
+                        </p>
+                        <p class="text-xs text-muted-foreground">{budget().limits}</p>
+                      </div>
+                    )}
+                  </Show>
                 </div>
               )}
             </Show>

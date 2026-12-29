@@ -1043,6 +1043,44 @@ fn upstream(e: impl std::fmt::Display) -> OneError {
 
 #[async_trait]
 impl Authorizer for TenancyAuthorizer {
+    async fn authorize_key_scopes(
+        &self,
+        principal: &Principal,
+        workspace: WorkspaceId,
+        required: &[&str],
+    ) -> ever_one_core::Result<()> {
+        let Principal::ApiKey {
+            account,
+            key,
+            workspace: bound,
+            ..
+        } = principal
+        else {
+            return Err(OneError::forbidden("explicit API key scopes required"));
+        };
+        if *bound != workspace || required.is_empty() {
+            return Err(OneError::forbidden("explicit API key scopes required"));
+        }
+        let live: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM one_api_keys
+                WHERE id=$1 AND account_id=$2 AND workspace_id=$3 AND kind='personal'
+                AND revoked_at IS NULL AND paused_at IS NULL
+                AND (expires_at IS NULL OR expires_at > clock_timestamp())
+                AND scopes @> $4::text[])",
+        )
+        .bind(key)
+        .bind(account.to_string())
+        .bind(workspace.to_string())
+        .bind(required)
+        .fetch_one(&self.pool)
+        .await
+        .map_err(upstream)?;
+        if !live {
+            return Err(OneError::forbidden("explicit API key scopes required"));
+        }
+        Ok(())
+    }
+
     async fn authorize_scoped(
         &self,
         principal: &Principal,
