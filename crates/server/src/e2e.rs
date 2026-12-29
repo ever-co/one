@@ -34,6 +34,12 @@ mod access;
     feature = "plugin-hello"
 ))]
 mod app_document;
+#[cfg(all(
+    feature = "plugin-app-gateway",
+    feature = "plugin-approvals",
+    feature = "plugin-resources"
+))]
+mod app_review;
 #[cfg(feature = "plugin-approvals")]
 mod approvals;
 #[cfg(all(

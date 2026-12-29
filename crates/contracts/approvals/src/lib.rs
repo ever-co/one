@@ -1,8 +1,8 @@
 //! Versioned requests for a person's decision (spec 090 / H69).
 //!
 //! A plugin registers its kinds at startup. Only One's approvals plugin writes
-//! decisions. A release must consume the exact approved question in the same
-//! transaction that gives the new rights. No provider means no grant.
+//! decisions. A grant requires consuming the exact reviewed version before
+//! applying the effect. Each plugin retains its own database role.
 
 use std::sync::Arc;
 
@@ -147,15 +147,29 @@ pub struct Ticket {
 /// Whether to perform the effect in the caller's transaction.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Consumption {
-    /// The caller must commit its effect together with this transition.
+    /// Authority for one effect with this exact question and release.
     Granted,
-    /// No grant. Commit a void or expiry without performing the effect.
+    /// No grant. Do not apply the effect.
     Denied,
 }
 
 /// Transactional interface to the shared approval record.
 #[async_trait]
 pub trait Approvals: Send + Sync {
+    /// Open a question using the approval service's own database role. Callers
+    /// with a different schema must never pass their connection to this service.
+    ///
+    /// # Errors
+    /// Invalid question or failure to commit the record.
+    async fn open(&self, question: &Question) -> Result<Ticket, OneError>;
+
+    /// Consume once and commit before handing authority to another plugin.
+    /// On an indeterminate outcome, do not apply the effect.
+    ///
+    /// # Errors
+    /// Invalid question or failure to commit the decision.
+    async fn claim(&self, ticket: &Ticket, question: &Question) -> Result<Consumption, OneError>;
+
     /// Open or reuse a request. Changed inputs replace the pending review.
     ///
     /// # Errors

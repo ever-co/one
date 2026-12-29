@@ -25,7 +25,7 @@ with a comment. A revised version has a new hash. A stale answer cannot act on i
 
 The granting transaction checks the workspace, environment, request, kind, subject,
 version, decision, expiry, question hash and release digest. It consumes one approval
-and applies the effect together. A failed transaction grants nothing. A mismatched
+before applying the effect. Failure to confirm the transaction grants nothing. A mismatched
 approval can never authorize a different release.
 
 ## App releases

@@ -7,11 +7,14 @@
 //!
 //! Rights (A-H67-28): what an app's document asks for beyond what a person agreed to is only
 //! proposed. The old access stays in force, with the rights and hash that were agreed to; the rest
-//! of the app (its upstream, sign-in and paths) is in force at once. A new app with something to
-//! agree to opens to nobody without a grant meanwhile (`default: invited`). An approval names the
-//! hash of the rights that wait; until the approvals contract (H69 T2) is on develop, no approval
-//! proves anything, so everything wider waits (the safe side).
+//! of the app can be published with those rights. A change to a sign-in method
+//! that needs approval holds the new version off the route. An approved question
+//! binds the verified release, gateway, exact route and previous rights.
 
+pub(crate) mod review;
+
+use ever_one_app_gateway_api::apps::{ReleaseReview, ReviewedApp};
+use ever_one_approvals_api::ApprovalRecords;
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -42,12 +45,6 @@ fn to_json<T: serde::Serialize>(value: &T) -> Result<Value, OneError> {
     serde_json::to_value(value).map_err(|e| shape_error(&e))
 }
 
-/// Whether `approval` is an approved request for the rights whose hash is `rights`. Until the
-/// approvals contract (H69 T2) is on develop, none is: everything wider waits for a person.
-const fn approved(_approval: Option<&str>, _rights: &str) -> bool {
-    false
-}
-
 /// What is in force for an app: its access, the rights a person agreed to and their hash (none
 /// for an app that was given nothing yet).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -71,7 +68,7 @@ pub type Waiting = (Value, Published);
 pub fn settle(
     route: &AppRoute,
     before: Option<InForce>,
-    approval: Option<&str>,
+    _approval: Option<&str>,
 ) -> Result<(InForce, Option<Waiting>), OneError> {
     let given: Option<Vec<Right>> = match &before {
         Some(InForce {
@@ -87,7 +84,7 @@ pub fn settle(
         hash: Some(hash_rights(&route.rights)),
     };
     match Published::proposed(given.as_deref(), &route.rights) {
-        Some(Published::Proposed { rights, wider }) if !approved(approval, &rights) => {
+        Some(Published::Proposed { rights, wider }) => {
             let kept = match before {
                 Some(before) => before,
                 None => InForce {
@@ -262,11 +259,22 @@ async fn keep_row(
 /// No gateway on the route's target, a row that is not the contract's, the database's or the
 /// policy key's.
 pub async fn publish_in(
-    conn: &mut PgConnection,
+    conn: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     signing: &keys::Signing<'_>,
     route: &AppRoute,
     approval: Option<&str>,
     now: OffsetDateTime,
+) -> Result<Published, OneError> {
+    publish_scoped(conn, signing, route, approval, now, None).await
+}
+
+async fn publish_scoped(
+    conn: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    signing: &keys::Signing<'_>,
+    route: &AppRoute,
+    approval: Option<&str>,
+    now: OffsetDateTime,
+    scope: Option<&review::Scope>,
 ) -> Result<Published, OneError> {
     let app = &route.app;
     let gateway = gateway_on(conn, app.workspace, &route.target).await?;
@@ -275,7 +283,24 @@ pub async fn publish_in(
         return Ok(Published::Refused { reason });
     }
     let before = agreed(conn, &gateway, app).await?;
-    let (in_force, waiting) = settle(route, before, approval)?;
+    if let Some(scope) = scope {
+        scope.check(route, &gateway)?;
+    }
+    let (mut in_force, mut waiting) = settle(route, before.clone(), approval)?;
+    if let Some((_, proposed)) = &waiting {
+        if let Some(scope) = scope
+            && scope.consume(approval, before.as_ref(), proposed).await?
+        {
+            in_force = InForce {
+                access: to_json(&route.access)?,
+                rights: to_json(&route.rights)?,
+                hash: Some(hash_rights(&route.rights)),
+            };
+            waiting = None;
+        } else if route.sign_in.mode != ever_one_app_gateway_api::SignInMode::Identity {
+            return Ok(proposed.clone());
+        }
+    }
     let waits = waiting.as_ref().map(|(waits, _)| waits);
     keep_row(conn, &gateway, route, &in_force, waits).await?;
     // It is at this gateway now, and at no other.
@@ -291,7 +316,7 @@ pub async fn publish_in(
     .bind(&app.app)
     .bind(&app.environment)
     .bind(&gateway)
-    .fetch_all(&mut *conn)
+    .fetch_all(&mut **conn)
     .await
     .map_err(|e| db_error(&e))?;
     let owner = owner::of(conn).await?;
@@ -407,6 +432,8 @@ struct Change {
 /// wakes the link's held questions (`signed`).
 #[derive(Clone)]
 pub struct Publisher {
+    records: ApprovalRecords,
+    scope: Option<review::Scope>,
     pool: PgPool,
     backends: SecretsBackends,
     keys: Arc<keys::Keys>,
@@ -415,6 +442,11 @@ pub struct Publisher {
 }
 
 impl Publisher {
+    pub(crate) fn with_records(mut self, records: ApprovalRecords) -> Self {
+        self.records = records;
+        self
+    }
+
     /// The publisher on `pool`, its keys' private halves in `backends`, waking `signed`, starting
     /// its programs with `starter` (none: the gateways only ask by themselves).
     #[must_use]
@@ -428,6 +460,8 @@ impl Publisher {
             pool,
             backends,
             keys: Arc::default(),
+            scope: None,
+            records: ApprovalRecords::default(),
             signed,
             starter,
         }
@@ -481,6 +515,14 @@ impl Publisher {
 
 #[async_trait]
 impl AppPublisher for Publisher {
+    async fn review(
+        &self,
+        route: &AppRoute,
+        release: ReleaseReview,
+    ) -> Result<ReviewedApp, OneError> {
+        review::bind(self, route, release).await
+    }
+
     async fn publish(
         &self,
         route: &AppRoute,
@@ -492,7 +534,16 @@ impl AppPublisher for Publisher {
             let mut change = self.begin(route.app.workspace).await?;
             let signing = keys::Signing::new(change.backend.as_ref(), change.ready.take());
             let now = OffsetDateTime::now_utc();
-            match publish_in(&mut change.tx, &signing, route, approval, now).await {
+            match publish_scoped(
+                &mut change.tx,
+                &signing,
+                route,
+                approval,
+                now,
+                self.scope.as_ref(),
+            )
+            .await
+            {
                 Ok(published) => {
                     self.commit(change.tx, route.app.workspace, &signing)
                         .await?;
@@ -508,6 +559,11 @@ impl AppPublisher for Publisher {
     }
 
     async fn withdraw(&self, app: &AppRef, keep_days: u16) -> Result<(), OneError> {
+        if self.scope.is_some() {
+            return Err(OneError::Forbidden(
+                "a reviewed release may only publish its bound route".into(),
+            ));
+        }
         let mut tries = 0;
         loop {
             tries += 1;
@@ -526,6 +582,11 @@ impl AppPublisher for Publisher {
     }
 
     async fn told(&self, app: &AppRef, state: AppState) -> Result<(), OneError> {
+        if self.scope.is_some() {
+            return Err(OneError::Forbidden(
+                "a reviewed release may only publish its bound route".into(),
+            ));
+        }
         let mut tries = 0;
         loop {
             tries += 1;

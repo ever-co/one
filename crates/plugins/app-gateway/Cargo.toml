@@ -20,6 +20,7 @@ ever-app-policy = { workspace = true }
 # The rights an app asks for and their hash (decision 75), as the contract compares them.
 ever-app-spec = { workspace = true }
 ever-one-app-gateway-api = { workspace = true }
+ever-one-approvals-api = { workspace = true }
 # The link the gateways call, served under the plugin's routes.
 ever-one-app-gateway-link = { workspace = true }
 ever-one-http-api = { workspace = true }

@@ -25,6 +25,11 @@ Commit a denial without the effect so a changed digest stays void. A revision
 needs the last ticket, same subject, same requester, same release and new content.
 The original decision stays attached to its own version.
 
+A different plugin uses `open` and `claim` so the approval service owns its database
+transaction. The service commits consumption before authority crosses the plugin
+boundary. Fail closed if the commit cannot be confirmed. If publication fails
+after the claim, a fresh decision is required.
+
 ## Verification
 
 Run the contract and plugin tests. The ignored database test

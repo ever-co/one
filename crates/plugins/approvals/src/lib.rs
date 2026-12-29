@@ -262,6 +262,7 @@ impl Plugin for ApprovalsPlugin {
             .map_err(|e| PluginError::init(MANIFEST.id, e))?;
         }
         let records = records::Records {
+            pool: pool.clone(),
             kinds: r
                 .get::<ever_one_approvals_api::ApprovalKinds>()
                 .unwrap_or_default(),

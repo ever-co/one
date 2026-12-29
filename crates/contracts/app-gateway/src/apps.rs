@@ -122,9 +122,44 @@ impl AppState {
     }
 }
 
+/// Server-resolved identity of the signed release under review. The caller
+/// holds the resource and host leases and verifies the document and release.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReleaseReview {
+    /// Owning environment's immutable resource model id for scoped authorization.
+    pub environment_id: String,
+    /// ID of the durable release program to wake when the review ends.
+    pub program: String,
+    /// Digest of the verified package in the immutable release plan.
+    pub package: String,
+}
+
+/// A publisher restricted to one reviewed route. A pending question may
+/// only be answered by a signed-in person. Its ID is safe to show in the CLI.
+pub struct ReviewedApp {
+    /// Only this publisher can consume the answer for its release.
+    pub publishers: GatewayApps,
+    /// When present, check this question before requesting wider access.
+    pub request: Option<String>,
+}
+
 /// What the `app-gateway` plugin provides behind [`GatewayApps`].
 #[async_trait]
 pub trait AppPublisher: Send + Sync {
+    /// Bind publication to the signed release, asking for any new rights.
+    ///
+    /// # Errors
+    /// Review unavailable or release, placement or question invalid.
+    async fn review(
+        &self,
+        _route: &AppRoute,
+        _release: ReleaseReview,
+    ) -> Result<ReviewedApp, OneError> {
+        Err(OneError::NotConfigured(
+            "gateway release review unavailable".into(),
+        ))
+    }
+
     /// Puts `route` into its gateway's document. `approval` is the id of an approved request for the
     /// rights it asks for; without one, or for other rights, a wider access is only
     /// [`Published::Proposed`].

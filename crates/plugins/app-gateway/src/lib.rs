@@ -157,9 +157,18 @@ impl Plugin for AppGatewayPlugin {
         // it tells a gateway.
         let _ = self.links.set(r.get::<GatewayLinks>());
         let starter = r.get::<ever_one_programs::Starter>();
+        if let Some(kinds) = r.get::<ever_one_approvals_api::ApprovalKinds>() {
+            kinds
+                .register(Arc::new(apps::review::Rights))
+                .map_err(|e| PluginError::init(MANIFEST.id, e))?;
+        }
         if let Some(slot) = r.get::<GatewayApps>() {
             let publisher =
-                apps::Publisher::new(pool.clone(), backends, Arc::clone(&signed), starter);
+                apps::Publisher::new(pool.clone(), backends, Arc::clone(&signed), starter)
+                    .with_records(
+                        r.get::<ever_one_approvals_api::ApprovalRecords>()
+                            .unwrap_or_default(),
+                    );
             slot.install(Arc::new(publisher))
                 .map_err(|e| PluginError::init(MANIFEST.id, e))?;
         }

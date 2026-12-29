@@ -9,9 +9,24 @@ gateway's key. A browser session or One API key cannot substitute for that proof
 
 The service expects a provisioned gateway, a workspace policy key backed by the
 configured secrets service and an authorized caller that owns the route. Starting
-One does not provision any of these. Changes requiring an access approval stay
-proposed. The automatic public static deployment flow cannot expose private apps
-through this plugin.
+One does not provision any of these. The automatic static deployment flow cannot
+expose private apps through this plugin.
+
+### Reviewing a release
+
+The trusted deployment program calls `AppPublisher::review` with the verified route,
+release digest, real environment ID and program ID. It keeps the returned scoped
+publisher for this stage. When an App requests wider rights, the response names
+a pending question. People with the required environment permission can read
+`GET /v1/approvals/inbox/{id}` and decide from a browser session. See the
+[review protocol](../../../specs/090-app-services/plan.md).
+
+Use the scoped publisher and the question ID for promotion. The publisher checks
+the specific gateway, route, previous grants and signed release, then consumes the
+decision through the approval service before signing. Each plugin writes
+through its own database role. If signing fails after consumption, request a
+fresh decision before repeating the change. An ID alone gives no rights. A pending sign-in change holds the new version off the route. Other pending
+changes retain the old access policy until approval.
 
 Run `cargo test -p ever-one-plugin-app-gateway -p ever-one-app-gateway-link`
 with `DATABASE_URL` set to a disposable PostgreSQL instance for the database

@@ -17,6 +17,7 @@ mod tests;
 
 #[derive(Clone)]
 pub(super) struct Records {
+    pub(super) pool: sqlx::PgPool,
     pub(super) kinds: ApprovalKinds,
     pub(super) programs: Option<ever_one_programs::Starter>,
 }
@@ -223,6 +224,20 @@ async fn version(conn: &mut PgConnection, ticket: &Ticket, q: &Question) -> Resu
 
 #[async_trait]
 impl Approvals for Records {
+    async fn open(&self, q: &Question) -> Result<Ticket, OneError> {
+        let mut tx = self.pool.begin().await.map_err(pg)?;
+        let ticket = self.ask(&mut tx, q).await?;
+        tx.commit().await.map_err(pg)?;
+        Ok(ticket)
+    }
+
+    async fn claim(&self, ticket: &Ticket, q: &Question) -> Result<Consumption, OneError> {
+        let mut tx = self.pool.begin().await.map_err(pg)?;
+        let outcome = self.consume(&mut tx, ticket, q).await?;
+        tx.commit().await.map_err(pg)?;
+        Ok(outcome)
+    }
+
     async fn ask(
         &self,
         tx: &mut Transaction<'_, Postgres>,

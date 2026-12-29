@@ -65,8 +65,9 @@ async fn setup() -> (PgPool, Records, Question) {
         bound_to: format!("sha256:{}", "a".repeat(64)),
     };
     (
-        pool,
+        pool.clone(),
         Records {
+            pool,
             kinds,
             programs: None,
         },
