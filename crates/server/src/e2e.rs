@@ -1443,7 +1443,8 @@ impl App {
 /// (`accounts.verify_all` with `since`); a drain in a parallel test ran that rest while the test
 /// ran it too, and the test counted a verification still under way in the other run as missing
 /// (`e2e::accounts::the_nightly_verification_…`: "5 instead of 6").
-const RUN_BY_HAND: [&str; 1] = ["accounts.verify_all"];
+/// The deadline test observes expiry before two concurrent worker attempts.
+const RUN_BY_HAND: [&str; 2] = ["accounts.verify_all", "compute.finish_simulation"];
 
 impl App {
     /// Runs queued jobs until none is due, except the kinds tests run by hand ([`RUN_BY_HAND`]).

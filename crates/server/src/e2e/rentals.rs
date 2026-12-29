@@ -480,6 +480,15 @@ async fn deadline_worker_replays_without_double_reporting_or_extending_usage() {
     let before = get(&mut owner, USAGE).await;
     assert_eq!(before["accruedNanoUsd"], "3000");
     assert_eq!(before["heldNanoUsd"], "0");
+    let before_events: Vec<String> = sqlx::query_scalar(
+        "SELECT event_type FROM one_outbox WHERE topic=$1 AND data->>'operationId'=$2",
+    )
+    .bind(format!("compute:{workspace}"))
+    .bind(operation)
+    .fetch_all(app.inspect())
+    .await
+    .unwrap();
+    assert_eq!(before_events, ["compute.simulation_opened"]);
     let (a, b) = tokio::join!(finish.run(payload.clone()), finish.run(payload.clone()));
     assert!(matches!(a, JobOutcome::Done));
     assert!(matches!(b, JobOutcome::Done));
