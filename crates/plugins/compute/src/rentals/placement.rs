@@ -97,7 +97,12 @@ fn outcome(result: Result<(), OneError>) -> JobOutcome {
 fn granted(result: Result<(), OneError>) -> Result<bool, OneError> {
     match result {
         Ok(()) => Ok(true),
-        Err(OneError::Forbidden(_) | OneError::NotFound(_)) => Ok(false),
+        Err(
+            OneError::Forbidden(_)
+            | OneError::NotFound(_)
+            | OneError::SsoRequired(_)
+            | OneError::SecondFactorRequired,
+        ) => Ok(false),
         Err(error) => Err(error),
     }
 }

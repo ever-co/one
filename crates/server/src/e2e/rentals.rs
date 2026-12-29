@@ -1104,8 +1104,8 @@ impl<'a> Delivery<'a> {
 
     async fn jobs(&self, kind: &str) -> Vec<time::OffsetDateTime> {
         let jobs: Vec<(Value, time::OffsetDateTime)> = sqlx::query_as(
-            "SELECT payload,run_at FROM one_job
-             WHERE kind=$1 AND payload->>'operation'=$2 ORDER BY run_at",
+            "SELECT payload,COALESCE(run_at, created_at) AS due FROM one_job
+             WHERE kind=$1 AND payload->>'operation'=$2 ORDER BY due, id",
         )
         .bind(kind)
         .bind(self.operation)
