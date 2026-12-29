@@ -8,7 +8,7 @@ use sha2::{Digest as _, Sha256};
 
 use super::{Verified, output};
 
-fn persist(dir: &Path, bytes: &[u8]) -> Result<PathBuf> {
+pub(super) fn persist(dir: &Path, bytes: &[u8]) -> Result<PathBuf> {
     std::fs::create_dir_all(dir)?;
     let path = dir.join(format!("{}.json", hex::encode(Sha256::digest(bytes))));
     let mut options = std::fs::OpenOptions::new();
@@ -43,7 +43,7 @@ pub(super) async fn install(
     no_run: bool,
 ) -> Result<()> {
     report["releaseFile"] = json!(persist(&dir, bytes)?);
-    let remembered = super::library::record(&dir, &report, bytes, &app)?;
+    let remembered = super::library::record(&dir, &report, bytes, &app, None)?;
     report["remembered"] = json!(remembered);
     if no_run {
         report["status"] = json!("installed");

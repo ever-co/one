@@ -25,8 +25,14 @@ pub(crate) enum Action {
         #[arg(long)]
         json: bool,
     },
+    /// Verify and list saved local versions without network access.
+    Versions(crate::app_release::library::history::Versions),
+    /// Select a verified retained local version. Leaves running gateways unchanged.
+    Rollback(crate::app_release::library::history::Rollback),
     /// Reopen a remembered App offline by name or repository.
     Run(crate::app_release::library::Select),
+    /// Review a signed release, or select it locally with an exact package digest.
+    Update(crate::app_release::library::history::Update),
     /// Compare a local App with the signed latest public release. Makes no changes.
     CheckUpdate(crate::app_release::library::Select),
     /// Create a static app in a new directory. No network or dependencies required.
@@ -84,6 +90,7 @@ pub(crate) enum Action {
 pub(crate) async fn command(action: Action) -> i32 {
     match &action {
         Action::Run(options) => return options.command(false).await,
+        Action::Update(options) => return options.command().await,
         Action::CheckUpdate(options) => return options.command(true).await,
         _ => {}
     }
@@ -106,7 +113,9 @@ pub(crate) async fn command(action: Action) -> i32 {
 fn run(action: Action) -> anyhow::Result<i32> {
     let report = match action {
         Action::List { json } => return crate::app_release::library::list(json),
-        Action::Run(_) | Action::CheckUpdate(_) => {
+        Action::Versions(options) => return options.command(),
+        Action::Rollback(options) => return Ok(options.command()),
+        Action::Run(_) | Action::CheckUpdate(_) | Action::Update(_) => {
             anyhow::bail!("requires the asynchronous App handler")
         }
         Action::New {

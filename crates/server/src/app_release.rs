@@ -361,6 +361,7 @@ fn output(json: bool, value: &Value) -> Result<()> {
             "next",
             "form",
             "target",
+            "previousTag",
             "latestTag",
             "latestPackage",
             "releaseFile",

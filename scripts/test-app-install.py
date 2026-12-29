@@ -182,6 +182,41 @@ def exercise(root, binary, router):
     invoke("install", repo, "--release-file", "moved.json", "--dry-run", expected=2)
     invoke("install", repo, "--release-file", "moved.json", "--no-run", expected=2)
     assert json.loads(invoke("app", "list", "--json")) == listed
+    # Retain version-specific receipts even when installation selects another tag.
+    first = dry["package"]
+    next_release = json.loads(invoke("app", "pack", "--dir", "paper", "--repository", repo,
+        "--tag", "v1.1.0", "--key", "publisher.der", "--commit", "c"*40,
+        "--out", "upgrade.json", "--json"))
+    update = ["app", "update", "paper", "--release-file", "upgrade.json", "--json"]
+    preview = json.loads(invoke(*update))
+    assert preview["previousTag"] == "v1.0.0" and preview["tag"] == "v1.1.0"
+    invoke(*update, "--digest", first, expected=2)
+    invoke(*update, "--tag", "v2.0.0", "--digest", next_release["package"], expected=2)
+    assert json.loads(invoke("app", "list", "--json")) == listed
+    installed = json.loads(invoke(*update, "--tag", "v1.1.0", "--digest", next_release["package"]))
+    assert installed["status"] == "selected"
+    versions = json.loads(invoke("app", "versions", "paper", "--json"))
+    assert versions["unverified"] == 0
+    assert [(v["tag"], v["current"]) for v in versions["versions"]] == [
+        ("v1.0.0", False), ("v1.1.0", True)]
+    rollback = ["app", "rollback", "paper", "--tag", "v1.0.0"]
+    invoke(*rollback, "--digest", "sha256:" + "0"*64, "--json", expected=2)
+    invoke("app", "rollback", repo, "--tag", "missing", "--digest", first, expected=2)
+    invoke("app", "rollback", repo, "--tag", "../x", "--digest", first, expected=2)
+    preview = json.loads(invoke(*rollback, "--digest", first, "--json", "--dry-run"))
+    assert preview["previousTag"] == "v1.1.0" and preview["status"] == "verified"
+    assert json.loads(invoke("app", "versions", repo, "--json")) == versions
+    for _ in range(2):
+        restored = json.loads(invoke(*rollback, "--digest", first, "--json"))
+        assert restored["status"] == "selected" and restored["tag"] == "v1.0.0"
+    assert start(None, selector=repo) == cached
+    # Damage to older files leaves the working release in place.
+    Path(installed["releaseFile"]).write_bytes((root / "damaged.json").read_bytes())
+    invoke("app", "rollback", repo, "--tag", "v1.1.0", "--digest",
+           next_release["package"], "--json", expected=2)
+    retained = json.loads(invoke("app", "versions", repo, "--json", expected=2))
+    assert retained["unverified"] == 1 and len(retained["versions"]) == 1
+    assert json.loads(invoke("app", "list", "--json")) == listed
     # Two independent repositories may use the same App name.
     other = "https://github.com/other/paper"
     invoke("app", "pack", "--dir", "paper", "--repository", other, "--tag", "v1.0.0",

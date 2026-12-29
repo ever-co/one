@@ -90,7 +90,14 @@ def exercise(directory, binary, router, pem):
     update = check("check-update", "one-app-example", "--digest", DIGEST)
     assert update["status"] == "current" and update["latestPackage"] == DIGEST
     assert update["latestTag"] == TAG and check("list") == before
-    print("GitHub release tag, exact digest, remembered publisher, URL install and read-only update check passed.")
+    history = check("versions", REPO)
+    assert history["unverified"] == 0 and len(history["versions"]) == 1
+    assert history["versions"][0]["current"] and history["versions"][0]["package"] == DIGEST
+    assert check("update", REPO, "--tag", TAG)["status"] == "current"
+    assert check("update", REPO, "--tag", TAG, "--digest", DIGEST)["status"] == "selected"
+    assert check("rollback", REPO, "--tag", TAG, "--digest", DIGEST)["status"] == "selected"
+    assert check("list") == before
+    print("GitHub download, URL install, trust, pinning, verified version selection and repeat passed.")
 
 
 if __name__ == "__main__":

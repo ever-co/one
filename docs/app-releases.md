@@ -57,6 +57,22 @@ ever one app check-update one-app-example
 
 The check compares the current local package with the latest public release. It makes no changes. A different package might be newer or older. Review the printed tag and digest before running the suggested install command. One remembers the package digest at each installed tag. Both the update check and installation refuse a different package advertised at that tag. Earlier attachments remain on disk. A successful install with the remembered key selects the local version for the next run.
 
+### Update a remembered App
+
+Run `ever one app update one-app-example` to verify the latest release with your saved key. One displays the tag, version and package digest. Review these values. To change the local selection, repeat with `--tag TAG --digest sha256:…` using the exact values from the check. The tag and digest together protect against the latest release changing between commands. Use `--release-file PATH` on both calls to update from a signed attachment offline. The command refuses a changed app name or a publisher that differs from the saved one.
+
+### Restore a local release
+
+```sh
+ever one app versions one-app-example
+ever one app rollback one-app-example --tag v1.0.0 \
+  --digest sha256:d27e82d8a6dc2fa06e46de109a163f8606c46f6dec1ff10dceff7b77aa200e8f --dry-run
+```
+
+The star marks the version selected for the next local run. Review the tag and package digest, then repeat without `--dry-run` to select it. Both commands work offline and recheck the signed attachment, publisher, repository, tag and package. A missing or damaged release cannot be selected. `app versions` reports a count of unverifiable receipts and exits with status 2 when it finds one. Only installs saved with a remembered publisher enter this history.
+
+Rollback changes the next `ever one app run`. An already running gateway keeps serving its original copy until you stop it. Remote deployments and their data are unaffected.
+
 ## Develop without a cloud account
 
 ```sh

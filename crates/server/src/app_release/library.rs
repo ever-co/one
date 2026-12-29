@@ -12,7 +12,20 @@ use super::{
     LIMIT, Source, Verified, compatible, envelope, local, output, profile, publisher, read_file,
 };
 
+pub(crate) mod history;
+
 const RECEIPT: &str = "current.json";
+
+fn lock(dir: &Path) -> Result<std::fs::File> {
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(false)
+        .read(true)
+        .open(dir.join("selection.lock"))?;
+    file.lock()?;
+    Ok(file)
+}
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -61,14 +74,28 @@ pub(super) fn check_tag(dir: &Path, app: &Verified, register: bool) -> Result<()
     Ok(())
 }
 
-pub(super) fn record(dir: &Path, report: &Value, bytes: &[u8], app: &Verified) -> Result<bool> {
+pub(super) fn record(
+    dir: &Path,
+    report: &Value,
+    bytes: &[u8],
+    app: &Verified,
+    expected: Option<&str>,
+) -> Result<bool> {
     if !dir.join("publisher.pem").try_exists()? {
         return Ok(false);
     }
+    let _lock = lock(dir)?;
     let key = publisher::fingerprint(&trusted(dir)?)?;
     if key != report["publisherFingerprint"] {
         // A one-time key must never replace a remembered installation.
         return Ok(false);
+    }
+    if let Some(expected) = expected {
+        let active = Installed::open(dir)?;
+        ensure!(
+            active.receipt.attachment == expected,
+            "the current version changed, review again"
+        );
     }
     check_tag(dir, app, true)?;
     let current = Current {
@@ -86,22 +113,33 @@ pub(super) fn record(dir: &Path, report: &Value, bytes: &[u8], app: &Verified) -
     };
     let path = dir.join(RECEIPT);
     let data = serde_json::to_vec(&current)?;
+    if path.try_exists()? {
+        let active = Installed::open(dir)?;
+        history::retain(dir, &active.app.tag, &serde_json::to_vec(&active.receipt)?)?;
+    }
+    history::retain(dir, &app.tag, &data)?;
     if read_file(&path, 4096).is_ok_and(|found| found == data) {
         return Ok(true);
     }
+    replace(dir, &path, &data)?;
+    Ok(true)
+}
+
+fn replace(dir: &Path, path: &Path, data: &[u8]) -> Result<()> {
     let temp = dir.join(format!(".current-{}", ulid::Ulid::new()));
     let mut file = std::fs::OpenOptions::new()
         .create_new(true)
         .write(true)
         .open(&temp)?;
-    file.write_all(&data)?;
+    file.write_all(data)?;
     file.sync_all()?;
     drop(file);
     std::fs::rename(temp, path)?;
-    Ok(true)
+    Ok(())
 }
 
 struct Installed {
+    receipt: Current,
     source: Source,
     pem: String,
     app: Verified,
@@ -110,11 +148,15 @@ struct Installed {
 
 impl Installed {
     fn open(dir: &Path) -> Result<Self> {
+        Self::from_receipt(dir, &dir.join(RECEIPT))
+    }
+
+    fn from_receipt(dir: &Path, receipt_path: &Path) -> Result<Self> {
         ensure!(
             dir.symlink_metadata()?.is_dir(),
             "expected a local App directory"
         );
-        let receipt: Current = serde_json::from_slice(&read_file(&dir.join(RECEIPT), 4096)?)?;
+        let receipt: Current = serde_json::from_slice(&read_file(receipt_path, 4096)?)?;
         let source = Source::parse(&receipt.repository)?;
         ensure!(
             receipt.schema == 1
@@ -138,6 +180,7 @@ impl Installed {
         check_tag(dir, &app, false)?;
         ensure!(receipt.package == app.digest, "saved App package changed");
         Ok(Self {
+            receipt,
             source,
             pem,
             app,
