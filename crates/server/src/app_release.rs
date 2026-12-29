@@ -386,6 +386,7 @@ pub(crate) fn output(json: bool, value: &Value) -> Result<()> {
             "target",
             "previousTag",
             "outbound",
+            "models",
             "latestTag",
             "latestPackage",
             "releaseFile",

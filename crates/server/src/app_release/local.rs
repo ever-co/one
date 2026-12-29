@@ -61,7 +61,7 @@ pub(super) async fn serve(app: Verified, mut report: Value, json: bool) -> Resul
     if app.config.form == ever_app_package::PackageForm::Worker {
         let bundle =
             crate::app_dev::worker::build(&app.config.name, &app.spec, &app.worker, &app.assets)?;
-        return crate::app_dev::worker::serve(bundle, 0, None, report, json).await;
+        return Box::pin(crate::app_dev::worker::serve(bundle, 0, None, report, json)).await;
     }
     let (running, url) = crate::app_dev::serve_package(super::envelope::snapshot(app)).await?;
     report["url"] = json!(url);

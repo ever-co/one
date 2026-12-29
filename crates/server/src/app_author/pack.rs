@@ -134,7 +134,7 @@ pub(crate) fn preview_worker(
             assets.insert(path, axum::body::Bytes::from(data));
         }
     }
-    crate::app_dev::worker::build(
+    crate::app_dev::worker::preview(
         doc["name"].as_str().context("missing app name")?,
         spec,
         &files,

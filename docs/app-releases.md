@@ -160,6 +160,29 @@ Signed workers use the same `ever one install URL` and `ever one app run NAME` c
 
 One builds its own runtime configuration. It supplies the modules and a private Unix listener inside an isolated environment, with no inherited application credentials, project directory or external networking. The browser only connects to the loopback gateway. The gateway restricts browser content to the same origin and filters worker response headers. This preview supports up to 256 JavaScript modules totaling 10 MiB. External service bindings, custom limits, external calls, redirects, cookies and login flows need a different profile. The local process runs without a cloud account and does not activate a Cloudflare version.
 
+### Exercise model calls without a provider
+
+A worker in `ever one dev` can test the chat API offline. Under `spec` in the App document declare only the model classes you need.
+
+```yaml
+ai:
+  classes:
+    - name: chat
+      purpose: Test the local conversation
+```
+
+Inside the worker call the private binding. This example asks for a regular answer.
+
+```js
+const response = await env.EVER.fetch(env.EVER_GATEWAY_URL + "/v1/ai/chat/completions", {
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify({ model: "chat", messages: [{ role: "user", content: "Hello" }] })
+})
+```
+
+The local fixture echoes the final user text. Set `stream: true` to test a server-sent event stream. Include `#tool` and a function definition to receive a request to call the first named function. The fixture never executes it. Use `GET /v1/ai/models` to list the declared classes. This profile accepts `chat`, `fast` and `reasoning` with request bodies up to 64 KiB. It makes no provider calls, consumes no credits and simulates no other model classes. Installed releases that require a model still need a service grant and a compatible target.
+
 ### Serve a frontend with a worker
 
 Keep the public files separate from the JavaScript modules. In the worker starter add the following block under `spec.runtime.worker`, alongside `entry`, and put the browser build under `public/`.

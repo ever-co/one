@@ -26,6 +26,7 @@ pub(crate) struct Bundle {
     front: &'static str,
     binding: String,
     services: String,
+    echo: Option<String>,
 }
 
 // A module's code is text, never a Cap'n Proto expression, import or path.
@@ -40,6 +41,50 @@ fn literal(text: &str) -> String {
     }
     result.push('"');
     result
+}
+
+/// The development-only echo service is the single exception to normal installation preflight.
+/// Remove only the checked class declaration before the standard worker validation.
+pub(crate) fn preview(
+    name: &str,
+    spec: &Value,
+    modules: &BTreeMap<String, Bytes>,
+    files: &BTreeMap<String, Bytes>,
+) -> Result<Bundle> {
+    let Some(ai) = spec.get("ai") else {
+        return build(name, spec, modules, files);
+    };
+    ensure!(
+        ai.as_object().is_some_and(|o| o.len() == 1),
+        "only ai.classes is supported by the local echo model"
+    );
+    let classes = ai["classes"].as_array().context("missing model classes")?;
+    ensure!(
+        !classes.is_empty() && classes.len() <= 3,
+        "declare chat, fast or reasoning for local development"
+    );
+    let mut names = Vec::new();
+    for class in classes {
+        ensure!(
+            class.as_object().is_some_and(|o| o
+                .keys()
+                .all(|field| matches!(field.as_str(), "name" | "purpose" | "required"))),
+            "unsupported local model settings"
+        );
+        let model = class["name"].as_str().context("missing model class")?;
+        ensure!(
+            matches!(model, "chat" | "fast" | "reasoning") && !names.contains(&model),
+            "only distinct chat, fast and reasoning classes have a local echo model"
+        );
+        names.push(model);
+    }
+    let mut base = spec.clone();
+    base.as_object_mut()
+        .context("invalid App spec")?
+        .remove("ai");
+    let mut bundle = build(name, &base, modules, files)?;
+    bundle.echo = Some(serde_json::to_string(&names)?);
+    Ok(bundle)
 }
 
 pub(crate) fn build(
@@ -120,6 +165,7 @@ pub(crate) fn build(
         front,
         binding,
         services,
+        echo: None,
     })
 }
 
@@ -136,6 +182,13 @@ impl Bundle {
             ..
         } = self;
         let script = literal(include_str!("worker/services.js"));
+        let echo_script = literal(include_str!("worker/echo.js"));
+        let echo = if keys.environment == "local" {
+            self.echo.as_deref()
+        } else {
+            None
+        };
+        let echo = literal(echo.unwrap_or("[]"));
         let public = literal(&keys.public);
         let issuer = literal(&keys.origin);
         let environment = literal(keys.environment);
@@ -155,9 +208,9 @@ const config :Workerd.Config = (
         (name="EVER_APP_URL", text={url}), (name="EVER_APP_ID", text="app_local"),
         (name="EVER_GATEWAY_URL", text={issuer}){extra}
       ])),{services}
-   (name="ever", worker=(modules=[(name="services.js", esModule={script})],
+   (name="ever", worker=(modules=[(name="services.js", esModule={script}),(name="echo.js",esModule={echo_script})],
       compatibilityDate="{date}", globalOutbound="internet",
-      bindings=[(name="ISSUER",text={issuer}), (name="PUBLIC_KEYS",json={public})])),
+      bindings=[(name="ISSUER",text={issuer}), (name="PUBLIC_KEYS",json={public}),(name="MODELS",json={echo})])),
    (name = "internet", network = (allow = [], deny = ["0.0.0.0/0","::/0"])),
   ],
   sockets = [(name = "http", http = (), service = "{front}")],
@@ -216,6 +269,9 @@ pub(crate) async fn serve(
     report["form"] = json!("worker");
     report["name"] = json!(bundle.name);
     report["outbound"] = json!("disabled");
+    if bundle.echo.is_some() {
+        report["models"] = json!("local echo only");
+    }
     crate::app_release::output(json, &report)?;
     let mut paused = false;
     let stop = tokio::signal::ctrl_c();
@@ -235,6 +291,9 @@ pub(crate) async fn serve(
                 if let Some(next)=next{
                     if !paused && next==bundle {continue;}
                     if runtime.load(&next.config(&keys,&url)).await.is_ok() {
+                        if bundle.echo != next.echo && next.echo.is_some() {
+                            let _=writeln!(std::io::stderr(),"Models use the local echo fixture only.");
+                        }
                         bundle=next;
                         if paused {
                             let _=writeln!(std::io::stderr(),"Worker preview resumed.");

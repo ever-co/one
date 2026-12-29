@@ -252,7 +252,60 @@ export default {
     with serving("app", "run", "hybrid") as fetch:
         assert fetch("/") == (200, b"new")
         assert fetch("/api/item") == (200, b"worker")
-    print("Worker starter, reload, signed people, isolation, asset routing, signature and offline run passed.")
+    # Only the development binding may answer declared chat classes, without a provider.
+    invoke("app", "new", "assistant", "--template", "worker", "--no-git")
+    ai = home / "assistant/.works/works.yml"
+    original = ai.read_text()
+    ai.write_text(original + """  ai:
+    classes:
+      - name: chat
+        purpose: Test the local conversation
+""")
+    (home / "assistant/dist/index.js").write_text("""
+export default {
+  async fetch(req, env) {
+    const test = new URL(req.url).pathname;
+    const home = env.EVER_GATEWAY_URL;
+    if (test === "/models") return env.EVER.fetch(home + "/v1/ai/models");
+    const body = { model: test === "/refuse" ? "reasoning" : "chat",
+      stream: test.includes("stream"),
+      tools: [{type:"function",function:{name:"test_action"}}],
+      messages: [{role:"user",content:test.includes("tool") ? "#tool" : "Hello"}] };
+    const response = await env.EVER.fetch(home + "/v1/ai/chat/completions",
+      { method:"POST",body: test === "/invalid" ? "{" : JSON.stringify(body) });
+    if (!response.headers.get("X-Ever-Request-Id")) return new Response("no request id", {status:500});
+    return response;
+  }
+};
+""")
+    invoke("app", "check", str(ai))
+    with serving("dev", "--dir", "assistant") as fetch:
+        assert [m["id"] for m in json.loads(fetch("/models")[1])["data"]] == ["chat"]
+        assert json.loads(fetch("/answer")[1])["choices"][0]["message"]["content"] == "Echo: Hello"
+        tool = json.loads(fetch("/tool")[1])["choices"][0]
+        assert tool["finish_reason"] == "tool_calls" and tool["message"]["tool_calls"][0]["function"]["name"] == "test_action"
+        for path in ["/stream", "/tool-stream"]:
+            chunks = fetch(path)[1].decode().strip().split("\n\n")
+            assert chunks[-1] == "data: [DONE]"
+            parts = [json.loads(chunk.removeprefix("data: "))["choices"][0] for chunk in chunks[:-1]]
+            assert parts[0]["delta"]["role"] == "assistant"
+            assert parts[-1]["finish_reason"] == ("stop" if path == "/stream" else "tool_calls")
+        assert fetch("/invalid")[0] == 400
+        refused = fetch("/refuse")
+        assert refused[0] == 403 and json.loads(refused[1])["error"]["code"] == "not_granted"
+        ai.write_text(original)
+        eventually(lambda: fetch("/models")[0] == 404)
+    ai.write_text(original + """  ai:
+    classes:
+      - name: chat
+        purpose: Test the local conversation
+""")
+    ai_repo = "https://github.com/acme/assistant"
+    invoke("app", "pack", "--dir", "assistant", "--repository", ai_repo, "--tag", "v1.0.0",
+           "--key", "publisher.der", "--commit", "d"*40, "--out", "assistant.json")
+    invoke("install", ai_repo, "--publisher-key", "publisher.pem", "--release-file", "assistant.json",
+           "--dry-run", "--json", expected=2)
+    print("Worker starter, reload, signed people, isolation, asset routing, local model, signature and offline run passed.")
 
 
 if __name__ == "__main__":
