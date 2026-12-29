@@ -874,10 +874,14 @@ impl Plugin for ComputePlugin {
         self.deps
             .get()
             .map(|d| {
-                vec![
+                let mut handlers = vec![
                     Arc::new(servers::Meter(d.clone())) as Arc<dyn ever_one_plugin_api::JobHandler>,
                     Arc::new(targets::Sweep(d.clone())),
-                ]
+                ];
+                if d.settings.rental_simulation {
+                    handlers.push(Arc::new(rentals::events::Finish(d.pool.clone())));
+                }
+                handlers
             })
             .unwrap_or_default()
     }
@@ -968,6 +972,8 @@ impl HttpSurface for ComputePlugin {
     fn event_fields(&self) -> &'static [(&'static str, &'static [&'static str])] {
         &[
             ("compute.selected", &["project", "runner", "sandbox"]),
+            (rentals::events::OPENED, rentals::events::FIELDS),
+            (rentals::events::CLOSED, rentals::events::FIELDS),
             ("compute.servers_changed", &["id"]),
             (link::NODE_LINKED, &["target", "server"]),
             (

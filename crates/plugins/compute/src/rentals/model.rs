@@ -341,6 +341,8 @@ pub(super) struct Simulation {
     quotes: BTreeMap<String, Quote>,
     leases: Vec<Lease>,
     receipts: BTreeMap<String, Receipt>,
+    // At most one entry per generation. Older journals have no pending events.
+    pending_closes: std::collections::BTreeSet<String>,
 }
 
 pub(super) struct Outcome {
@@ -409,6 +411,45 @@ fn runner(input: &Value) -> Result<Size, OneError> {
 }
 
 impl Simulation {
+    // Only the transaction that appends the opening event schedules a close. Never
+    // include an actor, repository, credential, raw request or quote in an event.
+    pub(super) fn opened(&mut self, operation: &str) -> Result<(OffsetDateTime, Value), OneError> {
+        let lease = self
+            .leases
+            .last()
+            .filter(|l| l.generation == operation)
+            .ok_or_else(|| OneError::internal("missing new simulation interval"))?;
+        let deadline =
+            OffsetDateTime::from_unix_timestamp_nanos(i128::from(lease.deadline()) * 1000)
+                .map_err(OneError::internal)?;
+        let event = lease.event(lease.start)?;
+        if !self.pending_closes.insert(operation.to_owned()) {
+            return Err(OneError::internal("duplicate simulation interval"));
+        }
+        Ok((deadline, event))
+    }
+
+    pub(super) fn closed(&mut self, operation: &str, now: i64) -> Result<Option<Value>, OneError> {
+        if !self.pending_closes.contains(operation) {
+            return Ok(None);
+        }
+        // A restart shares the VM ID. Resolve the specific generation, even when
+        // someone started a later one while the queue was offline.
+        let lease = self
+            .leases
+            .iter()
+            .find(|l| l.generation == operation)
+            .ok_or_else(|| OneError::internal("missing simulation interval"))?;
+        let end = lease.end();
+        if now.max(self.last_change) < end {
+            return Err(OneError::conflict("simulation interval has not ended"));
+        }
+        let event = lease.event(end)?;
+        self.pending_closes.remove(operation);
+        self.last_change = self.last_change.max(end);
+        Ok(Some(event))
+    }
+
     fn approvals(&self, caller: &str, now: i64) -> Result<Value, OneError> {
         if !caller.starts_with("user:") {
             return Err(OneError::forbidden(
@@ -817,5 +858,19 @@ impl Simulation {
             response,
             changed: true,
         })
+    }
+}
+
+impl Lease {
+    fn event(&self, at: i64) -> Result<Value, OneError> {
+        let accrued = self.accrued(at);
+        let exposure = self.exposure(at);
+        Ok(json!({
+            "mode":"simulation","id":self.id,"operationId":self.generation,"kind":self.quote.kind,
+            "at":timestamp(at)?,"billedSeconds":self.billed(at),"rateVersion":self.quote.version,
+            "currency":"USD","accruedNanoUsd":accrued.to_string(),
+            "heldNanoUsd":(exposure-accrued).to_string(),
+            "releasedNanoUsd":(self.quote.maximum-exposure).to_string()
+        }))
     }
 }

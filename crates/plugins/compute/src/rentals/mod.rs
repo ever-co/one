@@ -1,6 +1,7 @@
 //! Opt-in, local-only compute simulator. The action definitions drive all clients.
 //! The store below is deliberately separate from real inventory and billing.
 
+pub(crate) mod events;
 mod model;
 #[cfg(test)]
 mod tests;
@@ -388,19 +389,19 @@ async fn execute(
         .map_err(OneError::internal)?
         .unwrap_or_default();
     state.agent_approval = deps.settings.rental_agent_approval;
-    let now: i64 =
-        sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()) * 1000000)::bigint")
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(pg)?;
+    let now = events::clock(&mut tx).await?;
     let result = state.execute(&identity, route.op, input, now)?;
     if result.changed {
-        sqlx::query("UPDATE p_compute.rental_simulations SET journal=$2 WHERE workspace_id=$1")
-            .bind(&workspace)
-            .bind(serde_json::to_value(state).map_err(OneError::internal)?)
-            .execute(&mut *tx)
-            .await
-            .map_err(pg)?;
+        events::record(
+            &mut tx,
+            &workspace,
+            &mut state,
+            route.op,
+            &result.response,
+            now,
+        )
+        .await?;
+        events::save(&mut tx, &workspace, &state).await?;
         if matches!(route.op, Op::RequestApproval | Op::DecideApproval) {
             let id = result.response["quoteId"]
                 .as_str()

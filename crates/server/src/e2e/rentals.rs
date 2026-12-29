@@ -446,6 +446,68 @@ async fn pausing_a_manager_key_after_a_quote_prevents_commit() {
     assert_eq!(get(&mut owner, VMS).await["items"], json!([]));
 }
 
+/// Replay a commitment, deliver its scheduled job twice and lose the acknowledgement.
+/// There must still be exactly one pair of interval events on the team's topic.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn deadline_worker_replays_without_double_reporting_or_extending_usage() {
+    use ever_one_plugin_api::JobOutcome;
+
+    let Some(app) = simulator().await else { return };
+    let (mut owner, workspace, _) = team_owner(&app, "rental-deadline").await;
+    let q = post(&mut owner, QUOTE, vm(1), StatusCode::OK).await;
+    let input = confirm(&q, "expiry-replay");
+    let lease = post(&mut owner, VMS, input.clone(), StatusCode::OK).await;
+    assert_eq!(post(&mut owner, VMS, input, StatusCode::OK).await, lease);
+    let operation = lease["operationId"].as_str().unwrap();
+    let job = "compute.finish_simulation";
+    let jobs: Vec<(Value, bool)> = sqlx::query_as(
+        "SELECT payload, run_at = ($3::text)::timestamptz FROM one_job
+         WHERE kind=$1 AND payload->>'operation'=$2",
+    )
+    .bind(job)
+    .bind(operation)
+    .bind(lease["deadline"].as_str().unwrap())
+    .fetch_all(app.inspect())
+    .await
+    .unwrap();
+    let payload = json!({"workspace":workspace.to_string(),"operation":operation});
+    assert_eq!(jobs, vec![(payload.clone(), true)]);
+
+    let finish = app.jobs.handler(job).unwrap();
+    assert!(matches!(finish.run(json!({})).await, JobOutcome::Park(_)));
+    // A one-second expiry must already be reflected before any worker runs.
+    tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
+    let before = get(&mut owner, USAGE).await;
+    assert_eq!(before["accruedNanoUsd"], "3000");
+    assert_eq!(before["heldNanoUsd"], "0");
+    let (a, b) = tokio::join!(finish.run(payload.clone()), finish.run(payload.clone()));
+    assert!(matches!(a, JobOutcome::Done));
+    assert!(matches!(b, JobOutcome::Done));
+    assert!(matches!(finish.run(payload).await, JobOutcome::Done));
+    let after = get(&mut owner, USAGE).await;
+    assert_eq!(after["items"], before["items"]);
+    assert_eq!(after["periods"], before["periods"]);
+
+    let events: Vec<(String, Value)> = sqlx::query_as(
+        "SELECT event_type,data FROM one_outbox
+         WHERE topic=$1 AND data->>'operationId'=$2 ORDER BY seq",
+    )
+    .bind(format!("compute:{workspace}"))
+    .bind(operation)
+    .fetch_all(app.inspect())
+    .await
+    .unwrap();
+    assert_eq!(events.len(), 2);
+    assert_eq!(events[0].0, "compute.simulation_opened");
+    assert_eq!(events[0].1["heldNanoUsd"], "3000");
+    assert_eq!(events[1].0, "compute.simulation_closed");
+    assert_eq!(events[1].1["at"], lease["deadline"]);
+    assert_eq!(events[1].1["accruedNanoUsd"], "3000");
+    assert_eq!(events[1].1["releasedNanoUsd"], "0");
+    assert_eq!(events[1].1["billedSeconds"], 1);
+    assert_eq!(events[1].1["heldNanoUsd"], "0");
+}
+
 /// Race the same creation over MCP and the action API. Track one VM through a stop
 /// and restart, checking the two intervals and the absence of real fleet enrollment.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -531,6 +593,18 @@ async fn concurrent_commit_replays_across_clients_and_stays_inside_the_team() {
     )
     .await;
     assert_eq!(replay, ended);
+    let closed: Vec<Value> = sqlx::query_scalar(
+        "SELECT data FROM one_outbox WHERE topic=$1 AND event_type='compute.simulation_closed'
+         AND data->>'operationId'=$2",
+    )
+    .bind(format!("compute:{workspace}"))
+    .bind(created["operationId"].as_str().unwrap())
+    .fetch_all(app.inspect())
+    .await
+    .unwrap();
+    assert_eq!(closed.len(), 1);
+    assert_eq!(closed[0]["at"], ended["endedAt"]);
+    assert_eq!(closed[0]["releasedNanoUsd"], ended["releasedNanoUsd"]);
     let inspect = post(
         &mut agent,
         "/v1/actions/compute.rentals.get",

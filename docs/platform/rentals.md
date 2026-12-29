@@ -21,6 +21,8 @@ Use synthetic repository names and job references. Simulation records are saved 
 
 There is no shell or file content in the simulator. The VM starts immediately and the clock keeps running while you are away. Reload the list to check a deadline. An expired simulation remains visible in the history.
 
+Teams with `compute:read` can follow `compute.simulation_opened` and `compute.simulation_closed` on their compute topic. Match each interval by `operationId`. A restart keeps the VM ID and starts a new interval. The amounts in these events are cumulative for that interval. A stop or cancellation closes it immediately. On expiry the worker may report the close later. Use the event's `at` time and check the usage report for current totals. Delivery delays never add billable seconds.
+
 ## Use the CLI
 
 Set `ONE_URL` to your installation's API address and supply the workspace key through `ONE_API_KEY` in your secure environment. These examples use shell variables for IDs returned by earlier commands. Use a new request key for each distinct change.

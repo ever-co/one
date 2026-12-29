@@ -16,9 +16,15 @@
 
 An installation setting `compute.rental_simulation` defaults to false. Only the catalog is available then. The [user guide](../../docs/platform/rentals.md) specifies supported inputs, actions and limits. Use a single test region and image with no driver, credentials, SSH or payment calls.
 
-The database serializes changes on a bounded workspace journal. Read and quote require `compute:read`. Simulated changes require `compute:manage`. Each estimate binds an actor, action, original intent, source generation, effective test rate, expiry and maximum. Only a matching credential can accept that quote once. Reject changes to a request key's meaning. Preserve the first response across retries, even after expiry. Audit state transitions in the same transaction. The database clock defines elapsed time and expiry. No worker is needed for simulation.
+The database serializes changes on a bounded workspace journal. Read and quote require `compute:read`. Simulated changes require `compute:manage`. Each estimate binds an actor, action, original intent, source generation, effective test rate, expiry and maximum. Only a matching credential can accept that quote once. Reject changes to a request key's meaning. Preserve the first response across retries, even after expiry. Audit state transitions in the same transaction. The database clock defines elapsed time and expiry independently of worker availability.
 
 VM and runner time rounds a final fractional second up once per interval. Stop and cancellation release unused exposure. Completed usage stays in the simulation's cumulative budget. A snapshot quotes an upper size and settles against logical disk size. Bound stored history and key length. Do not copy simulator records into real orders or financial statements.
+
+### Interval events
+
+The accepting transaction adds one `compute.simulation_opened` message to the workspace compute topic, marks the operation pending in its journal and schedules one `compute.finish_simulation` job at the deadline. The job carries only the workspace and operation IDs. Explicit stop and cancellation publish `compute.simulation_closed` and clear the pending marker immediately in the same transaction. On natural expiry the worker does this under the same workspace lock. A lost worker acknowledgement, replayed commitment or late job cannot append a duplicate close. A restart gets a distinct operation ID. Older intervals with no marker stay silent.
+
+The event time is the effective start or end. Consumers should deduplicate delivery by event ID, group by operation ID and use the latest amounts for that interval. Never sum two cumulative values for the same operation. Omit caller, input, quote, request key and repository details. The worker may lag while disabled or offline. It cannot change the approved duration, reach a host, charge a card or create a ledger entry.
 
 ## Acceptance
 

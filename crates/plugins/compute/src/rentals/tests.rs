@@ -235,6 +235,153 @@ fn invoke(s: &mut Simulation, name: &str, input: Value, now: i64) -> Value {
 }
 
 #[test]
+fn closing_after_a_restart_reports_the_correct_generation_once() {
+    let mut s = Simulation::default();
+    let q = request(&mut s, CLIENT, Op::Quote, vm(60), NOW);
+    let first = request(
+        &mut s,
+        CLIENT,
+        Op::Commit(Order::Create),
+        confirm(&q, "first-vm"),
+        NOW,
+    );
+    let op = first["operationId"].as_str().unwrap();
+    let (due, opened) = s.opened(op).unwrap();
+    assert_eq!(
+        due.unix_timestamp_nanos(),
+        i128::from(NOW + 60 * SEC) * 1000
+    );
+    assert_eq!(opened["at"], first["startedAt"]);
+    assert_eq!(opened["heldNanoUsd"], "180000");
+    assert_eq!(opened["billedSeconds"], 0);
+    assert!(s.closed(op, NOW + 60 * SEC - 1).unwrap_err().is_retryable());
+    let now = NOW + 61 * SEC;
+    let mut intent = vm(600);
+    let object = intent.as_object_mut().unwrap();
+    object.remove("imageId");
+    object.insert("operation".into(), json!("start"));
+    object.insert("sourceId".into(), first["id"].clone());
+    let q = request(&mut s, CLIENT, Op::Quote, intent, now);
+    let next = request(
+        &mut s,
+        CLIENT,
+        Op::Commit(Order::Start),
+        confirm(&q, "restart-1"),
+        now,
+    );
+    let next_op = next["operationId"].as_str().unwrap();
+    s.opened(next_op).unwrap();
+    let mut s: Simulation = serde_json::from_value(serde_json::to_value(s).unwrap()).unwrap();
+    let later = now + 10 * SEC;
+    let before = request(&mut s, CLIENT, Op::Usage, json!({}), later);
+    let closed = s.closed(op, later).unwrap().unwrap();
+    assert_eq!(closed["at"], first["deadline"]);
+    assert_eq!(closed["operationId"], first["operationId"]);
+    assert_eq!(closed["accruedNanoUsd"], "180000");
+    assert_eq!(closed["billedSeconds"], 60);
+    assert_eq!(closed["heldNanoUsd"], "0");
+    assert_eq!(request(&mut s, CLIENT, Op::Usage, json!({}), later), before);
+    let mut s: Simulation = serde_json::from_value(serde_json::to_value(s).unwrap()).unwrap();
+    assert!(s.closed(op, later).unwrap().is_none());
+    assert!(s.closed(next_op, later).is_err());
+    let stop = json!({"id":first["id"],"requestKey":"stop-again"});
+    request(&mut s, CLIENT, Op::Stop(Kind::Vm), stop, now + 61 * SEC);
+    let stopped = s.closed(next_op, now + 61 * SEC).unwrap().unwrap();
+    assert_eq!(stopped["billedSeconds"], 61);
+    assert_eq!(stopped["accruedNanoUsd"], "183000");
+    assert_eq!(stopped["releasedNanoUsd"], "1617000");
+    assert!(s.closed(next_op, now + 600 * SEC).unwrap().is_none());
+}
+
+#[test]
+fn interval_notifications_exclude_caller_and_job_metadata() {
+    let mut s = Simulation::default();
+    let job = json!({"kind":"runner","region":"test-1","size":"c8","seconds":125,
+                     "repository":"example/private","jobRef":"private-attempt"});
+    let q = request(&mut s, CLIENT, Op::Quote, job, NOW);
+    let result = request(
+        &mut s,
+        CLIENT,
+        Op::Commit(Order::Runner),
+        confirm(&q, "request-1"),
+        NOW,
+    );
+    let op = result["operationId"].as_str().unwrap();
+    let (_, opened) = s.opened(op).unwrap();
+    request(
+        &mut s,
+        CLIENT,
+        Op::Stop(Kind::Runner),
+        json!({"id":result["id"],"requestKey":"cancel-1"}),
+        NOW + 1,
+    );
+    let closed = s.closed(op, NOW + 1).unwrap().unwrap();
+    assert_eq!(closed["billedSeconds"], 1);
+    assert_eq!(closed["accruedNanoUsd"], "6000");
+    assert_eq!(closed["releasedNanoUsd"], "744000");
+    for event in [opened, closed] {
+        let fields = super::events::FIELDS;
+        assert_eq!(event.as_object().unwrap().len(), fields.len());
+        assert!(fields.iter().all(|field| event.get(*field).is_some()));
+        let serialized = event.to_string();
+        for forbidden in [
+            "private",
+            "request-1",
+            "cancel-1",
+            "account-one",
+            "credential-one",
+            "sim_quote_",
+        ] {
+            assert!(!serialized.contains(forbidden));
+        }
+    }
+}
+
+#[test]
+fn snapshot_event_uses_the_delivered_size_and_legacy_rows_are_quiet() {
+    let mut s = Simulation::default();
+    let q = request(&mut s, CLIENT, Op::Quote, vm(60), NOW);
+    let vm = request(
+        &mut s,
+        CLIENT,
+        Op::Commit(Order::Create),
+        confirm(&q, "for-copy"),
+        NOW,
+    );
+    let mut old = serde_json::to_value(s).unwrap();
+    old.as_object_mut().unwrap().remove("pending_closes");
+    let mut s: Simulation = serde_json::from_value(old).unwrap();
+    assert!(
+        s.closed(vm["operationId"].as_str().unwrap(), NOW + 60 * SEC)
+            .unwrap()
+            .is_none()
+    );
+    let q = request(
+        &mut s,
+        CLIENT,
+        Op::Quote,
+        json!({"kind":"snapshot","region":"test-1","sourceId":vm["id"],"gib":64,"seconds":10}),
+        NOW + 60 * SEC,
+    );
+    let copy = request(
+        &mut s,
+        CLIENT,
+        Op::Commit(Order::Snapshot),
+        confirm(&q, "copy-001"),
+        NOW + 60 * SEC,
+    );
+    let op = copy["operationId"].as_str().unwrap();
+    let (_, opened) = s.opened(op).unwrap();
+    assert_eq!(opened["heldNanoUsd"], "2240");
+    assert_eq!(opened["releasedNanoUsd"], "2240");
+    let closed = s.closed(op, NOW + 86400 * SEC).unwrap().unwrap();
+    assert_eq!(closed["at"], copy["deadline"]);
+    assert_eq!(closed["accruedNanoUsd"], "2240");
+    assert_eq!(closed["releasedNanoUsd"], "2240");
+    assert_eq!(closed["heldNanoUsd"], "0");
+}
+
+#[test]
 fn replay_and_stop_an_interval_once() {
     let mut s = Simulation::default();
     let q = invoke(&mut s, "compute.rentals.quote", vm(600), NOW);
