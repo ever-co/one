@@ -122,6 +122,25 @@ impl Shell {
             .map_err(|_| crate::store::StoreError::Changed)
     }
 
+    fn start_event(
+        &self,
+        event: Event,
+        now: Millis,
+        random: [u8; 64],
+    ) -> (ever_one_app_gateway_core::Flow, Step) {
+        match (&self.preview, event) {
+            (Some(selection), Event::Request(head)) if self.enrollment.get().is_none() => {
+                let person = if selection.has_changed().is_ok() {
+                    *selection.borrow()
+                } else {
+                    ever_one_app_gateway_core::PreviewPerson::Visitor
+                };
+                self.core().start_preview(head, person, now, random)
+            }
+            (_, event) => self.core().start(event, now, random),
+        }
+    }
+
     /// Carries one event to its decision.
     ///
     /// # Errors
@@ -162,17 +181,7 @@ impl Shell {
         self.random
             .fill(&mut random)
             .map_err(|_| ShellError::Random)?;
-        let (mut flow, mut step) = match (&self.preview, event) {
-            (Some(selection), Event::Request(head)) if self.enrollment.get().is_none() => {
-                let person = if selection.has_changed().is_ok() {
-                    *selection.borrow()
-                } else {
-                    ever_one_app_gateway_core::PreviewPerson::Visitor
-                };
-                self.core().start_preview(head, person, now, random)
-            }
-            (_, event) => self.core().start(event, now, random),
-        };
+        let (mut flow, mut step) = self.start_event(event, now, random);
         let mut rounds: u8 = 0;
         loop {
             let needs = match step {
