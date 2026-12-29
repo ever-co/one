@@ -198,7 +198,13 @@ pub(crate) fn providers(deps: &Deps) -> Value {
             })
         })
         .collect();
-    json!({ "providers": all })
+    let previews: Vec<_> = deps
+        .previews
+        .all()
+        .iter()
+        .map(|p| json!({"id": p.id(), "title": p.title()}))
+        .collect();
+    json!({ "providers": all, "previews": previews })
 }
 
 /// What the probes found: the kinds the credential reads, the ones it may not, and the kinds
@@ -352,6 +358,27 @@ fn account_of(principal: &Principal) -> Option<String> {
     principal.account().map(|a| a.to_string())
 }
 
+/// The same request limit covers both persistent and ephemeral credential checks.
+pub(crate) async fn check_limit(deps: &Deps, workspace: WorkspaceId) -> Result<(), OneError> {
+    let mut conn = deps.pool.acquire().await.map_err(pg)?;
+    let within = ever_one_auth::rate::hit(
+        &mut conn,
+        &format!("accounts:connect:{workspace}"),
+        60,
+        CONNECTS_PER_MINUTE,
+        time::OffsetDateTime::now_utc(),
+    )
+    .await
+    .map_err(OneError::from)?;
+    if !within {
+        return Err(errors::refuse(
+            Reason::ConnectRateLimited,
+            "at most 10 connects or previews a minute per workspace. Try again in a minute",
+        ));
+    }
+    Ok(())
+}
+
 /// `accounts.connect` (plan §5.1 steps 1–7).
 #[allow(
     clippy::too_many_lines,
@@ -369,25 +396,7 @@ pub(crate) async fn connect(
         .ok_or_else(|| errors::invalid(&format!("no account provider `{}`", input.provider)))?;
     let (method, credential, name) = credential_of(provider.as_ref(), input)?;
 
-    // 10 connects per minute per workspace.
-    {
-        let mut conn = deps.pool.acquire().await.map_err(pg)?;
-        let within = ever_one_auth::rate::hit(
-            &mut conn,
-            &format!("accounts:connect:{workspace}"),
-            60,
-            CONNECTS_PER_MINUTE,
-            time::OffsetDateTime::now_utc(),
-        )
-        .await
-        .map_err(OneError::from)?;
-        if !within {
-            return Err(errors::refuse(
-                Reason::ConnectRateLimited,
-                "at most 10 connects a minute per workspace; try again in a minute",
-            ));
-        }
-    }
+    check_limit(deps, workspace).await?;
 
     // 2–3. Verify and probe, nothing written yet.
     let id = ids::connection();

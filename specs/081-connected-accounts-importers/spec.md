@@ -94,6 +94,11 @@ can be brought under One: a server by connecting it, a platform project by impor
   fetched; apply creates exactly the plan; the source account received no write call.
 - **A-H60-6** Disconnect removes the credential and leaves adopted and imported things working.
 - **A-H60-7** With the plugins off the build is green and ships none of them.
+- **A-H60-8** When recurring project identity cannot be verified, a plugin may implement
+  `InventoryPreview`. A separate registry advertises enabled previews in `accounts.providers`.
+  Require `accounts:connect`, share the workspace connection limit, redact credentials and
+  return only permitted server facts. Reject incomplete reads. Verify that a preview creates
+  no connection, discovery source, credential, saved inventory or adoption authority.
 
 ## 5. Not in this spec
 

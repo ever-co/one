@@ -10,11 +10,12 @@ import {
   connectionsOf,
   type Import,
   importOf,
+  list,
   type PlaceSummary,
   type Plan,
-  type Provider,
   placesOf,
   planOf,
+  previewServersOf,
   providersOf,
   record,
   refusalDetail,
@@ -55,7 +56,19 @@ export interface Applied {
 }
 
 export const accounts = {
-  providers: async (): Promise<Provider[]> => providersOf(await api.get(`${BASE}/providers`)),
+  providers: async () => {
+    const catalog = record(await api.get(`${BASE}/providers`));
+    return {
+      providers: providersOf(catalog),
+      // Only offer the one-time token flow for providers that support this exact credential.
+      hetznerPreview: list(catalog.previews).some((entry) => record(entry).id === "hetzner"),
+    };
+  },
+
+  previewHetzner: (token: string, signal: AbortSignal) =>
+    api
+      .post(`${BASE}/preview`, { provider: "hetzner", fields: { token } }, { signal })
+      .then(previewServersOf),
 
   /**
    * Every connection of the team. A disconnected one is left out unless its credential could not be

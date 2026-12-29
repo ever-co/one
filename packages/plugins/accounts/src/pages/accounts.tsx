@@ -20,6 +20,7 @@ import Cable from "lucide-solid/icons/cable";
 import { createResource, createSignal, Show } from "solid-js";
 import { accounts } from "../api";
 import { ConnectDialog } from "../connect-dialog";
+import { InventoryPreview } from "../inventory-preview";
 import {
   type Connection,
   FAMILIES,
@@ -65,10 +66,19 @@ export default function AccountsPage() {
     }));
   }, topics);
   // A failed read is shown in the dialog with "Try again", never as "no provider".
-  const [providers, { refetch: readProviders }] = createResource(() => accounts.providers());
-  const providerList = () => (providers.error ? [] : (providers.latest ?? []));
+  const [providers, { refetch: readProviders }] = createResource(
+    () => me()?.workspace.id,
+    () => accounts.providers(),
+  );
+  const providerList = () => (providers.error ? [] : (providers.latest?.providers ?? []));
   const [leaving, setLeaving] = createSignal<Connection | null>(null);
   const mayConnect = () => can("accounts:connect");
+  const previewWorkspace = () =>
+    mayConnect() &&
+    !providers.loading &&
+    !providers.error &&
+    providers.latest?.hetznerPreview &&
+    me()?.workspace.id;
   // `?connect=1` (a link, the command palette) opens the dialog only for who may connect.
   const connecting = () => search.connect === "1" && mayConnect();
   const setConnecting = (open: boolean) => setSearch({ connect: open ? "1" : undefined });
@@ -159,6 +169,9 @@ export default function AccountsPage() {
         docs="platform/connected-accounts"
         actions={
           <div class="flex flex-wrap gap-2">
+            <Show when={previewWorkspace()} keyed>
+              {(_workspace) => <InventoryPreview />}
+            </Show>
             <Show when={can("accounts:import")}>
               <A href="/accounts/imports/new" class={buttonVariants({ variant: "secondary" })}>
                 Import a file

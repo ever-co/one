@@ -66,6 +66,139 @@ afterEach(() => {
   for (const key of [...routes.keys()]) if (key !== "GET /v1/auth/me") routes.delete(key);
 });
 
+describe("one-time inventory preview", () => {
+  const title = "Preview Hetzner Cloud";
+  const catalog = { ...providers, previews: [{ id: "hetzner", title: "Hetzner Cloud" }] };
+  const path = "/v1/accounts/preview";
+  const result = {
+    mode: "preview",
+    provider: "hetzner",
+    items: [
+      {
+        kind: "cloud.server",
+        id: "12",
+        name: "<img src=x>",
+        facts: {
+          status: "running",
+          region: "test-1",
+          size: "small",
+          ipv4: "192.0.2.1",
+          vcpus: 2,
+          memory_gb: 4,
+          disk_gb: 32,
+          architecture: "arm",
+          extra: TOKEN,
+        },
+      },
+    ],
+  };
+
+  async function open() {
+    await as(CONNECT);
+    routes.set("GET /v1/accounts/providers", catalog);
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: title }));
+    const dialog = within(await screen.findByRole("dialog"));
+    const token = dialog.getByLabelText("Read-only project token") as HTMLInputElement;
+    const submit = dialog.getByRole("button", { name: "Preview servers" });
+    return { dialog, token, submit };
+  }
+
+  it("requires both a preview-capable provider and permission to connect", async () => {
+    await as(CONNECT);
+    const { unmount } = show();
+    await screen.findAllByText("Fake provider");
+    expect(screen.queryByRole("button", { name: title })).toBeNull();
+    unmount();
+    routes.set("GET /v1/accounts/providers", catalog);
+    await as(["accounts:read"]);
+    show();
+    await screen.findAllByText("Fake provider");
+    expect(screen.queryByRole("button", { name: title })).toBeNull();
+  });
+
+  it("sends a token only on request, renders allowed facts as text and discards results on close", async () => {
+    routes.set(`POST ${path}`, result);
+    const { dialog, token, submit } = await open();
+    expect(token.type).toBe("password");
+    expect(token.autocomplete).toBe("off");
+    expect(dialog.getByRole("link", { name: /enrol a server manually/ }).getAttribute("href")).toBe(
+      "https://one-docs.ever.co/platform/connected-accounts",
+    );
+    fireEvent.input(token, { target: { value: "invalid whitespace" } });
+    fireEvent.click(submit);
+    fireEvent.input(token, { target: { value: TOKEN } });
+    expect(callsTo("POST", path)).toHaveLength(0);
+    fireEvent.click(submit);
+    expect(token.value).toBe("");
+    expect(await dialog.findByText("1 server in this project")).toBeTruthy();
+    expect(calls.filter((c) => c.method === "POST")).toMatchObject([
+      { path, body: { provider: "hetzner", fields: { token: TOKEN } } },
+    ]);
+    expect(dialog.getByText("<img src=x>")).toBeTruthy();
+    expect(dialog.queryByRole("img")).toBeNull();
+    expect(dialog.getByText("running · test-1 · small · 192.0.2.1")).toBeTruthy();
+    expect(dialog.getByText("2 vCPU · 4 GB RAM · 32 GB disk · arm")).toBeTruthy();
+    expect(document.body.innerHTML).not.toContain(TOKEN);
+    fireEvent.click(dialog.getByRole("button", { name: "Done" }));
+    fireEvent.click(await screen.findByRole("button", { name: title }));
+    expect(await screen.findByLabelText("Read-only project token")).toBeTruthy();
+    expect(screen.queryByText("1 server in this project")).toBeNull();
+    expect(held()).not.toContain(TOKEN);
+  });
+
+  it("never echoes a provider error, clears the input and allows a fresh request", async () => {
+    routes.set(`POST ${path}`, problem(403, "invalid", TOKEN));
+    const { dialog, token, submit } = await open();
+    fireEvent.input(token, { target: { value: TOKEN } });
+    fireEvent.click(submit);
+    expect(await dialog.findByText("Could not read the servers")).toBeTruthy();
+    await waitFor(() => expect(document.activeElement).toBe(token));
+    expect(held()).not.toContain(TOKEN);
+    expect(document.body.innerHTML).not.toContain(TOKEN);
+    routes.set(`POST ${path}`, { ...result, items: [] });
+    fireEvent.input(token, { target: { value: TOKEN } });
+    fireEvent.click(submit);
+    expect(await dialog.findByText("No servers in this project.")).toBeTruthy();
+    expect(dialog.queryByText("Could not read the servers")).toBeNull();
+  });
+
+  it("discards the dialog and any unsubmitted token on a workspace switch", async () => {
+    const { token } = await open();
+    fireEvent.input(token, { target: { value: TOKEN } });
+    const next = signedIn(CONNECT);
+    next.workspace.id = "ws_2";
+    routes.set("GET /v1/auth/me", next);
+    await refreshSession();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(token.value).toBe("");
+    expect(callsTo("POST", path)).toHaveLength(0);
+  });
+
+  it("ignores late responses after losing permission and prevents duplicate reads", async () => {
+    let finish!: (value: unknown) => void;
+    routes.set(
+      `POST ${path}`,
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    const { token, submit } = await open();
+    fireEvent.input(token, { target: { value: TOKEN } });
+    fireEvent.click(submit);
+    fireEvent.click(submit);
+    expect(token.value).toBe("");
+    expect(callsTo("POST", path)).toHaveLength(1);
+    await as(["accounts:read"]);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    finish(result);
+    await as(CONNECT);
+    fireEvent.click(await screen.findByRole("button", { name: title }));
+    expect(await screen.findByLabelText("Read-only project token")).toBeTruthy();
+    expect(screen.queryByText("1 server in this project")).toBeNull();
+  });
+});
+
 describe("the connected accounts list", () => {
   it("shows each account with its provider, state, last scan and what was found", async () => {
     await as(["accounts:read"]);

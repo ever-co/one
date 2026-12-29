@@ -32,7 +32,7 @@ export default function AccountCard(props: { place: FoundPlace }) {
     touch();
     return read;
   }, topics);
-  const [providers] = createResource(() => accounts.providers().catch(() => []));
+  const [catalog] = createResource(() => accounts.providers().catch(() => null));
   const [verifying, setVerifying] = createSignal(false);
   const [leaving, setLeaving] = createSignal<Connection | null>(null);
 
@@ -67,7 +67,7 @@ export default function AccountCard(props: { place: FoundPlace }) {
             <div class="flex flex-wrap items-start justify-between gap-3">
               <div class="min-w-0 space-y-1">
                 <p class="text-xs font-medium text-muted-foreground">
-                  {providerTitle(c().provider, providers() ?? [])}
+                  {providerTitle(c().provider, catalog()?.providers ?? [])}
                   <Show when={c().externalName || c().externalId}>
                     {" · "}
                     <span class="text-foreground">{c().externalName || c().externalId}</span>

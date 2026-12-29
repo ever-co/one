@@ -75,6 +75,7 @@ mod imports;
 mod jobs;
 mod lend;
 mod lookup;
+mod preview;
 mod scan;
 mod store;
 
@@ -236,6 +237,7 @@ pub(crate) struct Deps {
     pub(crate) pool: PgPool,
     pub(crate) tenancy: TenancyAuthorizer,
     pub(crate) providers: AccountProviders,
+    pub(crate) previews: ever_one_account_api::InventoryPreviews,
     pub(crate) backends: SecretsBackends,
     pub(crate) actions: ActionRegistry,
     pub(crate) settings: Arc<Settings>,
@@ -295,6 +297,7 @@ impl Plugin for AccountsPlugin {
             pool: r.require::<PgPool>(MANIFEST.id)?,
             tenancy: r.require::<TenancyAuthorizer>(MANIFEST.id)?,
             providers: r.require::<AccountProviders>(MANIFEST.id)?,
+            previews: r.require::<ever_one_account_api::InventoryPreviews>(MANIFEST.id)?,
             backends: r.require::<SecretsBackends>(MANIFEST.id)?,
             actions: r.require::<ActionRegistry>(MANIFEST.id)?,
             settings: Arc::new(settings(cx.config())?),

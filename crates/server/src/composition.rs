@@ -537,6 +537,11 @@ pub(crate) fn plugins() -> Vec<Assembled> {
     );
     headless!(
         out,
+        "plugin-cloud-hetzner",
+        ever_one_plugin_cloud_hetzner::HetznerPlugin
+    );
+    headless!(
+        out,
         "plugin-cloud-linode",
         ever_one_plugin_cloud_linode::LinodePlugin
     );
@@ -1334,6 +1339,7 @@ mod tests {
     /// as open ("Registries left unbound").
     const REGISTRIES: &[&str] = &[
         "ever_one_account_api::AccountProviders",
+        "ever_one_account_api::InventoryPreviews",
         "ever_one_analytics_api::Analytics",
         "ever_one_backup_api::BackupDestinations",
         "ever_one_backup_api::proofs::PhysicalProofs",

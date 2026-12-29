@@ -86,6 +86,22 @@ async fn providers(
     h.run(&p, "accounts.providers", json!({})).await.map(Json)
 }
 
+// Never expose a malformed payload in a JSON extractor diagnostic. Inventory
+// is returned solely to this request, including on an authenticated shared proxy.
+async fn preview(
+    State(h): State<Http>,
+    CurrentPrincipal(p): CurrentPrincipal,
+    body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
+) -> impl axum::response::IntoResponse {
+    let response = match body {
+        Ok(Json(input)) => h.run(&p, "accounts.preview", input).await.map(Json),
+        Err(_) => Err(Problem::from(errors::invalid(
+            "invalid inventory preview request",
+        ))),
+    };
+    ([(axum::http::header::CACHE_CONTROL, "no-store")], response)
+}
+
 async fn connect(
     State(h): State<Http>,
     CurrentPrincipal(p): CurrentPrincipal,
@@ -265,6 +281,7 @@ async fn import_apply(
 /// and a test read this table).
 pub(crate) const ROUTES: &[(&str, &str, &str)] = &[
     ("get", "/providers", "accounts.providers"),
+    ("post", "/preview", "accounts.preview"),
     ("post", "/", "accounts.connect"),
     ("get", "/", "accounts.list"),
     ("get", "/{connection}", "accounts.get"),
@@ -283,6 +300,10 @@ pub(crate) const ROUTES: &[(&str, &str, &str)] = &[
 pub(crate) fn router(h: Http) -> Router {
     Router::new()
         .route("/providers", get(providers))
+        .route(
+            "/preview",
+            post(preview).layer(axum::extract::DefaultBodyLimit::max(2048)),
+        )
         .route("/", post(connect).get(list))
         .route("/{connection}", get(get_one).delete(disconnect))
         .route("/{connection}/verify", post(verify))

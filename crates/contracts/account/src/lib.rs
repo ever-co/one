@@ -544,6 +544,73 @@ fn check(provider: &dyn AccountProvider) -> Result<(), &'static str> {
     Ok(())
 }
 
+/// A bounded one-time listing for providers without a verifiable durable identity.
+/// A preview has no connection ID, discovery source, renewal or adoption capability.
+#[async_trait]
+pub trait InventoryPreview: Send + Sync {
+    /// Stable plugin identifier shown separately from persistent providers.
+    fn id(&self) -> &'static str;
+    /// Human-readable provider name.
+    fn title(&self) -> &'static str;
+    /// List at most 500 servers. Refuse incomplete results and drop all temporary
+    /// credential and inventory state when the call ends.
+    async fn preview(
+        &self,
+        credential: &Credential,
+        deadline: Instant,
+    ) -> Result<Vec<ProviderObject>, AccountError>;
+}
+
+/// Separate from [`AccountProviders`] so a preview can never be used to connect,
+/// schedule a scan, lend a credential or adopt a machine.
+#[derive(Clone, Default)]
+pub struct InventoryPreviews {
+    inner: Arc<RwLock<BTreeMap<&'static str, Arc<dyn InventoryPreview>>>>,
+}
+
+impl InventoryPreviews {
+    /// Register a provider for one-time previews.
+    ///
+    /// # Errors
+    /// Refuses malformed and duplicate provider IDs.
+    pub fn register(&self, preview: Arc<dyn InventoryPreview>) -> Result<(), RegisterError> {
+        let id = preview.id();
+        if !valid_provider_id(id) || preview.title().trim().is_empty() {
+            return Err(RegisterError::Malformed {
+                id: id.to_owned(),
+                why: "a preview needs a valid id and a title",
+            });
+        }
+        let mut map = self.inner.write().unwrap_or_else(PoisonError::into_inner);
+        if map.contains_key(id) {
+            return Err(RegisterError::Taken(id.to_owned()));
+        }
+        map.insert(id, preview);
+        Ok(())
+    }
+
+    /// Look up the selected preview without holding the registry lock across I/O.
+    #[must_use]
+    pub fn get(&self, id: &str) -> Option<Arc<dyn InventoryPreview>> {
+        self.inner
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(id)
+            .cloned()
+    }
+
+    /// Installed previews in stable provider order.
+    #[must_use]
+    pub fn all(&self) -> Vec<Arc<dyn InventoryPreview>> {
+        self.inner
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .values()
+            .cloned()
+            .collect()
+    }
+}
+
 /// The slot account providers register into. Cloning shares the same registry.
 #[derive(Clone, Default)]
 pub struct AccountProviders {

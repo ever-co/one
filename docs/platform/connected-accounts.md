@@ -6,7 +6,8 @@ page describes what the build contains today: the `accounts` plugin (connect, ve
 disconnect, adopt a server, import a project) with its API, its [console](#the-console) and
 [CLI](#the-cli), the interfaces for account providers and importers, [DigitalOcean](#digitalocean),
 the optional [Boat](#boat), [Contabo](#contabo), [Linode](#linode) and
-[OVHcloud Public Cloud](#ovhcloud-public-cloud) connectors
+[OVHcloud Public Cloud](#ovhcloud-public-cloud) connectors, a one-time
+[Hetzner Cloud](#hetzner-cloud) preview
 and the fake provider the tests and demos use.
 Spec 081 covers additional providers and importers.
 
@@ -14,9 +15,9 @@ For an existing machine without an account connector, follow [manual fleet enrol
 
 ## Manual fleet enrolment
 
-You can add a Linux VM that you administer without disclosing its cloud API token. This is the
-current path for an existing Hetzner Cloud VM. The installation's provisioning integration is
-separate. It does not import your project or refresh your account inventory.
+You can add a Linux VM that you administer without disclosing its cloud API token. This also
+works after a one-time inventory preview. The installation's provisioning integration is
+separate.
 
 1. In the workspace that will manage the VM, create a short-lived, single-use
    [enrolment token](/platform/compute#enrolment-tokens). Choose the agent policy and server group
@@ -34,7 +35,7 @@ is unsuitable for this flow.
 ## Connecting an account
 
 `POST /v1/accounts` (action `accounts.connect`, permission `accounts:connect`, admins and owners by
-default; at most 10 a minute per workspace):
+default). Connections and inventory previews share a limit of 10 attempts per minute per workspace.
 
 ```json
 { "provider": "fake", "name": "Production", "method": "token",
@@ -229,7 +230,8 @@ The assistant never sees a credential either:
 
 | Route | Action | Permission |
 |---|---|---|
-| `GET /v1/accounts/providers` | `accounts.providers`: how each provider connects and what it lists | `accounts:read` |
+| `GET /v1/accounts/providers` | `accounts.providers` lists persistent providers and one-time previews separately | `accounts:read` |
+| `POST /v1/accounts/preview` | `accounts.preview` reads one inventory without saving it | `accounts:connect` |
 | `POST /v1/accounts` | `accounts.connect` | `accounts:connect` |
 | `GET /v1/accounts` | `accounts.list` (`provider`, `state`, `all=true` for disconnected ones, `limit`, `cursor`) | `accounts:read` |
 | `GET /v1/accounts/{id}` | `accounts.get`, with the calls made this hour | `accounts:read` |
@@ -834,6 +836,32 @@ and excludes desktop links, network addresses, email, labels and command data.
 Sandbox inventory has no **Adopt** action. It cannot enroll machines, run commands, wake an
 archived sandbox or create snapshots. The provider continues billing the organization. When
 the key expires, disconnect and reconnect with a fresh key for the same organization.
+
+### Hetzner Cloud
+
+Use **Preview Hetzner Cloud** in Connected accounts to check which servers a project token
+can see. Operators enable the `plugin-cloud-hetzner` build feature and set
+`{"cloud-hetzner":{"enabled":true}}` in the plugin configuration. Check the `previews` array
+in `GET /v1/accounts/providers` for `hetzner`. The plugin is off by default.
+
+1. Select the intended project and [generate a read-only API token](https://docs.hetzner.com/cloud/api/getting-started/generating-api-token/).
+2. Enter it in the preview dialog and choose **Preview servers**. Closing the dialog clears
+   the results. For the CLI, set `ONE_URL` to your HTTPS installation, configure `ONE_API_KEY`
+   and pipe the token from your secret manager into `ever-one accounts preview hetzner --token-stdin`.
+   Keep both the token and the returned server details out of logs.
+3. Check each server's ID, name, location and size. To manage a server you administer, use
+   [manual fleet enrolment](#manual-fleet-enrolment). Revoke the temporary token after use.
+
+Automation can send `provider` set to `hetzner` and the secret in `fields.token` in the JSON
+body of `POST /v1/accounts/preview`. For MCP, discover support with `accounts__providers`.
+Use `accounts__preview` only when a trusted client can supply the token outside the model's
+context and transcript. Otherwise have an administrator use the dialog or CLI. Never paste
+tokens in chat.
+
+One reads up to 500 servers in 15 seconds. An incomplete list fails the request. The response
+uses `Cache-Control: no-store`. One audits the caller and provider and saves neither the token
+nor the server list. A project token alone cannot establish that a replacement token belongs
+to the same project. This preview creates no saved connection, scheduled scan or adoption link.
 
 ### Contabo
 

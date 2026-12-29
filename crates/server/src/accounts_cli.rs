@@ -1,10 +1,12 @@
 //! `ever-one accounts …` and `ever-one import project …` (spec 081 / H60 decision 10, plan §8):
 //! connected accounts and imports on a running platform, through the routes under `/v1/accounts` as
-//! the API key's account (`ONE_URL`, `ONE_API_KEY`): the same actions the console, the assistant
-//! and MCP run.
+//! the API key's account (`ONE_URL`, `ONE_API_KEY`). A one-time preview sends a piped token
+//! directly over HTTPS. The other commands use the actions shared with the console and MCP.
 //!
 //! - `ever-one accounts providers|list|get|verify|scan|disconnect` read and manage the workspace's
 //!   connections; `disconnect` asks first unless `--yes`.
+//! - `ever-one accounts preview hetzner --token-stdin` reads inventory once without connecting
+//!   an account or adopting a machine.
 //! - `ever-one accounts connect <provider>` connects an account with the fields its method asks
 //!   for: `--field NAME=VALUE`, or `--field NAME=-` (`--token-stdin` for `token`) to read the one
 //!   value standard input holds.
@@ -118,6 +120,15 @@ pub(crate) enum AccountsAction {
     Get {
         /// The connection (`acc_…`).
         connection: String,
+    },
+    /// Read server inventory once as JSON over HTTPS. No account or machine is added.
+    Preview {
+        /// Provider to query with a read-only token.
+        #[arg(value_parser = ["hetzner"])]
+        provider: String,
+        /// Read the token from piped standard input. Never pass it as an argument.
+        #[arg(long, required = true)]
+        token_stdin: bool,
     },
     /// Connect an account you have at a provider: the credential is checked (read calls only)
     /// before anything is kept, then kept in the workspace's secrets backend; the first scan
@@ -626,12 +637,23 @@ async fn follow(
 /// What `accounts` reads before it sends anything: the fields of a `connect`, a key file.
 enum Prepared {
     Nothing,
+    PreviewToken(String),
     Fields(Vec<Given>),
     Key(Option<String>),
 }
 
 fn prepare(action: &AccountsAction, stdin: Stdin<'_>) -> Result<Prepared, String> {
     match action {
+        AccountsAction::Preview { token_stdin, .. } => {
+            if !token_stdin || stdin.terminal {
+                return Err("pipe a read-only token to `--token-stdin`".into());
+            }
+            let token = from_stdin("token", "--token-stdin", stdin)?;
+            if token.len() > 256 || !token.bytes().all(|b| b.is_ascii_graphic()) {
+                return Err("expected a single token of at most 256 printable ASCII bytes without whitespace".into());
+            }
+            Ok(Prepared::PreviewToken(token))
+        }
         AccountsAction::Connect(args) => {
             let mut fields = args.fields.clone();
             if args.token_stdin {
@@ -856,7 +878,16 @@ pub(crate) async fn accounts(action: AccountsAction) -> i32 {
             return EXIT_ERROR;
         }
     };
-    let platform = match Platform::from_env() {
+    let platform = if matches!(action, AccountsAction::Preview { .. }) {
+        Platform::for_preview(
+            &std::env::var("ONE_URL").unwrap_or_default(),
+            std::env::var("ONE_API_KEY").unwrap_or_default(),
+        )
+        .map_err(|_| anyhow!("preview requires an HTTPS ONE_URL and ONE_API_KEY"))
+    } else {
+        Platform::from_env()
+    };
+    let platform = match platform {
         Ok(p) => p,
         Err(e) => {
             let _ = writeln!(stderr, "error: {e:#}");
@@ -941,6 +972,10 @@ async fn run_accounts(
             Some(path) => shown(platform, io, Method::GET, &path, true, pretty).await,
             None => not_a_connection(io, &connection),
         },
+        AccountsAction::Preview { provider, .. } => match prepared {
+            Prepared::PreviewToken(token) => preview(platform, io, &provider, &token).await,
+            _ => failed(io, "the preview token was not read"),
+        },
         AccountsAction::Verify { connection, json } => match connection_of(&connection) {
             Some(path) => {
                 let path = format!("{path}/verify");
@@ -993,6 +1028,73 @@ async fn run_accounts(
             };
             adopt(platform, io, &args, key, pace).await
         }
+    }
+}
+
+/// Only show server metadata. A malformed response, a nested field or a reflected credential
+/// invalidates the entire report before any of it reaches the terminal.
+fn preview_report(platform: &Platform, body: &Value, provider: &str, token: &str) -> Option<Value> {
+    if body["mode"] != "preview" || body["provider"] != provider {
+        return None;
+    }
+    let safe = |text: &str| !text.contains(token) && !platform.echoes_key(text);
+    let mut items = Vec::new();
+    for server in body["items"].as_array()? {
+        let id = server["id"].as_str()?;
+        let name = server["name"].as_str()?;
+        if server["kind"] != "cloud.server" || !safe(id) || !safe(name) {
+            return None;
+        }
+        let mut facts = Map::new();
+        for (field, value) in server["facts"].as_object()? {
+            if !matches!(
+                field.as_str(),
+                "region"
+                    | "zone"
+                    | "size"
+                    | "vcpus"
+                    | "memory_mb"
+                    | "memory_gb"
+                    | "disk_gb"
+                    | "architecture"
+                    | "status"
+                    | "ipv4"
+            ) {
+                continue;
+            }
+            match value {
+                Value::String(s) if safe(s) => {}
+                Value::Number(n) if safe(&n.to_string()) => {}
+                Value::Null => {}
+                _ => return None,
+            }
+            facts.insert(field.clone(), value.clone());
+        }
+        items.push(json!({"kind":"cloud.server","id":id,"name":name,"facts":facts}));
+    }
+    Some(json!({"mode":"preview","provider":provider,"items":items}))
+}
+
+/// One direct request. Neither a transport error nor the platform's problem body is printable
+/// here because either could include the submitted credential.
+async fn preview(platform: &Platform, io: &mut Io<'_>, provider: &str, token: &str) -> i32 {
+    let body = json!({"provider":provider,"fields":{"token":token}});
+    let Ok(reply) = platform
+        .send(Method::POST, "/v1/accounts/preview", Some(&body), None)
+        .await
+    else {
+        return failed(io, "could not reach the platform for an inventory preview");
+    };
+    match reply.status {
+        200 => {
+            let Some(report) = preview_report(platform, &reply.body, provider, token) else {
+                return failed(io, "invalid inventory preview response");
+            };
+            say(io, &pretty(&report));
+            EXIT_OK
+        }
+        400..=499 => refused(io, "the platform refused the inventory preview"),
+        _ => failed(io, "the inventory preview failed"),
     }
 }
 
@@ -2430,6 +2532,129 @@ mod tests {
     // ── against a scripted platform ─────────────────────────────────────────────────────────
 
     use std::sync::Arc;
+
+    const PREVIEW: &[&str] = &["accounts", "preview", "hetzner", "--token-stdin"];
+    const PREVIEW_TOKEN: &str = "preview-credential-sentinel";
+
+    #[test]
+    fn preview_takes_only_a_piped_token_and_an_https_platform() {
+        for args in [
+            vec!["hetzner"],
+            vec!["hetzner", "--token", PREVIEW_TOKEN],
+            vec!["hetzner", "--token-stdin", PREVIEW_TOKEN],
+            vec!["hetzner", "--token-stdin", "--field", "token=-"],
+            vec![PREVIEW_TOKEN, "--token-stdin"],
+        ] {
+            let err =
+                Line::try_parse_from(["ever-one", "accounts", "preview"].into_iter().chain(args))
+                    .unwrap_err();
+            assert!(!usage_error(&err, "accounts").contains(PREVIEW_TOKEN));
+        }
+        let Top::Accounts { action } = parsed(PREVIEW) else {
+            panic!("expected an account preview");
+        };
+        let read = |value: &str, terminal| {
+            prepare(
+                &action,
+                Stdin {
+                    terminal,
+                    read: &mut input(Some(value)),
+                },
+            )
+        };
+        assert!(read(PREVIEW_TOKEN, true).is_err());
+        for value in ["", "\r\n", "a\nb", "two words", "a\t", "é", "a\0"] {
+            assert!(read(value, false).is_err());
+        }
+        assert!(read(&"a".repeat(257), false).is_err());
+        assert!(read(&"a".repeat(256), false).is_ok());
+        assert!(!format!("{action:?}").contains(PREVIEW_TOKEN));
+        for base in [
+            "http://example.test",
+            "https://user:pass@example.test",
+            "https://example.test?query",
+            "https://example.test#fragment",
+        ] {
+            assert!(Platform::for_preview(base, "test-key".into()).is_err());
+        }
+        assert!(Platform::for_preview("https://example.test", "test-key".into()).is_ok());
+    }
+
+    /// An injected loopback endpoint with the same redirect and retry policy as production.
+    async fn one_preview(status: u16, reply: Value) -> (i32, String, String) {
+        use axum::{
+            Json, Router,
+            http::{HeaderMap, StatusCode, header},
+            routing::post,
+        };
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let calls = Arc::new(AtomicUsize::new(0));
+        let count = calls.clone();
+        let app = Router::new().route(
+            "/v1/accounts/preview",
+            post(
+                move |headers: HeaderMap, Json(body): Json<Value>| async move {
+                    count.fetch_add(1, Ordering::SeqCst);
+                    assert!(headers[header::AUTHORIZATION] == "Bearer preview-platform-test-key");
+                    assert!(!headers.contains_key("idempotency-key"));
+                    assert!(body == json!({"provider":"hetzner","fields":{"token":PREVIEW_TOKEN}}));
+                    (
+                        StatusCode::from_u16(status).unwrap(),
+                        [(header::LOCATION, "/v1/accounts/preview")],
+                        Json(reply),
+                    )
+                },
+            ),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let platform = Platform::preview_on_loopback(listener.local_addr().unwrap().port());
+        tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+        let result = run_captured(
+            &platform,
+            PREVIEW,
+            Some(&format!("{PREVIEW_TOKEN}\r\n")),
+            std::time::Duration::ZERO,
+        )
+        .await;
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+        result
+    }
+
+    #[tokio::test]
+    async fn preview_sends_one_request_and_only_prints_server_inventory() {
+        let safe = json!({"mode":"preview","provider":"hetzner","items":[{
+            "kind":"cloud.server","id":"123","name":"worker",
+            "facts":{"region":"test-1","vcpus":4,"memory_gb":8}
+        }]});
+        let mut extra = safe.clone();
+        extra["token"] = json!(PREVIEW_TOKEN);
+        extra["items"][0]["fields"] = json!({"token":PREVIEW_TOKEN});
+        extra["items"][0]["facts"]["metadata"] = json!({"secret":PREVIEW_TOKEN});
+        let (code, out, err) = one_preview(200, extra).await;
+        assert_eq!(code, EXIT_OK);
+        assert_eq!(serde_json::from_str::<Value>(&out).unwrap(), safe);
+        assert!(err.is_empty());
+        for reflected in [
+            json!(PREVIEW_TOKEN),
+            json!("preview-platform-test-key"),
+            json!({"secret":PREVIEW_TOKEN}),
+        ] {
+            let mut bad = safe.clone();
+            bad["items"][0]["facts"]["status"] = reflected;
+            let (code, out, err) = one_preview(200, bad).await;
+            assert_eq!(code, EXIT_ERROR);
+            assert!(out.is_empty());
+            assert!(!err.contains(PREVIEW_TOKEN) && !err.contains("preview-platform-test-key"));
+        }
+        for (status, expected) in [(307, EXIT_ERROR), (429, EXIT_REFUSED), (503, EXIT_ERROR)] {
+            let (code, out, err) = one_preview(status, json!({"detail":PREVIEW_TOKEN})).await;
+            assert_eq!(code, expected);
+            assert!(out.is_empty());
+            assert!(!err.contains(PREVIEW_TOKEN));
+        }
+    }
 
     /// A platform that answers an import's routes from scripts: its view (`GET`, one answer after
     /// another, the last one kept), its plan and its apply; it counts the views read.

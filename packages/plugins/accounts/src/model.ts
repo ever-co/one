@@ -96,6 +96,48 @@ export function providersOf(answer: unknown): Provider[] {
   });
 }
 
+export interface PreviewServer {
+  id: string;
+  name: string;
+  details: string;
+  hardware: string;
+}
+
+/** Project only server facts meant for display. A malformed response is not an empty project. */
+export function previewServersOf(answer: unknown): PreviewServer[] {
+  const preview = record(answer);
+  if (
+    preview.mode !== "preview" ||
+    preview.provider !== "hetzner" ||
+    !Array.isArray(preview.items)
+  ) {
+    throw new Error("Invalid inventory preview");
+  }
+  return preview.items.map((raw) => {
+    const item = record(raw);
+    const id = text(item.id);
+    if (item.kind !== "cloud.server" || !id) throw new Error("Invalid preview server");
+    const facts = record(item.facts);
+    const withUnit = (value: unknown, unit: string) => text(value) && `${text(value)} ${unit}`;
+    return {
+      id,
+      name: text(item.name),
+      details: [facts.status, facts.region, facts.size, facts.ipv4]
+        .map(text)
+        .filter(Boolean)
+        .join(" · "),
+      hardware: [
+        withUnit(facts.vcpus, "vCPU"),
+        withUnit(facts.memory_gb, "GB RAM"),
+        withUnit(facts.disk_gb, "GB disk"),
+        text(facts.architecture),
+      ]
+        .filter(Boolean)
+        .join(" · "),
+    };
+  });
+}
+
 /** The families in the order the connect dialog shows them, with their headings. */
 export const FAMILIES = [
   { id: "cloud", title: "Cloud" },

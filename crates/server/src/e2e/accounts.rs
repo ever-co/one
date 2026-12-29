@@ -248,6 +248,92 @@ fn provider(answer: &Value, id: &str) -> Option<Value> {
         .cloned()
 }
 
+#[cfg(feature = "plugin-cloud-hetzner")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn hetzner_is_only_advertised_as_an_opt_in_inventory_preview() {
+    for enabled in [false, true] {
+        let Some(app) = app_with(URL, json!({"cloud-hetzner":{"enabled":enabled}})).await else {
+            return;
+        };
+        let (mut owner, _) = owner(&app, "hetzner").await;
+        let (status, list) = owner
+            .call(Method::GET, "/v1/accounts/providers", None)
+            .await;
+        assert_eq!(status, StatusCode::OK, "{list}");
+        assert!(provider(&list, "hetzner").is_none());
+        let previews = list["previews"].as_array().unwrap();
+        assert_eq!(previews.iter().any(|p| p["id"] == "hetzner"), enabled);
+        let (status, sources) = owner.call(Method::GET, "/v1/discovery/sources", None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(
+            !source_kinds(&sources)
+                .iter()
+                .any(|s| s == "account.hetzner")
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn preview_requires_connect_access_and_leaves_no_inventory_or_credential() {
+    use ever_one_account_api::{
+        AccountError, Credential, InventoryPreview, InventoryPreviews, ProviderObject, kinds,
+    };
+
+    struct Fixture(String);
+
+    #[async_trait::async_trait]
+    impl InventoryPreview for Fixture {
+        fn id(&self) -> &'static str {
+            "fixture"
+        }
+        fn title(&self) -> &'static str {
+            "Fixture"
+        }
+        async fn preview(
+            &self,
+            _: &Credential,
+            _: std::time::Instant,
+        ) -> Result<Vec<ProviderObject>, AccountError> {
+            Ok(vec![ProviderObject::new(
+                kinds::SERVER,
+                "123",
+                self.0.clone(),
+            )])
+        }
+    }
+
+    let Some(app) = app_with(URL, json!({})).await else {
+        return;
+    };
+    let name = unique("previewserver");
+    let token = unique("previewtoken");
+    app.assembled
+        .composition
+        .host
+        .resources()
+        .get::<InventoryPreviews>()
+        .unwrap()
+        .register(Arc::new(Fixture(name.clone())))
+        .unwrap();
+    let (mut owner, _) = owner(&app, "preview").await;
+    let key = super::personal_key(&mut owner, json!(["accounts:read"])).await;
+    let path = "/v1/accounts/preview";
+    let body = json!({"provider":"fixture","fields":{"token":token}});
+    let (status, _) = super::keyed(&app, &key)
+        .call(Method::POST, path, Some(body.clone()))
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, headers, bytes) = owner.call_raw(Method::POST, path, Some(body)).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(headers["cache-control"], "no-store");
+    let response: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(response["items"][0]["name"], name);
+    assert!(!response.to_string().contains(&token));
+    for value in [&name, &token] {
+        assert_eq!(tables_holding(&app, value).await, Vec::<String>::new());
+    }
+}
+
 #[cfg(feature = "plugin-cloud-boat")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn boat_registers_only_sandbox_inventory_for_organizations() {
