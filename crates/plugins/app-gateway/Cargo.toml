@@ -42,4 +42,5 @@ ulid = { workspace = true }
 zeroize = { workspace = true }
 
 [dev-dependencies]
+ever-one-programs = { workspace = true, features = ["harness"] }
 tower = { workspace = true, features = ["util"] }

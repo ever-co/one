@@ -33,6 +33,7 @@
 pub mod apps;
 pub mod control;
 pub mod document;
+pub mod install;
 pub mod keys;
 pub mod owner;
 pub mod program;
@@ -95,12 +96,18 @@ const MIGRATIONS: &[Migration] = &[
         name: "late",
         sql: include_str!("../migrations/20261221160000_late.sql"),
     },
+    Migration {
+        version: 20_261_229_090_000,
+        name: "node_installations",
+        sql: include_str!("../migrations/20261229090000_node_installations.sql"),
+    },
 ];
 
 /// The plugin: the links that tell the gateways, as `init` found them (none until a form's link
 /// is installed), for its program, and the link the gateways call, built at `init`.
 #[derive(Debug, Default)]
 pub struct AppGatewayPlugin {
+    installer: OnceLock<install::Installer>,
     links: OnceLock<Option<GatewayLinks>>,
     link: OnceLock<LinkApi>,
 }
@@ -138,14 +145,20 @@ impl Plugin for AppGatewayPlugin {
         &[CoreAccess::Programs]
     }
 
-    /// `app-gateway.publish` (plan section 5, As built).
+    /// Policy publication and resumable private node installation.
     fn programs(&self) -> Vec<Arc<dyn ProgramDefinition>> {
         let links = self.links.get().cloned().flatten();
-        vec![ever_one_programs::contribute(program::Publish::new(links))]
+        vec![
+            ever_one_programs::contribute(program::Publish::new(links)),
+            ever_one_programs::contribute(install::Install::new(self.installer.get().cloned())),
+        ]
     }
 
     async fn init(&self, cx: &PluginContext) -> PluginResult<()> {
         let r = cx.resources();
+        if let Some(installer) = r.get::<install::Installer>() {
+            let _ = self.installer.set(installer);
+        }
         let pool = r.require::<sqlx::PgPool>(MANIFEST.id)?;
         // The backends register at their own `init`; the policy key's is looked up when it is
         // needed.
