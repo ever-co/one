@@ -22,12 +22,26 @@ a pending question. People with the required environment permission can read
 [review protocol](../../../specs/090-app-services/plan.md).
 
 While holding the deployment lease, call `private_probes` on that publisher with
-the trusted installation settings. It checks the program digest and policy against
-a report received in the last five minutes and checks any wider permissions
-without consuming them. The authenticated gateway link delivers single-use
-orders for that attachment and those health paths only. A timeout, restart or
-missing report leaves the release unverified. Keep the link and in-flight orders
-on the same process. No new public health route is required.
+the trusted installation settings. A new private App can be tested before it has
+a published route. Its host must be unused and free of any gateway hold. A check
+for an existing App must also fit its effective policy. The publisher checks the
+latest report for readiness, pins the enrolled control key and policy version,
+and rechecks the enrollment and any required approval before and after each
+test. The approval is spent only on promotion.
+
+Run the signed-in check and the anonymous check against the same staged release.
+The signed-in request uses a service identity limited to that App, environment,
+version, method and declared check path. The anonymous request must be denied.
+The check never registers a route for browser traffic. The gateway returns only
+an outcome, status, elapsed time and response hash to the control plane.
+
+Each result travels through a separate signed `POST /v1/app-gateway/link/probe`.
+The original gateway, program digest, current policy version and single-use
+order must all match. Keep the link and its in-flight orders on one process.
+Timeouts, restarts or missing confirmations leave the release unverified.
+During upgrades, older gateways can still send activity reports. A result in a
+report cannot satisfy a test. Upgrade both ends of the link before promoting
+a release that requires private checks.
 
 Use the scoped publisher and the question ID for promotion. The publisher checks
 the specific gateway, route, previous grants and signed release, then consumes the
@@ -40,6 +54,25 @@ Run `cargo test -p ever-one-plugin-app-gateway -p ever-one-app-gateway-link`
 with `DATABASE_URL` set to a disposable PostgreSQL instance for the database
 tests. With the feature enabled, `scripts/test-app-link-server.py` also checks
 that the assembled HTTP server returns 401 on a policy request without a proof.
+
+### Test a private first installation
+
+On Linux, use an unprivileged account, a disposable PostgreSQL instance selected
+by `DATABASE_URL` and an operator-verified Caddy executable at the absolute path
+`EVER_TEST_CADDY`. Run from the repository root.
+
+```sh
+cargo build --locked -p ever-one-app-gateway-server --bin ever-app-gateway
+export EVER_TEST_GATEWAY="${CARGO_TARGET_DIR:-$PWD/target}/debug/ever-app-gateway"
+cargo test --locked -p ever-one-plugin-app-gateway install::local::tests -- --ignored --test-threads=1
+```
+
+Both cases use a private socket for the candidate and a real gateway process.
+One starts with ordinary member access. The other requests wider rights and
+uses an isolated approvals test double to exercise pending, withdrawn and
+consumed decisions. Each checks ordinary traffic before and after the signed
+test, publication, policy confirmation, recovery and restart. These cases do
+not verify an upgrade that shares a route with a live release.
 
 ## Receive local restrictions
 

@@ -154,13 +154,8 @@ async fn check_results(
     );
     assert_eq!(requests.len(), 2);
     let reports = fake.link_reports();
-    assert_eq!(
-        reports
-            .iter()
-            .filter(|(_, _, r)| r.get("probe").is_some())
-            .count(),
-        5
-    );
+    assert!(!reports.is_empty());
+    assert!(reports.iter().all(|(_, _, r)| r.get("probe").is_none()));
     for (_, _, report) in reports {
         for secret in [
             PRIVATE,

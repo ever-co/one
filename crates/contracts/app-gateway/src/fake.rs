@@ -352,6 +352,16 @@ impl GatewayControl for FakeGateway {
         Ok(self.lock().parts.get(&at).cloned())
     }
 
+    async fn probe(
+        &self,
+        gateway: &str,
+        key: &str,
+        _program: &str,
+        _policy: u64,
+    ) -> Result<bool, OneError> {
+        Ok(self.key(gateway, key).await?.is_some())
+    }
+
     async fn report(
         &self,
         gateway: &str,

@@ -187,3 +187,89 @@ fn keys_that_are_no_gateways_are_remembered_a_while() {
     let kept = misses.0.lock().unwrap().len();
     assert_eq!(kept, MISSES_MOST);
 }
+
+#[tokio::test]
+async fn stale_or_unready_enrollment_cannot_dispatch_or_accept_a_private_check() {
+    use super::probe_allowed;
+    let Some(mut conn) = database().await else {
+        return;
+    };
+    let mut tx = conn.begin().await.unwrap();
+    tables(&mut tx).await;
+    let workspace = WorkspaceId::new();
+    let gateway = gateway_of(&mut tx, workspace, "tgt_local").await;
+    let (_, signer) = Es256Signer::generate().unwrap();
+    let key = signer.public().thumbprint();
+    let program = format!("sha256:{}", "a".repeat(64));
+    let another = format!("sha256:{}", "b".repeat(64));
+    sqlx::query(
+        "UPDATE p_app_gateway.gateways SET control_key_jwk=$2, policy_version=3 WHERE id=$1",
+    )
+    .bind(&gateway)
+    .bind(signer.public().jwk(&key))
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    // A server gateway can also live in a cluster without a node row.
+    assert!(
+        probe_allowed(&mut tx, &gateway, &key, &program, 3)
+            .await
+            .unwrap()
+    );
+    for stale in [0, 2, 4, u64::MAX] {
+        assert!(
+            !probe_allowed(&mut tx, &gateway, &key, &program, stale)
+                .await
+                .unwrap()
+        );
+    }
+    assert!(
+        !probe_allowed(&mut tx, &gateway, "rotated", &program, 3)
+            .await
+            .unwrap()
+    );
+    sqlx::query("INSERT INTO p_app_gateway.node_installations
+        (gateway_id,workspace_id,target_id,home_host,owner,digest,policy_kid,control_kid,initial_version,installed_at)
+        VALUES ($1,$2,'tgt_local','apps.example.org','cp_test',$3,'pin',$4,1,now())")
+        .bind(&gateway).bind(workspace.to_string()).bind(&program).bind(&key)
+        .execute(&mut *tx).await.unwrap();
+    assert!(
+        !probe_allowed(&mut tx, &gateway, &key, &program, 3)
+            .await
+            .unwrap()
+    );
+    sqlx::query("UPDATE p_app_gateway.node_installations SET ready=true WHERE gateway_id=$1")
+        .bind(&gateway)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    assert!(
+        probe_allowed(&mut tx, &gateway, &key, &program, 3)
+            .await
+            .unwrap()
+    );
+    let forged =
+        json!({"number":1,"gateway":gateway,"program":{"digest":another},"policy":{"stored":4}});
+    report_in(&mut tx, &gateway, 1, &forged).await.unwrap();
+    assert!(
+        !probe_allowed(&mut tx, &gateway, &key, &another, 3)
+            .await
+            .unwrap()
+    );
+    assert!(
+        !probe_allowed(&mut tx, &gateway, &key, &program, 4)
+            .await
+            .unwrap()
+    );
+    sqlx::query("UPDATE p_app_gateway.gateways SET removed_at=now() WHERE id=$1")
+        .bind(&gateway)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    assert!(
+        !probe_allowed(&mut tx, &gateway, &key, &program, 3)
+            .await
+            .unwrap()
+    );
+    tx.rollback().await.unwrap();
+}

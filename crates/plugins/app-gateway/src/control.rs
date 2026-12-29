@@ -289,6 +289,16 @@ impl GatewayControl for Control {
         part_of(&mut *self.conn().await?, gateway, digest).await
     }
 
+    async fn probe(
+        &self,
+        gateway: &str,
+        key: &str,
+        program: &str,
+        policy: u64,
+    ) -> Result<bool, OneError> {
+        probe_allowed(&mut *self.conn().await?, gateway, key, program, policy).await
+    }
+
     async fn changes(
         &self,
         key: &str,
@@ -308,6 +318,41 @@ impl GatewayControl for Control {
         tx.commit().await.map_err(|e| db_error(&e))?;
         Ok(reported)
     }
+}
+
+/// A link proof authenticated at the start of a long poll can become
+/// stale. Re-read key, binding and actual signed version together. No
+/// observation from the reports table can authorize a test.
+pub(crate) async fn probe_allowed(
+    conn: &mut PgConnection,
+    gateway: &str,
+    key: &str,
+    program: &str,
+    policy: u64,
+) -> Result<bool, OneError> {
+    let Ok(version) = i64::try_from(policy) else {
+        return Ok(false);
+    };
+    let jwk: Option<Value> = sqlx::query_scalar(
+        "SELECT g.control_key_jwk FROM p_app_gateway.gateways g
+         LEFT JOIN p_app_gateway.node_installations i ON i.gateway_id = g.id
+         WHERE g.id = $1 AND g.removed_at IS NULL AND g.form = 'server'
+           AND g.policy_version = $2 AND g.policy_version > 0
+           AND g.control_key_jwk IS NOT NULL
+           AND (i.gateway_id IS NULL OR (i.ready AND i.workspace_id = g.workspace_id
+               AND i.target_id = g.target_id AND i.control_kid = $3 AND i.digest = $4))",
+    )
+    .bind(gateway)
+    .bind(version)
+    .bind(key)
+    .bind(program)
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(|e| db_error(&e))?;
+    Ok(jwk
+        .as_ref()
+        .and_then(Es256PublicKey::from_jwk)
+        .is_some_and(|public| public.thumbprint() == key))
 }
 
 #[cfg(test)]

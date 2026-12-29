@@ -25,34 +25,40 @@ async fn only_the_issued_order_once_from_the_named_program_and_gateway() {
         Pending {
             gateway: "gtw_a".into(),
             program: "image".into(),
+            snapshot: Some(super::Snapshot {
+                key: "key".into(),
+                policy: 3,
+            }),
             expires: 10 + LIFETIME,
             token: Some(token.into()),
             reply,
         },
     );
-    let program = json!("image");
-    hub.accept("gtw_a", &program, receipt.clone());
+    let program = "image";
+    assert!(!hub.accept("gtw_a", "key", 3, program, receipt.clone()));
     assert!(matches!(
         receive.try_recv(),
         Err(oneshot::error::TryRecvError::Empty)
     ));
-    assert_eq!(hub.next("gtw_a").await, token);
+    assert_eq!(hub.next("gtw_a", "key", 3).await.0, token);
     assert!(hub.pending().get(&id).is_some_and(|p| p.token.is_none()));
-    hub.accept("gtw_b", &program, receipt.clone());
-    hub.accept("gtw_a", &json!("another"), receipt.clone());
+    assert!(!hub.accept("gtw_b", "key", 3, program, receipt.clone()));
+    assert!(!hub.accept("gtw_a", "key", 3, "another", receipt.clone()));
+    assert!(!hub.accept("gtw_a", "rotated", 3, program, receipt.clone()));
+    assert!(!hub.accept("gtw_a", "key", 4, program, receipt.clone()));
     let mut other = receipt.clone();
     other.id = link_body(b"other order");
-    hub.accept("gtw_a", &program, other);
+    assert!(!hub.accept("gtw_a", "key", 3, program, other));
     assert!(matches!(
         receive.try_recv(),
         Err(oneshot::error::TryRecvError::Empty)
     ));
-    hub.accept("gtw_a", &program, receipt.clone());
+    assert!(hub.accept("gtw_a", "key", 3, program, receipt.clone()));
     assert!(matches!(
         receive.try_recv(),
         Ok(Outcome::Response { status: 200, .. })
     ));
-    hub.accept("gtw_a", &program, receipt);
+    assert!(!hub.accept("gtw_a", "key", 3, program, receipt));
     assert!(hub.pending().is_empty());
 }
 
@@ -66,12 +72,16 @@ async fn stale_and_cancelled_orders_cannot_be_accepted() {
         Pending {
             gateway: "gtw_a".into(),
             program: "image".into(),
+            snapshot: Some(super::Snapshot {
+                key: "key".into(),
+                policy: 3,
+            }),
             expires: 10,
             token: None,
             reply,
         },
     );
-    hub.accept("gtw_a", &json!("image"), receipt(id.clone()));
+    assert!(!hub.accept("gtw_a", "key", 3, "image", receipt(id.clone())));
     assert!(matches!(
         receive.try_recv(),
         Err(oneshot::error::TryRecvError::Empty)
@@ -88,7 +98,7 @@ async fn stale_and_cancelled_orders_cannot_be_accepted() {
 }
 
 #[test]
-fn report_shape_is_strict_and_content_free() {
+fn receipt_shape_is_strict_and_content_free() {
     let id = link_body(b"order");
     assert!(receipt(id.clone()).valid());
     let mut value = json!(receipt(id));

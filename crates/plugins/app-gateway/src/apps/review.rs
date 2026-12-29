@@ -3,7 +3,9 @@
 use std::sync::Arc;
 
 use ever_one_app_gateway_api::apps::{ReleaseReview, ReviewedApp};
-use ever_one_app_gateway_api::{AppRoute, GatewayApps, Published};
+use ever_one_app_gateway_api::{
+    AppProbe, AppRoute, GatewayApps, GatewayWish, ProbeCall, ProbeResult, Published,
+};
 use ever_one_approvals_api::{
     ApprovalKind, ApprovalRecords, Consumption, Effect, Question, Rule, Ticket, digest, pinned,
 };
@@ -117,11 +119,93 @@ impl Scope {
     }
 }
 
+#[derive(PartialEq, Eq)]
+struct Enrollment {
+    key: String,
+    version: u64,
+}
+
+async fn enrollment(
+    conn: &mut sqlx::PgConnection,
+    wish: &GatewayWish,
+) -> Result<Enrollment, OneError> {
+    let active: Option<(i64, Value)> = sqlx::query_as(
+        "SELECT policy_version, control_key_jwk FROM p_app_gateway.gateways
+          WHERE id=$1 AND form='server' AND removed_at IS NULL
+            AND workspace_id=$2 AND target_id=$3 AND control_key_jwk IS NOT NULL
+            AND confirmed_version=policy_version AND confirmed_version>0
+            AND report #>> '{program,digest}'=$4
+            AND report #> '{policy,stored}'=to_jsonb(policy_version)
+            AND last_seen_at > now() - interval '5 minutes'",
+    )
+    .bind(&wish.gateway)
+    .bind(wish.workspace.to_string())
+    .bind(&wish.target)
+    .bind(&wish.digest)
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(|e| db_error(&e))?;
+    let Some((version, jwk)) = active else {
+        return Err(OneError::forbidden(
+            "the installed gateway has not recently confirmed this policy and program",
+        ));
+    };
+    let control = ever_one_crypto::es256::Es256PublicKey::from_jwk(&jwk)
+        .ok_or_else(|| OneError::forbidden("invalid gateway control key"))?;
+    let version =
+        u64::try_from(version).map_err(|_| OneError::forbidden("invalid policy version"))?;
+    let key = control.thumbprint();
+    if !crate::control::probe_allowed(conn, &wish.gateway, &key, &wish.digest, version).await? {
+        return Err(OneError::forbidden("gateway enrollment is not ready"));
+    }
+    Ok(Enrollment { key, version })
+}
+
+struct Checked {
+    pool: sqlx::PgPool,
+    wish: GatewayWish,
+    expected: Enrollment,
+    approval: Option<(ApprovalRecords, Ticket, Question)>,
+    provider: Arc<dyn AppProbe>,
+}
+
+impl Checked {
+    async fn current(&self) -> Result<(), OneError> {
+        let seen = {
+            let mut conn = self.pool.acquire().await.map_err(|e| db_error(&e))?;
+            enrollment(&mut conn, &self.wish).await?
+        };
+        if self.expected != seen {
+            return Err(OneError::forbidden("the reviewed gateway policy changed"));
+        }
+        if let Some((records, ticket, q)) = &self.approval
+            && !records.get()?.approved(ticket, q).await?
+        {
+            return Err(OneError::forbidden(
+                "the reviewed permissions are no longer approved",
+            ));
+        }
+        Ok(())
+    }
+}
+
+#[async_trait::async_trait]
+impl AppProbe for Checked {
+    async fn call(&self, probe: &ProbeCall) -> Result<ProbeResult, OneError> {
+        // A provider can outlive a decision. A check already in flight
+        // when permission changes must never count for promotion.
+        self.current().await?;
+        let outcome = self.provider.call(probe).await?;
+        self.current().await?;
+        Ok(outcome)
+    }
+}
+
 /// Supply only the staged route and signed envelope from the review, never a
 /// destination from a health request. A decision is spent only on publication.
 pub(super) async fn probes(
     publisher: &Publisher,
-    wish: &ever_one_app_gateway_api::GatewayWish,
+    wish: &GatewayWish,
 ) -> Result<ever_one_app_gateway_api::AppProbes, OneError> {
     let scope = publisher
         .scope
@@ -129,30 +213,15 @@ pub(super) async fn probes(
         .ok_or_else(|| OneError::forbidden("review the release before probing"))?;
     let route = &scope.route;
     scope.check(route, &wish.gateway)?;
-    let mut conn = publisher.pool.acquire().await.map_err(|e| db_error(&e))?;
-    let active: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM p_app_gateway.gateways
-          WHERE id=$1 AND form='server' AND removed_at IS NULL
-            AND workspace_id=$2 AND target_id=$3 AND control_key_jwk IS NOT NULL
-            AND confirmed_version=policy_version AND confirmed_version>0
-            AND report #>> '{program,digest}'=$4
-            AND report #> '{policy,stored}'=to_jsonb(policy_version)
-            AND last_seen_at > now() - interval '5 minutes')",
-    )
-    .bind(&wish.gateway)
-    .bind(route.app.workspace.to_string())
-    .bind(&route.target)
-    .bind(&wish.digest)
-    .fetch_one(&mut *conn)
-    .await
-    .map_err(|e| db_error(&e))?;
-    if !active {
+    if route.app.workspace != wish.workspace || route.target != wish.target {
         return Err(OneError::forbidden(
-            "the installed gateway has not recently confirmed this policy and program",
+            "gateway placement differs from the review",
         ));
     }
+    let mut conn = publisher.pool.acquire().await.map_err(|e| db_error(&e))?;
+    let expected = enrollment(&mut conn, wish).await?;
     let before = agreed(&mut conn, &scope.gateway, &route.app).await?;
-    if let (_, Some((_, proposal))) = settle(route, before.clone(), None)? {
+    let approval = if let (_, Some((_, proposal))) = settle(route, before.clone(), None)? {
         let ticket = scope
             .ticket
             .as_ref()
@@ -167,7 +236,10 @@ pub(super) async fn probes(
         if !scope.records.get()?.approved(ticket, &q).await? {
             return Err(OneError::forbidden("approve the release before probing"));
         }
-    }
+        Some((scope.records.clone(), ticket.clone(), q))
+    } else {
+        None
+    };
     let owner = crate::owner::of(&mut conn).await?;
     let backend = crate::keys::backend(&publisher.backends)?;
     let ready = publisher
@@ -181,9 +253,18 @@ pub(super) async fn probes(
         version: &scope.release.envelope,
         route,
     };
-    let provider = publisher.probes.bind(stage, ready.signer)?;
+    let provider =
+        publisher
+            .probes
+            .bind_at(stage, ready.signer, expected.key.clone(), expected.version)?;
     let slot = ever_one_app_gateway_api::AppProbes::new();
-    slot.install(provider)?;
+    slot.install(Arc::new(Checked {
+        pool: publisher.pool.clone(),
+        wish: wish.clone(),
+        expected,
+        approval,
+        provider,
+    }))?;
     Ok(slot)
 }
 

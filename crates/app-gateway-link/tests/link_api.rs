@@ -42,6 +42,9 @@ const AUDIENCE: &str = "https://one.example.com";
 const HOST: &str = "one.example.com";
 const BASE: &str = "/v1/app-gateway/link";
 
+#[path = "link_api/probe.rs"]
+mod probe;
+
 /// A gateway with its control key.
 struct Gateway {
     id: &'static str,
