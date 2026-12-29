@@ -85,6 +85,29 @@ Open the printed address. Edit `public/index.html` and refresh the browser. The 
 
 Development and installed static files pass through the same local One gateway. Each run has an ephemeral store and signing keys. No separate app port, provider credentials or repository commands are needed. Keep `.ever/secrets.env` ignored and untracked. The default starter serves static files. It does not emulate remote databases, provider services or sign-in.
 
+### Adopt a project without running it
+
+From a folder without an App document, ask One to inspect the project. This works offline. No script, build or agent runs. Nothing is written by the inspection.
+
+```sh
+ever one app draft --name notes
+ever one app draft --name notes --json
+```
+
+Review the proposed document, detected framework, safe start suggestion, service hints and questions. The structured report distinguishes a field found at a file and line from a guess with a reason. It omits arbitrary commands, variable values and provider account settings. To accept, replace the example digest below with the one from that report.
+
+```sh
+ever one app init --name notes --from-draft sha256:REVIEWED_DIGEST
+ever one app check
+```
+
+Use the same `--dir` and `--name` options on both calls. The digest covers the proposed settings and project location. It is separate from the signed release digest. A changed proposal, an existing document or a symlinked destination stops creation. The resulting `.works/works.yml` has private defaults. Review all services, permissions and external connections separately before publishing.
+
+- For an existing static site, designate a folder such as `public/` or `dist/` containing the final files. A root HTML file is a hint to prepare a dedicated output folder. One never proposes packaging the entire source tree.
+- For a Zero project using the core and HTML kit, render the reviewed site into a dedicated folder first. The static package includes the final files. Dynamic routes, model access and data services require their own configuration.
+- For a worker, the detector can read a prebuilt JavaScript entry, fixed compatibility date and optional assets from `wrangler.toml`, `wrangler.json` or JSON-compatible `wrangler.jsonc`. Convert commented JSON to strict JSON for this profile. Provider resource identifiers and secrets stay out of the document. Check the reported binding categories before packaging.
+- For a container, the proposal requires you to supply the separately built image by digest at packaging time. Run `ever one dev` only for supported local forms. For a stack or monorepo, choose one component directory with `--dir`.
+
 ### Develop and install a worker
 
 On x86-64 Linux, including WSL, set `ONE_APP_WORKERD` to an absolute, independently trusted [workerd](https://github.com/cloudflare/workerd) executable. This profile needs a glibc system with Bubblewrap at `/usr/bin/bwrap` and unprivileged user namespaces. It was tested on Ubuntu 24.04 with the official `@cloudflare/workerd-linux-64` package. Set this once in your shell. Keep the executable outside the App folder.
@@ -150,8 +173,6 @@ ever one status
 
 Supply the slug of an existing One App project and a target in that workspace. Review the project, development environment, target and network exposure before confirming. For automation, use `--plan --json`, review the result and pass its exact `--approve-plan sha256:…` on the next call. A different file, target or setting requires a new plan. One creates the resource and records a link on this machine. A subsequent `ever one deploy` in the same folder uses that link. If the resource already exists with different settings, inspect it and link it explicitly. The existing `deploy --project` command for Zero keeps its original meaning.
 
-### Install into an existing App project
-
 ### Choose a server from your fleet
 
 `ever one app targets` lists healthy workspace nodes, Kubernetes clusters and GitOps targets visible to you. Add `--server-group` to narrow the list to nodes in a saved [One server group](platform/compute.md). The list omits account configuration. Check the actual plan for compatibility and exposure.
@@ -209,6 +230,9 @@ New static resources include a readiness probe for `GET /` on the HTTP port. Eve
 You need a server with upload support in both the build controller and the builder. Keep the build executor's network path to storage or the platform available. One waits up to five minutes for the deployment. Success requires a ready deployment, its current release and the requested generation running. Follow the printed deployment ID with `ever one deployments get dpl_ID` for longer rollouts. A pending approval exits 6. A failed, unconfirmed or unobserved deployment does not return success. If the server accepted the source but did not confirm the rollout, One reports `source_updated` and exits 1. Inspect the resource before trying again.
 
 ## Verify the CLI
+
+From the repository root, `python3 scripts/test-app-draft.py /path/to/ever-one` compares draft results with the existing detector fixtures and expected Dockerfiles. Add `--router /path/to/ever` and put the directory containing the matching One executable on PATH to exercise the router.
+
 
 From the repository root, run `python3 scripts/test-app-install.py /path/to/ever-one --router /path/to/ever`. The test uses an isolated home, a disposable publisher, a loopback browser endpoint and a local deployment API fixture. It needs no cloud credentials. Use `scripts/test-app-dev.py` with the same arguments to exercise the development gateway, file refresh and clean shutdown. Run `scripts/test-app-link.py` the same way with `zstd` available to inspect the archive and check placement, approval, status and repeat uploads. On Linux with the PostgreSQL server tools on PATH, run `scripts/test-app-link-server.py` as an ordinary user for the real control plane. It starts a disposable database and One server with a test target and inspects the normalized archives in storage.
 

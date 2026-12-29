@@ -48,6 +48,10 @@ pub(super) fn init(dir: &Path, name: Option<&str>, public: bool) -> anyhow::Resu
         .or_else(|| dir.file_name()?.to_str())
         .context("give the app a name with --name")?;
     let text = document(name, public, Template::Static)?;
+    write_document(&dir, &text)
+}
+
+pub(super) fn write_document(dir: &Path, text: &str) -> anyhow::Result<()> {
     let folder = dir.join(".works");
     if folder.try_exists()? {
         ensure!(

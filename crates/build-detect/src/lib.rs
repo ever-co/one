@@ -45,6 +45,7 @@ pub mod remote;
 pub mod sample_env;
 pub mod stack;
 pub mod tree;
+pub mod worker_hints;
 
 pub use analyze::{
     Analysis, Builder, Kind, Options, Root, StackFiles, Variable, VariableSource, Want, analyze,

@@ -1,6 +1,7 @@
 //! Offline author commands for the app document and a signed release.
 //! No platform login, repository checkout, build command or install hook is needed.
 
+mod draft;
 mod pack;
 pub(crate) use pack::{check_upload, preview, preview_worker};
 mod starter;
@@ -59,13 +60,25 @@ pub(crate) enum Action {
         #[arg(long)]
         no_git: bool,
     },
-    /// Add a version 2 document for a static site in public/ to an existing project.
+    /// Inspect a local folder and propose an App document without writing or running it.
+    Draft {
+        #[arg(long, default_value = ".")]
+        dir: PathBuf,
+        #[arg(long)]
+        name: Option<String>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Add a private document from a reviewed draft, or initialize a static site in public/.
     Init {
         #[arg(long, default_value = ".")]
         dir: PathBuf,
         /// Allow public access when deployed. Omit for a private App.
         #[arg(long)]
         public: bool,
+        /// Write the exact proposal selected by its SHA-256 digest.
+        #[arg(long, conflicts_with = "public")]
+        from_draft: Option<String>,
         /// Default to the project's folder name.
         #[arg(long)]
         name: Option<String>,
@@ -96,6 +109,15 @@ pub(crate) enum Action {
 
 pub(crate) async fn command(action: Action) -> i32 {
     match &action {
+        Action::Draft { dir, name, json } => {
+            return draft::command(dir, name.as_deref(), *json, None).await;
+        }
+        Action::Init {
+            dir,
+            name,
+            from_draft: Some(pin),
+            ..
+        } => return draft::command(dir, name.as_deref(), false, Some(pin)).await,
         Action::Targets { server_group, json } => {
             return crate::app_link::targets(server_group.as_deref(), *json).await;
         }
@@ -125,7 +147,15 @@ fn run(action: Action) -> anyhow::Result<i32> {
         Action::List { json } => return crate::app_release::library::list(json),
         Action::Versions(options) => return options.command(),
         Action::Rollback(options) => return Ok(options.command()),
-        Action::Targets { .. } | Action::Run(_) | Action::CheckUpdate(_) | Action::Update(_) => {
+        Action::Draft { .. }
+        | Action::Init {
+            from_draft: Some(_),
+            ..
+        }
+        | Action::Targets { .. }
+        | Action::Run(_)
+        | Action::CheckUpdate(_)
+        | Action::Update(_) => {
             anyhow::bail!("requires the asynchronous App handler")
         }
         Action::New {
@@ -153,7 +183,12 @@ fn run(action: Action) -> anyhow::Result<i32> {
             };
             format!("Created {name}. Edit {file}.\nRun {prefix}ever-one dev")
         }
-        Action::Init { dir, name, public } => {
+        Action::Init {
+            dir,
+            name,
+            public,
+            from_draft: None,
+        } => {
             starter::init(&dir, name.as_deref(), public)?;
             format!(
                 "Created {}. Set the static output folder before packing.",
