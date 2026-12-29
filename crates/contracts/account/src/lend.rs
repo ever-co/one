@@ -73,6 +73,8 @@ pub enum LendPurpose {
     /// `compute`'s cloud account that names a connection (H27 decision 6): the provider calls
     /// that create, read and remove its machines.
     ComputeCloudAccount,
+    /// An edge target's per-operation session (spec 087, decision 21).
+    EdgeCloud,
 }
 
 impl LendPurpose {
@@ -81,6 +83,7 @@ impl LendPurpose {
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::ComputeCloudAccount => "compute.cloud_account",
+            Self::EdgeCloud => "edge-cloud.target",
         }
     }
 
@@ -88,7 +91,7 @@ impl LendPurpose {
     #[must_use]
     pub const fn family(self) -> Family {
         match self {
-            Self::ComputeCloudAccount => Family::Cloud,
+            Self::ComputeCloudAccount | Self::EdgeCloud => Family::Cloud,
         }
     }
 
@@ -97,6 +100,7 @@ impl LendPurpose {
     pub const fn borrower(self) -> &'static str {
         match self {
             Self::ComputeCloudAccount => "compute",
+            Self::EdgeCloud => "edge-cloud",
         }
     }
 }
@@ -456,6 +460,31 @@ mod tests {
             recording.0.lock().unwrap().len(),
             1,
             "nothing more was lent"
+        );
+    }
+
+    #[tokio::test]
+    async fn only_the_edge_session_can_borrow_for_a_target() {
+        let purpose = LendPurpose::EdgeCloud;
+        assert_eq!(purpose.family(), Family::Cloud);
+        let root = CredentialLender::new();
+        let recording = Arc::new(Recording::default());
+        root.install(recording.clone()).unwrap();
+        let ws = WorkspaceId::new();
+        for id in ["edge-cloudflare", "target-edge", "compute"] {
+            let copy = root.bound_to(id).unwrap();
+            assert_eq!(
+                copy.lend(&Principal::System, ws, "acc_1", purpose).await,
+                Err(LendError::NotTheBorrower("edge-cloud.target"))
+            );
+        }
+        let edge = root.bound_to("edge-cloud").unwrap();
+        edge.lend(&Principal::System, ws, "acc_1", purpose)
+            .await
+            .unwrap();
+        assert_eq!(
+            *recording.0.lock().unwrap(),
+            vec![("edge-cloud", ws, "acc_1".to_owned(), "edge-cloud.target")]
         );
     }
 

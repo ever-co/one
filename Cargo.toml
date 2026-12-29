@@ -60,6 +60,7 @@ members = [
   "crates/contracts/preflight",     # ever-one-preflight-api pre-flight checks and failure explanations (spec 083 / H62): findings, the checks slot, the explainers slot
   "crates/contracts/image-registry", # ever-one-image-registry-api image registries (spec 032 / H11): references, grants, the ImageRegistry seam, providers, conformance
   "crates/contracts/edge",          # ever-one-edge-api     the edge (spec 027 / H06): per-node proxy state, routes, certificates, the EdgeProvider seam, a fake, conformance
+  "crates/contracts/edge-cloud",    # edge-cloud provider sessions and private version uploads (spec 087)
   "crates/contracts/app-gateway",   # ever-one-app-gateway-api the app gateway (spec 088 / H67): the policy document, the slots to publish apps and to install, tell and test a gateway, a fake
   "crates/contracts/build",         # ever-one-build-api    builds (spec 032 / H11): jobs, events, the BuildExecutor seam, fingerprints, image verification, conformance
   "crates/contracts/backup",        # ever-one-backup-api   backups (spec 036 / H15): the BackupDestination seam, sources, the BackupProofs gate, the signed manifest, events, a fake, conformance
@@ -162,6 +163,8 @@ members = [
   "crates/plugins/backups",         # backups and restore: destinations, keys, policies, runs, the backups-first gate (spec 036 / H15)
   "crates/plugins/backup-fake",     # backup destinations: in memory, for tests / offline (spec 036 / H15)
   "crates/plugins/dns-cloudflare",  # automatic DNS: Cloudflare zones
+  "crates/plugins/edge-cloudflare", # cloud account version uploads (spec 087)
+  "crates/plugins/edge-cloud",      # cloud account plans and durable upload control (spec 087)
   "crates/plugins/dns-digitalocean", # automatic DNS: DigitalOcean domains
   "crates/plugins/dns-hetzner",     # automatic DNS: Hetzner DNS zones (Cloud API)
   "crates/plugins/dns-route53",     # automatic DNS: Amazon Route 53 hosted zones
@@ -541,6 +544,7 @@ ever-one-resources-api = { path = "crates/contracts/resources" }
 ever-one-node-proto = { path = "crates/contracts/node-proto" }
 ever-one-discovery-api = { path = "crates/contracts/discovery" }
 ever-one-account-api = { path = "crates/contracts/account" }
+ever-one-edge-cloud-api = { path = "crates/contracts/edge-cloud" }
 ever-one-importer-api = { path = "crates/contracts/importer" }
 ever-one-flow-api = { path = "crates/contracts/flow" }
 ever-one-schedule-api = { path = "crates/contracts/schedule" }
@@ -598,6 +602,8 @@ ever-one-plugin-backup-s3 = { path = "crates/plugins/backup-s3" }
 ever-one-plugin-backups = { path = "crates/plugins/backups" }
 ever-one-plugin-backup-fake = { path = "crates/plugins/backup-fake" }
 ever-one-plugin-dns-cloudflare = { path = "crates/plugins/dns-cloudflare" }
+ever-one-plugin-edge-cloudflare = { path = "crates/plugins/edge-cloudflare" }
+ever-one-plugin-edge-cloud = { path = "crates/plugins/edge-cloud" }
 ever-one-plugin-dns-digitalocean = { path = "crates/plugins/dns-digitalocean" }
 ever-one-plugin-dns-hetzner = { path = "crates/plugins/dns-hetzner" }
 ever-one-plugin-dns-route53 = { path = "crates/plugins/dns-route53" }
