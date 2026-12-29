@@ -343,10 +343,6 @@ impl Core {
     }
 
     /// The home session of a person whom a source has just recognised.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the sources call it, and they come later")
-    )]
     pub(crate) fn signed_in(
         &mut self,
         flow: &Flow,
@@ -388,11 +384,22 @@ impl Core {
         old: Option<&str>,
         audit: crate::io::AuditLine,
     ) -> Go<bool> {
-        let op = StoreOp::SessionPut {
-            session: Box::new(session.clone()),
-            replaces: old.map(|old| self.session_hash(old)),
+        let op = match &flow.event {
+            crate::Event::Claim { .. } => StoreOp::FirstClaim {
+                claim: Box::new(crate::claim::hashes(flow)?),
+                session: Box::new(session.clone()),
+                revision: flow.known,
+            },
+            _ => StoreOp::SessionPut {
+                session: Box::new(session.clone()),
+                replaces: old.map(|old| self.session_hash(old)),
+            },
         };
-        let written = flow.write(op, vec![audit])?;
+        let mut lines = vec![audit];
+        if matches!(flow.event, crate::Event::Claim { .. }) {
+            lines.push(flow.audit(&session.person.id, None, "admin.claim"));
+        }
+        let written = flow.write(op, lines)?;
         if written {
             self.remember(session, flow.now);
         }

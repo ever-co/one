@@ -344,7 +344,10 @@ fn allowed(
         return Ok(session);
     }
     let session = session.ok_or(Code::SignInRequired)?;
-    if !policy.is_admin(&session.person.id) {
+    if !policy.is_admin(&session.person.id)
+        && (session.person.source != "local-admin"
+            || !flow.write(crate::StoreOp::LocalAdmin { hash: session.hash }, vec![])?)
+    {
         return Err(Code::NoAccess.into());
     }
     let lifetimes = policy.lifetimes();

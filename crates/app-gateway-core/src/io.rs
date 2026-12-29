@@ -159,12 +159,35 @@ fn changes(method: &str, upgrade: bool) -> bool {
     upgrade || !matches!(method, "GET" | "HEAD" | "OPTIONS")
 }
 
+/// Only one-way hashes cross into the store during node setup.
+#[derive(Clone, PartialEq)]
+pub struct FirstClaim {
+    /// SHA-256 of the invitation fragment.
+    pub offer: Hash,
+    /// Ten independent recovery secrets, retained only by their recipient.
+    pub recovery: [Hash; 10],
+}
+
+impl fmt::Debug for FirstClaim {
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        out.debug_struct("FirstClaim").finish_non_exhaustive()
+    }
+}
+
 /// What a shell tells the core.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Event {
     /// A request came.
     Request(Head),
+    /// The local node profile's first administrator.
+    #[serde(skip)]
+    Claim {
+        /// A strictly parsed request, before the first claim.
+        head: Head,
+        /// Thumbprint of the workspace key actually pinned by this gateway.
+        fingerprint: String,
+    },
     /// An answer or a connection is still open; may it stay? Asked at least every [`RECHECK_S`].
     StillOpen(Open),
     /// The control plane offers a policy document. Only its head: the parts are asked for when the head is
@@ -230,6 +253,22 @@ pub enum StoreOp {
     /// Answered by [`Answered::Session`].
     SessionGet {
         /// The session.
+        hash: Hash,
+    },
+    /// Consume an unexpired invitation and persist the administrator, recovery
+    /// hashes, session and audit in a single transaction.
+    #[serde(skip)]
+    FirstClaim {
+        /// The supplied hashes.
+        claim: Box<FirstClaim>,
+        /// The administrator's first home session.
+        session: Box<Session>,
+        /// Policy revision under which it is issued.
+        revision: u64,
+    },
+    /// Is this home session held by this gateway's local administrator?
+    LocalAdmin {
+        /// A live home session.
         hash: Hash,
     },
     /// Writes a session and ends the one this browser had before.

@@ -50,6 +50,7 @@
     )
 )]
 
+mod claim;
 mod document;
 mod floods;
 mod flow;
@@ -74,8 +75,8 @@ use std::sync::Arc;
 pub use document::{KeptPolicy, Offer, Part, Pin, Reach, Refusal, Refusals};
 pub use flow::Flow;
 pub use io::{
-    AnswerRules, Answered, AuditLine, Bytes, Decision, Event, FieldValue, Fields, Forward, Head,
-    Millis, Need, Open, Peer, RECHECK_S, Reply, Step, StoreOp, Trouble, Who,
+    AnswerRules, Answered, AuditLine, Bytes, Decision, Event, FieldValue, Fields, FirstClaim,
+    Forward, Head, Millis, Need, Open, Peer, RECHECK_S, Reply, Step, StoreOp, Trouble, Who,
 };
 pub use keys::{Key, KeyState, KeyTable};
 pub use link::{
@@ -233,6 +234,7 @@ impl Core {
     fn go(&mut self, flow: &mut Flow) -> Step {
         let end = match &flow.event {
             Event::Request(head) => self.request(flow, head),
+            Event::Claim { head, fingerprint } => self.first_claim(flow, head, fingerprint),
             Event::StillOpen(open) => self.still_open(flow, open),
             Event::Policy(offer) => self.take_policy(flow, offer),
             Event::Probe(order) => self.probe(flow, order),
@@ -259,7 +261,7 @@ impl Core {
 /// How a refusal reaches whoever waits for this event.
 fn said(flow: &Flow, code: Code) -> Decision {
     match &flow.event {
-        Event::Request(head) => {
+        Event::Request(head) | Event::Claim { head, .. } => {
             let page = head.wants_a_page();
             Decision::Answer(refuse(code, &flow.request_id(), page, Vec::new()))
         }

@@ -4,6 +4,8 @@
 //! What cannot be done, for whatever reason, is [`Answered::Away`]. The core never takes that for a yes, so
 //! a store that is slow, gone or broken opens no door (decision 20).
 
+mod enrollment;
+pub use enrollment::{Admission, Enrollment};
 mod steps;
 
 use std::path::Path;
@@ -415,6 +417,8 @@ const fn name(op: &StoreOp) -> &'static str {
     match op {
         StoreOp::SessionGet { .. } => "session get",
         StoreOp::SessionPut { .. } => "session put",
+        StoreOp::FirstClaim { .. } => "first claim",
+        StoreOp::LocalAdmin { .. } => "local administrator",
         StoreOp::SessionSeen { .. } => "session seen",
         StoreOp::SessionsEnd { .. } => "sessions end",
         StoreOp::HandoffPut { .. } => "handoff put",

@@ -28,6 +28,8 @@ use ever_one_app_gateway_server::vault::Vault;
 use tokio::io::AsyncReadExt as _;
 use tokio_util::sync::CancellationToken;
 
+#[path = "gateway/enrollment.rs"]
+mod enrollment;
 #[path = "gateway/isolation.rs"]
 mod isolation;
 
@@ -124,6 +126,10 @@ struct ServeArgs {
     /// node it listens inside the gateway's container, on no port of the host.
     #[arg(long, env = "EVER_APP_GATEWAY_SERVICES")]
     services: Option<SocketAddr>,
+    /// Enable first-claim setup through the authenticated parent process's
+    /// inherited pipes. Only available on a private, file-backed node.
+    #[arg(long)]
+    admin_pipe: bool,
 }
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
@@ -188,6 +194,9 @@ enum Failed {
 }
 
 async fn serve(args: ServeArgs) -> Result<(), Failed> {
+    if args.admin_pipe {
+        enrollment::check(&args)?;
+    }
     if matches!(args.reach, ReachArg::Cluster)
         && !(args.store.starts_with("postgres://") || args.store.starts_with("postgresql://"))
     {
@@ -229,8 +238,28 @@ async fn serve(args: ServeArgs) -> Result<(), Failed> {
     };
     let apps = apps(settings.reach, args.app_host, args.inner)?;
     let front = listen(&args.front)?;
-    let shell = Arc::new(Shell::new(settings, store.clone(), vault));
+    if !args.admin_pipe && store.enrolled().await.map_err(enrollment::failed)? {
+        return Err(Failed::Said(
+            "this node requires its private setup pipe".into(),
+        ));
+    }
+    let shell = Arc::new(Shell::new(settings.clone(), store.clone(), vault));
     let link = link(&shell, gateway, args.link, args.link_audience, args.digest).await?;
+    let admin = if args.admin_pipe {
+        let control = link
+            .as_ref()
+            .ok_or_else(|| Failed::Said("node requires its link".into()))?
+            .key()
+            .jwk();
+        let node = store
+            .enroll(&settings, &control)
+            .await
+            .map_err(enrollment::failed)?;
+        shell.enroll(node.clone()).map_err(enrollment::failed)?;
+        Some(node)
+    } else {
+        None
+    };
     let serve = Serve {
         shell,
         limits: Limits::default(),
@@ -242,26 +271,10 @@ async fn serve(args: ServeArgs) -> Result<(), Failed> {
         .start_serving(front, services)
         .await
         .map_err(|error| Failed::Said(error.to_string()))?;
-    let front = match &running.front {
-        Listen::Port(address) => format!("port:{address}"),
-        #[cfg(unix)]
-        Listen::Socket(path) => format!("socket:{}", path.display()),
-    };
-    let mut ready = serde_json::json!({ "ready": true, "front": front });
-    if let Some(link) = &link {
-        ready["control"] = link.key().jwk();
-    }
-    if let Some(services) = running.services {
-        ready["services"] = services.to_string().into();
-    }
-    let mut out = std::io::stdout().lock();
-    writeln!(out, "{ready}")?;
-    out.flush()?;
-    drop(out);
-    tracing::info!(%front, "serving");
+    ready(&running, link.as_ref())?;
     let stop = CancellationToken::new();
     let linked = link.map(|link| tokio::spawn(link.with_probes(&running).run(stop.clone())));
-    ended(from_input).await;
+    watch(admin, from_input).await;
     tracing::info!("draining");
     stop.cancel();
     if let Some(linked) = linked
@@ -272,6 +285,30 @@ async fn serve(args: ServeArgs) -> Result<(), Failed> {
     let drained = running.drain().await;
     tracing::info!(clean = drained.clean, "drained");
     store.close().await;
+    Ok(())
+}
+
+fn ready(
+    running: &ever_one_app_gateway_server::serve::Running,
+    link: Option<&Link>,
+) -> Result<(), Failed> {
+    let front = match &running.front {
+        Listen::Port(address) => format!("port:{address}"),
+        #[cfg(unix)]
+        Listen::Socket(path) => format!("socket:{}", path.display()),
+    };
+    let mut ready = serde_json::json!({ "ready": true, "front": front });
+    if let Some(link) = link {
+        ready["control"] = link.key().jwk();
+    }
+    if let Some(services) = running.services {
+        ready["services"] = services.to_string().into();
+    }
+    let mut out = std::io::stdout().lock();
+    writeln!(out, "{ready}")?;
+    out.flush()?;
+    drop(out);
+    tracing::info!(%front, "serving");
     Ok(())
 }
 
@@ -370,6 +407,17 @@ fn listen(front: &str) -> Result<Listen, Failed> {
     Err(Failed::Said(format!(
         "a front listener is `port:<address>:<port>` or `socket:<path>`, not {front}"
     )))
+}
+
+async fn watch(node: Option<ever_one_app_gateway_server::store::Enrollment>, from_input: bool) {
+    if let Some(node) = node {
+        tokio::select! {
+            ()=ended(false)=>{},
+            ()=enrollment::run(&node)=>{},
+        }
+    } else {
+        ended(from_input).await;
+    }
 }
 
 /// Returns when the program has to end: a signal, or the end of standard input when the keys came that way.

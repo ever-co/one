@@ -96,9 +96,12 @@ pub async fn sign_next(
         )
         .collect::<Result<Vec<_>, _>>()?;
     let (key, key_signer) = keys::signing(conn, signing, workspace_id).await?;
+    // Database keys use the core ULID. The policy must use the exact gateway
+    // protocol identifier also pinned by the node and Kubernetes adapters.
+    let wire_workspace = format!("wks_{workspace_id}");
     let header = Header {
         gateway,
-        workspace: &workspace,
+        workspace: &wire_workspace,
         owner,
         version,
         issued_at: now,
@@ -222,6 +225,45 @@ mod tests {
         (workspace, gateway)
     }
 
+    fn verify_wire_identity(
+        first: &super::Signed,
+        workspace: WorkspaceId,
+        gateway: &str,
+        public: &Value,
+    ) {
+        let wire_workspace = format!("wks_{workspace}");
+        let head = ever_app_policy::SignedHead {
+            head: &first.head,
+            signature: &first.signature,
+            next_signature: None,
+        };
+        let expected = ever_app_policy::PolicyExpected {
+            gateway,
+            workspace: &wire_workspace,
+            owner: "cp_1",
+            key: public.as_object().unwrap(),
+            newer_than: 0,
+        };
+        let read = ever_app_policy::read_policy(
+            head,
+            |digest| {
+                first
+                    .parts
+                    .iter()
+                    .find(|p| p.digest == digest)
+                    .map(|p| p.bytes.clone())
+            },
+            expected,
+            |key, signature, text| {
+                ever_one_crypto::es256::Es256PublicKey::from_jwk(&Value::Object(key.clone()))
+                    .is_some_and(|key| key.verifies(text, signature))
+            },
+            None,
+        )
+        .unwrap();
+        assert_eq!(read.policy.document().workspace, wire_workspace);
+    }
+
     /// Signing a gateway's documents one after another (in one transaction that is rolled back,
     /// the tables too): each a version above the last, all with the workspace's one key, whose
     /// private half is in the backend at `agw_policy.<kid>` and nowhere in the tables; the last
@@ -253,6 +295,7 @@ mod tests {
         .await
         .unwrap();
         assert!(public.get("d").is_none(), "{public}");
+        verify_wire_identity(&first, workspace, &gateway, &public);
         let at = target(workspace, &kid).address(SLOT_ENVIRONMENT, PRIVATE_KEY);
         assert_eq!(backend.names(), std::slice::from_ref(&at));
         assert!(at.contains(&format!("{SLOT_PREFIX}{kid}")), "{at}");
