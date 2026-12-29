@@ -13,6 +13,198 @@
   ],
   "security": [{ "homeSession": [], "formToken": [] }],
   "paths": {
+    "/access": {
+      "get": {
+        "operationId": "showAccess",
+        "summary": "Read the directory revision and counts for this gateway.",
+        "security": [{ "homeSession": [] }],
+        "responses": {
+          "200": {
+            "description": "The current gateway policy revision.",
+            "headers": {
+              "X-Ever-Form-Token": {
+                "description": "Same-origin form token bound to the current session. Keep it in memory only.",
+                "schema": { "type": "string" }
+              }
+            },
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AccessSummary" } } }
+          },
+          "default": { "$ref": "#/components/responses/Refused" }
+        }
+      }
+    },
+    "/access/list": {
+      "post": {
+        "operationId": "listAccess",
+        "summary": "Page through the people, groups or apps in the effective policy.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["revision", "collection"],
+                "properties": {
+                  "revision": { "type": "integer", "minimum": 1 },
+                  "collection": { "type": "string", "enum": ["people", "groups", "apps"] },
+                  "offset": { "type": "integer", "minimum": 0, "default": 0 },
+                  "limit": { "type": "integer", "minimum": 1, "maximum": 100, "default": 50 }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The current gateway policy revision.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AccessPage" } } }
+          },
+          "default": { "$ref": "#/components/responses/Refused" }
+        }
+      }
+    },
+    "/apps/grants": {
+      "post": {
+        "operationId": "showAppGrants",
+        "summary": "Read assignments and expiry times for one app environment.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["revision", "app", "environment"],
+                "properties": {
+                  "revision": { "type": "integer", "minimum": 1 },
+                  "app": { "type": "string" },
+                  "environment": { "type": "string" },
+                  "offset": { "type": "integer", "minimum": 0, "default": 0 },
+                  "limit": { "type": "integer", "minimum": 1, "maximum": 100, "default": 50 }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The current gateway policy revision.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/GrantPage" } } }
+          },
+          "default": { "$ref": "#/components/responses/Refused" }
+        }
+      }
+    },
+    "/access/check": {
+      "post": {
+        "operationId": "checkAccess",
+        "summary": "Check directory-based rights for a normal signed-in request.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["revision", "app", "environment", "person"],
+                "properties": {
+                  "revision": { "type": "integer", "minimum": 1 },
+                  "app": { "type": "string" },
+                  "environment": { "type": "string" },
+                  "person": { "type": "string", "minLength": 1, "maxLength": 128 }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Directory rules only. No external identity claims are assumed.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AccessDecision" } } }
+          },
+          "default": { "$ref": "#/components/responses/Refused" }
+        }
+      }
+    },
+    "/people/pause": {
+      "post": {
+        "operationId": "pausePerson",
+        "summary": "Block this person at this gateway and end all their sessions.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["revision", "person"],
+                "properties": {
+                  "revision": { "type": "integer", "minimum": 1 },
+                  "person": { "type": "string", "minLength": 1, "maxLength": 128 }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "$ref": "#/components/responses/Changed" },
+          "default": { "$ref": "#/components/responses/Refused" }
+        }
+      }
+    },
+    "/people/resume": {
+      "post": {
+        "operationId": "resumePerson",
+        "summary": "Lift only this gateway's hold under the latest signed policy. Sessions stay revoked.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["revision", "person"],
+                "properties": {
+                  "revision": { "type": "integer", "minimum": 1 },
+                  "person": { "type": "string", "minLength": 1, "maxLength": 128 }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "$ref": "#/components/responses/Changed" },
+          "default": { "$ref": "#/components/responses/Refused" }
+        }
+      }
+    },
+    "/people/end_sessions": {
+      "post": {
+        "operationId": "endPersonSessions",
+        "summary": "End a person's home and app sessions without changing their grants.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["revision", "person"],
+                "properties": {
+                  "revision": { "type": "integer", "minimum": 1 },
+                  "person": { "type": "string", "minLength": 1, "maxLength": 128 }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "$ref": "#/components/responses/Changed" },
+          "default": { "$ref": "#/components/responses/Refused" }
+        }
+      }
+    },
     "/recovery": {
       "get": {
         "operationId": "showRecoveryActivity",
@@ -222,6 +414,107 @@
       }
     },
     "schemas": {
+      "AccessSummary": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["revision", "version", "people", "groups", "apps"],
+        "properties": {
+          "revision": { "type": "integer", "minimum": 1 },
+          "version": { "type": "integer", "minimum": 1 },
+          "people": { "type": "integer", "minimum": 0 },
+          "groups": { "type": "integer", "minimum": 0 },
+          "apps": { "type": "integer", "minimum": 0 }
+        }
+      },
+      "AccessPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["revision", "items", "next"],
+        "properties": {
+          "revision": { "type": "integer", "minimum": 1 },
+          "items": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "oneOf": [{ "$ref": "#/components/schemas/DirectoryPerson" }, { "$ref": "#/components/schemas/DirectoryGroup" }, { "$ref": "#/components/schemas/DirectoryApp" }]
+            }
+          },
+          "next": { "type": ["integer", "null"], "minimum": 0 }
+        }
+      },
+      "DirectoryPerson": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "status", "groups", "pausedHere"],
+        "properties": {
+          "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+          "status": { "type": "string" },
+          "groups": { "type": "array", "items": { "type": "string" } },
+          "pausedHere": { "type": "boolean" }
+        }
+      },
+      "DirectoryGroup": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "name", "hasClaim"],
+        "properties": { "id": { "type": "string" }, "name": { "type": "string" }, "hasClaim": { "type": "boolean" } }
+      },
+      "DirectoryApp": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "environment", "state", "default", "adminsMayOpen", "roles", "grants"],
+        "properties": {
+          "id": { "type": "string" },
+          "environment": { "type": "string" },
+          "state": { "type": "string", "enum": ["ready", "deploying", "needsSetup", "paused", "off", "removed"] },
+          "default": { "type": "string", "enum": ["invited", "members", "signed-in", "public"] },
+          "adminsMayOpen": { "type": "boolean" },
+          "roles": { "type": "array", "items": { "type": "string" } },
+          "grants": { "type": "integer", "minimum": 0 }
+        }
+      },
+      "GrantPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["revision", "items", "next"],
+        "properties": {
+          "revision": { "type": "integer", "minimum": 1 },
+          "items": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["subject", "role", "until", "mailDomain"],
+              "properties": {
+                "subject": { "type": "string" },
+                "role": { "type": "string" },
+                "until": { "type": ["string", "null"] },
+                "mailDomain": { "type": ["string", "null"] }
+              }
+            }
+          },
+          "next": { "type": ["integer", "null"], "minimum": 0 }
+        }
+      },
+      "AccessDecision": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["revision", "basis", "person", "status", "app", "environment", "opens", "state", "readOnly", "viaAdmins", "roles"],
+        "properties": {
+          "revision": { "type": "integer", "minimum": 1 },
+          "basis": { "const": "directory" },
+          "person": { "type": "string", "minLength": 1, "maxLength": 128 },
+          "status": { "type": "string" },
+          "app": { "type": "string" },
+          "environment": { "type": "string" },
+          "opens": { "type": "boolean" },
+          "state": { "type": "string", "enum": ["ready", "deploying", "needsSetup", "paused", "off", "removed"] },
+          "readOnly": { "type": "boolean" },
+          "viaAdmins": { "type": "boolean" },
+          "roles": { "type": "array", "items": { "type": "string" } }
+        }
+      },
       "Widening": {
         "type": "object",
         "description": "Something a document opens, with its new value, as `GET /policy` shows it under `waiting[].what`."

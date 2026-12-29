@@ -86,7 +86,7 @@ pub use link::{
     LINK_PATH, LINK_VALID_S, LINK_WAIT_S, LinkField, LinkRequest, NONCE_BYTES, PROTOCOLS,
     link_body, link_fresh, link_nonce,
 };
-pub use local::{Change, Former, Local, Opening};
+pub use local::{Change, Former, Intervention, Local, Opening};
 pub use own::local_actions;
 pub use pages::{Unanswered, unanswered};
 pub use policy::{

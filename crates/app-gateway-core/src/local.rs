@@ -18,6 +18,10 @@ use crate::flow::{Flow, Go};
 use crate::io::{AuditLine, Millis, Reply, StoreOp};
 use crate::pages::{self, Code};
 
+mod access;
+pub(crate) use access::Action;
+pub use access::Intervention;
+
 const DAY: Millis = 86_400_000;
 /// How long an old host still leads to its app or says that the app is gone, and how long another app that
 /// comes to the route of an app counts as one that shares it (decisions 32 and 36).
@@ -55,6 +59,9 @@ pub struct Change {
     pub who: String,
     /// When.
     pub at: Millis,
+    /// Local restriction or revocation that takes no grant away.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub intervention: Option<Intervention>,
 }
 
 /// Something that a document opens.
@@ -102,7 +109,9 @@ impl Local {
             hold: self.confirm,
             accepted,
         };
-        shared::take_policy(received, &options)
+        let mut taken = shared::take_policy(received, &options);
+        self.apply_pauses(&mut taken.document);
+        taken
     }
 
     /// The document that counts from now on, and what is to be remembered of it. `who` said yes to
@@ -172,16 +181,27 @@ impl Local {
 
     /// A new change of the administrator `who`, and its id.
     fn add(&mut self, flow: &Flow, who: &str, takes: Taken) -> String {
+        self.record(flow, who, Some(takes), None)
+    }
+
+    fn record(
+        &mut self,
+        flow: &Flow,
+        who: &str,
+        takes: Option<Taken>,
+        intervention: Option<Intervention>,
+    ) -> String {
         let last = self.changes.last().map_or(0, |one| one.change.number);
         let id = flow.name("lch_", "change");
         self.changes.push(Change {
             change: LocalChange {
                 number: last.saturating_add(1),
                 id: id.clone(),
-                takes: Some(takes),
+                takes,
             },
             who: who.into(),
             at: flow.now,
+            intervention,
         });
         id
     }
@@ -364,7 +384,8 @@ impl Core {
         if !is_id(&person) {
             return Err(Code::BadRequest.into());
         }
-        self.change_policy(flow, who, |local, _| {
+        self.change_policy(flow, who, |local, received| {
+            access::protect_admins(received, &person)?;
             let target = Some(person.clone());
             let change = Some(local.add(flow, who, Taken::Person { person }));
             let audit = AuditLine {
@@ -438,9 +459,19 @@ impl Core {
     ) -> Go<bool> {
         let revision = next.revision;
         let in_force = InForce::new(next.in_force.clone(), &next.local.former);
+        let mut ends = in_force.shuts_out(before);
+        let revoked = next
+            .local
+            .changes
+            .last()
+            .and_then(|last| last.ended_person(&audit));
+        if let Some(person) = revoked {
+            ends.push(person.to_owned());
+            self.forget(&crate::Who::Person(person.to_owned()));
+        }
         let put = StoreOp::PolicyPut {
             was: revision.saturating_sub(1),
-            ends: in_force.shuts_out(before),
+            ends,
             policy: Box::new(next),
         };
         if !flow.write(put, audit)? {
@@ -570,6 +601,7 @@ mod tests {
             },
             who: "per_3".into(),
             at: 0,
+            intervention: None,
         });
         changes.collect()
     }

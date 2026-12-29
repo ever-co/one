@@ -80,6 +80,7 @@ enum Does {
     WithdrawKey,
     ShowPolicy,
     ShowRecovery,
+    Access(local::Action),
     Accept,
     Confirm,
     RemovePerson,
@@ -105,7 +106,56 @@ const fn own(
 }
 
 /// Every address of the gateway itself.
-pub(crate) const ADDRESSES: [Own; 12] = [
+pub(crate) const ADDRESSES: [Own; 19] = [
+    own(
+        ("GET", "/.ever/admin/v1/access"),
+        At::Home,
+        Needs::FreshAdmin,
+        Body::None,
+        Does::Access(local::Action::Summary),
+    ),
+    own(
+        ("POST", "/.ever/admin/v1/access/list"),
+        At::Home,
+        Needs::FreshAdmin,
+        Body::Json,
+        Does::Access(local::Action::List),
+    ),
+    own(
+        ("POST", "/.ever/admin/v1/apps/grants"),
+        At::Home,
+        Needs::FreshAdmin,
+        Body::Json,
+        Does::Access(local::Action::Grants),
+    ),
+    own(
+        ("POST", "/.ever/admin/v1/access/check"),
+        At::Home,
+        Needs::FreshAdmin,
+        Body::Json,
+        Does::Access(local::Action::Check),
+    ),
+    own(
+        ("POST", "/.ever/admin/v1/people/pause"),
+        At::Home,
+        Needs::FreshAdmin,
+        Body::Json,
+        Does::Access(local::Action::Pause),
+    ),
+    own(
+        ("POST", "/.ever/admin/v1/people/resume"),
+        At::Home,
+        Needs::FreshAdmin,
+        Body::Json,
+        Does::Access(local::Action::Resume),
+    ),
+    own(
+        ("POST", "/.ever/admin/v1/people/end_sessions"),
+        At::Home,
+        Needs::FreshAdmin,
+        Body::Json,
+        Does::Access(local::Action::EndSessions),
+    ),
     own(
         ("GET", "/authorize"),
         At::Home,
@@ -244,6 +294,9 @@ impl Core {
             .filter(|own| !(looks && matches!(own.does, Does::Authorize | Does::TakeSession)))
             .filter(|_| !head.upgrade())
             .ok_or(Code::NotFound)?;
+        if found.needs == Needs::FreshAdmin && head.all("authorization").next().is_some() {
+            return Err(Code::NoAccess.into());
+        }
         if let Some(limit) = found.limit {
             self.count(flow, head, limit)?;
         }
@@ -285,6 +338,17 @@ impl Core {
             Does::WithdrawKey => self.withdraw(flow, who(session)?, &body)?,
             Does::ShowPolicy => local::shown(flow)?,
             Does::ShowRecovery => crate::recovery::notices(flow)?,
+            Does::Access(action) => {
+                let mut reply = self.administer(flow, action, who(session)?, &body)?;
+                if matches!(action, local::Action::Summary)
+                    && let Some(token) = token
+                {
+                    reply
+                        .fields
+                        .push(("X-Ever-Form-Token".into(), token.into()));
+                }
+                reply
+            }
             Does::Accept => self.accept_openings(flow, who(session)?, &body)?,
             Does::Confirm => self.set_confirm(flow, who(session)?, &body)?,
             Does::RemovePerson => self.remove_person(flow, who(session)?, &body)?,
@@ -537,7 +601,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!(checked, 42, "seven places, six wrong things each");
+        assert_eq!(checked, 78, "thirteen places, six wrong things each");
     }
 
     /// Decision 43: an address for administrators looks at when they proved who they are.
@@ -545,7 +609,7 @@ mod tests {
     fn an_address_for_administrators_wants_a_fresh_one() {
         let own = ADDRESSES
             .iter()
-            .find(|own| own.needs == Needs::FreshAdmin)
+            .find(|own| matches!(own.does, Does::WithdrawKey))
             .unwrap();
         let cases = [
             ("per_ada", NOW - 599_999, 400),

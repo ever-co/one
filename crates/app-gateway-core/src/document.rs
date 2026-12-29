@@ -136,6 +136,9 @@ pub(crate) struct InForce {
 }
 
 impl InForce {
+    pub(crate) const fn policy(&self) -> &shared::Policy {
+        &self.policy
+    }
     pub(crate) fn new(document: PolicyDocument, former: &[Former]) -> Self {
         let policy = shared::Policy::new(document);
         let apps = policy.document().apps.iter();
@@ -339,6 +342,21 @@ fn part_of<'a>(parts: &'a [Part], digest: &str) -> Option<&'a [u8]> {
 }
 
 impl Core {
+    /// The exact in-memory policy in force for this event. A fresh read
+    /// cannot mix an older administrator check with a newer directory.
+    pub(crate) fn for_admin(&self, flow: &Flow) -> Go<&InForce> {
+        if self.known.revision != flow.known {
+            return Err(Code::ChangedMeanwhile.into());
+        }
+        if self.known.unread.is_some() {
+            return Err(Code::PolicyRefused.into());
+        }
+        self.known
+            .in_force
+            .as_deref()
+            .ok_or_else(|| Code::PolicyRefused.into())
+    }
+
     fn expected<'a>(&'a self, pin: &'a Pin, newer_than: u64) -> PolicyExpected<'a> {
         PolicyExpected {
             gateway: &self.settings.gateway,

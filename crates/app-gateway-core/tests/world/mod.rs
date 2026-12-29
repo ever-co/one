@@ -764,6 +764,7 @@ fn told(answer: &Answered) -> Value {
     match answer {
         Answered::Done => json!("done"),
         Answered::Stale => json!("stale"),
+        Answered::Protected => json!("protected"),
         Answered::Away => json!("away"),
         Answered::Recovery(person) => json!({ "recovery": person.is_some() }),
         Answered::RecoveryLimited => json!("recovery limited"),

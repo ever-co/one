@@ -84,6 +84,16 @@ macro_rules! steps {
                 let looks = only_looks(op) && audit.is_empty();
                 let begin = if looks { $looks } else { $writes };
                 let mut open = pool.begin_with(begin).await?;
+                // Only local changes have this target. Do not let a signed
+                // workspace administrator disable the enrolled server owner.
+                if let StoreOp::PolicyPut{policy,..}=op
+                    && let Some(target)=policy.local.changes.last().and_then(|last|last.target(audit))
+                    && sqlx::query("SELECT 1 FROM gtw_enrollment WHERE one=1 AND person=$1")
+                        .bind(target).fetch_optional(&mut *open).await?.is_some()
+                {
+                    open.rollback().await?;
+                    return Ok(Answered::Protected);
+                }
                 let answer = step(&mut open, op).await?;
                 if matches!(answer, Answered::Stale) {
                     open.rollback().await?;

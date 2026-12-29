@@ -635,7 +635,16 @@ fn changes() {
             assert!(opened.all(|one| waiting.contains(&&one.what)), "{at}");
         } else {
             refused += 1;
-            assert!(status == 400 || status == 404, "{at}");
+            // Every signed document in this scene names Ben in admins.
+            // Even while his promotion waits, the issuer may know he is
+            // the owner's account. No other change should return 403.
+            if status == 403 {
+                assert_eq!(path, "people/remove", "{at}");
+                let asked: serde_json::Value = serde_json::from_str(&said).unwrap();
+                assert_eq!(asked, json!({"person":"per_ben"}), "{at}");
+            } else {
+                assert!(status == 400 || status == 404, "{at}");
+            }
             assert_eq!(after, before, "{at}");
         }
         w.now += 1_000;

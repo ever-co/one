@@ -160,6 +160,7 @@ impl Flow {
         match self.ask(Need::Store { op, audit })? {
             Answered::Done => Ok(true),
             Answered::Stale => Ok(false),
+            Answered::Protected => Err(Code::NoAccess.into()),
             _ => Err(Code::Fault.into()),
         }
     }

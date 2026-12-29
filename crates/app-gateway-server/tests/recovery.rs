@@ -8,6 +8,8 @@
     reason = "assertions in an isolated test"
 )]
 
+#[path = "access/enrolled.rs"]
+mod enrolled;
 mod running;
 
 use ever_one_app_gateway_core::{
