@@ -470,7 +470,7 @@ async fn deadline_worker_replays_without_double_reporting_or_extending_usage() {
     .fetch_all(app.inspect())
     .await
     .unwrap();
-    let payload = json!({"workspace":workspace.to_string(),"operation":operation});
+    let payload = json!({"workspace":workspace,"operation":operation});
     assert_eq!(jobs, vec![(payload.clone(), true)]);
 
     let finish = app.jobs.handler(job).unwrap();
