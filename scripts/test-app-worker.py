@@ -40,6 +40,15 @@ export default {
         assert fetch("/admin")[0] == 403
         assert fetch("/member")[0] == 403
         assert fetch.people()["current"] == "Visitor"
+        opened = json.loads(invoke("dev", "open", "--as", "ana", "--dir", "roles", "--json"))
+        assert set(opened) == {"name", "url", "form", "person", "status"}
+        assert opened["person"] == "Ana" and opened["form"] == "worker"
+        assert opened["name"] == "roles" and who()["sub"] == "per_ana"
+        assert fetch("/admin")[0] == 200 and fetch.people()["current"] == "Ana"
+        invoke("dev", "open", "--as", "unknown", "--dir", "roles", "--json", expected=2)
+        assert who()["sub"] == "per_ana"
+        invoke("dev", "open", "--as", "Visitor", "--dir", "roles", "--json")
+        assert who() == visitor
         assert fetch.people("Ana")["current"] == "Ana" and fetch("/admin")[0] == 200
         assert fetch.people("Visitor")["current"] == "Visitor" and fetch("/admin")[0] == 403
         invoke("dev", "as", "Ben", "--dir", "roles")

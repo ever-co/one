@@ -8,6 +8,11 @@ use tokio::sync::watch;
 #[cfg(unix)]
 mod local;
 
+#[cfg(unix)]
+pub(super) async fn running(root: &Path, name: &str, form: &str) -> Result<(u16, Value)> {
+    local::running(root, name, form).await
+}
+
 /// Held by the foreground command until its gateway has drained.
 pub(super) struct Owner {
     #[cfg(unix)]

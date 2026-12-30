@@ -23,6 +23,7 @@ The checks below apply to [this profile](independent-releases.md). A checked tas
 - [x] Add a local worker switch page and verify signed roles, policy drift, isolation, keyboard input and mobile presentation.
 - [x] Prove a second Unix start against the running folder gateway. Test changed records, a different listener, port conflicts, a paused gateway, linked files, untracked state and key rotation.
 - [x] Verify stable, sealed worker identity keys within one folder and distinct issuers across checkouts and installed releases. Stop on damaged local key material.
+- [x] Verify opening a live preview from a second terminal, with an optional worker identity. Test the launcher in isolation, absent launcher, changed records, a stopped preview and an unrelated listener.
 - [x] Prove private worker entry on startup, reload and offline installation. Refuse an unauthenticated direct socket request and strip forwarded fields and internal bindings before App code.
 - [x] Package a pinned Linux x64 worker binary, run with no override, require a trusted checksum and refuse an executable replaced during reload.
 - [ ] Add the remaining local service fixtures.

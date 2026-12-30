@@ -1,5 +1,7 @@
 //! Local development using checked static files or isolated worker modules.
 mod gateway;
+#[cfg(unix)]
+mod open;
 mod owner;
 mod people;
 mod roster;
@@ -40,6 +42,12 @@ enum DevAction {
     As { name: String },
     /// List the available local test people.
     People,
+    /// Open this folder's running App. With --json, print its address without a browser.
+    Open {
+        /// Select a test person on the running worker before opening.
+        #[arg(long = "as", value_name = "NAME")]
+        person: Option<String>,
+    },
 }
 
 pub(crate) struct Snapshot {
@@ -186,16 +194,19 @@ async fn run(args: &Dev) -> Result<()> {
     let root = args.dir.canonicalize().context("open the App directory")?;
     check_secrets(&root)?;
     if let Some(action) = &args.action {
-        ensure!(
-            args.port == 0,
-            "test person commands do not start a listener"
-        );
-        let bundle = crate::app_author::preview_worker(&root)?
-            .context("test people require a worker App")?;
-        let selection = people::Selection::for_folder(&root, &bundle.roles)?;
+        ensure!(args.port == 0, "dev subcommands do not start a listener");
+        let selection = || {
+            let bundle = crate::app_author::preview_worker(&root)?
+                .context("test people require a worker App")?;
+            people::Selection::for_folder(&root, &bundle.roles)
+        };
         return match action {
-            DevAction::As { name } => selection.select(name, args.json),
-            DevAction::People => selection.list(args.json),
+            DevAction::As { name } => selection()?.select(name, args.json),
+            DevAction::People => selection()?.list(args.json),
+            #[cfg(unix)]
+            DevAction::Open { person } => open::run(&root, person.as_deref(), args.json).await,
+            #[cfg(not(unix))]
+            DevAction::Open { .. } => anyhow::bail!("dev open requires a Unix preview or WSL"),
         };
     }
     if let Some(bundle) = crate::app_author::preview_worker(&root)? {

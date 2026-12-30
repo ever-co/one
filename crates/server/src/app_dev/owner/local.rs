@@ -41,11 +41,13 @@ pub(super) fn random() -> Result<[u8; 32]> {
     Ok(Sha256::digest(ever_one_crypto::random_key()?).into())
 }
 
-fn directory(path: &Path, private: bool) -> Result<()> {
-    match DirBuilder::new().mode(0o700).create(path) {
-        Ok(()) => {}
-        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
-        Err(e) => return Err(e.into()),
+fn directory(path: &Path, private: bool, create: bool) -> Result<()> {
+    if create {
+        match DirBuilder::new().mode(0o700).create(path) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(e.into()),
+        }
     }
     let m = path.symlink_metadata()?;
     ensure!(
@@ -98,7 +100,7 @@ impl Files {
         // an issuer. Never repair half an issuer by issuing a new key.
         let dir = &self.issuer;
         let new = !dir.try_exists()?;
-        directory(dir, true)?;
+        directory(dir, true, true)?;
         let seal = dir.join("seal");
         let db = dir.join("signing.db");
         let mut line = file(&seal, new)?;
@@ -192,13 +194,7 @@ async fn prove(ticket: &Ticket) -> Result<()> {
     Ok(())
 }
 
-pub(super) async fn open(
-    root: &Path,
-    port: u16,
-    name: &str,
-    form: &str,
-    json: bool,
-) -> Result<Option<Files>> {
+fn records(root: &Path, create: bool) -> Result<(Files, bool)> {
     if root.ancestors().any(|dir| dir.join(".git").exists()) {
         super::super::ignored(
             root,
@@ -218,22 +214,40 @@ pub(super) async fn open(
         !profile.starts_with(root),
         "choose an App folder separate from the dev profile"
     );
-    directory(&home.join(".ever"), false)?;
-    directory(&home.join(".ever/dev"), false)?;
-    directory(&profile, true)?;
-    directory(&root.join(".ever"), false)?;
+    directory(&home.join(".ever"), false, create)?;
+    directory(&home.join(".ever/dev"), false, create)?;
+    directory(&profile, true, create)?;
+    directory(&root.join(".ever"), false, create)?;
     let id = hex::encode(Sha256::digest(root.as_os_str().as_encoded_bytes()));
-    let record = file(&profile.join(&id), true)?;
+    let record = file(&profile.join(&id), create)?;
     let busy = match record.try_lock() {
         Ok(()) => false,
         Err(TryLockError::WouldBlock) => true,
         Err(TryLockError::Error(e)) => return Err(e.into()),
     };
-    let mut files = Files {
+    let files = Files {
         profile: record,
         issuer: profile.join(format!("{id}.issuer")),
-        ticket: file(&root.join(LOCK), !busy)?,
+        ticket: file(&root.join(LOCK), create && !busy)?,
     };
+    Ok((files, busy))
+}
+
+pub(super) async fn running(root: &Path, name: &str, form: &str) -> Result<(u16, Value)> {
+    let (files, busy) =
+        records(root, false).context("open this folder's dev records, run ever one dev first")?;
+    ensure!(busy, "run ever one dev in this folder first");
+    verified(files, 0, name, form).await
+}
+
+pub(super) async fn open(
+    root: &Path,
+    port: u16,
+    name: &str,
+    form: &str,
+    json: bool,
+) -> Result<Option<Files>> {
+    let (mut files, busy) = records(root, true)?;
     if !busy {
         // Only replace an earlier record that we can tie to this same folder.
         if files.ticket.metadata()?.len() > 0 {
@@ -245,7 +259,14 @@ pub(super) async fn open(
             .context("folder already in use by another dev profile")?;
         return Ok(Some(files));
     }
-    let (ticket, mut receipt) = files.check()?;
+    let (_, mut report) = verified(files, port, name, form).await?;
+    report["reused"] = Value::Bool(true);
+    crate::app_release::output(json, &report)?;
+    Ok(None)
+}
+
+async fn verified(mut files: Files, port: u16, name: &str, form: &str) -> Result<(u16, Value)> {
+    let (ticket, receipt) = files.check()?;
     ensure!(
         ticket.pid != 0
             && ticket.port != 0
@@ -260,7 +281,5 @@ pub(super) async fn open(
             && files.check()?.1.digest == receipt.digest,
         "local gateway changed while checking it"
     );
-    receipt.report["reused"] = Value::Bool(true);
-    crate::app_release::output(json, &receipt.report)?;
-    Ok(None)
+    Ok((ticket.port, receipt.report))
 }

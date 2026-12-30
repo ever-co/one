@@ -39,4 +39,6 @@ This is the public GitHub transport and local authoring profile for [the App doc
 
 26. The initial controller profile accepts an unoccupied development App on its own target. Refuse existing releases, preview refs, untrusted or deleted resources, pools, scheduling constraints and custom domains. Keep this controller inaccessible through ordinary public installation. Attaching the authenticated release to the real rollout, confirming gateway receipt and recovery after interruption are separate acceptance cases.
 
+27. Open only a live preview of the same folder after the normal process proof. Accept just the generated loopback App hostname and verified port. Send only that address to the desktop launcher. JSON output must omit the switch link and skip the launcher. A worker can select a test person before opening through the running gateway's same-origin switcher. Require acknowledgement of the exact person.
+
 See the [implementation plan](plan.md), [verification tasks](independent-tasks.md) and [command guide](../../docs/app-releases.md).

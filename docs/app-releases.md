@@ -96,6 +96,15 @@ ever one dev
 
 Open the printed address. Edit `public/index.html` and refresh the browser. The preview checks the app document and output files again after edits. If validation fails or the app starts asking for a service or sign-in policy it cannot provide, the preview pauses until you fix it. Use `--port 8080` to choose a loopback port or `--json` for the readiness record. With `app new --no-git`, you can try this without Git or a configured commit identity.
 
+While the preview is running, use a second terminal in the same folder on Unix or WSL.
+
+```sh
+ever one dev open
+ever one dev open --json
+```
+
+The first command prints the verified address and asks the system browser to open it. On a headless machine without a launcher, open the printed address yourself. The JSON form returns the address without starting a browser. Both commands require a live preview and refuse a different folder, a stale record or a paused worker. For a worker, `ever one dev open --as Ana` switches to Ana and waits for confirmation before opening. Use `--as Visitor` to return to anonymous access.
+
 Development and installed static files pass through the same local One gateway. Each run has an ephemeral store and signing keys. No separate app port, provider credentials or repository commands are needed. Keep `.ever/secrets.env` ignored and untracked. The default starter serves static files. It does not emulate remote databases, provider services or sign-in.
 
 ### Adopt a project without running it

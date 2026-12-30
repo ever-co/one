@@ -12,7 +12,39 @@ import time
 from urllib.parse import urlsplit
 
 
-def exercise(home, binary, router):
+def check_opener(app, command, env, url):
+    """Run with a dedicated Linux opener in an isolated mount namespace."""
+    launcher = app.parent / "opener"
+    launcher.write_text("""#!/bin/sh
+set -eu
+[ "$#" -eq 1 ]
+[ "$PWD" = / ]
+[ -z "${BROWSER:-}" ]
+printf '%s' "$1" > "$HOME/opened"
+""")
+    launcher.chmod(0o700)
+    isolated = [
+        "bwrap", "--die-with-parent", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc",
+        "--bind", str(app.parent), str(app.parent), "--tmpfs", "/usr/bin",
+        "--ro-bind", "/usr/bin/dash", "/usr/bin/sh",
+    ]
+    for desktop in (False, True):
+        opener = ["--ro-bind", str(launcher), "/usr/bin/xdg-open"] if desktop else []
+        result = subprocess.run(
+            isolated + opener + ["--", *command, "dev", "open"], cwd=app,
+            env={**env, "BROWSER": "ignored"}, capture_output=True, timeout=8, text=True,
+        )
+        assert result.returncode == 0, (result.returncode, result.stderr[:130])
+        assert url in result.stdout
+        opened = app.parent / "opened"
+        if desktop:
+            assert opened.read_text() == url
+        else:
+            assert "No desktop launcher" in result.stderr and not opened.exists()
+    print("Desktop handoff and no-launcher fallback passed in an isolated Linux process.")
+
+
+def exercise(home, binary, router, check_launcher):
     root = Path(home)
     env = {k: os.environ[k] for k in ("PATH", "SystemRoot", "TEMP", "TMP") if k in os.environ}
     env.update(HOME=home, USERPROFILE=home, PATH=str(binary.parent) + os.pathsep + env["PATH"])
@@ -63,15 +95,22 @@ def exercise(home, binary, router):
                 assert ticket["key"] not in result.stdout + result.stderr
                 if expected:
                     assert ready["url"] not in result.stdout + result.stderr
+                elif args == ("open",):
+                    assert json.loads(result.stdout) == {k: ready[k] for k in ("name", "status", "url", "form")}
                 else:
                     assert json.loads(result.stdout) == {**ready, "reused": True}
 
             repeat()
+            repeat("open")
+            if check_launcher:
+                check_opener(app, command, env, ready["url"])
+            repeat("open", "--as", "Ana", expected=2)
             repeat("--port", str(url.port))
             repeat("--port", str(url.port % 65535 + 1), expected=2)
             original = lock.read_bytes()
             lock.write_bytes(original + b" ")
             repeat(expected=2)
+            repeat("open", expected=2)
             lock.write_bytes(original)
             lock.chmod(0o644)
             repeat(expected=2)
@@ -113,6 +152,7 @@ def exercise(home, binary, router):
         assert check.connect_ex(("127.0.0.1", url.port)) != 0, "dev listener survived Ctrl+C"
 
     if os.name == "posix":
+        repeat("open", expected=2)
         again = subprocess.Popen(command + ["dev", "--json"], env=env, cwd=app, text=True,
                                  stdout=subprocess.PIPE, start_new_session=True)
         try:
@@ -194,10 +234,10 @@ def check_unproved_process(root, command, env):
             fcntl.flock(record, fcntl.LOCK_EX)
             record.write(json.dumps({"digest": digest, "report": report}))
             record.flush()
-            for _ in range(2):
+            for action in ([], ["open"]):
                 handler = threading.Thread(target=listener.handle_request, daemon=True)
                 handler.start()
-                result = subprocess.run(command + ["dev", "--json"], env=env, cwd=app,
+                result = subprocess.run(command + ["dev", "--json", *action], env=env, cwd=app,
                                         capture_output=True, timeout=6)
                 handler.join(timeout=5)
                 assert result.returncode == 2 and not result.stdout
@@ -211,6 +251,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
     parser.add_argument("--router", type=Path)
+    parser.add_argument("--check-launcher", action="store_true", help="Linux with Bubblewrap and dash")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="one-dev-app-") as directory:
-        exercise(directory, args.binary.resolve(), args.router and args.router.resolve())
+        exercise(directory, args.binary.resolve(), args.router and args.router.resolve(), args.check_launcher)
