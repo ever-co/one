@@ -85,7 +85,12 @@ fn preview(file: &Path, bytes: &[u8]) -> Result<()> {
     }
     .canonicalize()?;
     crate::app_dev::check_secrets(&root)?;
-    if super::preview_worker(&root)?.is_none() {
+    if let Some(worker) = super::preview_worker(&root)? {
+        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        worker.check_migrations()?;
+        #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+        let _ = worker;
+    } else {
         super::preview(&root)?;
     }
     ensure!(

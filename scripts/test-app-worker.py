@@ -1,6 +1,7 @@
 """Exercise signed worker releases on Linux x86-64. Requires workerd and Bubblewrap."""
 import argparse
 import contextlib
+import hashlib
 import http.client
 import json
 import os
@@ -400,7 +401,26 @@ assert read("/save")["count"] == "2"
     fourth.write_text("CREATE INDEX extra_labels ON extra(label);")
     with serving("dev", "--dir", "ledger") as restarted:
         assert json.loads(restarted("/")[1]) == expected
-    print("SQLite and KV, isolated tests, restrictions, rollback, migration drift and durable restart passed.")
+    invoke("app", "keygen", "--out", "publisher.der")
+    repo = "https://github.com/acme/ledger"
+    args = ("app", "pack", "--dir", "ledger", "--repository", repo, "--tag", "v1.0.0",
+            "--key", "publisher.der", "--commit", "a" * 40, "--json")
+    a = json.loads(invoke(*args, "--out", "ledger.json"))
+    b = json.loads(invoke(*args, "--out", "ledger-again.json"))
+    assert a["package"] == b["package"]
+    signed = (repo, "--publisher-key", "publisher.pem", "--release-file", "ledger.json", "--json")
+    verified = json.loads(invoke("app", "verify", *signed))
+    assert verified["package"] == a["package"] and len(verified["migrations"]) == 8
+    for migration in verified["migrations"]:
+        name, file = migration["path"].split("/")
+        assert name in ["db", "spare"] and migration["phase"] == "expand"
+        assert migration["digest"] == "sha256:" + hashlib.sha256((migrations / file).read_bytes()).hexdigest()
+    refused = json.loads(invoke("install", *signed, "--dry-run", expected=2))
+    assert "migration" in refused["reason"]
+    fourth.write_text("DROP TABLE notes;")
+    invoke(*args, "--out", "destructive.json", expected=2)
+    assert not (home / "destructive.json").exists()
+    print("SQLite and KV, isolated tests, restrictions, rollback, migration drift, restart and signed inspection passed.")
 
 
 def exercise(home, binary, runtime, router, sdk=None, models=False, stores=False, sql=False):
@@ -414,7 +434,7 @@ def exercise(home, binary, runtime, router, sdk=None, models=False, stores=False
         proc = subprocess.run(command + list(args), env=settings or env, cwd=home, capture_output=True,
                               stdin=subprocess.DEVNULL, text=True, timeout=30)
         assert proc.returncode == expected, (args[0], proc.returncode, proc.stderr, proc.stdout[:250])
-        if args[:2] == ("app", "pack") and expected == 2:
+        if args[:2] == ("app", "pack") and expected == 2 and "--dir" in args and args[args.index("--dir") + 1] == "clock":
             assert "ASCII" in proc.stderr and "bundler" in proc.stderr
         return proc.stdout
 

@@ -304,6 +304,8 @@ Start with `ever one dev test` to check the schema on empty data. Then run `ever
 
 Use a flat directory of up to 128 ASCII filenames ending in `.sql`, in byte order. Give each a number with leading zeros. Each file holds one UTF-8 `CREATE TABLE` or `CREATE INDEX` statement of at most 64 KiB. Only additive migrations are supported. Each database allows 4,096 pages. A request can contain up to 32 prepared statements, each with up to 100 parameters. Limit each result to 1,000 rows and each request and response to 1 MiB. A failed statement cancels the batch.
 
+When you run `ever one app check --local` or `ever one app pack` on Linux x86-64, One checks the whole migration sequence against an empty memory database. The signed release contains the SQL files, never the database. Run `ever one app verify` with `--json` to see the ordered paths, sizes, phases and digests under `migrations`. For example, `db/0001_notes.sql` belongs to the `db` binding. The installer refuses this release until it can review and apply the database changes on the chosen target. The CI example below requires a successful install plan and will stop for such a release.
+
 ### Test against empty development data
 
 Run `ever one dev test` from the App folder. It takes a snapshot, starts a separate gateway, checks that `GET /` succeeds and shuts down. A worker starts as Visitor with a fresh issuer and empty in-memory stores. Your running preview keeps its address, data and selected person.

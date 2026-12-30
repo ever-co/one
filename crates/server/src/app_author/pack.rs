@@ -1,5 +1,7 @@
 //! Build S6 from the selected output folders. Nothing is evaluated, fetched or executed.
 
+mod migrations;
+
 use super::{DOCUMENT, SPEC_LIMIT, create_file, read_bytes, read_file};
 use anyhow::{Context as _, bail, ensure};
 use ever_app_package::{
@@ -91,11 +93,11 @@ fn checked_document(root: &Path, key: Option<&[u8]>) -> anyhow::Result<(Vec<u8>,
         "package one runtime form at a time"
     );
     ensure!(
-        (key.is_none() && doc["spec"]["runtime"]["form"] == "worker")
+        doc["spec"]["runtime"]["form"] == "worker"
             || !doc["spec"]["needs"]
                 .as_array()
                 .is_some_and(|needs| needs.iter().any(|need| need.get("migrations").is_some())),
-        "this command cannot package migration files yet"
+        "only worker releases can include SQLite migration files"
     );
     ensure!(
         doc["spec"].get("tools").is_none(),
@@ -135,54 +137,7 @@ pub(crate) fn preview_worker(
             assets.insert(path, axum::body::Bytes::from(data));
         }
     }
-    let mut schemas = std::collections::BTreeMap::new();
-    for need in spec["needs"].as_array().into_iter().flatten() {
-        let Some(migration) = need.get("migrations") else {
-            continue;
-        };
-        ensure!(
-            need["type"] == "sql"
-                && migration
-                    .as_object()
-                    .is_some_and(|object| object.len() == 1 && object.contains_key("dir")),
-            "local workers only support an additive SQL migrations directory"
-        );
-        let name = need["name"].as_str().context("missing SQL need name")?;
-        let mut files = budget.folder(root, &migration["dir"])?;
-        ensure!(
-            files.len() <= 128,
-            "use at most 128 local migrations per database"
-        );
-        files.sort_by(|a, b| a.0.cmp(&b.0));
-        let mut steps = Vec::new();
-        for (file, bytes) in files {
-            ensure!(
-                file.is_ascii()
-                    && file.ends_with(".sql")
-                    && !file.contains('/')
-                    && bytes.len() <= 65536,
-                "use flat ASCII .sql files of at most 64 KiB"
-            );
-            let sql = String::from_utf8(bytes).context("expected UTF-8 migration")?;
-            for (i, line) in sql.lines().enumerate() {
-                let mark = line.trim_start().strip_prefix("--").map(|s| {
-                    s.split_ascii_whitespace()
-                        .collect::<String>()
-                        .to_ascii_lowercase()
-                });
-                ensure!(
-                    !mark.is_some_and(|mark| mark.starts_with("ever:"))
-                        || (i == 0 && line == "-- ever: expand"),
-                    "migration_mark: local development supports additive migrations only"
-                );
-            }
-            steps.push((file, sql));
-        }
-        ensure!(
-            schemas.insert(name.to_owned(), steps).is_none(),
-            "duplicate SQL need"
-        );
-    }
+    let schemas = migrations::read(&mut budget, root, spec, false)?;
     crate::app_dev::worker::preview(
         doc["name"].as_str().context("missing app name")?,
         spec,
@@ -283,6 +238,7 @@ fn assemble(options: &Options, key: &[u8]) -> anyhow::Result<WrittenPackage> {
         (_, Some(_)) => bail!("--image is only for a container app"),
         (_, None) => None,
     };
+    let steps = migrations::package(&mut files, &root, &doc["spec"])?;
     let package = write_package(PackageInput {
         name,
         form,
@@ -295,7 +251,7 @@ fn assemble(options: &Options, key: &[u8]) -> anyhow::Result<WrittenPackage> {
         },
         worker: package_files(&worker),
         assets: package_files(&assets),
-        migrations: vec![],
+        migrations: package_files(&steps).into_iter().map(|file|ever_app_package::MigrationFile{file,phase:None}).collect(),
         marks: vec![],
         tools: None,
         image,

@@ -9,7 +9,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
 
-use super::{LIMIT, Source, envelope, github, publisher, read_file};
+use super::{LIMIT, Source, github, publisher, read_file};
 
 #[derive(Debug, clap::Args)]
 pub(crate) struct Verify {
@@ -55,7 +55,7 @@ impl Verify {
         let source = Source::parse(&self.repository)?;
         let bytes = read_file(&self.release_file, LIMIT)?;
         let pem = String::from_utf8(read_file(&self.publisher_key, 4096)?)?;
-        let verified = envelope::verify(&source, source.tag(), &bytes, &pem)?;
+        let verified = ever_one_app_release::inspect(&source, source.tag(), &bytes, &pem)?;
         ensure!(
             self.digest.as_ref().is_none_or(|d| d == &verified.digest),
             "release differs from the requested digest"
@@ -67,7 +67,8 @@ impl Verify {
             "name": verified.config.name, "version":verified.config.version,
             "form":verified.config.form.name(), "commit":commit, "package":verified.digest,
             "publisherFingerprint":publisher::fingerprint(&pem)?, "attachment":attachment,
-            "size":bytes.len(), "image":verified.image, "assets":verified.assets.len()
+            "size":bytes.len(), "image":verified.image, "assets":verified.assets,
+            "migrations":verified.config.migrations.map(|m|m.files).unwrap_or_default()
         });
         Ok(Checked {
             source,

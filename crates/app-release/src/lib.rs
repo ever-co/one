@@ -185,7 +185,7 @@ pub fn seal(
     envelope.signature = STANDARD.encode(ecdsa::sign_p256(key, &envelope.message()?)?);
     let bytes = serde_json::to_vec(&envelope)?;
     // Authoring and installation must agree, including S1/S6 cross-checks.
-    verify(&source, Some(tag), &bytes, &ecdsa::public_pem_of(key)?)?;
+    inspect(&source, Some(tag), &bytes, &ecdsa::public_pem_of(key)?)?;
     Ok(bytes)
 }
 
@@ -390,6 +390,91 @@ pub fn verify(
     bytes: &[u8],
     pem: &str,
 ) -> Result<Authenticated> {
+    let verified = authenticate(source, tag, bytes, pem)?;
+    ensure!(
+        verified.details.config.migrations.is_none(),
+        "the selected installer cannot apply database migrations"
+    );
+    Ok(verified)
+}
+
+/// Publisher metadata only. Deliberately carries neither an executable package
+/// nor a capability that a deployment adapter can accept.
+pub struct Inspection {
+    /// Signed S6 metadata including the ordered migration hashes.
+    pub config: PackageConfig,
+    /// Digest of the package manifest.
+    pub digest: String,
+    /// Exact release tag.
+    pub tag: String,
+    /// Pinned container reference, when present.
+    pub image: Option<String>,
+    /// Number of static files verified.
+    pub assets: usize,
+}
+
+/// Inspect a signed distribution without granting permission to run it.
+///
+/// # Errors
+/// Returns an error if the source, signature, document and archive do not agree.
+pub fn inspect(source: &Source, tag: Option<&str>, bytes: &[u8], pem: &str) -> Result<Inspection> {
+    let app = authenticate(source, tag, bytes, pem)?.into_details();
+    Ok(Inspection {
+        config: app.config,
+        digest: app.digest,
+        tag: app.tag,
+        image: app.image,
+        assets: app.assets.len(),
+    })
+}
+
+fn check_migrations(config: &PackageConfig, spec: &Value) -> Result<()> {
+    let mut declared = BTreeSet::new();
+    for need in spec["needs"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|n| n.get("migrations").is_some())
+    {
+        ensure!(
+            config.form == PackageForm::Worker
+                && need["type"] == "sql"
+                && need["migrations"]
+                    .as_object()
+                    .is_some_and(|o| o.len() == 1 && o.contains_key("dir"))
+                && need["engines"]
+                    .as_array()
+                    .is_some_and(|engines| engines.iter().any(|e| e == "sqlite" || e == "any")),
+            "only SQLite worker migration files can be distributed"
+        );
+        declared.insert(need["name"].as_str().context("missing SQL need name")?);
+    }
+    let mut provided = BTreeSet::new();
+    for step in config.migrations.iter().flat_map(|m| &m.files) {
+        let (name, file) = step.path.split_once('/').context("missing SQL binding")?;
+        ensure!(
+            std::path::Path::new(file)
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("sql"))
+                && !file.contains('/')
+                && step.phase == ever_app_package::MigrationPhase::Expand,
+            "only additive migration files can be distributed"
+        );
+        provided.insert(name);
+    }
+    ensure!(
+        provided == declared,
+        "database declarations and migration files differ"
+    );
+    Ok(())
+}
+
+fn authenticate(
+    source: &Source,
+    tag: Option<&str>,
+    bytes: &[u8],
+    pem: &str,
+) -> Result<Authenticated> {
     ensure!(bytes.len() <= LIMIT, "oversized release");
     let env: Envelope =
         serde_json::from_slice(bytes).map_err(|_| anyhow::anyhow!("invalid release envelope"))?;
@@ -430,12 +515,11 @@ pub fn verify(
         "expected an image by digest on a fully qualified registry matching the package"
     );
     ensure!(
-        content.migrations.is_empty()
-            && content.tools.is_none()
-            && config.marks.as_ref().is_none_or(Vec::is_empty),
-        "this installer cannot apply migrations, tools or build substitutions"
+        content.tools.is_none() && config.marks.as_ref().is_none_or(Vec::is_empty),
+        "this installer cannot apply tools or build substitutions"
     );
     let spec = validate_document(&config, content.spec)?;
+    check_migrations(&config, &spec)?;
     let worker = content
         .worker
         .into_iter()

@@ -6,7 +6,7 @@ use serde_json::Value;
 pub(super) struct Need {
     pub(super) binding: String,
     strong: bool,
-    sql: Option<Vec<(String, String)>>,
+    pub(super) sql: Option<Vec<(String, String)>>,
 }
 
 pub(super) fn declarations(

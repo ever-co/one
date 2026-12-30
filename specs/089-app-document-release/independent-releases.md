@@ -53,4 +53,6 @@ This is the public GitHub transport and local authoring profile for [the App doc
 
 33. A local development worker may declare a SQLite database with additive migrations. Each binding has a different private file for the App and folder. A test uses a new memory database. Before serving, require an exact hash and path match for the applied prefix and commit the remaining migrations together per database. Pause on any change to the migration snapshot. Refuse non-additive changes, database attachments, schema changes by the worker, access to the migration table and unbounded requests. A failed batch must leave no changes. Development grants never apply to a signed installation.
 
+34. Keep signing and inspecting schema-bearing packages separate from running them. Match the names of all SQL needs with migration directories to the names in the S6 archive. Preserve each exact file, relative to its binding, with its digest, phase and order. The Linux publisher checks the full additive sequence in an isolated memory database before signing. An inspection returns metadata alone. Reject installation before giving a deployment adapter any executable representation when the target has no migration path.
+
 See the [implementation plan](plan.md), [verification tasks](independent-tasks.md) and [command guide](../../docs/app-releases.md).

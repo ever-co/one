@@ -195,6 +195,13 @@ pub(crate) fn build(
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 impl Bundle {
+    pub(crate) fn check_migrations(&self) -> Result<()> {
+        for steps in self.needs.iter().filter_map(|n| n.sql.as_ref()) {
+            ever_one_local_needs::Database::check(steps).map_err(anyhow::Error::msg)?;
+        }
+        Ok(())
+    }
+
     fn config(
         &self,
         keys: &super::gateway::LocalKeys,

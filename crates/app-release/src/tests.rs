@@ -53,6 +53,56 @@ fn retain_the_exact_approved_bytes_for_a_provider() -> Result<()> {
 }
 
 #[test]
+fn signed_database_metadata_is_inspectable_but_cannot_be_deployed() -> Result<()> {
+    use ever_app_package::MigrationFile;
+    let (key, pem) = ecdsa::generate_p256()?;
+    let source = Source::parse(REPO)?;
+    let document=b"version: 2\nkind: app\nname: notes\nspec:\n  appSpecVersion: 2\n  runtime:\n    form: worker\n    worker:\n      entry: dist/index.js\n      compatibilityDate: '2026-01-01'\n      nodeCompatibility: false\n  needs:\n    - { name: db, type: sql, engines: [sqlite], migrations: { dir: migrations } }\n";
+    let make = |path: Option<&str>, sql: &[u8]| {
+        let steps = path.map(|p| MigrationFile {
+            file: PackageFile::new(p, sql),
+            phase: None,
+        });
+        write_package(PackageInput {
+            name: "notes",
+            version: "1.0.0",
+            form: PackageForm::Worker,
+            commit: Some("0123456789abcdef0123456789abcdef01234567"),
+            build: PackageBuild {
+                strategy: "prebuilt".into(),
+                ..PackageBuild::default()
+            },
+            marks: vec![],
+            spec: document,
+            worker: vec![PackageFile::new("index.js", b"export default {};")],
+            assets: vec![],
+            migrations: steps.into_iter().collect(),
+            tools: None,
+            image: None,
+        })
+        .map_err(|_| anyhow::anyhow!("migration fixture"))
+    };
+    let schema = b"CREATE TABLE notes(id INTEGER PRIMARY KEY);";
+    let package = make(Some("db/0001.sql"), schema)?;
+    let bytes = seal(&package, REPO, "v1.0.0", None, &key)?;
+    let inspected = inspect(&source, None, &bytes, &pem)?;
+    let steps = inspected.config.migrations.context("signed steps")?;
+    assert_eq!(steps.files.len(), 1);
+    assert_eq!(steps.files[0].digest, hash(schema));
+    assert!(verify(&source, None, &bytes, &pem).is_err());
+    let (_, other) = ecdsa::generate_p256()?;
+    assert!(inspect(&source, None, &bytes, &other).is_err());
+    for bad in [
+        make(None, schema)?,
+        make(Some("other/0001.sql"), schema)?,
+        make(Some("db/0001.sql"), b"-- ever: contract\nDROP TABLE notes;")?,
+    ] {
+        assert!(seal(&bad, REPO, "v1.0.0", None, &key).is_err());
+    }
+    Ok(())
+}
+
+#[test]
 fn independent_decisions_must_agree() -> Result<()> {
     let (key, pem) = ecdsa::generate_p256()?;
     let (_, other) = ecdsa::generate_p256()?;
