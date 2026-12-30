@@ -64,10 +64,11 @@ impl Runtime {
     pub(super) async fn load(&mut self, config: &[u8]) -> Result<()> {
         let socket = self.dir.join("candidate.sock");
         let listener = UnixListener::bind(&socket)?;
-        let child = tokio::time::timeout(
-            Duration::from_secs(10),
-            spawn(&self.binary, listener, config),
-        )
+        let child = tokio::time::timeout(Duration::from_secs(10), async {
+            let child = spawn(&self.binary, listener, config).await?;
+            check_private(&socket).await?;
+            Ok(child)
+        })
         .await;
         let process = match child
             .context("worker startup timed out")
@@ -93,6 +94,22 @@ impl Drop for Runtime {
         let _ = std::fs::remove_file(self.dir.join("candidate.sock"));
         let _ = std::fs::remove_dir(&self.dir);
     }
+}
+
+// Test the actual socket before making it the gateway's upstream. An open
+// listener or an accidental direct binding to the App must never become ready.
+async fn check_private(socket: &Path) -> Result<()> {
+    let mut stream = tokio::net::UnixStream::connect(socket).await?;
+    stream
+        .write_all(b"GET / HTTP/1.1\r\nHost: local.invalid\r\nConnection: close\r\n\r\n")
+        .await?;
+    let mut status = [0; 13];
+    stream.read_exact(&mut status).await?;
+    ensure!(
+        &status == b"HTTP/1.1 403 ",
+        "worker did not refuse a direct request"
+    );
+    Ok(())
 }
 
 async fn spawn(binary: &Path, listener: UnixListener, config: &[u8]) -> Result<Child> {

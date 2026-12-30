@@ -317,8 +317,10 @@ export default {
     const path = "/.well-known/ever-apps/jwks.json";
     const home = env.EVER_GATEWAY_URL;
     const keys = (await (await env.EVER.fetch(home + path)).json()).keys;
-    for (const field of ["forwarded", "x-forwarded-for", "x-forwarded-host", "x-forwarded-proto"]) {
-      if ((req.headers.get(field) || "").includes("untrusted")) return new Response("unexpected forwarding data");
+    if (env.KEY || env.FIELD || env.NEXT || req.headers.has("x-ever-local-worker"))
+      return new Response("unexpected internal binding");
+    for (const field of req.headers.keys()) {
+      if (field === "forwarded" || field.startsWith("x-forwarded-")) return new Response("unexpected forwarding data");
     }
     if (home !== TRUSTED_ORIGIN || env.EVER_APP_ID !== "app_local" || env.EVER_ENVIRONMENT !== "local" ||
         env.EVER_APP_TOKEN || !keys.every(key => TRUSTED_KEYS.some(k => k.kid === key.kid && k.x === key.x && k.y === key.y)) ||
@@ -359,7 +361,8 @@ export default {
         ana = identity()
         assert ana["sub"] == "per_ana" and "admin" in ana["roles"] and ana["kind"] == "person"
         assert identity({"Forwarded": "for=untrusted", "X-Forwarded-Host": "untrusted",
-                         "X-Forwarded-For": "untrusted", "X-Forwarded-Proto": "untrusted"}) == ana
+                         "X-Forwarded-For": "untrusted", "X-Forwarded-Proto": "untrusted",
+                         "X-Forwarded-Extra": "untrusted", "X-Ever-Local-Worker": "untrusted"}) == ana
         assert identity({"Origin": "https://example.invalid"}) == visitor
         assert identity({"Sec-Fetch-Site": "cross-site"}) == visitor
         assert identity() == ana

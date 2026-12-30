@@ -81,7 +81,7 @@ async fn check(ctx: &Ctx, forward: &Forward, start: Instant) -> Option<Outcome> 
         _ => return None,
     }
     let destination = way(ctx, &forward.to)?;
-    let mut req = request(forward, None, false).ok()?;
+    let mut req = request(forward, None, false, None).ok()?;
     req.headers_mut()
         .insert(header::CONNECTION, HeaderValue::from_static("close"));
     let mut send = open(ctx, &destination).await.ok()?;

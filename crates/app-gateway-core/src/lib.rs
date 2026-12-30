@@ -93,7 +93,7 @@ pub use pages::{Unanswered, unanswered};
 pub use policy::{
     App, AppState, Lifetimes, Person, Place, PlainFields, Policy, PublicRoute, Rights, Upstream,
 };
-pub use preview::{PreviewAction, PreviewControl, PreviewPerson};
+pub use preview::{LOCAL_WORKER_FIELD, PreviewAction, PreviewControl, PreviewPerson};
 pub use session::{Handoff, Session, SessionKind};
 pub use text::Hash;
 

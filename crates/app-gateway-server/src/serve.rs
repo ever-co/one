@@ -125,10 +125,32 @@ impl std::fmt::Debug for Serve {
 }
 
 /// What every connection shares.
+/// Private transport for exactly one worker. The control for test people is
+/// optional and is never opened for an installed release.
+pub struct LocalWorker {
+    switcher: Option<LocalSwitcher>,
+    pub(super) key: header::HeaderValue,
+}
+
+impl LocalWorker {
+    /// Give the trusted runtime wrapper a separate one-run transport key.
+    ///
+    /// # Errors
+    /// The system random source failed or the key could not be encoded.
+    pub fn open(switcher: Option<LocalSwitcher>) -> Result<(Self, String), ServeError> {
+        let value = ever_one_crypto::random_key()
+            .map_err(|_| ServeError::Unsafe("no worker random source".into()))?;
+        let mut key = header::HeaderValue::from_str(&value)
+            .map_err(|_| ServeError::Unsafe("invalid worker key".into()))?;
+        key.set_sensitive(true);
+        Ok((Self { switcher, key }, value))
+    }
+}
+
 pub(crate) struct Ctx {
     local: Option<LocalSite>,
     local_process: bool,
-    switcher: Option<LocalSwitcher>,
+    worker: Option<LocalWorker>,
     pub(crate) shell: Arc<Shell>,
     pub(crate) limits: Limits,
     pub(crate) clock: Clock,
@@ -245,9 +267,9 @@ impl Serve {
     pub async fn start_worker(
         self,
         listener: TcpListener,
-        switcher: Option<LocalSwitcher>,
+        worker: Option<LocalWorker>,
     ) -> Result<Running, ServeError> {
-        if switcher.is_some() && !self.shell.is_preview() {
+        if worker.as_ref().is_some_and(|w| w.switcher.is_some()) && !self.shell.is_preview() {
             return Err(ServeError::Unsafe("development preview required".into()));
         }
         let address = listener.local_addr()?;
@@ -256,13 +278,8 @@ impl Serve {
                 "local workers require loopback and a private socket".to_owned(),
             ));
         }
-        self.begin(
-            Listen::Port(address),
-            None,
-            Some((listener, None)),
-            switcher,
-        )
-        .await
+        self.begin(Listen::Port(address), None, Some((listener, None)), worker)
+            .await
     }
 
     async fn begin(
@@ -270,7 +287,7 @@ impl Serve {
         front: Listen,
         services: Option<Services>,
         embedded: Option<(TcpListener, Option<LocalSite>)>,
-        switcher: Option<LocalSwitcher>,
+        worker: Option<LocalWorker>,
     ) -> Result<Running, ServeError> {
         let (reserved, local) = embedded.unzip();
         let services = services::open(services).await?;
@@ -300,7 +317,7 @@ impl Serve {
         let ctx = Arc::new(Ctx {
             local_process: matches!(local, Some(None)),
             local: local.flatten(),
-            switcher,
+            worker,
             shell: self.shell,
             limits: self.limits.clone(),
             clock: self.clock,
@@ -552,7 +569,7 @@ async fn handle(ctx: &Arc<Ctx>, peer: Peer, request: Request<Incoming>) -> Respo
         );
         return response;
     }
-    if let Some(panel) = &ctx.switcher
+    if let Some(panel) = ctx.worker.as_ref().and_then(|w| w.switcher.as_ref())
         && let Some(reply) = panel.handle(&ctx.shell, &head).await
     {
         return reply;

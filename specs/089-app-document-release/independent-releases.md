@@ -31,4 +31,6 @@ This is the public GitHub transport and local authoring profile for [the App doc
 21. A repeated Unix development start must prove ownership before reporting a running App. Require both the user's locked profile and an ignored, user-only folder record. Never send the folder key, accept a redirect or use an address supplied by the checkout. Refuse a different requested port and paused or changed previews. Generate a new process key on every restart.
 22. Only the worker developer profile retains its sealed identity signing table per canonical folder. Keep the table in a private directory outside the checkout. A new gateway still starts with fresh policy and sessions. Never carry the development issuer into an installed App.
 
+23. Every local workerd launch needs a separate key between the gateway and the private entry module. Include the key only on the gateway's internal request. Require a direct unauthenticated request to the candidate socket to fail before advertising the App or switching to an edited worker. Remove the key and forwarded headers before asset dispatch and user code.
+
 See the [implementation plan](plan.md), [verification tasks](independent-tasks.md) and [command guide](../../docs/app-releases.md).

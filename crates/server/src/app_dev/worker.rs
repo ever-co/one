@@ -189,7 +189,7 @@ pub(crate) fn build(
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 impl Bundle {
-    fn config(&self, keys: &super::gateway::LocalKeys, url: &str) -> Vec<u8> {
+    fn config(&self, keys: &super::gateway::LocalKeys, url: &str, connection: &str) -> Vec<u8> {
         let Self {
             modules,
             flags,
@@ -199,6 +199,9 @@ impl Bundle {
             services,
             ..
         } = self;
+        let ingress = literal(include_str!("worker/ingress.js"));
+        let field = literal(ever_one_app_gateway_core::LOCAL_WORKER_FIELD);
+        let connection = literal(connection);
         let script = literal(include_str!("worker/services.js"));
         let echo_script = literal(include_str!("worker/echo.js"));
         let echo = if keys.environment == "local" {
@@ -220,6 +223,9 @@ impl Bundle {
             r#"using Workerd = import "/workerd/workerd.capnp";
 const config :Workerd.Config = (
   services = [
+   (name="ingress", worker=(modules=[(name="ingress.js", esModule={ingress})],
+      compatibilityDate="{date}", globalOutbound="internet",
+      bindings=[(name="NEXT",service="{front}"),(name="KEY",text={connection}),(name="FIELD",text={field})])),
    (name = "app", worker = (modules = [{modules}], compatibilityDate = "{date}",
       compatibilityFlags = [{flags}], globalOutbound = "internet", bindings = [
         (name="EVER", service="ever"), (name="EVER_ENVIRONMENT", text={environment}),
@@ -231,7 +237,7 @@ const config :Workerd.Config = (
       bindings=[(name="ISSUER",text={issuer}), (name="PUBLIC_KEYS",json={public}),(name="MODELS",json={echo})])),
    (name = "internet", network = (allow = [], deny = ["0.0.0.0/0","::/0"])),
   ],
-  sockets = [(name = "http", http = (), service = "{front}")],
+  sockets = [(name = "http", http = (), service = "ingress")],
 );"#
         )
         .into_bytes()
@@ -306,10 +312,13 @@ pub(crate) async fn serve(
     } else {
         (None, None)
     };
-    runtime.load(&bundle.config(&keys, &url)).await?;
+    let (worker, connection) = ever_one_app_gateway_server::serve::LocalWorker::open(panel)?;
+    runtime
+        .load(&bundle.config(&keys, &url, &connection))
+        .await?;
     let running = tokio::time::timeout(
         std::time::Duration::from_secs(10),
-        gateway.start_worker(listener, panel),
+        gateway.start_worker(listener, Some(worker)),
     )
     .await??;
     report["url"] = json!(url);
@@ -326,6 +335,7 @@ pub(crate) async fn serve(
     }
     crate::app_release::output(json, &report)?;
     let preview = Preview {
+        connection,
         root,
         owner: owner.as_ref(),
         selection,
@@ -343,6 +353,7 @@ pub(crate) async fn serve(
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 struct Preview<'a> {
+    connection: String,
     root: Option<&'a Path>,
     owner: Option<&'a super::owner::Owner>,
     selection: Option<super::people::Selection>,
@@ -362,6 +373,7 @@ impl Preview<'_> {
     ) -> Result<()> {
         use std::io::Write as _;
         let Self {
+            connection,
             root,
             owner,
             selection,
@@ -398,7 +410,7 @@ impl Preview<'_> {
                     } else {ever_one_app_gateway_core::PreviewPerson::Visitor});
                     if let Some(next)=next{
                         if !paused && next==bundle {continue;}
-                        if runtime.load(&next.config(keys,url)).await.is_ok() {
+                        if runtime.load(&next.config(keys,url,&connection)).await.is_ok() {
                             if bundle.echo != next.echo && next.echo.is_some() {
                                 let _=writeln!(std::io::stderr(),"Models use the local echo fixture only.");
                             }

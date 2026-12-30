@@ -138,6 +138,8 @@ cd clock
 ever one dev
 ```
 
+One supplies a different internal key each time the worker preview or installed App starts. Before accepting a worker, the CLI checks that a request sent directly to the new socket without the key receives HTTP 403. The worker's trusted entry module removes the key and forwarding headers before invoking App code or returning assets.
+
 Open the printed URL for a JSON response and try `/health.json`. Edit `dist/index.js` and refresh. Invalid code pauses the preview until a valid edit is saved. The starter needs no package install or build step. For a framework project, run its trusted build separately and put the prebuilt ES modules in the output directory named by the entry path.
 
 To change the test person, keep `ever one dev` running and open the **peopleUrl** link it prints for a local worker. Choose a name and refresh your App tab. The switcher runs at `apps.localhost` on the same port, separate from the App's origin. The choice also applies to other local previews of this folder using the same profile and roles.

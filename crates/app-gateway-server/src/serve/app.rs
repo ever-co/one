@@ -61,7 +61,7 @@ pub(crate) async fn forward(
     let at = way.to_string();
     let stalled = Arc::new(AtomicBool::new(false));
     let paced = body.map(|body| Paced::new(body, ctx.limits.body_idle, Arc::clone(&stalled)));
-    let request = match request(&forward, paced, upgrade.is_some()) {
+    let request = match request(&forward, paced, upgrade.is_some(), ctx.worker.as_ref()) {
         Ok(request) => request,
         Err(error) => {
             tracing::error!(%error, "the core wrote a request that cannot be sent");
@@ -286,6 +286,7 @@ fn request(
     forward: &Forward,
     body: Option<Paced>,
     upgrade: bool,
+    worker: Option<&super::LocalWorker>,
 ) -> Result<Request<Sent>, hyper::http::Error> {
     let mut target = forward.path.clone();
     if let Some(query) = &forward.query {
@@ -311,7 +312,14 @@ fn request(
         Some(body) => body.boxed_unsync(),
         None => Empty::new().map_err(|never| match never {}).boxed_unsync(),
     };
-    request.body(body)
+    let mut request = request.body(body)?;
+    if let Some(worker) = worker {
+        request.headers_mut().insert(
+            ever_one_app_gateway_core::LOCAL_WORKER_FIELD,
+            worker.key.clone(),
+        );
+    }
+    Ok(request)
 }
 
 /// The fields of the app's answer without those of one connection. For a WebSocket the two that open it

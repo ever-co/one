@@ -58,6 +58,9 @@ fn local(settings: &Settings, head: &Head) -> bool {
             .all(|site| matches!(site, Some("same-origin" | "none")))
 }
 
+/// Private field between the loopback gateway and the worker wrapper.
+pub const LOCAL_WORKER_FIELD: &str = "x-ever-local-worker";
+
 const SWITCH_PATH: &str = "/.ever/local";
 
 /// A single, explicitly enabled developer control on the local gateway's home host.
