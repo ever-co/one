@@ -157,8 +157,7 @@ impl InvocationSource for AccountLedger {
         let credential = self.credential(actor).await?;
         self.provider
             .invocation_version(&InvocationRequest {
-                account: &scope.account,
-                script: &plan.script,
+                plan,
                 invocation,
                 credential: &credential,
             })

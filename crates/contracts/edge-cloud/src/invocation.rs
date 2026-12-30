@@ -10,6 +10,10 @@ use crate::{ProviderError, UploadPlan};
 pub struct Invocation {
     /// Fresh, signed, 128-bit probe id in base64url.
     pub id: String,
+    /// Deployment named by the signed order.
+    pub deployment: String,
+    /// Staged requests require a zero-percent candidate.
+    pub staged: bool,
     /// Order creation time in Unix seconds.
     pub issued_at: i64,
     /// Private host approved for this route.
@@ -37,8 +41,7 @@ pub trait InvocationSource: Send + Sync {
 /// Only the checked installation may supply a credential. The query has no
 /// candidate version field, so it cannot hide a request served by the baseline.
 pub struct InvocationRequest<'a> {
-    pub(crate) account: &'a str,
-    pub(crate) script: &'a str,
+    pub(crate) plan: &'a UploadPlan,
     pub(crate) invocation: &'a Invocation,
     pub(crate) credential: &'a Credential,
 }
@@ -47,12 +50,17 @@ impl InvocationRequest<'_> {
     /// Connected cloud account.
     #[must_use]
     pub const fn account(&self) -> &str {
-        self.account
+        self.plan.account.as_str()
+    }
+    /// Immutable approval, including the previous release and gateway.
+    #[must_use]
+    pub const fn plan(&self) -> &UploadPlan {
+        self.plan
     }
     /// Physical script in the approved installation.
     #[must_use]
     pub const fn script(&self) -> &str {
-        self.script
+        self.plan.script.as_str()
     }
     /// One approved order and route.
     #[must_use]

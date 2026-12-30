@@ -25,6 +25,11 @@ fn request_body(req: &InvocationRequest<'_>, now: i64) -> Result<Value, Error> {
     if req.account().len() != 32
         || !req.account().bytes().all(|c| c.is_ascii_hexdigit())
         || !valid_label(req.script())
+        || !valid_label(&req.plan().gateway)
+        || !valid_version(&req.plan().gateway_version)
+        || !valid_version(&req.plan().version)
+        || !valid_version(&check.deployment)
+        || check.deployment == req.plan().deployment
         || check.id.len() != 22
         || !URL_SAFE_NO_PAD
             .decode(&check.id)
@@ -93,8 +98,44 @@ pub(super) async fn query(
     let version = read(req, &value, now)?;
     if let Some(id) = version.as_deref() {
         super::addresses::verify(provider, req, token, id).await?;
+        confirm_traffic(provider, req, token, id).await?;
     }
     Ok(version)
+}
+
+// A late log can describe a correctly served check of an obsolete deployment.
+// Re-read both active deployments after the log and independent address checks.
+async fn confirm_traffic(
+    provider: &Cloudflare,
+    req: &InvocationRequest<'_>,
+    token: &str,
+    version: &str,
+) -> Result<(), Error> {
+    use super::{addresses::metadata, deploy::exact};
+    let p = req.plan();
+    let root = format!(
+        "{}/accounts/{}/workers/scripts",
+        provider.base,
+        req.account()
+    );
+    let gateway = metadata(provider, format!("{root}/{}/deployments", p.gateway), token).await?;
+    let head = &gateway["deployments"][0];
+    let id = head["id"]
+        .as_str()
+        .filter(|v| valid_version(v))
+        .ok_or(Error::Conflict("missing gateway deployment"))?;
+    exact(head, id, &p.gateway_version, None)?;
+    let live = metadata(provider, format!("{root}/{}/deployments", p.script), token).await?;
+    let receipt = &live["deployments"][0];
+    if receipt["annotations"]["workers/message"] != p.hash()? || version == p.version {
+        return Err(Error::Conflict("unconfirmed candidate or deployment"));
+    }
+    exact(
+        receipt,
+        &req.invocation().deployment,
+        version,
+        req.invocation().staged.then_some(p.version.as_str()),
+    )
 }
 
 fn read(req: &InvocationRequest<'_>, value: &Value, now: i64) -> Result<Option<String>, Error> {

@@ -75,6 +75,9 @@ impl ever_one_edge_cloud_api::InvocationSource for World {
         }
         let changes = self.changes.lock().unwrap();
         let (op, deployment) = changes.last().unwrap();
+        if *op == Operation::Activate && matches!(fault, Some(Fault::Public | Fault::Preview)) {
+            return Err(Error::Conflict("public worker address"));
+        }
         let ignored = matches!(
             (op, fault),
             (Operation::Stage, Some(Fault::IgnoredOverride))
@@ -99,13 +102,12 @@ impl PrivateProbe for World {
         let fault = *self.failure.lock().unwrap();
         self.checks.lock().unwrap().push(op);
         let mut serving = expected.clone();
-        let mut settings = p.settings.clone();
         if op == Operation::Stage && fault == Some(Fault::WrongStage) {
-            serving.version.clone_from(&p.version);
+            serving.id.clone_from(&p.deployment);
         }
         if op == Operation::Activate {
             match fault {
-                Some(Fault::LiveDrift) => settings.clear(),
+                Some(Fault::LiveDrift) => self.facts.lock().unwrap().plan.settings.clear(),
                 Some(Fault::LostFence) => self.expire().await,
                 Some(Fault::ChangedLedger) => {
                     sqlx::query("UPDATE records SET version=version+1 WHERE kind='script'")
@@ -117,11 +119,10 @@ impl PrivateProbe for World {
             }
         }
         Ok(ProbeEvidence {
-            serving,
-            gateway_version: p.gateway_version.clone(),
             route: p.rollout.as_ref().unwrap().route.clone(),
-            settings,
             invocation: ever_one_edge_cloud_api::Invocation {
+                deployment: serving.id,
+                staged: op == Operation::Stage,
                 id: if op == Operation::Stage {
                     "AAAAAAAAAAAAAAAAAAAAAA"
                 } else {
@@ -134,8 +135,6 @@ impl PrivateProbe for World {
                 status: 200,
             },
             anonymous_denied: fault != Some(Fault::Anonymous),
-            public_denied: op != Operation::Activate || fault != Some(Fault::Public),
-            preview_denied: op != Operation::Activate || fault != Some(Fault::Preview),
         })
     }
 }

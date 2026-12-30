@@ -66,6 +66,19 @@ pub(super) fn reply(case: Case, body: &[u8], account: &str, old: &str) -> Value 
     json!({"events":{"count":1,"events":[row]}})
 }
 
+pub(super) fn current(case: Case, hash: &str, old: &str) -> Value {
+    if case == Case::FullTraffic {
+        return json!({"deployments":[{"id":"66666666-aaaa-bbbb-cccc-abcdef012345","strategy":"percentage",
+            "annotations":{"workers/message":hash},"versions":[{"version_id":VERSION,"percentage":100}]}]});
+    }
+    json!({"deployments":[{
+        "id":"55555555-aaaa-bbbb-cccc-abcdef012345","strategy":"percentage",
+        "annotations":{"workers/message":if case==Case::ForeignDeployment {"other"} else {hash}},
+        "versions":[{"version_id":old,"percentage":100},
+            {"version_id":VERSION,"percentage":i32::from(case==Case::InexactStage)}]
+    }]})
+}
+
 fn order() -> (UploadPlan, Invocation) {
     let mut p = plan(&package(true, b"export default {}"));
     p.rollout = Some(PrivateRollout {
@@ -79,6 +92,8 @@ fn order() -> (UploadPlan, Invocation) {
         p,
         Invocation {
             id: MARKER.into(),
+            staged: true,
+            deployment: "55555555-aaaa-bbbb-cccc-abcdef012345".into(),
             issued_at: now - 2,
             host: "paper.example.com".into(),
             path: "/health".into(),
@@ -88,13 +103,38 @@ fn order() -> (UploadPlan, Invocation) {
 }
 
 #[tokio::test]
-async fn observe_the_actual_runtime_even_when_an_override_was_ignored() {
+async fn late_record_cannot_prove_a_previous_deployment() {
+    let (p, mut check) = order();
+    let f = Fixture::new(&p, Case::FullTraffic).await;
+    let source = f.ledger(&p, VERSION);
+    assert!(
+        source
+            .observed_version(&Principal::System, &p, &check)
+            .await
+            .is_err()
+    );
+    check.staged = false;
+    assert!(
+        source
+            .observed_version(&Principal::System, &p, &check)
+            .await
+            .is_err()
+    );
+    check.deployment = "66666666-aaaa-bbbb-cccc-abcdef012345".into();
+    assert_eq!(
+        source
+            .observed_version(&Principal::System, &p, &check)
+            .await
+            .unwrap()
+            .as_deref(),
+        Some(VERSION)
+    );
+}
+
+#[tokio::test]
+async fn observe_only_the_active_and_private_worker() {
     let (p, check) = order();
-    for (case, expected) in [
-        (Case::Ok, Some(VERSION)),
-        (Case::Stale, Some(p.version.as_str())),
-        (Case::DelayedLog, None),
-    ] {
+    for (case, expected) in [(Case::Ok, Some(VERSION)), (Case::DelayedLog, None)] {
         let f = Fixture::new(&p, case).await;
         let found = f
             .ledger(&p, VERSION)
@@ -106,7 +146,7 @@ async fn observe_the_actual_runtime_even_when_an_override_was_ignored() {
         assert_eq!(log.posts.len(), 1);
         assert_eq!(log.borrowed, 1);
         if let Some(id) = expected {
-            assert_eq!(log.reads, 2);
+            assert_eq!(log.reads, 4);
             let short = id.split('-').next().unwrap();
             assert_eq!(
                 log.outside,
@@ -128,6 +168,10 @@ async fn observe_the_actual_runtime_even_when_an_override_was_ignored() {
 async fn ambiguous_or_contradictory_evidence_fails_without_exposing_raw_events() {
     let (p, check) = order();
     for case in [
+        Case::Stale,
+        Case::ForeignDeployment,
+        Case::InexactStage,
+        Case::StaleGateway,
         Case::DirectResponse,
         Case::VersionResponse,
         Case::VersionRedirect,

@@ -11,25 +11,16 @@ use ever_one_edge_cloud_api::{
     Deployment, EdgeUse, Invocation, Operation, Phase, ProviderError as Error, Reading, UploadPlan,
 };
 
-/// Observations from the trusted gateway and independent external checks.
+/// The signed gateway operation. The separate invocation source verifies
+/// deployment, serving version and direct address denial.
 /// A client or App response cannot construct a proof on behalf of the host.
 pub struct ProbeEvidence {
-    /// Actual deployment and served version, independently identified.
-    pub serving: Deployment,
-    /// Gateway release that handled the authenticated and anonymous probes.
-    pub gateway_version: String,
     /// Exact reviewed route tested on that gateway.
     pub route: String,
-    /// Effective settings after reading the provider.
-    pub settings: String,
     /// The signed service check to locate in the provider's runtime records.
     pub invocation: Invocation,
     /// Anonymous access failed at the gateway.
     pub anonymous_denied: bool,
-    /// A check from outside confirmed the public address cannot serve the App.
-    pub public_denied: bool,
-    /// An independent check confirmed the preview cannot serve the App.
-    pub preview_denied: bool,
 }
 
 /// Only installed by the host. A 200 response, a requested version or a
@@ -37,7 +28,7 @@ pub struct ProbeEvidence {
 #[async_trait]
 pub trait PrivateProbe: Send + Sync {
     /// Test the staged version through an internal binding or test the live
-    /// deployment without an override. Include both external denial probes.
+    /// deployment without an override. The account checks run separately.
     async fn observe(
         &self,
         plan: &UploadPlan,
@@ -84,14 +75,11 @@ impl Controller {
             .private_probe()
             .ok_or(Error::Unsupported("private probe"))?;
         let proof = agent.observe(plan, op, expected).await?;
-        if proof.serving != *expected
-            || proof.gateway_version != plan.gateway_version
+        if proof.invocation.deployment != expected.id
+            || proof.invocation.staged != (op == Operation::Stage)
             || proof.route != intent.route
-            || proof.settings != plan.settings
             || !(200..300).contains(&proof.invocation.status)
             || !proof.anonymous_denied
-            || !proof.public_denied
-            || !proof.preview_denied
         {
             return Err(Error::Conflict("missing proof of the private version"));
         }
@@ -107,9 +95,8 @@ impl Controller {
                     .await?;
                 self.ensure_approved(plan, &hash, &Phase::Before(Operation::Read))
                     .await?;
-                // Reserve the telemetry read and both subdomain lookups
-                // together even if no record has arrived yet.
-                self.charge(plan, EdgeUse::Read, 3).await?;
+                // Telemetry, two subdomain lookups and two deployment reads.
+                self.charge(plan, EdgeUse::Read, 5).await?;
                 match self
                     .services
                     .invocations

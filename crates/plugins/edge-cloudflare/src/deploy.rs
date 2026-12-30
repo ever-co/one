@@ -5,7 +5,12 @@ use serde_json::{Value, json};
 
 use super::client::{Api, valid_version};
 
-fn exact(reply: &Value, id: &str, candidate: &str, old: Option<&str>) -> Result<(), Error> {
+pub(super) fn exact(
+    reply: &Value,
+    id: &str,
+    candidate: &str,
+    old: Option<&str>,
+) -> Result<(), Error> {
     let mismatch = Error::Conflict("deployment changed or traffic split");
     let rows = reply["versions"]
         .as_array()

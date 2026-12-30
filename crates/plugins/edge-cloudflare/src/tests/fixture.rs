@@ -146,6 +146,8 @@ pub(super) enum Case {
     PublicAfter,
     InexactStage,
     ForeignDeployment,
+    StaleGateway,
+    FullTraffic,
     DirectResponse,
     VersionResponse,
     VersionRedirect,
@@ -540,6 +542,16 @@ fn record(log: &mut Log, path: &str, method: &Method, headers: &HeaderMap, body:
     }
 }
 
+fn endpoint(uri: &Uri) -> &str {
+    let path = uri
+        .path_and_query()
+        .unwrap()
+        .as_str()
+        .strip_prefix(&format!("/client/v4/accounts/{ACCOUNT}/"))
+        .unwrap();
+    path.strip_prefix("workers/").unwrap_or(path)
+}
+
 async fn answer(
     State(world): State<Arc<World>>,
     method: Method,
@@ -553,13 +565,7 @@ async fn answer(
         assert!(body.is_empty() && uri.query().is_none());
         return outside(world.case, address, &headers, &mut log);
     }
-    let path = uri
-        .path_and_query()
-        .unwrap()
-        .as_str()
-        .strip_prefix(&format!("/client/v4/accounts/{ACCOUNT}/"))
-        .unwrap();
-    let path = path.strip_prefix("workers/").unwrap_or(path);
+    let path = endpoint(&uri);
     record(&mut log, path, &method, &headers, &body);
     let case = world.case;
     match case {
@@ -604,6 +610,15 @@ async fn answer(
         }
         "domains?service=paper" if case == Case::Domain => json!([{"service":"paper"}]),
         "domains?service=paper" => json!([]),
+        "scripts/paper/deployments"
+            if log
+                .posts
+                .iter()
+                .any(|(path, _)| path == "observability/telemetry/query") =>
+        {
+            super::invocation::current(case, &world.hash, SERVING)
+        }
+        "scripts/gate/deployments" if case == Case::StaleGateway => deployment(DEPLOYMENT, SERVING),
         "scripts/paper/deployments" => match deployment_response(&world, &log, &method, &headers) {
             Some(result) => result,
             None => return StatusCode::BAD_GATEWAY.into_response(),

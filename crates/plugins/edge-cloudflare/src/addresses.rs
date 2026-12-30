@@ -7,7 +7,11 @@ use ever_one_outbound::public;
 use serde_json::Value;
 use std::time::Duration;
 
-async fn metadata(provider: &Cloudflare, url: String, token: &str) -> Result<Value, Error> {
+pub(super) async fn metadata(
+    provider: &Cloudflare,
+    url: String,
+    token: &str,
+) -> Result<Value, Error> {
     let response = provider
         .http
         .get(url)
