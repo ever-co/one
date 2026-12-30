@@ -28,6 +28,7 @@ mod manual;
 mod openapi;
 pub mod pipeline;
 mod pipelines;
+pub mod private;
 pub mod release_command;
 pub mod rollout;
 mod rollouts;
@@ -146,6 +147,11 @@ const MIGRATIONS: &[Migration] = &[
         name: "approval",
         sql: include_str!("../migrations/20261114150000_approval.sql"),
     },
+    Migration {
+        version: 20_261_230_180_000,
+        name: "private_app_claims",
+        sql: include_str!("../migrations/20261230180000_private_app_claims.sql"),
+    },
 ];
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -170,6 +176,7 @@ struct Deps {
     specs: ever_one_resources_api::ResourceSpecs,
     /// The target registry and the adapters by target kind.
     directory: ever_one_deploy_api::workload_target::TargetDirectory,
+    names: ever_one_edge_api::EdgeNames,
     adapters: ever_one_deploy_api::workload_target::WorkloadTargets,
     /// Durable programs (spec 023); `None` in a build that runs none.
     programs: Option<ever_one_programs::Starter>,
@@ -2176,6 +2183,7 @@ impl Plugin for DeploymentsPlugin {
             directory: r
                 .get::<ever_one_deploy_api::workload_target::TargetDirectory>()
                 .unwrap_or_default(),
+            names: r.get::<ever_one_edge_api::EdgeNames>().unwrap_or_default(),
             adapters: r
                 .get::<ever_one_deploy_api::workload_target::WorkloadTargets>()
                 .unwrap_or_default(),

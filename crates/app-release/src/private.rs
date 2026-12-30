@@ -323,19 +323,26 @@ impl<'a> Candidate<'a> {
             subject: d.subject.clone(),
             image: details.image.clone().context("missing image")?,
             target_kind: d.target.kind,
-            placement: digest(&json!([
-                d.target.id,
-                d.target.kind,
-                d.target.workspace,
-                d.target.config,
-                d.target.labels,
-                d.target.addresses
-            ])),
+            placement: placement_digest(d.target),
             rendered: fingerprint,
             workload: sha256(&self.workload.canonical_json()),
         };
         Ok(Deployment::new(approval, review, target))
     }
+}
+
+/// Pin the target fields used for private placement. Recompute from the live
+/// directory entry before every action and check health independently.
+#[must_use]
+pub fn placement_digest(target: &TargetRow) -> String {
+    digest(&json!([
+        target.id,
+        target.kind,
+        target.workspace,
+        target.config,
+        target.labels,
+        target.addresses
+    ]))
 }
 
 /// Digest of canonical target settings without exposing any raw settings.

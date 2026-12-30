@@ -36,5 +36,6 @@ The checks below apply to [this profile](independent-releases.md). A checked tas
 - [ ] Connect the private edge probe service, reconcile interrupted writes, exercise recovery with a retained package and pass authorized live account tests before enablement.
 - [x] Lower a verified private container into the node and Kubernetes adapters. Exercise real signing, target admission, changed settings, approval, staging and lost authority during publication with fixture providers.
 - [x] Prove that a step's authority expires on return, cancellation, replacement and lease expiry. Reclaim the same step with the same worker name and confirm only the new claim is current.
-- [ ] Bind the private proposal to durable deployment and host reservations in the pipeline. Prove gateway acknowledgement and recovery before offering the private target flow in the CLI.
+- [x] Bind the private proposal to the deployment and both program claims. Confirm a repeat and a withdrawal during a deferred publish against PostgreSQL. Recheck generated host ownership and placement drift.
+- [ ] Attach the authenticated package and operator decision to the assembled rollout, with the existing registry, domain and workspace slots. Prove gateway acknowledgement and recovery before offering the private target flow in the CLI.
 - [ ] Test first private installation, service grants, portability, data movement and revocation across supported targets.
