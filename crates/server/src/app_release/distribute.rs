@@ -68,7 +68,8 @@ impl Verify {
             "form":verified.config.form.name(), "commit":commit, "package":verified.digest,
             "publisherFingerprint":publisher::fingerprint(&pem)?, "attachment":attachment,
             "size":bytes.len(), "image":verified.image, "assets":verified.assets,
-            "migrations":verified.config.migrations.map(|m|m.files).unwrap_or_default()
+            "migrations":verified.config.migrations.map(|m|m.files).unwrap_or_default(),
+            "tools":verified.tools
         });
         Ok(Checked {
             source,

@@ -1,6 +1,7 @@
 //! Build S6 from the selected output folders. Nothing is evaluated, fetched or executed.
 
 mod migrations;
+mod tools;
 
 use super::{DOCUMENT, SPEC_LIMIT, create_file, read_bytes, read_file};
 use anyhow::{Context as _, bail, ensure};
@@ -100,8 +101,8 @@ fn checked_document(root: &Path, key: Option<&[u8]>) -> anyhow::Result<(Vec<u8>,
         "only worker releases can include SQLite migration files"
     );
     ensure!(
-        doc["spec"].get("tools").is_none(),
-        "this command cannot package tool definitions yet"
+        doc["spec"].get("tools").is_none() || doc["spec"]["runtime"]["form"] == "worker",
+        "only worker releases can include OpenAPI tools"
     );
     Ok((spec, doc))
 }
@@ -137,6 +138,7 @@ pub(crate) fn preview_worker(
             assets.insert(path, axum::body::Bytes::from(data));
         }
     }
+    tools::read(&mut budget, root, &doc)?;
     let schemas = migrations::read(&mut budget, root, spec, false)?;
     crate::app_dev::worker::preview(
         doc["name"].as_str().context("missing app name")?,
@@ -238,6 +240,7 @@ fn assemble(options: &Options, key: &[u8]) -> anyhow::Result<WrittenPackage> {
         (_, Some(_)) => bail!("--image is only for a container app"),
         (_, None) => None,
     };
+    let tools = tools::read(&mut files, &root, &doc)?;
     let steps = migrations::package(&mut files, &root, &doc["spec"])?;
     let package = write_package(PackageInput {
         name,
@@ -251,9 +254,12 @@ fn assemble(options: &Options, key: &[u8]) -> anyhow::Result<WrittenPackage> {
         },
         worker: package_files(&worker),
         assets: package_files(&assets),
-        migrations: package_files(&steps).into_iter().map(|file|ever_app_package::MigrationFile{file,phase:None}).collect(),
+        migrations: package_files(&steps)
+            .into_iter()
+            .map(|file| ever_app_package::MigrationFile { file, phase: None })
+            .collect(),
         marks: vec![],
-        tools: None,
+        tools,
         image,
     })
     .map_err(|issues| {

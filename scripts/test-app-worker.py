@@ -423,7 +423,68 @@ assert read("/save")["count"] == "2"
     print("SQLite and KV, isolated tests, restrictions, rollback, migration drift, restart and signed inspection passed.")
 
 
-def exercise(home, binary, runtime, router, sdk=None, models=False, stores=False, sql=False):
+def exercise_tools(home, invoke, serving):
+    invoke("app", "new", "paper", "--template", "worker", "--no-git")
+    root = home / "paper"
+    manifest = root / ".works/works.yml"
+    doc = manifest.read_text() + "  tools: { openapi: ./openapi.yml, include: [listNotes] }\n"
+    manifest.write_text(doc)
+    api = root / "openapi.yml"
+    definition = """openapi: 3.1.0
+info: { title: Paper, version: 1.0.0 }
+paths:
+  /api/notes:
+    get:
+      operationId: listNotes
+      description: List notes
+      responses:
+        '200':
+          description: Notes
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Note' }
+components:
+  schemas:
+    Note: { type: string }
+"""
+    api.write_text(definition)
+    invoke("app", "check", "--local", "paper/.works/works.yml")
+    (root / "dist/index.js").write_text("""
+export default { fetch(request) {
+  if (new URL(request.url).pathname === '/api/notes') return Response.json(['one']);
+  return new Response('missing', {status:404});
+} };
+""")
+    with serving("dev", "--dir", "paper") as fetch:
+        assert json.loads(fetch("/api/notes")[1]) == ["one"]
+        assert fetch("/mcp")[0] == 404
+    invoke("app", "keygen", "--out", "publisher.der")
+    repo = "https://github.com/acme/paper"
+    invoke("app", "pack", "--dir", "paper", "--repository", repo, "--tag", "v1.0.0",
+           "--key", "publisher.der", "--commit", "a" * 40, "--out", "tools.json")
+    signed = (repo, "--publisher-key", "publisher.pem", "--release-file", "tools.json", "--json")
+    verified = json.loads(invoke("app", "verify", *signed))
+    expected = {"name":"paper__listNotes", "description":"List notes", "method":"GET", "path":"/api/notes",
+                "effect":"read", "input":{"type":"object","properties":{},"required":[],"additionalProperties":False},
+                "output":{"type":"array","items":{"type":"string"}}}
+    wire = json.dumps(expected, sort_keys=True, separators=(",",":")).encode()
+    assert verified["tools"] == [{"name":"paper__listNotes", "effect":"read",
+                                  "hash":"sha256:" + hashlib.sha256(wire).hexdigest()}]
+    assert "tools" in json.loads(invoke("install", *signed, "--dry-run", expected=2))["reason"]
+    for bad in [definition.replace("#/components/schemas/Note","https://example.invalid/"),
+                definition.replace("operationId: listNotes","operationId: unlisted"),
+                definition + "paths: {}\n"]:
+        api.write_text(bad)
+        invoke("dev", "--dir", "paper", "--json", expected=2)
+    api.write_text(definition)
+    manifest.write_text(doc.replace("./openapi.yml", "../openapi.yml"))
+    invoke("dev", "--dir", "paper", "--json", expected=2)
+    print("Signed OpenAPI description, canonical hash, read route and refusal of unsupported tool access passed.")
+
+
+def exercise(home, binary, runtime, router, sdk=None, models=False, stores=False, sql=False, tools=False):
     repo = "https://github.com/acme/clock"
     env = dict(PATH=str(binary.parent) + os.pathsep + os.environ["PATH"], HOME=str(home))
     if runtime:
@@ -530,6 +591,8 @@ def exercise(home, binary, runtime, router, sdk=None, models=False, stores=False
                 raise RuntimeError("local worker did not reach expected state")
             time.sleep(.2)
 
+    if tools:
+        return exercise_tools(home, invoke, serving)
     if sql:
         return exercise_sql(home, invoke, serving, eventually)
     if stores:
@@ -814,6 +877,7 @@ if __name__ == "__main__":
     parser.add_argument("--router", type=Path)
     parser.add_argument("--sdk", type=Path, help="Run the separate bundled App SDK integration test")
     parser.add_argument("--models", action="store_true", help="Exercise the SDK model client")
+    parser.add_argument("--tools", action="store_true", help="Exercise signed OpenAPI metadata")
     parser.add_argument("--sql", action="store_true", help="Exercise SQLite migrations and the private data service")
     parser.add_argument("--stores", action="store_true", help="Exercise the private local KV service")
     args = parser.parse_args()
@@ -821,4 +885,4 @@ if __name__ == "__main__":
         parser.error("--models requires --sdk")
     with tempfile.TemporaryDirectory(prefix="one-worker-test-") as directory:
         exercise(Path(directory), args.binary.resolve(), args.workerd and args.workerd.resolve(),
-                 args.router and args.router.resolve(), args.sdk and args.sdk.resolve(), args.models, args.stores, args.sql)
+                 args.router and args.router.resolve(), args.sdk and args.sdk.resolve(), args.models, args.stores, args.sql, args.tools)

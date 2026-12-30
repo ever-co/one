@@ -9,6 +9,7 @@ The checks below apply to [this profile](independent-releases.md). A checked tas
 - [x] Check the standalone gateway, exit codes, empty test stores, role selection and live preview isolation with the real router.
 - [x] Verify private SQLite bindings, separate test data, additive migrations, rollback, persistence and refusal of schema and history changes through the worker.
 - [x] Sign a worker with two data bindings twice. Verify the digest and eight migration hashes, reject a missing or foreign binding, refuse a destructive step and stop before installation.
+- [x] Rebuild the signed tool list from its OpenAPI document. Check a real worker route, a separate hash computation, drift, unsafe inputs and refusal to authorize a tool through ordinary installation.
 - [ ] Verify remaining local data services and the shared target capability report against each supported runtime.
 - [x] Exercise static and worker authorship, signed local installation, verified offline reopening, updates and history.
 - [x] Verify offline archive and restore, export into a clean profile, preserved history, refused overwrites, changed contents and duplicate names.

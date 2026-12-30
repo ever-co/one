@@ -56,6 +56,11 @@ pub(crate) fn preview(
     schemas: BTreeMap<String, Vec<(String, String)>>,
 ) -> Result<Bundle> {
     let mut base = spec.clone();
+    // The local operation list was checked during snapshot construction.
+    // It does not expose a tool endpoint or add any role to a request.
+    base.as_object_mut()
+        .context("invalid App spec")?
+        .remove("tools");
     let mut roles = Vec::new();
     if let Some(access) = base.get_mut("access").and_then(Value::as_object_mut)
         && let Some(entries) = access.remove("roles")

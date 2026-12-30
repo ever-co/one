@@ -13,6 +13,7 @@ use serde_json::Value;
 use sha2::{Digest as _, Sha256};
 
 pub mod private;
+pub mod tools;
 
 #[cfg(test)]
 mod tests;
@@ -390,7 +391,11 @@ pub fn verify(
     bytes: &[u8],
     pem: &str,
 ) -> Result<Authenticated> {
-    let verified = authenticate(source, tag, bytes, pem)?;
+    let (verified, tools) = authenticate(source, tag, bytes, pem)?;
+    ensure!(
+        tools.is_empty(),
+        "the selected installer cannot grant App tools"
+    );
     ensure!(
         verified.details.config.migrations.is_none(),
         "the selected installer cannot apply database migrations"
@@ -411,6 +416,8 @@ pub struct Inspection {
     pub image: Option<String>,
     /// Number of static files verified.
     pub assets: usize,
+    /// Independently reconstructed names, effects and hashes. No approval or dispatch rights.
+    pub tools: Vec<Value>,
 }
 
 /// Inspect a signed distribution without granting permission to run it.
@@ -418,13 +425,15 @@ pub struct Inspection {
 /// # Errors
 /// Returns an error if the source, signature, document and archive do not agree.
 pub fn inspect(source: &Source, tag: Option<&str>, bytes: &[u8], pem: &str) -> Result<Inspection> {
-    let app = authenticate(source, tag, bytes, pem)?.into_details();
+    let (verified, tools) = authenticate(source, tag, bytes, pem)?;
+    let app = verified.into_details();
     Ok(Inspection {
         config: app.config,
         digest: app.digest,
         tag: app.tag,
         image: app.image,
         assets: app.assets.len(),
+        tools,
     })
 }
 
@@ -474,7 +483,7 @@ fn authenticate(
     tag: Option<&str>,
     bytes: &[u8],
     pem: &str,
-) -> Result<Authenticated> {
+) -> Result<(Authenticated, Vec<Value>)> {
     ensure!(bytes.len() <= LIMIT, "oversized release");
     let env: Envelope =
         serde_json::from_slice(bytes).map_err(|_| anyhow::anyhow!("invalid release envelope"))?;
@@ -515,11 +524,12 @@ fn authenticate(
         "expected an image by digest on a fully qualified registry matching the package"
     );
     ensure!(
-        content.tools.is_none() && config.marks.as_ref().is_none_or(Vec::is_empty),
-        "this installer cannot apply tools or build substitutions"
+        config.marks.as_ref().is_none_or(Vec::is_empty),
+        "this installer cannot apply build substitutions"
     );
     let spec = validate_document(&config, content.spec)?;
     check_migrations(&config, &spec)?;
+    let tools = tools::check(&config.name, &spec, content.tools.as_ref())?;
     let worker = content
         .worker
         .into_iter()
@@ -543,13 +553,16 @@ fn authenticate(
         tag: env.tag,
         publisher,
     };
-    Ok(Authenticated {
-        details,
-        repository: env.repository,
-        envelope: hash(bytes),
-        publisher: hash(&der),
-        document,
-        manifest,
-        blobs,
-    })
+    Ok((
+        Authenticated {
+            details,
+            repository: env.repository,
+            envelope: hash(bytes),
+            publisher: hash(&der),
+            document,
+            manifest,
+            blobs,
+        },
+        tools,
+    ))
 }

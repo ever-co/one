@@ -306,6 +306,24 @@ Use a flat directory of up to 128 ASCII filenames ending in `.sql`, in byte orde
 
 When you run `ever one app check --local` or `ever one app pack` on Linux x86-64, One checks the whole migration sequence against an empty memory database. The signed release contains the SQL files, never the database. Run `ever one app verify` with `--json` to see the ordered paths, sizes, phases and digests under `migrations`. For example, `db/0001_notes.sql` belongs to the `db` binding. The installer refuses this release until it can review and apply the database changes on the chosen target. The CI example below requires a successful install plan and will stop for such a release.
 
+### Describe an HTTP operation for review
+
+For a worker, put `openapi.yml` at the project root and add this block under `spec` in the App document.
+
+```yaml
+  tools:
+    openapi: openapi.yml
+    include: [listNotes]
+```
+
+Name an operation with `operationId: listNotes` and supply a description or summary. Give it one successful response and a JSON schema when returning a body. Use ordinary App paths, JSON bodies, and operation-level parameters in the path, query or headers. Parameter names must be distinct across locations. Keep credentials and routing headers out of inputs. Use only references to components in the same file.
+
+The development profile reads OpenAPI 3.0 and 3.1 as YAML or JSON with integer numbers. It supports GET, HEAD, POST, PUT, PATCH and DELETE. GET and HEAD without a body are read operations. DELETE is destructive. Other calls count as writes. `x-ever-effect` can only increase the effect. The preview refuses remote servers, security overrides, callbacks, unsupported path options, more than 200 tools, schemas over 64 KiB or deeper than 12 levels, and files over 256 KiB.
+
+Check the App with `ever one app check --local`. Test the HTTP route with the appropriate person through `ever one dev test`. After signing, `ever one app verify` with `--json` shows `tools` with each name, effect and hash. An operation named `listNotes` in the App `paper` becomes `paper__listNotes`. Any change in its description, input, output, effect, method, path or name changes its hash.
+
+The preview does not open an MCP endpoint. An agent still needs a gateway grant. The installer refuses a package that needs tool review.
+
 ### Test against empty development data
 
 Run `ever one dev test` from the App folder. It takes a snapshot, starts a separate gateway, checks that `GET /` succeeds and shuts down. A worker starts as Visitor with a fresh issuer and empty in-memory stores. Your running preview keeps its address, data and selected person.
@@ -511,7 +529,7 @@ On Linux with unprivileged user and network namespaces and `bwrap`, run `python3
 
 For the worker test, run `python3 scripts/test-app-worker.py /path/to/ever-one /path/to/workerd --router /path/to/ever`. It checks starter responses, module reload, invalid edits, isolated execution, signed test people with the gateway public keys, origin checks, local release signing and offline launch.
 
-Add `--sql` for the worker database checks or `--stores` for key-value storage.
+Add `--sql` for the worker database checks, `--stores` for key-value storage or `--tools` for the signed OpenAPI list and its independently computed hash.
 
 To check the TypeScript App SDK in the worker, build `@ever-co/app-sdk` in its workspace and bundle its `dist/index.js` entry with `esbuild --bundle --platform=neutral --format=esm --target=es2023 --outfile=/tmp/app-sdk.mjs`. Add `--sdk /tmp/app-sdk.mjs` to the worker test command for a separate integration run. It uses `withApp` and `app.requireRole` with the actual gateway binding, switches from Visitor to Ben to Ana, denies cross-site access and verifies that a signed install and offline restart both remain anonymous.
 

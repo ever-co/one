@@ -55,4 +55,6 @@ This is the public GitHub transport and local authoring profile for [the App doc
 
 34. Keep signing and inspecting schema-bearing packages separate from running them. Match the names of all SQL needs with migration directories to the names in the S6 archive. Preserve each exact file, relative to its binding, with its digest, phase and order. The Linux publisher checks the full additive sequence in an isolated memory database before signing. An inspection returns metadata alone. Reject installation before giving a deployment adapter any executable representation when the target has no migration path.
 
+35. A worker can name a single local OpenAPI 3.0 or 3.1 file. Use the same pure builder during publication and inspection. Sign the self-contained source document and the sorted S4 list together. Reconstruct the tool list before reporting names, effects and hashes. Stop on any difference. Include name, description, input and output schemas, effect, method and path in the canonical hash. Deny external references, credential parameters, ambiguous names, excessive expansion and any reduction of a default effect. A tool declaration grants no role, client access or dispatch rights. An installer without tool approval must stop.
+
 See the [implementation plan](plan.md), [verification tasks](independent-tasks.md) and [command guide](../../docs/app-releases.md).
