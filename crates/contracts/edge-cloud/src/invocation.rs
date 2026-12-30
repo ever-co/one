@@ -24,6 +24,8 @@ pub struct Invocation {
 #[async_trait]
 pub trait InvocationSource: Send + Sync {
     /// No row yet is distinct from a contradictory or ambiguous result.
+    /// A positive observation requires the provider's direct public and
+    /// version addresses to have both refused independent outside checks.
     async fn observed_version(
         &self,
         principal: &Principal,

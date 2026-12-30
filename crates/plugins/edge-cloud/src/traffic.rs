@@ -107,7 +107,9 @@ impl Controller {
                     .await?;
                 self.ensure_approved(plan, &hash, &Phase::Before(Operation::Read))
                     .await?;
-                self.charge(plan, EdgeUse::Read, 1).await?;
+                // Reserve the telemetry read and both subdomain lookups
+                // together even if no record has arrived yet.
+                self.charge(plan, EdgeUse::Read, 3).await?;
                 match self
                     .services
                     .invocations

@@ -11,7 +11,7 @@ use time::OffsetDateTime;
 
 const WINDOW: i64 = 60_000;
 
-fn valid_label(name: &str) -> bool {
+pub(super) fn valid_label(name: &str) -> bool {
     (1..=63).contains(&name.len())
         && !name.starts_with('-')
         && !name.ends_with('-')
@@ -90,7 +90,11 @@ pub(super) async fn query(
         .await
         .map_err(|_| Error::Unavailable)?;
     let (_, value) = Api::decode(response, "workers logs").await?;
-    read(req, &value, now)
+    let version = read(req, &value, now)?;
+    if let Some(id) = version.as_deref() {
+        super::addresses::verify(provider, req, token, id).await?;
+    }
+    Ok(version)
 }
 
 fn read(req: &InvocationRequest<'_>, value: &Value, now: i64) -> Result<Option<String>, Error> {

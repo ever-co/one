@@ -46,6 +46,12 @@ A missing record can be ingestion delay. One waits at most 50 seconds for that s
 
 The host must independently verify that the account already provides unsampled invocation records with the required fields, that the health request invokes the worker, and that retention and redaction meet the workspace policy. This code never enables logging. A directly served static asset can lack invocation evidence and must stay on hold. Live field availability, naming and ingestion latency still need a controlled account test before enablement.
 
+### Checks from outside
+
+After the invocation matches a single provider event, One reads the account subdomain and the script's two visibility switches. Both switches must be off. One constructs the standard address and the [version address](https://developers.cloudflare.com/workers/versions-and-deployments/version-urls/) from validated labels and the observed version prefix. An unexpected provider suffix stops the check.
+
+A separate public-only HTTP client checks the root and the approved health path on both addresses without credentials. It sends no service identity, follows no redirects and ignores proxy settings. Only an explicit 404 or 410 at every path passes alongside the provider configuration checks. Timeouts, DNS errors, redirects, access challenges and other replies are inconclusive. An installation with no provable public address remains on hold. This check covers the standard and current version names. Do not infer the status of custom aliases, deployment URLs or separate environments from it.
+
 ## Interrupted traffic changes
 
 After an interrupted rollout, check the durable outcome. A failed health check after a switch can leave the new version live. For an unresolved final ledger write, first try the read-only settlement check above. For an unresolved traffic change with a verified upload, pass a fresh controller to `EdgeSession::recover_traffic` with the original principal, program and plan. The customer must still recognize the same unexpired holder and fence. The controller checks the current authorization and release inputs on every call.

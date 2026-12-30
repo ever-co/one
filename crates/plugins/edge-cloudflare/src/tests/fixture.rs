@@ -146,6 +146,11 @@ pub(super) enum Case {
     PublicAfter,
     InexactStage,
     ForeignDeployment,
+    DirectResponse,
+    VersionResponse,
+    VersionRedirect,
+    AliasConflict,
+    ForeignSubdomain,
     DelayedLog,
     WrongAccountLog,
     ReplayLog,
@@ -179,6 +184,7 @@ pub(super) struct Log {
     pub(super) posts: Vec<(String, String)>,
     pub(super) reads: usize,
     pub(super) borrowed: usize,
+    pub(super) outside: Vec<String>,
     pub(super) blocked: i64,
     pub(super) phases: Vec<Phase>,
 }
@@ -489,21 +495,32 @@ fn deployment_response(
     })
 }
 
-async fn answer(
-    State(world): State<Arc<World>>,
-    method: Method,
-    uri: Uri,
-    headers: HeaderMap,
-    body: Bytes,
-) -> Response {
-    let mut log = world.log.lock().unwrap();
-    let path = uri
-        .path_and_query()
-        .unwrap()
-        .as_str()
-        .strip_prefix(&format!("/client/v4/accounts/{ACCOUNT}/"))
-        .unwrap();
-    let path = path.strip_prefix("workers/").unwrap_or(path);
+fn outside(case: Case, address: &str, headers: &HeaderMap, log: &mut Log) -> Response {
+    for key in [
+        "authorization",
+        "cookie",
+        "x-ever-identity",
+        "x-ever-probe-id",
+        "cloudflare-workers-version-overrides",
+    ] {
+        assert!(headers.get(key).is_none());
+    }
+    log.outside.push(address.to_owned());
+    match (case, address) {
+        (Case::DirectResponse, "paper.sandbox.workers.dev/health")
+        | (Case::VersionResponse, "44444444-paper.sandbox.workers.dev/") => {
+            StatusCode::OK.into_response()
+        }
+        (Case::VersionRedirect, "44444444-paper.sandbox.workers.dev/health") => (
+            StatusCode::TEMPORARY_REDIRECT,
+            [("location", "/client/v4/outside/followed")],
+        )
+            .into_response(),
+        _ => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
+fn record(log: &mut Log, path: &str, method: &Method, headers: &HeaderMap, body: &[u8]) {
     let bucket = path == "assets/upload?base64=true";
     assert_eq!(
         headers["authorization"],
@@ -513,14 +530,37 @@ async fn answer(
             "Bearer fixture-account"
         }
     );
-    let text = std::str::from_utf8(&body).unwrap();
+    let text = std::str::from_utf8(body).unwrap();
     assert!(!text.contains("fixture-account"));
-    if method == Method::POST {
+    if *method == Method::POST {
         log.posts.push((path.to_owned(), text.to_owned()));
     } else {
-        assert_eq!(method, Method::GET);
+        assert_eq!(*method, Method::GET);
         log.reads += 1;
     }
+}
+
+async fn answer(
+    State(world): State<Arc<World>>,
+    method: Method,
+    uri: Uri,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let mut log = world.log.lock().unwrap();
+    if let Some(address) = uri.path().strip_prefix("/client/v4/outside/") {
+        assert_eq!(method, Method::GET);
+        assert!(body.is_empty() && uri.query().is_none());
+        return outside(world.case, address, &headers, &mut log);
+    }
+    let path = uri
+        .path_and_query()
+        .unwrap()
+        .as_str()
+        .strip_prefix(&format!("/client/v4/accounts/{ACCOUNT}/"))
+        .unwrap();
+    let path = path.strip_prefix("workers/").unwrap_or(path);
+    record(&mut log, path, &method, &headers, &body);
     let case = world.case;
     match case {
         Case::RateLimit => {
@@ -552,6 +592,11 @@ async fn answer(
                     == 2 =>
         {
             json!({"enabled":false,"previews_enabled":true})
+        }
+        "subdomain" if case == Case::ForeignSubdomain => json!({"subdomain":"bad.host/other"}),
+        "subdomain" => json!({"subdomain":"sandbox"}),
+        "scripts/paper/subdomain" if case == Case::AliasConflict => {
+            json!({"enabled":false,"previews_enabled":false,"preview_url_suffix":"-other.sandbox.workers.dev"})
         }
         "scripts/paper/subdomain" if case == Case::UnknownVisibility => json!({"enabled":false}),
         "scripts/paper/subdomain" => {

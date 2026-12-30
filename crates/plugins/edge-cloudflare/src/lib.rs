@@ -3,6 +3,7 @@
 //! Traffic changes require a separate plan, confirmed ownership and private
 //! gateway probes. No signup, public endpoint or settings mutation.
 
+mod addresses;
 mod assets;
 mod bundle;
 mod client;
@@ -32,7 +33,7 @@ pub static MANIFEST: PluginManifest = PluginManifest {
     description: "Uploads and deploys versions of existing private apps.",
     capabilities: &[Capability::HttpOutbound],
     permissions: &[],
-    outbound_hosts: &["api.cloudflare.com"],
+    outbound_hosts: &["api.cloudflare.com", "*.workers.dev"],
     env: &[],
     storage: &[],
 };

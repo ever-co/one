@@ -105,7 +105,22 @@ async fn observe_the_actual_runtime_even_when_an_override_was_ignored() {
         let log = f.world.log.lock().unwrap();
         assert_eq!(log.posts.len(), 1);
         assert_eq!(log.borrowed, 1);
-        assert_eq!(log.reads, 0);
+        if let Some(id) = expected {
+            assert_eq!(log.reads, 2);
+            let short = id.split('-').next().unwrap();
+            assert_eq!(
+                log.outside,
+                [
+                    "paper.sandbox.workers.dev/".to_owned(),
+                    "paper.sandbox.workers.dev/health".to_owned(),
+                    format!("{short}-paper.sandbox.workers.dev/"),
+                    format!("{short}-paper.sandbox.workers.dev/health"),
+                ]
+            );
+        } else {
+            assert_eq!(log.reads, 0);
+            assert!(log.outside.is_empty());
+        }
     }
 }
 
@@ -113,6 +128,14 @@ async fn observe_the_actual_runtime_even_when_an_override_was_ignored() {
 async fn ambiguous_or_contradictory_evidence_fails_without_exposing_raw_events() {
     let (p, check) = order();
     for case in [
+        Case::DirectResponse,
+        Case::VersionResponse,
+        Case::VersionRedirect,
+        Case::ForeignSubdomain,
+        Case::AliasConflict,
+        Case::Public,
+        Case::Preview,
+        Case::UnknownVisibility,
         Case::WrongAccountLog,
         Case::ReplayLog,
         Case::AmbiguousLog,
@@ -138,6 +161,15 @@ async fn ambiguous_or_contradictory_evidence_fails_without_exposing_raw_events()
             .unwrap_err();
         assert!(!format!("{err:?}").contains("fixture-"));
         assert_eq!(f.world.log.lock().unwrap().posts.len(), 1);
+        assert!(
+            !f.world
+                .log
+                .lock()
+                .unwrap()
+                .outside
+                .iter()
+                .any(|url| url == "followed")
+        );
         if case == Case::RateLimit {
             assert!(matches!(err, Error::RateLimited(_)));
         }
