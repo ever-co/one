@@ -605,6 +605,20 @@ def exercise_mail(home, invoke, serving, eventually):
         assert len(fetch.people(extra=headers)) == 2
     with serving("dev", "--dir", "letters") as fetch:
         assert fetch.people(extra=headers) == []
+        for _ in range(100):
+            assert json.loads(fetch("/send")[1])["status"] == 202
+        assert json.loads(fetch("/send")[1])["status"] == 429
+        assert len(fetch.people(extra=headers)) == 100
+    invoke("app", "keygen", "--out", "publisher.der")
+    repo = "https://github.com/acme/letters"
+    invoke("app", "pack", "--dir", "letters", "--repository", repo, "--tag", "v1.0.0",
+           "--key", "publisher.der", "--commit", "a" * 40, "--out", "letters.json")
+    plan = json.loads(invoke("install", repo, "--publisher-key", "publisher.pem", "--release-file",
+                             "letters.json", "--dry-run", "--json", expected=2))
+    assert plan["status"] == "refused" and plan["review"]["expandedRights"]
+    assert any(line["right"]["kind"] == "sends_mail" and line["change"] == "added"
+               for line in plan["review"]["rights"])
+    assert "Notebook shared" not in str(plan)
     file.write_text(doc.replace("{sends: true}", "{receives: {path: /inbox}}"))
     invoke("dev", "--dir", "letters", expected=2)
     print("Private test mail passed. Separate operator channel, address restrictions, pause, restart and delivery refusal.")
