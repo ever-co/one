@@ -82,6 +82,7 @@ pub(super) fn current(case: Case, hash: &str, old: &str) -> Value {
 fn order() -> (UploadPlan, Invocation) {
     let mut p = plan(&package(true, b"export default {}"));
     p.rollout = Some(PrivateRollout {
+        gateway_pin: format!("sha256:{}", "f".repeat(64)),
         release_id: "new".into(),
         previous_release: "old".into(),
         route: "app_paper".into(),

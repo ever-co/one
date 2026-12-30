@@ -44,6 +44,8 @@ pub struct PrivateRollout {
     pub release_id: String,
     /// Expected previous release record, distinct from the retained package digest.
     pub previous_release: String,
+    /// Digest of the enforcing gateway enrollment, policy and reviewed paths.
+    pub gateway_pin: String,
     /// The reviewed private gateway route. No external URL can be supplied.
     pub route: String,
 }
@@ -163,7 +165,12 @@ impl UploadPlan {
             return Err(ProviderError::Refused("invalid upload baseline"));
         }
         let domain = if let Some(r) = &self.rollout {
-            if r.release_id == r.previous_release
+            if r.gateway_pin.strip_prefix("sha256:").is_none_or(|d| {
+                d.len() != 64
+                    || !d
+                        .bytes()
+                        .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+            }) || r.release_id == r.previous_release
                 || [&r.route, &r.release_id, &r.previous_release]
                     .iter()
                     .any(|id| {
@@ -176,7 +183,7 @@ impl UploadPlan {
             {
                 return Err(ProviderError::Refused("invalid private rollout"));
             }
-            "edge-cloud.private-rollout.v1"
+            "edge-cloud.private-rollout.v2"
         } else {
             "edge-cloud.upload.v1"
         };

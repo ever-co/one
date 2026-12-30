@@ -27,6 +27,12 @@ pub struct ProbeEvidence {
 /// header reflected by the App cannot prove what served a request.
 #[async_trait]
 pub trait PrivateProbe: Send + Sync {
+    /// Check the current enrollment and signed policy scope before any mutation.
+    ///
+    /// # Errors
+    /// The issuer, binding, enrollment or policy does not match the approval.
+    fn validate(&self, owner: &str, plan: &UploadPlan) -> Result<(), Error>;
+
     /// Test the staged version through an internal binding or test the live
     /// deployment without an override. The account checks run separately.
     async fn observe(

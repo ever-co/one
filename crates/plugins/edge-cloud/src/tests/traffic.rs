@@ -93,6 +93,19 @@ impl ever_one_edge_cloud_api::InvocationSource for World {
 
 #[async_trait]
 impl PrivateProbe for World {
+    fn validate(&self, owner: &str, plan: &UploadPlan) -> Result<(), Error> {
+        if owner == "one"
+            && plan
+                .rollout
+                .as_ref()
+                .is_some_and(|r| r.gateway_pin == super::digest('f'))
+        {
+            Ok(())
+        } else {
+            Err(Error::Unauthorized)
+        }
+    }
+
     async fn observe(
         &self,
         p: &UploadPlan,
@@ -142,6 +155,7 @@ impl PrivateProbe for World {
 fn intend(world: &World) {
     world.facts.lock().unwrap().plan.rollout = Some(PrivateRollout {
         route: "app_paper".into(),
+        gateway_pin: super::digest('f'),
         release_id: world.subject.release_id.clone(),
         previous_release: "old".into(),
     });

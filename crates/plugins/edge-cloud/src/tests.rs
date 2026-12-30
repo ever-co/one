@@ -2,6 +2,7 @@
 
 #![allow(clippy::unwrap_used, reason = "Assertions over isolated fixtures")]
 
+mod binding;
 mod traffic;
 
 use std::sync::{Arc, Mutex};
@@ -62,6 +63,7 @@ struct World {
     artifact: ever_one_app_release::Authenticated,
     facts: Mutex<Evidence>,
     failure: Mutex<Option<traffic::Fault>>,
+    binding: std::sync::OnceLock<crate::GatewayObserver>,
     changes: Mutex<Vec<(Operation, ever_one_edge_cloud_api::Deployment)>>,
     checks: Mutex<Vec<Operation>>,
     reads: Mutex<Vec<String>>,
@@ -81,6 +83,8 @@ impl Authority for World {
     fn private_probe(&self) -> Option<&dyn super::PrivateProbe> {
         if *self.failure.lock().unwrap() == Some(traffic::Fault::Missing) {
             None
+        } else if let Some(binding) = self.binding.get() {
+            Some(binding)
         } else {
             Some(self)
         }
@@ -209,14 +213,24 @@ impl EdgeCloudProvider for World {
         call: &Call<'_>,
         version: &str,
     ) -> Result<ever_one_edge_cloud_api::Deployment, Error> {
-        traffic::switch(self, call, Operation::Stage, version, "staged").await
+        let id = if self.binding.get().is_some() {
+            binding::STAGE
+        } else {
+            "staged"
+        };
+        traffic::switch(self, call, Operation::Stage, version, id).await
     }
     async fn activate(
         &self,
         call: &Call<'_>,
         staged: &ever_one_edge_cloud_api::Deployment,
     ) -> Result<ever_one_edge_cloud_api::Deployment, Error> {
-        traffic::switch(self, call, Operation::Activate, &staged.version, "live").await
+        let id = if self.binding.get().is_some() {
+            binding::LIVE
+        } else {
+            "live"
+        };
+        traffic::switch(self, call, Operation::Activate, &staged.version, id).await
     }
     async fn code_upload(&self, call: &Call<'_>, pkg: Package<'_>) -> Result<Uploaded, Error> {
         self.preflight(call, pkg).await?;
@@ -224,7 +238,12 @@ impl EdgeCloudProvider for World {
         call.check(Phase::After(Operation::Version)).await?;
         self.preflight(call, pkg).await?;
         Ok(Uploaded {
-            version: "new-version".into(),
+            version: if self.binding.get().is_some() {
+                binding::VERSION
+            } else {
+                "new-version"
+            }
+            .into(),
         })
     }
 }
@@ -314,6 +333,7 @@ async fn setup() -> (Arc<World>, Controller) {
     let world = Arc::new(World {
         artifact,
         failure: Mutex::default(),
+        binding: std::sync::OnceLock::new(),
         changes: Mutex::default(),
         checks: Mutex::default(),
         reads: Mutex::default(),
@@ -341,7 +361,10 @@ impl World {
         Controller::new(
             Services {
                 pool: postgres().await,
-                owner: "one".into(),
+                owner: self
+                    .binding
+                    .get()
+                    .map_or_else(|| "one".into(), |b| b.owner.clone()),
                 auth: self.clone(),
                 authority: self.clone(),
                 ledger: self.clone(),

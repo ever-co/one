@@ -4,6 +4,8 @@
 //! restart, including retries of the same H02 program. PostgreSQL keeps the
 //! approvals and receipts. Only the customer's ledger can grant a lease.
 
+mod binding;
+pub use binding::GatewayObserver;
 mod budget;
 mod ledger;
 mod store;
@@ -212,11 +214,16 @@ impl Controller {
         let e = self.services.authority.current(&self.subject).await?;
         let p = &e.plan;
         if let Some(r) = &p.rollout
-            && (r.release_id != self.subject.release_id
-                || r.previous_release != e.previous_release
-                || self.services.authority.private_probe().is_none())
+            && (r.release_id != self.subject.release_id || r.previous_release != e.previous_release)
         {
             return Err(Error::Conflict("private deployment evidence unavailable"));
+        }
+        if p.rollout.is_some() {
+            self.services
+                .authority
+                .private_probe()
+                .ok_or(Error::Unauthorized)?
+                .validate(&self.services.owner, p)?;
         }
         if e.verified.manifest != p.package
             || e.verified.envelope != p.release

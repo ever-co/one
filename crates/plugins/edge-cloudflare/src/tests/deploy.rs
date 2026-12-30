@@ -4,6 +4,7 @@ use serde_json::{Value, json};
 
 fn approve(plan: &mut UploadPlan) {
     plan.rollout = Some(PrivateRollout {
+        gateway_pin: format!("sha256:{}", "f".repeat(64)),
         release_id: "rel_2".into(),
         previous_release: "rel_1".into(),
         route: "app_paper".into(),

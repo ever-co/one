@@ -3522,17 +3522,25 @@ name = "ever-one-plugin-edge-cloud"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "axum",
+ "base64 0.22.1",
  "ever-app-package",
  "ever-one-account-api",
+ "ever-one-app-gateway-api",
+ "ever-one-app-gateway-core",
+ "ever-one-app-gateway-link",
  "ever-one-app-release",
  "ever-one-core",
  "ever-one-crypto",
  "ever-one-db",
  "ever-one-edge-cloud-api",
  "ever-one-plugin-api",
+ "hex",
  "serde_json",
+ "sha2",
  "sqlx",
  "tokio",
+ "tower",
  "ulid",
 ]
 
