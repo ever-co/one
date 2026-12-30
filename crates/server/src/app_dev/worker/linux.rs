@@ -148,13 +148,27 @@ impl Runtime {
         })
     }
 
+    pub(super) fn outbox(&self) -> serde_json::Value {
+        self.data
+            .as_ref()
+            .and_then(|d| d.outbox.as_ref())
+            .map_or(serde_json::Value::Null, super::mail::Outbox::list)
+    }
+
     pub(super) async fn start_data(
         &mut self,
         owner: Option<&crate::app_dev::owner::Owner>,
         bundle: &super::Bundle,
     ) -> Result<()> {
         self.data = Some(
-            super::needs::Running::start(&self.dir, owner, &bundle.name, &bundle.needs).await?,
+            super::needs::Running::start(
+                &self.dir,
+                owner,
+                &bundle.name,
+                &bundle.needs,
+                bundle.capture_mail,
+            )
+            .await?,
         );
         Ok(())
     }

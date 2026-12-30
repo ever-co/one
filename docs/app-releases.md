@@ -419,6 +419,26 @@ The last example runs a test program you supply instead of the default request. 
 
 The CLI returns the test program's exit code. For a machine-readable result, place `--json` before `--`. This suppresses the child program's standard output. Standard error remains available for diagnostics. A static App has no test people.
 
+### Inspect test mail without sending it
+
+A worker preview can collect plain text in memory. Add `mail: {sends: true}` under `spec` and restart `ever one dev`. Use the test people link printed in the terminal to open **Test mail**. Refresh the messages after exercising the App. The list belongs to that preview, survives code reloads and starts empty on the next run. Treat the link as private.
+
+From trusted worker code, submit a test message through the private binding.
+
+```js
+const response = await env.EVER.fetch(env.EVER_GATEWAY_URL + '/v1/mail', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({
+    to: ['ana@example.invalid'],
+    subject: 'Notebook shared',
+    text: 'Open your test notebook.'
+  })
+})
+```
+
+A successful capture returns HTTP 202 and `{"status":"captured","delivered":false}`. Use one to twenty test addresses at `example.invalid`. The limit is 16 KiB per JSON request, 256 bytes for the subject and 100 messages per run. Use disposable content. No sender overrides, attachments, HTML, external recipients or real delivery are supported. `dev test` gets its own empty outbox. The capability report still warns that the target has no mail provider. Installation of an App with this requirement stays disabled on this profile.
+
 ### Exercise model calls without a provider
 
 A worker in `ever one dev` can test the chat API offline. Under `spec` in the App document declare only the model classes you need.

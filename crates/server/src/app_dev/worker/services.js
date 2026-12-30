@@ -9,6 +9,18 @@ export default {
     if (request.method === 'GET' && url.pathname === '/.well-known/ever-apps/jwks.json' && !url.search) {
       return Response.json(env.PUBLIC_KEYS, { headers: { 'Cache-Control': 'public, max-age=300' } });
     }
+    if (env.CAPTURE && url.pathname === "/v1/mail" && !url.search) {
+      if (request.method !== "POST" || request.headers.has("x-ever-identity")) {
+        return new Response(null, {status: 403});
+      }
+      if (!/^application\/json(?:\s*;|$)/i.test(request.headers.get("content-type") || "")) {
+        return new Response(null, {status: 415});
+      }
+      // Never forward the original URL, headers, credentials or response location.
+      return env.CAPTURE.fetch("http://local-data/preview/mail", {
+        method: "POST", body: request.body, redirect: "manual"
+      });
+    }
     if (env.MODELS.length && url.pathname.startsWith("/v1/ai/") && !url.search) {
       return echo(request, url.pathname, env.MODELS);
     }

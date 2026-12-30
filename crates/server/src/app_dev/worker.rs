@@ -2,6 +2,8 @@
 mod assets;
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 mod linux;
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+mod mail;
 mod needs;
 mod settings;
 
@@ -30,6 +32,7 @@ pub(crate) struct Bundle {
     binding: String,
     services: String,
     echo: Option<String>,
+    capture_mail: bool,
     needs: Vec<needs::Need>,
     settings: settings::Settings,
 }
@@ -109,10 +112,21 @@ pub(crate) fn preview(
     } else {
         None
     };
+    let mail = base
+        .as_object_mut()
+        .context("missing App spec")?
+        .remove("mail");
+    ensure!(
+        mail.as_ref().is_none_or(|m| m
+            .as_object()
+            .is_some_and(|o| o.keys().all(|k| k == "sends"))),
+        "only outgoing test mail is supported during local development"
+    );
     let needs = needs::declarations(&mut base, schemas)?;
     let settings = settings::Settings::read(root, &mut base, &needs)?;
     let mut bundle = build(name, &base, modules, files)?;
     bundle.settings = settings;
+    bundle.capture_mail = mail.is_some_and(|m| m["sends"] == true);
     bundle.needs = needs;
     bundle.echo = models;
     bundle.roles = roles;
@@ -212,6 +226,7 @@ pub(crate) fn build(
         binding,
         services,
         echo: None,
+        capture_mail: false,
         needs: vec![],
         settings: settings::Settings::default(),
         roles: vec![],
@@ -255,6 +270,11 @@ impl Bundle {
             None
         };
         let echo = literal(echo.unwrap_or("[]"));
+        let capture = if self.capture_mail && keys.environment == "local" {
+            r#",(name="CAPTURE",service="local-data")"#
+        } else {
+            ""
+        };
         let settings = if keys.environment == "local" {
             self.settings.bindings()
         } else {
@@ -285,7 +305,7 @@ const config :Workerd.Config = (
       ])),{services}{store}
    (name="ever", worker=(modules=[(name="services.js", esModule={script}),(name="echo.js",esModule={echo_script})],
       compatibilityDate="{date}", globalOutbound="internet",
-      bindings=[(name="ISSUER",text={issuer}), (name="PUBLIC_KEYS",json={public}),(name="MODELS",json={echo})])),
+      bindings=[(name="ISSUER",text={issuer}), (name="PUBLIC_KEYS",json={public}),(name="MODELS",json={echo}){capture}])),
    (name = "internet", network = (allow = [], deny = ["0.0.0.0/0","::/0"])),
   ],
   sockets = [(name = "http", http = (), service = "ingress")],
@@ -326,7 +346,7 @@ pub(super) async fn test(
     )
     .await?;
     let (worker, connection) = ever_one_app_gateway_server::serve::LocalWorker::open(None)?;
-    if !bundle.needs.is_empty() {
+    if !bundle.needs.is_empty() || bundle.capture_mail {
         runtime.start_data(None, bundle).await?;
     }
     runtime.load(bundle, &keys, &url, &connection).await?;
@@ -413,7 +433,7 @@ pub(crate) async fn serve(
         (None, None)
     };
     let (worker, connection) = ever_one_app_gateway_server::serve::LocalWorker::open(panel)?;
-    if !bundle.needs.is_empty() {
+    if !bundle.needs.is_empty() || bundle.capture_mail {
         let owner = owner
             .as_ref()
             .context("local data requires a foreground development preview")?;
@@ -432,6 +452,9 @@ pub(crate) async fn serve(
     report["form"] = json!("worker");
     report["name"] = json!(bundle.name);
     report["outbound"] = json!("disabled");
+    if bundle.capture_mail {
+        report["mail"] = json!("captured locally only");
+    }
     if bundle.echo.is_some() {
         report["models"] = json!("local echo only");
     }
@@ -500,14 +523,22 @@ impl Preview<'_> {
                 }=>{
                     let Some(request)=request else { requests=None; continue };
                     let (Some(root),Some(selector))=(root,selection.as_ref()) else {continue};
-                    if !paused {selector.answer(request,root,&bundle.roles,&bundle.name,&writer);}
+                    if !paused {
+                        if request.outbox() {
+                            if !request.canceled() && selector.matches(root,&bundle.roles) {
+                                request.answer_outbox(&runtime.outbox());
+                            }
+                        } else {
+                            selector.answer(request,root,&bundle.roles,&bundle.name,&writer);
+                        }
+                    }
                 },
                 _=reload_at.tick()=>{
                     if !paused && !runtime.serving()? {
                         break Err(anyhow::anyhow!("worker stopped unexpectedly"));
                     }
                     let Some(root)=root else {continue};
-                    let next=reload(root).await.filter(|b|b.name==bundle.name && b.roles == bundle.roles && b.needs==bundle.needs);
+                    let next=reload(root).await.filter(|b|b.name==bundle.name && b.roles == bundle.roles && b.needs==bundle.needs && b.capture_mail==bundle.capture_mail);
                     let valid=selection.as_ref().is_some_and(|s| s.matches(root,&bundle.roles));
                     let next=next.filter(|b|valid && b.settings.complete() && b.settings.same_inputs(&bundle.settings));
                     writer.send_replace(if next.is_some() {

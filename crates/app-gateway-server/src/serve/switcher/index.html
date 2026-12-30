@@ -15,6 +15,13 @@
       <div id="people" role="group" aria-label="Choose a test person"></div>
       <p class="hint">Switch from your terminal</p>
       <code></code>
+      <section id="outbox" hidden aria-labelledby="outbox-title">
+        <h2 id="outbox-title">Test mail</h2>
+        <p>These messages stay in this preview. Nothing is sent.</p>
+        <button id="refresh" type="button">Refresh messages</button>
+        <p id="count" role="status"></p>
+        <ol id="letters"></ol>
+      </section>
     </section>
     <noscript>Use ever one dev people in your terminal</noscript>
   </main>

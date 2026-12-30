@@ -536,6 +536,80 @@ export default { fetch(request) {
     print("Signed OpenAPI description, canonical hash, read route and refusal of unsupported tool access passed.")
 
 
+MAIL_WORKER = """
+export default { async fetch(request, env) {
+  const part = new URL(request.url).pathname;
+  if (part === '/') return Response.json({ready: true});
+  const letter = {
+    to: ['ana@example.invalid'],
+    subject: 'Notebook shared <img src=x>',
+    text: 'Open your test notebook.\\n<script>throw 1</script>'
+  };
+  if (part === '/foreign') letter.to.push('person@example.com');
+  if (part === '/empty') letter.to = [];
+  if (part === '/limit') letter.to = Array(21).fill('user@example.invalid');
+  if (part === '/large') letter.text = 'a'.repeat(17500);
+  if (part === '/html') letter.html = '<b>test</b>';
+  if (part === '/spoof') letter.from = 'me@example.invalid';
+  if (part === '/bad') letter.subject = 'line\\nnext';
+  const headers = {'content-type': part === '/plain' ? 'text/plain' : 'application/json'};
+  if (part === '/identity') headers['x-ever-identity'] = 'test';
+  if (part === '/auth') headers.authorization = 'test';
+  const route = part === '/read' ? '/preview/mail' : '/v1/mail';
+  const res = await env.EVER.fetch(env.EVER_GATEWAY_URL + route, {
+    method: 'POST', headers, body: JSON.stringify(letter)
+  });
+  return Response.json({status: res.status, data: res.ok ? await res.json() : null});
+} };
+"""
+
+
+def exercise_mail(home, invoke, serving, eventually):
+    invoke("app", "new", "letters", "--template", "worker", "--no-git")
+    root = home / "letters"
+    file = root / ".works/works.yml"
+    original = file.read_text()
+    (root / "dist/index.js").write_text(MAIL_WORKER)
+    headers = {"X-Ever-Outbox":"list"}
+    with serving("dev", "--dir", "letters") as fetch:
+        assert json.loads(fetch("/send")[1])["status"] == 404
+        assert fetch.people(extra=headers) is None
+    doc = original + "  mail: {sends: true}\n"
+    file.write_text(doc)
+    check = json.loads(invoke("app", "check", "--local", "--json", "letters/.works/works.yml"))
+    assert check["valid"] and not check["localReport"]["services"]["mail"]
+    assert any(issue["code"] == "service_unavailable" for issue in check["issues"])
+    test_gateway(invoke, "letters", script='assert read("/send")["status"] == 202')
+    with serving("dev", "--dir", "letters") as fetch:
+        assert fetch.people(extra=headers) == []
+        assert fetch("/.ever/local", more=headers)[0] != 200
+        assert json.loads(fetch("/send")[1])["status"] == 202
+        for path, want in (("bad",400), ("empty",400), ("limit",400), ("foreign",400),
+                           ("large",413), ("html",400), ("spoof",400), ("plain",415),
+                           ("identity",403), ("auth",403), ("read",404)):
+            assert json.loads(fetch("/" + path)[1]) == {"status":want, "data":None}, path
+        messages = fetch.people(extra=headers)
+        assert len(messages) == 1 and messages[0]["to"] == ["ana@example.invalid"]
+        assert "<script>" in messages[0]["text"]
+        fetch.people(extra={**headers, "X-Ever-Preview":"untrusted"}, want=403)
+        fetch.people(extra={**headers, "Origin":"https://other.invalid"}, want=403)
+        fetch.people("Ana", extra=headers, want=403)
+        assert "messages" not in fetch.people("Ana")
+        assert json.loads(fetch("/send")[1]) == {"status":202, "data":{"status":"captured","delivered":False}}
+        assert len(fetch.people(extra=headers)) == 2
+        file.write_text(original)
+        eventually(lambda: fetch("/")[0] == 502)
+        fetch.people(extra=headers, want=409)
+        file.write_text(doc)
+        eventually(lambda: fetch("/")[0] == 200)
+        assert len(fetch.people(extra=headers)) == 2
+    with serving("dev", "--dir", "letters") as fetch:
+        assert fetch.people(extra=headers) == []
+    file.write_text(doc.replace("{sends: true}", "{receives: {path: /inbox}}"))
+    invoke("dev", "--dir", "letters", expected=2)
+    print("Private test mail passed. Separate operator channel, address restrictions, pause, restart and delivery refusal.")
+
+
 def exercise_settings(home, invoke, serving, eventually, command, env):
     invoke("app", "new", "gauge", "--template", "worker", "--no-git")
     root = home / "gauge"
@@ -655,7 +729,7 @@ export default { async fetch(request, env) {
     print("Local settings OK. Explicit bindings, no host fallback, rotation, paused preview, redaction, signed isolation and Git guard.")
 
 
-def exercise(home, binary, runtime, router, sdk=None, models=False, stores=False, sql=False, tools=False, settings_test=False):
+def exercise(home, binary, runtime, router, sdk=None, models=False, stores=False, sql=False, tools=False, settings_test=False, mail=False):
     repo = "https://github.com/acme/clock"
     env = dict(PATH=str(binary.parent) + os.pathsep + os.environ["PATH"], HOME=str(home))
     if runtime:
@@ -764,6 +838,8 @@ def exercise(home, binary, runtime, router, sdk=None, models=False, stores=False
                 raise RuntimeError("local worker did not reach expected state")
             time.sleep(.2)
 
+    if mail:
+        return exercise_mail(home, invoke, serving, eventually)
     if settings_test:
         return exercise_settings(home, invoke, serving, eventually, command, env)
     if tools:
@@ -1053,6 +1129,7 @@ if __name__ == "__main__":
     parser.add_argument("--router", type=Path)
     parser.add_argument("--sdk", type=Path, help="Run the separate bundled App SDK integration test")
     parser.add_argument("--models", action="store_true", help="Exercise the SDK model client")
+    parser.add_argument("--mail", action="store_true", help="Exercise local test mail with no delivery")
     parser.add_argument("--settings", action="store_true", help="Exercise explicit local runtime settings")
     parser.add_argument("--tools", action="store_true", help="Exercise signed OpenAPI metadata")
     parser.add_argument("--sql", action="store_true", help="Exercise SQLite migrations and the private data service")
@@ -1062,4 +1139,4 @@ if __name__ == "__main__":
         parser.error("--models requires --sdk")
     with tempfile.TemporaryDirectory(prefix="one-worker-test-") as directory:
         exercise(Path(directory), args.binary.resolve(), args.workerd and args.workerd.resolve(),
-                 args.router and args.router.resolve(), args.sdk and args.sdk.resolve(), args.models, args.stores, args.sql, args.tools, args.settings)
+                 args.router and args.router.resolve(), args.sdk and args.sdk.resolve(), args.models, args.stores, args.sql, args.tools, args.settings, args.mail)

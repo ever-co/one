@@ -69,4 +69,6 @@ This is the public GitHub transport and local authoring profile for [the App doc
 
 41. Give authors the same rights comparison as an installation plan before packaging. Use checked version 2 documents, the same App name, target kind and environment. Default to the local development profile. Suppress values and publisher prose. Distinguish an unsigned document request from a signed release and an actual grant. Comparing documents must not change receipts, grants or preview state.
 
+42. A worker that explicitly declares outgoing mail may capture plain-text test messages through the local development binding. Admit only reserved test recipients. Never send, persist, grant delivery rights or advertise a provider. Isolate the list per runtime, show it only on a proved operator request with the current folder policy and render App content as text. Stop on declaration changes and retain no content after restart.
+
 See the [implementation plan](plan.md), [verification tasks](independent-tasks.md) and [command guide](../../docs/app-releases.md).

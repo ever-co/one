@@ -54,5 +54,6 @@ The checks below apply to [this profile](independent-releases.md). A checked tas
 - [x] Compare signed package upgrades before publication. Test two database histories, changes under the same tool name, service configuration changes, a reused tag, a mismatched baseline digest and an offline publication refusal.
 - [x] Compare signed local requests in fresh installation and upgrade checks. Cover a wider public access request, unchanged permissions, damaged inputs, a moved tag and a refused database and tool update with the original history intact.
 - [x] Check worker settings and required prompts locally. Test private file permissions, Git tracking, literal text, optional inputs, reload, pause, redaction and identical signed packages across value changes.
+- [x] Isolate outgoing worker test mail in memory. Verify restricted recipients, operator-only reading, text rendering, no delivery, reload and restart.
 - [ ] Bind local storage approval to a reviewed or personally built release. Exercise private browser admission, the migration ledger and recovery before enabling data-backed installation.
 - [ ] Test first private installation, service grants, portability, data movement and revocation across supported targets.

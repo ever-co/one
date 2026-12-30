@@ -119,6 +119,12 @@ impl Local {
         }
     }
 
+    /// Check the per-run key when attaching an additional preview-only handler to the same socket.
+    #[must_use]
+    pub fn authenticates(&self, headers: &HeaderMap) -> bool {
+        self.authenticate(headers).is_ok()
+    }
+
     fn authenticate(&self, headers: &HeaderMap) -> Result<()> {
         let value = headers
             .get("x-ever-binding")

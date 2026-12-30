@@ -76,6 +76,8 @@ pub enum PreviewAction {
     Page,
     /// Ask the trusted development process for its current state or a change.
     Select(Option<String>),
+    /// View captured test mail without changing identity.
+    Outbox,
     /// Reject the request without consulting the test roster.
     Refuse,
 }
@@ -159,6 +161,17 @@ impl Core {
                 .is_some_and(|key| key.len() == 43 && crate::text::sha256(key) == control.pin)
         {
             return Some(PreviewAction::Refuse);
+        }
+        if head.all("x-ever-outbox").next().is_some() {
+            return Some(
+                if head.one("x-ever-outbox") == Some("list")
+                    && head.all("x-ever-person").next().is_none()
+                {
+                    PreviewAction::Outbox
+                } else {
+                    PreviewAction::Refuse
+                },
+            );
         }
         if head.all("x-ever-person").next().is_none() {
             return Some(PreviewAction::Select(None));
@@ -331,6 +344,17 @@ mod tests {
             core.preview_action(&control, &head),
             Some(PreviewAction::Select(None))
         );
+        let mut mail = head.clone();
+        mail.fields.push(("x-ever-outbox".into(), "list".into()));
+        assert_eq!(
+            core.preview_action(&control, &mail),
+            Some(PreviewAction::Outbox)
+        );
+        mail.fields.push(("x-ever-outbox".into(), "list".into()));
+        assert_eq!(
+            core.preview_action(&control, &mail),
+            Some(PreviewAction::Refuse)
+        );
         head.fields.push(("x-ever-person".into(), "Ana".into()));
         assert_eq!(
             core.preview_action(&control, &head),
@@ -339,6 +363,7 @@ mod tests {
         for extra in [
             "origin",
             "x-ever-person",
+            "x-ever-outbox",
             "x-ever-preview",
             "sec-fetch-site",
             "transfer-encoding",
