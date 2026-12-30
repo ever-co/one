@@ -29,6 +29,7 @@ pub use ever_app_capability::{
 };
 pub use ever_app_spec::{
     AppDocument, AppFacts, AppFix, AppIssueCode, AppIssueLevel, AppParam, AppPlace,
+    is_secret_setting,
 };
 pub use export::export;
 pub use text::Reading;

@@ -268,6 +268,37 @@ Signed workers use the same `ever one install URL` and `ever one app run NAME` c
 
 One builds its own runtime configuration. It supplies the modules and a private Unix listener inside an isolated environment, with no inherited application credentials, project directory or external networking. The browser only connects to the loopback gateway. The gateway restricts browser content to the same origin and filters worker response headers. This preview supports up to 256 JavaScript modules totaling 10 MiB. External service bindings, custom limits, external calls, redirects, cookies and login flows need a different profile. The local process runs without a cloud account and does not activate a Cloudflare version.
 
+### Check worker settings without displaying values
+
+For a worker you trust, add `env` under `spec` in `.works/works.yml`. Use a fixed value for public text. Declare a prompt for each private input.
+
+```yaml
+  env:
+    - name: GREETING
+      value: Hello
+    - name: SAMPLE_TOKEN
+      secret: true
+      prompt:
+        description: A disposable value for the local demo
+        required: true
+```
+
+From the App folder, run `ever one status --local`. This offline check reports `GREETING  set` and `SAMPLE_TOKEN  missing` until you supply the input. Required values must be present for `app check --local`, `dev` and `dev test`. An optional input with `required: false` can stay missing. Use `--json` for `settings` and `settingsComplete`. Neither output includes values.
+
+Use a Git checkout on the Linux filesystem, including a WSL home directory. If you chose `--no-git`, run `git init` first. The starter ignores `.ever/`. For an existing project, add that line to `.gitignore` and check `git check-ignore .ever/secrets.env`. Create a private file without overwriting an existing one.
+
+```sh
+mkdir -p .ever
+(umask 077 && touch .ever/secrets.env)
+chmod 600 .ever/secrets.env
+```
+
+In an editor, enter a line such as `SAMPLE_TOKEN=disposable-demo-value`. Each value is the literal text after the first equals sign. Spaces, quotes, dollar signs and trailing comments stay in the value. Lines starting with `#` and blank lines are ignored. Use UTF-8, at most 8 KiB per value and 64 KiB for the file. The file must have one link, belong to you and stay private. If Git tracks it, run `git rm --cached -- .ever/secrets.env` and rotate any credentials previously committed.
+
+Run `ever one dev`. Worker code can now read `env.GREETING` and `env.SAMPLE_TOKEN`. Use test values only. The worker can reveal them in its responses or store them in its development database. The CLI ignores shell variables and ordinary `.env` files for these bindings. A running preview reloads a replacement value and pauses on invalid input. Restart after changing the list of private bindings.
+
+Only runtime text and ungrouped prompted secrets are supported here. The file stays outside packages and uploads. The signed document carries declarations and fixed text. Installing a release with these requirements still needs a host that can supply its settings.
+
 ### Keep data while developing a worker
 
 In the worker starter, add a store under `spec` in `.works/works.yml`, alongside `runtime`.

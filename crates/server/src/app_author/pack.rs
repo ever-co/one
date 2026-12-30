@@ -81,6 +81,7 @@ fn checked_document(root: &Path, key: Option<&[u8]>) -> anyhow::Result<(Vec<u8>,
         is_directory(&root.join(".works"))?,
         ".works must be a regular directory"
     );
+    crate::app_dev::settings_file(root)?;
     let spec = read_file(&root.join(DOCUMENT), SPEC_LIMIT)?;
     check_content(&spec, key)?;
     let read = read_bytes(&spec);
@@ -141,6 +142,7 @@ pub(crate) fn preview_worker(
     tools::read(&mut budget, root, &doc)?;
     let schemas = migrations::read(&mut budget, root, spec, false)?;
     crate::app_dev::worker::preview(
+        root,
         doc["name"].as_str().context("missing app name")?,
         spec,
         &files,

@@ -65,4 +65,6 @@ This is the public GitHub transport and local authoring profile for [the App doc
 
 39. Allow a publisher to compare two signed attachments offline. Bind the predecessor by its S6 digest. Require the same trusted key, repository and App, and reject changed content under a reused tag. Each database must retain its exact ordered migration prefix even when files of another binding move in the archive. Report additions per database, changed service declarations without settings, local rights and canonical tool changes. Check before any release-host request during publication. This does not substitute for checking the target ledger.
 
+40. Read local worker runtime settings only for declared S1 inputs. Use the shared secret classification and reject unsupported sources. Only explicitly prompted private inputs can read a private, ignored, untracked `.ever/secrets.env` in the checkout. A missing required value prevents preview and test. A changed set of private bindings requires restart. Keep values out of status, CLI diagnostics, child command environments, packages and deployments. An operator must trust the worker to handle any values they provide. Ordinary installation grants no file access.
+
 See the [implementation plan](plan.md), [verification tasks](independent-tasks.md) and [command guide](../../docs/app-releases.md).

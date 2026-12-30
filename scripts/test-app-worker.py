@@ -536,7 +536,126 @@ export default { fetch(request) {
     print("Signed OpenAPI description, canonical hash, read route and refusal of unsupported tool access passed.")
 
 
-def exercise(home, binary, runtime, router, sdk=None, models=False, stores=False, sql=False, tools=False):
+def exercise_settings(home, invoke, serving, eventually, command, env):
+    invoke("app", "new", "gauge", "--template", "worker", "--no-git")
+    root = home / "gauge"
+    manifest = root / ".works/works.yml"
+    doc = manifest.read_text() + """  env:
+    - {name: GREETING, value: 'sample greeting'}
+    - {name: SAMPLE_TOKEN, secret: true, prompt: {description: 'Local test value', required: true}}
+    - {name: EXTRA, secret: true, prompt: {description: 'Extra', required: false}}
+"""
+    manifest.write_text(doc)
+    private = root / ".ever"
+    private.mkdir(mode=0o700, exist_ok=True)
+    file = private / "secrets.env"
+    value = 'fake-été "\\$HOME" # data=1'
+    def git(*args):
+        subprocess.run(["git", *args], cwd=root, env=env, check=True, capture_output=True)
+    git("init", "--quiet")
+    env["SAMPLE_TOKEN"] = "unused-parent-fixture"
+    env["EXTRA"] = "unused-parent-fixture"
+    (root / ".env").write_text("EXTRA=unused-from-dotenv\n")
+    def local(*args, expected=0):
+        proc = subprocess.run(command + list(args), env=env, cwd=root, capture_output=True,
+                              stdin=subprocess.DEVNULL, text=True, timeout=30)
+        assert not any(w in proc.stdout + proc.stderr for w in ("fake-", "unused-", "sample greeting"))
+        assert proc.returncode == expected, (args[0], proc.returncode, expected)
+        return proc.stdout + proc.stderr
+    def status(code=0):
+        return json.loads(local("status", "--local", "--json", expected=code))
+    manifest.write_text(doc.replace("required: true", "required: true, group: sample"))
+    assert "grouped features" in local("status", "--local", expected=2)
+    manifest.write_text(doc)
+    assert status(1)["settings"] == {"SAMPLE_TOKEN":"missing", "EXTRA":"missing", "GREETING":"set"}
+    assert "status --local" in local("dev", expected=2)
+    assert "local_preview_unavailable" in local("app", "check", "--local", "--json", expected=1)
+    def write(text):
+        file.write_text("# dev only\r\nSAMPLE_TOKEN=" + text + "\r\n", encoding="utf-8")
+    write(value)
+    file.chmod(0o644)
+    assert "chmod 600" in local("status", "--local", expected=2)
+    file.chmod(0o600)
+    assert status()["settings"] == {"SAMPLE_TOKEN":"set", "EXTRA":"missing", "GREETING":"set"}
+    assert "SAMPLE_TOKEN  set" in local("status", "--local")
+    local("app", "check", "--local")
+    invoke("app", "keygen", "--out", "publisher.der")
+    repo = "https://github.com/acme/gauge"
+    def sign(name):
+        invoke("app", "pack", "--dir", "gauge", "--repository", repo, "--tag", "v1.0.0",
+               "--key", "publisher.der", "--commit", "a" * 40, "--out", name)
+        signed = json.loads((home / name).read_bytes())
+        check = json.loads(invoke("app", "verify", repo, "--publisher-key", "publisher.pem",
+                                  "--release-file", name, "--json"))
+        assert check["package"] == signed["digest"]
+        assert signed.pop("signature")
+        return signed
+
+    release = sign("one.json")
+    write("fake-different")
+    assert release == sign("two.json")
+    signed = (repo, "--publisher-key", "publisher.pem", "--release-file", "one.json", "--json")
+    assert "settings" in json.loads(invoke("install", *signed, "--dry-run", expected=2))["reason"]
+    write(value)
+    code = """
+export default { async fetch(request, env) {
+  console.log(env.SAMPLE_TOKEN);
+  if (env.EXTRA !== undefined || env.GREETING !== 'sample greeting') return new Response('bad', {status:500});
+  const data = new TextEncoder().encode(env.SAMPLE_TOKEN);
+  const bytes = new Uint8Array(await crypto.subtle.digest('SHA-256', data));
+  const result = Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+  return Response.json(result === ORIGINAL ? 1 : result === ROTATED ? 2 : 0);
+} };
+"""
+    def marker(test_value):
+        return json.dumps(hashlib.sha256(test_value.encode()).hexdigest())
+    (root / "dist/index.js").write_text(code.replace("ORIGINAL", marker(value)).replace("ROTATED", marker("fake-rotated")))
+    test_gateway(invoke, "gauge", script='assert "SAMPLE_TOKEN" not in os.environ and read("/") == 1')
+    with serving("dev", "--dir", "gauge") as fetch:
+        assert fetch("/") == (200, b"1")
+        write("fake-rotated")
+        eventually(lambda: fetch("/") == (200, b"2"))
+        write(value + "\nEXTRA_2=fake-unknown")
+        eventually(lambda: fetch("/")[0] == 502)
+        write(value)
+        eventually(lambda: fetch("/") == (200, b"1"))
+        manifest.write_text(doc.replace("name: EXTRA,", "name: EXTRA_ALT,"))
+        eventually(lambda: fetch("/")[0] == 502)
+        manifest.write_text(doc)
+        eventually(lambda: fetch("/") == (200, b"1"))
+        file.chmod(0o644)
+        eventually(lambda: fetch("/")[0] == 502)
+        file.chmod(0o600)
+        eventually(lambda: fetch("/") == (200, b"1"))
+    for bad in ["", "fake-test\nSAMPLE_TOKEN=fake-repeat", "fake-test\nGREETING=bad",
+                "fake-test\nfake-unknown=bad", "fake-test\nbad line", "fake-test\x00", "x"*65537]:
+        write(bad)
+        status(2)
+    write(value)
+    file.rename(private / "original")
+    file.symlink_to("original")
+    status(2)
+    file.rename(private / "reference")
+    file.hardlink_to(private / "original")
+    status(2)
+    asset = root / "dist/alias.txt"
+    asset.hardlink_to(file)
+    invoke("app", "pack", "--dir", "gauge", "--repository", repo, "--tag", "v1.0.0",
+           "--key", "publisher.der", "--commit", "a" * 40, "--out", "rejected.json", expected=2)
+    assert not (home / "rejected.json").exists()
+    asset.rename(private / "extra")
+    file.rename(private / "alias")
+    write(value)
+    file.chmod(0o600)
+    status()
+    git("add", "--force", ".ever/secrets.env")
+    assert "git rm --cached" in local("dev", expected=2)
+    assert "git rm --cached" in local("deploy", "--plan", expected=2)
+    assert "git rm --cached" in local("status", "--local", expected=2)
+    print("Local settings OK. Explicit bindings, no host fallback, rotation, paused preview, redaction, signed isolation and Git guard.")
+
+
+def exercise(home, binary, runtime, router, sdk=None, models=False, stores=False, sql=False, tools=False, settings_test=False):
     repo = "https://github.com/acme/clock"
     env = dict(PATH=str(binary.parent) + os.pathsep + os.environ["PATH"], HOME=str(home))
     if runtime:
@@ -634,7 +753,9 @@ def exercise(home, binary, runtime, router, sdk=None, models=False, stores=False
         finally:
             if process.poll() is None:
                 os.killpg(process.pid, signal.SIGINT)
-            process.communicate(timeout=15)
+            output, errors = process.communicate(timeout=15)
+            if settings_test:
+                assert "fake-" not in line + output + errors
 
     def eventually(check):
         deadline = time.monotonic() + 14
@@ -643,6 +764,8 @@ def exercise(home, binary, runtime, router, sdk=None, models=False, stores=False
                 raise RuntimeError("local worker did not reach expected state")
             time.sleep(.2)
 
+    if settings_test:
+        return exercise_settings(home, invoke, serving, eventually, command, env)
     if tools:
         return exercise_tools(home, invoke, serving)
     if sql:
@@ -930,6 +1053,7 @@ if __name__ == "__main__":
     parser.add_argument("--router", type=Path)
     parser.add_argument("--sdk", type=Path, help="Run the separate bundled App SDK integration test")
     parser.add_argument("--models", action="store_true", help="Exercise the SDK model client")
+    parser.add_argument("--settings", action="store_true", help="Exercise explicit local runtime settings")
     parser.add_argument("--tools", action="store_true", help="Exercise signed OpenAPI metadata")
     parser.add_argument("--sql", action="store_true", help="Exercise SQLite migrations and the private data service")
     parser.add_argument("--stores", action="store_true", help="Exercise the private local KV service")
@@ -938,4 +1062,4 @@ if __name__ == "__main__":
         parser.error("--models requires --sdk")
     with tempfile.TemporaryDirectory(prefix="one-worker-test-") as directory:
         exercise(Path(directory), args.binary.resolve(), args.workerd and args.workerd.resolve(),
-                 args.router and args.router.resolve(), args.sdk and args.sdk.resolve(), args.models, args.stores, args.sql, args.tools)
+                 args.router and args.router.resolve(), args.sdk and args.sdk.resolve(), args.models, args.stores, args.sql, args.tools, args.settings)

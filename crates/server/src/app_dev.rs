@@ -117,15 +117,34 @@ impl Snapshot {
     }
 }
 
+/// Check the file identity without opening it. Aliases in a module or asset
+/// directory must stop packaging even if the worker has no local prompts.
+pub(crate) fn settings_file(root: &Path) -> Result<bool> {
+    let file = match root.join(".ever/secrets.env").symlink_metadata() {
+        Ok(info) => info,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(e) => return Err(e.into()),
+    };
+    ensure!(
+        file.is_file() && root.join(".ever").symlink_metadata()?.is_dir(),
+        "use a regular .ever/secrets.env file"
+    );
+    #[cfg(unix)]
+    ensure!(
+        std::os::unix::fs::MetadataExt::nlink(&file) == 1,
+        "keep .ever/secrets.env separate from App files"
+    );
+    Ok(true)
+}
+
 pub(crate) fn check_secrets(root: &Path) -> Result<()> {
-    // Only dev.yml describes test people. Never read credentials from the project.
-    if !root.join(".ever/secrets.env").try_exists()? {
+    if !settings_file(root)? {
         return Ok(());
     }
     ignored(
         root,
         ".ever/secrets.env",
-        "keep .ever/secrets.env untracked and ignored before starting dev",
+        "keep .ever/secrets.env ignored and untracked. Add .ever/ to .gitignore and if tracked run git rm --cached -- .ever/secrets.env",
     )
 }
 

@@ -3,6 +3,7 @@ mod assets;
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 mod linux;
 mod needs;
+mod settings;
 
 use anyhow::{Context as _, Result, ensure};
 use axum::body::Bytes;
@@ -30,6 +31,7 @@ pub(crate) struct Bundle {
     services: String,
     echo: Option<String>,
     needs: Vec<needs::Need>,
+    settings: settings::Settings,
 }
 
 // A module's code is text, never a Cap'n Proto expression, import or path.
@@ -49,6 +51,7 @@ fn literal(text: &str) -> String {
 /// Role descriptions, data stores and echo classes only apply to local development.
 /// Ordinary installation still requires full gateway and service support.
 pub(crate) fn preview(
+    root: &Path,
     name: &str,
     spec: &Value,
     modules: &BTreeMap<String, Bytes>,
@@ -107,11 +110,27 @@ pub(crate) fn preview(
         None
     };
     let needs = needs::declarations(&mut base, schemas)?;
+    let settings = settings::Settings::read(root, &mut base, &needs)?;
     let mut bundle = build(name, &base, modules, files)?;
+    bundle.settings = settings;
     bundle.needs = needs;
     bundle.echo = models;
     bundle.roles = roles;
     Ok(bundle)
+}
+
+impl Bundle {
+    pub(crate) fn check_settings(&self) -> Result<()> {
+        ensure!(
+            self.settings.complete(),
+            "supply required settings in .ever/secrets.env. Run ever one status --local"
+        );
+        Ok(())
+    }
+
+    pub(crate) fn settings(&self) -> BTreeMap<&str, &'static str> {
+        self.settings.report()
+    }
 }
 
 pub(crate) fn build(
@@ -194,6 +213,7 @@ pub(crate) fn build(
         services,
         echo: None,
         needs: vec![],
+        settings: settings::Settings::default(),
         roles: vec![],
     })
 }
@@ -235,6 +255,11 @@ impl Bundle {
             None
         };
         let echo = literal(echo.unwrap_or("[]"));
+        let settings = if keys.environment == "local" {
+            self.settings.bindings()
+        } else {
+            String::new()
+        };
         let public = literal(&keys.public);
         let issuer = literal(&keys.origin);
         let environment = literal(keys.environment);
@@ -256,7 +281,7 @@ const config :Workerd.Config = (
       compatibilityFlags = [{flags}], globalOutbound = "internet", bindings = [
         (name="EVER", service="ever"), (name="EVER_ENVIRONMENT", text={environment}),
         (name="EVER_APP_URL", text={url}), (name="EVER_APP_ID", text="app_local"),
-        (name="EVER_GATEWAY_URL", text={issuer}){extra}{kv}
+        (name="EVER_GATEWAY_URL", text={issuer}){extra}{kv}{settings}
       ])),{services}{store}
    (name="ever", worker=(modules=[(name="services.js", esModule={script}),(name="echo.js",esModule={echo_script})],
       compatibilityDate="{date}", globalOutbound="internet",
@@ -279,6 +304,7 @@ pub(super) async fn test(
     test: &super::test_run::TestRun,
     machine: bool,
 ) -> Result<i32> {
+    bundle.check_settings()?;
     let selection = super::people::Selection::for_folder(root, &bundle.roles)?;
     let wanted = test.person.as_deref().unwrap_or("Visitor");
     let actor = selection
@@ -346,6 +372,7 @@ pub(crate) async fn serve(
     json: bool,
 ) -> Result<()> {
     use serde_json::json;
+    bundle.check_settings()?;
     let selection = root
         .map(|p| super::people::Selection::for_folder(p, &bundle.roles))
         .transpose()?;
@@ -482,7 +509,7 @@ impl Preview<'_> {
                     let Some(root)=root else {continue};
                     let next=reload(root).await.filter(|b|b.name==bundle.name && b.roles == bundle.roles && b.needs==bundle.needs);
                     let valid=selection.as_ref().is_some_and(|s| s.matches(root,&bundle.roles));
-                    let next=next.filter(|_|valid);
+                    let next=next.filter(|b|valid && b.settings.complete() && b.settings.same_inputs(&bundle.settings));
                     writer.send_replace(if next.is_some() {
                         selection.as_ref().map(super::people::Selection::current).unwrap_or_default()
                     } else {ever_one_app_gateway_core::PreviewPerson::Visitor});

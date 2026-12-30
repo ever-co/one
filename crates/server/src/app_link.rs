@@ -35,6 +35,9 @@ pub(crate) struct Status {
     /// Inspect visible App resources in all App projects without a folder link.
     #[arg(long)]
     all: bool,
+    /// Check local settings without contacting a platform or starting the App.
+    #[arg(long, conflicts_with = "all")]
+    local: bool,
     #[arg(long)]
     json: bool,
 }
@@ -401,9 +404,51 @@ async fn inspect(json: bool) -> Result<i32> {
     Ok(i32::from(attention))
 }
 
+fn local_status(machine: bool) -> Result<i32> {
+    let root = std::env::current_dir()?.canonicalize()?;
+    crate::app_dev::check_secrets(&root)?;
+    let worker = crate::app_author::preview_worker(&root)?;
+    let (name, form, settings, complete) = if let Some(bundle) = &worker {
+        (
+            bundle.name.clone(),
+            "worker",
+            bundle.settings(),
+            bundle.check_settings().is_ok(),
+        )
+    } else {
+        (
+            crate::app_author::preview(&root)?.name,
+            "static",
+            std::collections::BTreeMap::new(),
+            true,
+        )
+    };
+    let next = if complete {
+        "ever one dev"
+    } else {
+        "Supply required values in .ever/secrets.env"
+    };
+    if machine {
+        output(
+            true,
+            &json!({"name":name, "form":form, "target":"local","settings":settings, "settingsComplete":complete, "next":next}),
+        )?;
+    } else {
+        let mut out = std::io::stdout().lock();
+        writeln!(out, "{name}  {form}  local")?;
+        for (setting, state) in settings {
+            writeln!(out, "{setting}  {state}")?;
+        }
+        writeln!(out, "Next  {next}")?;
+    }
+    Ok(i32::from(!complete))
+}
+
 pub(crate) async fn status(args: Status) -> i32 {
     let report = async {
-        if args.all {
+        if args.local {
+            local_status(args.json)
+        } else if args.all {
             status::all(args.json).await
         } else {
             inspect(args.json).await
