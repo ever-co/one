@@ -145,6 +145,7 @@ pub(super) enum Case {
     WithAssets,
     PublicAfter,
     InexactStage,
+    ForeignDeployment,
     UnprovenStage,
     StaleStage,
     LostStage,
@@ -169,10 +170,11 @@ pub(super) struct Log {
     pub(super) phases: Vec<Phase>,
 }
 
+#[derive(Clone)]
 pub(super) struct World {
     case: Case,
     hash: String,
-    pub(super) log: Mutex<Log>,
+    pub(super) log: Arc<Mutex<Log>>,
 }
 
 #[async_trait]
@@ -205,6 +207,30 @@ impl Lend for World {
 
 #[async_trait]
 impl EdgeControl for World {
+    async fn resume(
+        &mut self,
+        _: &Principal,
+        _: &UploadPlan,
+        _: &str,
+    ) -> Result<ever_one_edge_cloud_api::TrafficRecovery, Error> {
+        use ever_one_edge_cloud_api::TrafficRecovery;
+        let log = self.log.lock().unwrap();
+        if log.phases.contains(&Phase::Before(Operation::Activate)) {
+            let staged = log
+                .phases
+                .iter()
+                .find_map(|p| match p {
+                    Phase::Probe(Operation::Stage, d) => Some(d.clone()),
+                    _ => None,
+                })
+                .unwrap();
+            Ok(TrafficRecovery::Activating(staged))
+        } else {
+            assert!(log.phases.contains(&Phase::Before(Operation::Stage)));
+            Ok(TrafficRecovery::Staging(VERSION.into()))
+        }
+    }
+
     async fn check(
         &self,
         _: &Principal,
@@ -224,8 +250,13 @@ impl EdgeControl for World {
         let lost = self.case == Case::LostLease && matches!(phase, Phase::After(_));
         let failed_probe = matches!(
             (&phase, self.case),
-            (Phase::Probe(Operation::Stage, _), Case::UnprovenStage)
-                | (Phase::Probe(Operation::Activate, _), Case::UnprovenLive)
+            (
+                Phase::Probe(Operation::Stage, _) | Phase::Recheck(Operation::Stage, _),
+                Case::UnprovenStage
+            ) | (
+                Phase::Probe(Operation::Activate, _) | Phase::Recheck(Operation::Activate, _),
+                Case::UnprovenLive
+            )
         );
         log.phases.push(phase);
         if failed_probe {
@@ -266,7 +297,7 @@ impl Fixture {
         let world = Arc::new(World {
             case,
             hash: plan.hash().unwrap(),
-            log: Mutex::default(),
+            log: Arc::default(),
         });
         let lender = CredentialLender::new();
         if case != Case::Off {
@@ -322,6 +353,19 @@ impl Fixture {
             usage,
         )
         .await
+    }
+
+    pub(super) async fn recover(&self, plan: &UploadPlan) -> Result<String, Error> {
+        EdgeSession::recover_traffic(
+            &self.provider,
+            &self.lender,
+            &self.actor,
+            &mut self.world.as_ref().clone(),
+            plan,
+            "run",
+        )
+        .await
+        .map(|d| d.version)
     }
 
     pub(super) async fn upload(
@@ -414,6 +458,9 @@ fn deployment_response(
         assert_eq!(headers["content-type"], "application/json");
         receipt
     } else {
+        if case == Case::ForeignDeployment {
+            receipt["annotations"]["workers/message"] = json!("foreign");
+        }
         if case == Case::InexactStage {
             receipt["versions"][1]["percentage"] = json!(1);
         }

@@ -62,6 +62,7 @@ struct World {
     artifact: ever_one_app_release::Authenticated,
     facts: Mutex<Evidence>,
     failure: Mutex<Option<traffic::Fault>>,
+    changes: Mutex<Vec<(Operation, ever_one_edge_cloud_api::Deployment)>>,
     customer: SqlitePool,
     subject: Subject,
     person: Principal,
@@ -122,6 +123,11 @@ impl CustomerLedger for World {
         assert_eq!(call.target, self.subject.target);
         // The customer's clock advances independently of the test host. In
         // particular a host adjustment must not make a new plan future-dated.
+        if call.statement == ever_one_edge_cloud_api::LedgerStatement::Settle
+            && *self.failure.lock().unwrap() == Some(traffic::Fault::BeforeSettlement)
+        {
+            return Err(Error::Unavailable);
+        }
         let lose_reply = call.statement == ever_one_edge_cloud_api::LedgerStatement::Settle
             && *self.failure.lock().unwrap() == Some(traffic::Fault::LostSettlement);
         let statement = call.statement.sql().replace(
@@ -181,19 +187,34 @@ impl EdgeCloudProvider for World {
     async fn preflight(&self, call: &Call<'_>, _: Package<'_>) -> Result<(), Error> {
         call.check(Phase::Before(Operation::Read)).await
     }
+    async fn observe_traffic(
+        &self,
+        call: &Call<'_>,
+        op: Operation,
+        version: &str,
+    ) -> Result<ever_one_edge_cloud_api::Deployment, Error> {
+        call.check(Phase::Before(Operation::Read)).await?;
+        self.changes
+            .lock()
+            .unwrap()
+            .last()
+            .filter(|(phase, d)| *phase == op && d.version == version)
+            .map(|(_, d)| d.clone())
+            .ok_or(Error::NotFound)
+    }
     async fn stage(
         &self,
         call: &Call<'_>,
         version: &str,
     ) -> Result<ever_one_edge_cloud_api::Deployment, Error> {
-        traffic::switch(call, Operation::Stage, version, "staged").await
+        traffic::switch(self, call, Operation::Stage, version, "staged").await
     }
     async fn activate(
         &self,
         call: &Call<'_>,
         staged: &ever_one_edge_cloud_api::Deployment,
     ) -> Result<ever_one_edge_cloud_api::Deployment, Error> {
-        traffic::switch(call, Operation::Activate, &staged.version, "live").await
+        traffic::switch(self, call, Operation::Activate, &staged.version, "live").await
     }
     async fn code_upload(&self, call: &Call<'_>, pkg: Package<'_>) -> Result<Uploaded, Error> {
         self.preflight(call, pkg).await?;
@@ -291,6 +312,7 @@ async fn setup() -> (Arc<World>, Controller) {
     let world = Arc::new(World {
         artifact,
         failure: Mutex::default(),
+        changes: Mutex::default(),
         facts: Mutex::new(Evidence {
             plan,
             previous_release: "old".into(),

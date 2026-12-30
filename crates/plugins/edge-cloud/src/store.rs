@@ -177,6 +177,7 @@ impl Controller {
             Phase::Before(Operation::Stage | Operation::Activate)
             | Phase::After(Operation::Stage | Operation::Activate)
             | Phase::Probe(_, _)
+            | Phase::Recheck(_, _)
             | Phase::Commit(_) => self.traffic(p, hash, program, phase, reading).await,
             _ => Ok(()),
         }

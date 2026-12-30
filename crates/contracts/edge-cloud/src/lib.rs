@@ -18,7 +18,9 @@ pub use ledger::{
     AccountLedger, CustomerLedger, LedgerAccount, LedgerCall, LedgerRequest, LedgerStatement,
     Reading,
 };
-pub use session::{Call, EdgeControl, EdgeSession, EdgeUse, Fence, Operation, Phase, TIMEOUT};
+pub use session::{
+    Call, EdgeControl, EdgeSession, EdgeUse, Fence, Operation, Phase, TIMEOUT, TrafficRecovery,
+};
 
 /// Explicit storage region chosen at setup (decision 19). Absence cannot be
 /// interpreted as consent to unrestricted placement.
@@ -253,6 +255,17 @@ pub trait EdgeCloudProvider: Send + Sync {
 
     /// Validate the bundle, owned deployment and private path without a write.
     async fn preflight(&self, call: &Call<'_>, package: Package<'_>) -> Result<(), ProviderError>;
+
+    /// Read the current deployment of this plan. A recovery read must prove
+    /// the provider's recorded operation key and exact traffic percentages.
+    async fn observe_traffic(
+        &self,
+        _call: &Call<'_>,
+        _operation: Operation,
+        _version: &str,
+    ) -> Result<Deployment, ProviderError> {
+        Err(ProviderError::Unsupported("traffic read-back"))
+    }
 
     /// Hold a new version at zero percent alongside the reviewed baseline.
     async fn stage(&self, _call: &Call<'_>, _version: &str) -> Result<Deployment, ProviderError> {

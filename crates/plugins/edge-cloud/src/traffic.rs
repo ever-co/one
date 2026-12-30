@@ -114,10 +114,12 @@ impl Controller {
             Phase::Before(Operation::Activate) => (Some("tested"), "activating"),
             Phase::After(Operation::Activate) => (Some("activating"), "live_reply"),
             Phase::Probe(Operation::Activate, _) => (Some("live_reply"), "healthy"),
+            Phase::Recheck(Operation::Stage, _) => (Some("recover_stage"), "tested"),
+            Phase::Recheck(Operation::Activate, _) => (Some("recover_live"), "healthy"),
             Phase::Commit(_) => (Some("healthy"), "settled"),
             _ => return Err(Error::Conflict("unexpected traffic step")),
         };
-        let observed = if let Phase::Probe(op, report) = phase {
+        let observed = if let Phase::Probe(op, report) | Phase::Recheck(op, report) = phase {
             if report.id.is_empty() || report.id.len() > 255 || report.id == p.deployment {
                 return Err(Error::Conflict("invalid deployment"));
             }
@@ -133,7 +135,12 @@ impl Controller {
                 live=CASE WHEN $6='healthy' THEN $7 ELSE live END,
                 settled_at=CASE WHEN $6='settled' THEN $9::bigint ELSE NULL END
              WHERE hash=$1 AND holder=$2 AND fence=$3 AND program=$4 AND state='verified'
-               AND traffic IS NOT DISTINCT FROM $5 AND settled_at IS NULL
+               AND settled_at IS NULL AND (
+                  traffic IS NOT DISTINCT FROM $5
+                  OR ($5='recover_stage' AND traffic IN ('staging','stage_reply','tested')
+                      AND (staged IS NULL OR staged=$7))
+                  OR ($5='recover_live' AND traffic IN ('activating','live_reply','healthy')
+                      AND (live IS NULL OR live=$7)))
                AND ($8::text IS NULL OR version=$8) AND ($6<>'healthy' OR staged<>$7)
                AND EXISTS(SELECT 1 FROM p_edge_cloud.plans p WHERE p.hash=u.hash AND p.state='approved')")
             .bind(hash)

@@ -32,7 +32,19 @@ The host calls `EdgeSession::deploy` only with a separately approved rollout pla
 3. The trusted probe uses the gateway's internal service binding with a version override for the staged call. A 2xx response alone is insufficient. Verify the served version independently, the gateway release and route, delivery to the built-in identity, anonymous refusal and both external denials. Never accept a client override.
 4. Only a verified stage can reserve the switch. Re-read the stage, then set the candidate to 100%. Repeat the checks without an override. Update the customer record under the original ownership, release, revision and lease generation. Consume the plan and write the final receipt.
 
-A stale or ambiguous response leaves the script reserved. If the switch reached the provider but verification failed, the new version may already be live. Stop and reconcile before any further operation. Recovery needs the approved retained package to be uploaded as a new version. This controller does not perform an automatic rollback.
+## Interrupted traffic changes
+
+After an interrupted rollout, check the durable outcome. A failed health check after a switch can leave the new version live. For an unresolved final ledger write, first try the read-only settlement check above. For an unresolved traffic change with a verified upload, pass a fresh controller to `EdgeSession::recover_traffic` with the original principal, program and plan. The customer must still recognize the same unexpired holder and fence. The controller checks the current authorization and release inputs on every call.
+
+| Last durable checkpoint | Next permitted operation |
+| --- | --- |
+| Verified upload, no stage reserved | Stage the recorded version once |
+| Stage reserved or reply lost | Read the active deployment. Require the exact plan annotation, previous version at 100% and candidate at 0%. Repeat the private probes before reserving activation |
+| Tested stage | Require the same deployment id and rerun the stage checks |
+| Activation reserved or reply lost | Read the current deployment and confirm the exact plan and candidate at 100%. Repeat the live probes before settling |
+| Healthy, no settlement | Confirm the same live id and repeat the live checks. Advance only the original customer revision |
+
+One never retries a reserved traffic write. An absent, foreign or mismatched deployment, a missing proof, an expired lease or an unverified upload leaves the script on hold. An approved rollback requires uploading the retained package as a new version. This controller does not perform an automatic rollback.
 
 Production enablement still needs the host's trusted proof service, reconciliation of other interrupted operations, recovery and release sequencing. No browser, command line or provider response may stand in for the proof service. First deployment, shared dispatch, state-class changes and gateway provisioning are outside this update path.
 

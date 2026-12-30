@@ -1,10 +1,20 @@
-//! A positive read-back for one crash boundary. No new upload, traffic change,
-//! customer write, lease renewal or new authority is allowed on this path.
+//! Resume only the original signed operation and its exact reservation.
+//! Settlement read-back never opens a write session or renews the lease.
 use crate::{Controller, Outcome, store::db};
 use ever_one_core::Principal;
 use ever_one_edge_cloud_api::{
-    Deployment, EdgeUse, Operation, Phase, ProviderError as Error, Reading, UploadPlan,
+    Deployment, EdgeUse, Operation, Phase, ProviderError as Error, Reading, TrafficRecovery,
+    UploadPlan,
 };
+
+type Stored = (
+    String,
+    i64,
+    String,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+);
 
 impl Controller {
     /// Recover the local receipt after a verified traffic switch and a lost
@@ -20,6 +30,35 @@ impl Controller {
         plan: &UploadPlan,
         program: &str,
     ) -> Result<Outcome, Error> {
+        let (generation, TrafficRecovery::Healthy { live: expected, .. }) =
+            self.reservation(actor, plan, program).await?
+        else {
+            return Err(Error::Conflict("verified switch reservation required"));
+        };
+        let hash = plan.hash()?;
+        self.confirm_successor(actor, plan, program, &hash, generation)
+            .await?;
+        self.prove(plan, Operation::Activate, &expected).await?;
+        let observation = self
+            .confirm_successor(actor, plan, program, &hash, generation)
+            .await?;
+        self.traffic(
+            plan,
+            &hash,
+            program,
+            &Phase::Commit(expected.clone()),
+            observation,
+        )
+        .await?;
+        Ok(Outcome::Active(expected))
+    }
+
+    pub(crate) async fn reservation(
+        &mut self,
+        actor: &Principal,
+        plan: &UploadPlan,
+        program: &str,
+    ) -> Result<(u64, TrafficRecovery), Error> {
         if self.bound.get().is_some()
             || self.lease.get().is_some()
             || program.is_empty()
@@ -29,13 +68,17 @@ impl Controller {
         }
         let hash = plan.hash()?;
         self.refresh(actor, plan).await?;
-        let (holder, generation, id, version): (String, i64, String, String) = sqlx::query_as(
-            "SELECT u.holder,u.fence,u.live,u.version
+        self.services
+            .authority
+            .running(program, actor, &self.subject, &hash)
+            .await?;
+        let (holder, generation, version, traffic, stage, live): Stored = sqlx::query_as(
+            "SELECT u.holder,u.fence,u.version,u.traffic,u.staged,u.live
              FROM p_edge_cloud.plans p JOIN p_edge_cloud.uploads u ON p.hash=u.hash
              WHERE p.hash=$1 AND p.workspace_id=$2 AND p.target_id=$3 AND p.resource_id=$4
              AND p.environment=$5 AND p.base->>'release'=$6 AND p.state='approved'
              AND u.program=$7 AND u.provider=$8 AND u.account_id=$9 AND u.script=$10
-             AND u.state='verified' AND u.traffic='healthy' AND u.settled_at IS NULL",
+             AND u.state='verified' AND u.settled_at IS NULL",
         )
         .bind(&hash)
         .bind(self.subject.workspace.to_string())
@@ -52,25 +95,27 @@ impl Controller {
         .map_err(db)?
         .ok_or(Error::Conflict("verified switch reservation required"))?;
         let generation = u64::try_from(generation).map_err(|_| Error::Unauthorized)?;
-        // The controller is consumed and has no lease. Only the original job
-        // may confirm this particular holder and fence.
+        if generation == 0 || version.is_empty() || version == plan.version || holder.is_empty() {
+            return Err(Error::Conflict("invalid reservation"));
+        }
+        let checkpoint = match (traffic.as_deref(), stage, live) {
+            (None, None, None) => TrafficRecovery::Uploaded(version),
+            (Some("staging" | "stage_reply"), None, None) => TrafficRecovery::Staging(version),
+            (Some("tested"), Some(id), None) => TrafficRecovery::Tested(Deployment { id, version }),
+            (Some("activating" | "live_reply"), Some(id), None) => {
+                TrafficRecovery::Activating(Deployment { id, version })
+            }
+            (Some("healthy"), Some(id), Some(live)) if id != live => TrafficRecovery::Healthy {
+                staged: Deployment {
+                    id,
+                    version: version.clone(),
+                },
+                live: Deployment { id: live, version },
+            },
+            _ => return Err(Error::Conflict("inconsistent reservation")),
+        };
         self.holder = holder;
-        let expected = Deployment { id, version };
-        self.confirm_successor(actor, plan, program, &hash, generation)
-            .await?;
-        self.prove(plan, Operation::Activate, &expected).await?;
-        let observation = self
-            .confirm_successor(actor, plan, program, &hash, generation)
-            .await?;
-        self.traffic(
-            plan,
-            &hash,
-            program,
-            &Phase::Commit(expected.clone()),
-            observation,
-        )
-        .await?;
-        Ok(Outcome::Active(expected))
+        Ok((generation, checkpoint))
     }
 
     async fn confirm_successor(

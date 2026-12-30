@@ -83,6 +83,17 @@ impl EdgeCloudProvider for Cloudflare {
         Api::new(self, call)?.baseline().await
     }
 
+    async fn observe_traffic(
+        &self,
+        call: &Call<'_>,
+        operation: ever_one_edge_cloud_api::Operation,
+        version: &str,
+    ) -> Result<Deployment, Error> {
+        Api::new(self, call)?
+            .observe_traffic(operation, version)
+            .await
+    }
+
     async fn stage(&self, call: &Call<'_>, version: &str) -> Result<Deployment, Error> {
         Api::new(self, call)?.stage(version).await
     }

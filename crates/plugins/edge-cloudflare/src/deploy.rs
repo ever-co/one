@@ -51,15 +51,47 @@ impl Api<'_> {
     }
 
     async fn read_back(&self, expected: &Deployment, old: Option<&str>) -> Result<(), Error> {
+        let op = if old.is_some() {
+            Operation::Stage
+        } else {
+            Operation::Activate
+        };
+        if self.observe_traffic(op, &expected.version).await? != *expected {
+            return Err(Error::Conflict("deployment changed during read-back"));
+        }
+        Ok(())
+    }
+
+    pub(super) async fn observe_traffic(
+        &self,
+        op: Operation,
+        version: &str,
+    ) -> Result<Deployment, Error> {
+        let p = self.call.plan();
+        let old = match op {
+            Operation::Stage => Some(p.version.as_str()),
+            Operation::Activate => None,
+            _ => return Err(Error::Refused("invalid traffic operation")),
+        };
+        if p.rollout.is_none() || !valid_version(version) || version == p.version {
+            return Err(Error::Refused("invalid candidate"));
+        }
         self.isolated().await?;
-        self.verify_version(&expected.version, None).await?;
+        self.verify_version(version, None).await?;
         let current = self.get(format!("{}/deployments", self.script)).await?;
-        exact(
-            &current["deployments"][0],
-            &expected.id,
-            &expected.version,
-            old,
-        )
+        let receipt = &current["deployments"][0];
+        let id = receipt["id"]
+            .as_str()
+            .filter(|id| valid_version(id) && **id != p.deployment)
+            .ok_or(Error::Conflict("missing or reused deployment id"))?;
+        if receipt["annotations"]["workers/message"] != self.call.key() {
+            return Err(Error::Conflict("deployment belongs to a different plan"));
+        }
+        exact(receipt, id, version, old)?;
+        Ok(Deployment {
+            id: id.into(),
+            version: version.into(),
+        })
     }
 
     async fn replace(

@@ -100,6 +100,7 @@ async fn no_repeat_on_lost_reply_and_no_progress_without_exact_readback_and_proo
     for (case, count) in [
         (Case::LostStage, 1),
         (Case::InexactStage, 1),
+        (Case::ForeignDeployment, 1),
         (Case::StaleStage, 1),
         (Case::UnprovenStage, 1),
         (Case::LostActivation, 2),
@@ -116,6 +117,9 @@ async fn no_repeat_on_lost_reply_and_no_progress_without_exact_readback_and_proo
                 .await
                 .is_err()
         );
+        if !matches!(case, Case::LostStage | Case::LostActivation) {
+            assert!(fixture.recover(&p).await.is_err());
+        }
         let log = fixture.world.log.lock().unwrap();
         assert_eq!(
             log.posts
@@ -125,5 +129,45 @@ async fn no_repeat_on_lost_reply_and_no_progress_without_exact_readback_and_proo
             count
         );
         assert!(!log.phases.iter().any(|p| matches!(p, Phase::Commit(_))));
+    }
+}
+
+#[tokio::test]
+async fn read_back_the_approved_traffic_change_without_posting_it_again() {
+    for case in [Case::LostStage, Case::LostActivation] {
+        let w = package(true, b"export default {}");
+        let mut p = plan(&w);
+        approve(&mut p);
+        let fixture = Fixture::new(&p, case).await;
+        assert!(
+            fixture
+                .session(&p, EdgeUse::Write("run"))
+                .await
+                .unwrap()
+                .deploy(parts(&w))
+                .await
+                .is_err()
+        );
+        assert_eq!(fixture.recover(&p).await.unwrap(), VERSION);
+        let log = fixture.world.log.lock().unwrap();
+        assert_eq!(log.borrowed, 2);
+        let paths: Vec<_> = log.posts.iter().map(|(path, _)| path.as_str()).collect();
+        assert_eq!(
+            paths,
+            [
+                "scripts/paper/versions",
+                "scripts/paper/deployments",
+                "scripts/paper/deployments"
+            ]
+        );
+        let op = if case == Case::LostStage {
+            Operation::Stage
+        } else {
+            Operation::Activate
+        };
+        assert!(log.phases.iter().any(
+            |p| matches!(p, Phase::Recheck(actual, d) if *actual == op && d.version == VERSION)
+        ));
+        assert!(matches!(log.phases.last(), Some(Phase::Commit(live)) if live.version == VERSION));
     }
 }

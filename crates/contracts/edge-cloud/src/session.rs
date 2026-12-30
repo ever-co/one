@@ -48,8 +48,31 @@ pub enum Phase {
     Verified(String),
     /// Validate the provider's read-back against the trusted gateway.
     Probe(Operation, Deployment),
+    /// Re-prove the observed deployment after an interrupted traffic change.
+    Recheck(Operation, Deployment),
     /// Advance the customer ledger after the live probe.
     Commit(Deployment),
+}
+
+/// Last durable checkpoint for the same approved operation. A missing reply
+/// permits observation only. The caller cannot supply a new candidate id.
+#[derive(Clone, Debug)]
+pub enum TrafficRecovery {
+    /// Verified upload with no stage reservation yet.
+    Uploaded(String),
+    /// Stage reserved. The provider may or may not have applied the request.
+    Staging(String),
+    /// Exact stage tested. Probe it again before attempting activation.
+    Tested(Deployment),
+    /// Switch reserved. The previous stage identifies the candidate.
+    Activating(Deployment),
+    /// Live deployment previously observed. Require the exact same id.
+    Healthy {
+        /// Last approved stage.
+        staged: Deployment,
+        /// Previously observed live deployment.
+        live: Deployment,
+    },
 }
 
 /// Database time, current lease and approval returned by the ledger.
@@ -75,6 +98,17 @@ pub struct Fence {
 /// future leaves that reservation unresolved, never free to upload again.
 #[async_trait]
 pub trait EdgeControl: Send + Sync {
+    /// Restore the original holder and fence on a fresh controller. Never
+    /// claim a replacement lease or release an unresolved reservation.
+    async fn resume(
+        &mut self,
+        _principal: &Principal,
+        _plan: &UploadPlan,
+        _program: &str,
+    ) -> Result<TrafficRecovery, ProviderError> {
+        Err(ProviderError::Unsupported("traffic recovery"))
+    }
+
     /// Read live approval and lease, recording the checkpoint in this program.
     async fn check(
         &self,
@@ -127,6 +161,7 @@ impl Call<'_> {
                 Phase::Before(Operation::Stage | Operation::Activate)
                     | Phase::After(Operation::Stage | Operation::Activate)
                     | Phase::Probe(_, _)
+                    | Phase::Recheck(_, _)
                     | Phase::Commit(_)
             )
         {
@@ -193,6 +228,27 @@ impl<'a> EdgeSession<'a> {
         plan: &'a UploadPlan,
         usage: EdgeUse<'a>,
     ) -> Result<Self, ProviderError> {
+        Self::borrow(
+            provider,
+            lender,
+            principal,
+            control,
+            plan,
+            usage,
+            Phase::Open,
+        )
+        .await
+    }
+
+    async fn borrow(
+        provider: &'a dyn EdgeCloudProvider,
+        lender: &CredentialLender,
+        principal: &'a Principal,
+        control: &'a dyn EdgeControl,
+        plan: &'a UploadPlan,
+        usage: EdgeUse<'a>,
+        phase: Phase,
+    ) -> Result<Self, ProviderError> {
         let hash = plan.hash()?;
         if provider.id() != plan.provider {
             return Err(ProviderError::Conflict("provider mismatch"));
@@ -200,7 +256,7 @@ impl<'a> EdgeSession<'a> {
         if matches!(usage, EdgeUse::Write("")) {
             return Err(ProviderError::Refused("missing program"));
         }
-        let fence = control.check(principal, plan, usage, Phase::Open).await?;
+        let fence = control.check(principal, plan, usage, phase).await?;
         validate(&fence, plan, &hash, usage != EdgeUse::Read)?;
         let lent = lender
             .lend(
@@ -248,16 +304,24 @@ impl<'a> EdgeSession<'a> {
             return Err(ProviderError::Refused("upload-only approval"));
         }
         let uploaded = self.upload(package).await?;
-        let staged = self.provider.stage(&self.call, &uploaded.version).await?;
+        self.stage(&uploaded.version).await
+    }
+
+    async fn stage(&self, version: &str) -> Result<Deployment, ProviderError> {
+        let staged = self.provider.stage(&self.call, version).await?;
         self.probe(
             Operation::Stage,
             &staged,
-            &uploaded.version,
+            version,
             &self.call.plan.deployment,
         )
         .await?;
-        let live = self.provider.activate(&self.call, &staged).await?;
-        self.probe(Operation::Activate, &live, &uploaded.version, &staged.id)
+        self.activate(&staged).await
+    }
+
+    async fn activate(&self, staged: &Deployment) -> Result<Deployment, ProviderError> {
+        let live = self.provider.activate(&self.call, staged).await?;
+        self.probe(Operation::Activate, &live, &staged.version, &staged.id)
             .await?;
         self.call.check(Phase::Commit(live.clone())).await?;
         Ok(live)
@@ -270,7 +334,19 @@ impl<'a> EdgeSession<'a> {
         version: &str,
         previous: &str,
     ) -> Result<(), ProviderError> {
-        if deployment.version != version
+        self.validate_deployment(deployment, version, previous)?;
+        self.call.check(Phase::Probe(op, deployment.clone())).await
+    }
+
+    fn validate_deployment(
+        &self,
+        deployment: &Deployment,
+        version: &str,
+        previous: &str,
+    ) -> Result<(), ProviderError> {
+        if version.is_empty()
+            || version == self.call.plan.version
+            || deployment.version != version
             || deployment.id.is_empty()
             || deployment.id.len() > 255
             || deployment.id == previous
@@ -278,7 +354,92 @@ impl<'a> EdgeSession<'a> {
         {
             return Err(ProviderError::Conflict("unexpected deployment"));
         }
-        self.call.check(Phase::Probe(op, deployment.clone())).await
+        Ok(())
+    }
+
+    /// Resolve a lost traffic reply on the original, still-live lease. The
+    /// provider is never asked to repeat a previously reserved operation.
+    ///
+    /// # Errors
+    /// Refuses expired or superseded operations and ambiguous observations.
+    pub async fn recover_traffic(
+        provider: &'a dyn EdgeCloudProvider,
+        lender: &CredentialLender,
+        principal: &'a Principal,
+        control: &'a mut dyn EdgeControl,
+        plan: &'a UploadPlan,
+        program: &'a str,
+    ) -> Result<Deployment, ProviderError> {
+        if plan.rollout.is_none() || program.is_empty() || provider.id() != plan.provider {
+            return Err(ProviderError::Refused("invalid recovery request"));
+        }
+        let checkpoint = control.resume(principal, plan, program).await?;
+        let session = Self::borrow(
+            provider,
+            lender,
+            principal,
+            control,
+            plan,
+            EdgeUse::Write(program),
+            Phase::Before(Operation::Read),
+        )
+        .await?;
+        match checkpoint {
+            TrafficRecovery::Uploaded(version) => session.stage(&version).await,
+            TrafficRecovery::Staging(version) => session.resume_stage(&version, None).await,
+            TrafficRecovery::Tested(stage) => {
+                session.resume_stage(&stage.version, Some(&stage)).await
+            }
+            TrafficRecovery::Activating(stage) => session.resume_switch(&stage, None).await,
+            TrafficRecovery::Healthy { staged, live } => {
+                session.resume_switch(&staged, Some(&live)).await
+            }
+        }
+    }
+
+    async fn resume_stage(
+        &self,
+        version: &str,
+        prior: Option<&Deployment>,
+    ) -> Result<Deployment, ProviderError> {
+        let staged = self
+            .recheck(Operation::Stage, version, &self.call.plan.deployment, prior)
+            .await?;
+        self.activate(&staged).await
+    }
+
+    async fn resume_switch(
+        &self,
+        staged: &Deployment,
+        prior: Option<&Deployment>,
+    ) -> Result<Deployment, ProviderError> {
+        self.validate_deployment(staged, &staged.version, &self.call.plan.deployment)?;
+        let live = self
+            .recheck(Operation::Activate, &staged.version, &staged.id, prior)
+            .await?;
+        self.call.check(Phase::Commit(live.clone())).await?;
+        Ok(live)
+    }
+
+    async fn recheck(
+        &self,
+        op: Operation,
+        version: &str,
+        previous: &str,
+        prior: Option<&Deployment>,
+    ) -> Result<Deployment, ProviderError> {
+        let found = self
+            .provider
+            .observe_traffic(&self.call, op, version)
+            .await?;
+        self.validate_deployment(&found, version, previous)?;
+        if prior.is_some_and(|known| *known != found) {
+            return Err(ProviderError::Conflict(
+                "deployment changed during recovery",
+            ));
+        }
+        self.call.check(Phase::Recheck(op, found.clone())).await?;
+        Ok(found)
     }
 
     /// # Errors

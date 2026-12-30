@@ -297,6 +297,25 @@ impl Controller {
 
 #[async_trait]
 impl EdgeControl for Controller {
+    async fn resume(
+        &mut self,
+        actor: &Principal,
+        plan: &UploadPlan,
+        program: &str,
+    ) -> Result<ever_one_edge_cloud_api::TrafficRecovery, Error> {
+        let (generation, checkpoint) = self.reservation(actor, plan, program).await?;
+        let hash = plan.hash()?;
+        self.lease
+            .set((program.to_owned(), hash.clone(), generation))
+            .map_err(|_| Error::Conflict("attempt already opened"))?;
+        self.bound
+            .set((hash, actor.clone()))
+            .map_err(|_| Error::Conflict("attempt already opened"))?;
+        // The session must pass the normal write checks and renew exactly
+        // this fence before a credential can be borrowed.
+        Ok(checkpoint)
+    }
+
     async fn check(
         &self,
         actor: &Principal,

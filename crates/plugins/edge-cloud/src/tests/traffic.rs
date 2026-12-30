@@ -17,20 +17,41 @@ pub(super) enum Fault {
     LostFence,
     ChangedLedger,
     LostSettlement,
+    BeforeSettlement,
+    Unreserved(Operation),
+    NoWrite(Operation),
+    During(Operation),
+    LostReply(Operation),
 }
 
 pub(super) async fn switch(
+    world: &World,
     call: &Call<'_>,
     op: Operation,
     version: &str,
     id: &str,
 ) -> Result<Deployment, Error> {
+    let fault = *world.failure.lock().unwrap();
+    if fault == Some(Fault::Unreserved(op)) {
+        return Err(Error::Unavailable);
+    }
     call.check(Phase::Before(op)).await?;
-    call.check(Phase::After(op)).await?;
-    Ok(Deployment {
+    if fault == Some(Fault::NoWrite(op)) {
+        return Err(Error::Unavailable);
+    }
+    let deployed = Deployment {
         id: id.into(),
         version: version.into(),
-    })
+    };
+    world.changes.lock().unwrap().push((op, deployed.clone()));
+    if fault == Some(Fault::During(op)) {
+        return Err(Error::Unavailable);
+    }
+    call.check(Phase::After(op)).await?;
+    if fault == Some(Fault::LostReply(op)) {
+        return Err(Error::Unavailable);
+    }
+    Ok(deployed)
 }
 
 #[async_trait]
@@ -228,10 +249,12 @@ async fn uncertainty_or_drift_at_either_probe_keeps_the_script_reserved() {
     }
 }
 
-async fn interrupted_after_settlement() -> (std::sync::Arc<World>, UploadPlan) {
+mod recovery;
+
+async fn interrupted(fault: Fault) -> (std::sync::Arc<World>, UploadPlan) {
     let (world, controller) = setup().await;
     intend(&world);
-    *world.failure.lock().unwrap() = Some(Fault::LostSettlement);
+    *world.failure.lock().unwrap() = Some(fault);
     let plan = world.approved(&controller).await;
     let lender = CredentialLender::new();
     lender.install(world.clone()).unwrap();
@@ -245,7 +268,14 @@ async fn interrupted_after_settlement() -> (std::sync::Arc<World>, UploadPlan) {
             .await
             .is_err()
     );
-    assert_eq!(customer(&world).await, (2, "release-1".into()));
+    assert_eq!(
+        customer(&world).await,
+        if fault == Fault::LostSettlement {
+            (2, "release-1".into())
+        } else {
+            (1, "old".into())
+        }
+    );
     assert_eq!(
         controller
             .outcome(&world.person, &plan.hash().unwrap())
@@ -260,7 +290,7 @@ async fn interrupted_after_settlement() -> (std::sync::Arc<World>, UploadPlan) {
 #[tokio::test]
 #[ignore = "requires ONE_EDGE_TEST_SOCKET on an isolated PostgreSQL instance"]
 async fn recover_only_the_local_receipt_after_lost_customer_commit_reply() {
-    let (world, plan) = interrupted_after_settlement().await;
+    let (world, plan) = interrupted(Fault::LostSettlement).await;
     let hash = plan.hash().unwrap();
     let before: (i64, i64) = sqlx::query_as("SELECT fence,until FROM leases")
         .fetch_one(&world.customer)
@@ -334,7 +364,7 @@ async fn cannot_infer_a_settlement_from_a_successor_or_changed_generation() {
         "UPDATE records SET version=version+1 WHERE kind='script'",
         "UPDATE records SET state='other' WHERE kind='gateway'",
     ] {
-        let (world, plan) = interrupted_after_settlement().await;
+        let (world, plan) = interrupted(Fault::LostSettlement).await;
         sqlx::query(sqlx::AssertSqlSafe(statement))
             .execute(&world.customer)
             .await
