@@ -148,6 +148,17 @@ struct Answer {
 }
 
 async fn send(one: &Router, request: Request<Body>) -> Answer {
+    // All requests share the same tracing callsites, including requests from tests
+    // that do not inspect the log. Register before any of them sends a request.
+    static START: std::sync::Once = std::sync::Once::new();
+    START.call_once(|| {
+        let logger = tracing_subscriber::fmt()
+            .with_writer(|| OUTPUT.with(Clone::clone))
+            .with_ansi(false)
+            .with_max_level(tracing::Level::DEBUG)
+            .finish();
+        tracing::subscriber::set_global_default(logger).expect("this test binary owns its log");
+    });
     let answer = one.clone().oneshot(request).await.expect("an answer");
     let status = answer.status();
     let fields = answer
@@ -199,7 +210,18 @@ impl Write for Log {
     }
 }
 
+// Each current-thread tokio test reads only the events from its own requests.
+thread_local! {
+    static OUTPUT: Log = Log::default();
+}
+
 impl Log {
+    fn capture() -> Self {
+        let log = OUTPUT.with(Clone::clone);
+        log.0.lock().unwrap_or_else(PoisonError::into_inner).clear();
+        log
+    }
+
     fn text(&self) -> String {
         let log = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         String::from_utf8_lossy(&log).into_owned()
@@ -273,14 +295,7 @@ async fn a_gateway_with_its_key_gets_its_policy_its_parts_and_its_reports_in() {
 /// Each failed check is answered alike, and the log names only the check.
 #[tokio::test]
 async fn every_failed_check_is_the_same_plain_401() {
-    let log = Log::default();
-    let writer = log.clone();
-    let logger = tracing_subscriber::fmt()
-        .with_writer(move || writer.clone())
-        .with_ansi(false)
-        .with_max_level(tracing::Level::DEBUG)
-        .finish();
-    let _logged = tracing::subscriber::set_default(logger);
+    let log = Log::capture();
 
     let gateway = Gateway::new("gtw_1");
     let other = Gateway::new("gtw_2");
@@ -670,14 +685,7 @@ async fn a_gateway_with_its_requests_in_flight_gets_503_for_one_more() {
 /// reason, and the next line it writes says how many it did not.
 #[tokio::test]
 async fn the_log_writes_a_few_lines_a_second_for_each_reason() {
-    let log = Log::default();
-    let writer = log.clone();
-    let logger = tracing_subscriber::fmt()
-        .with_writer(move || writer.clone())
-        .with_ansi(false)
-        .with_max_level(tracing::Level::DEBUG)
-        .finish();
-    let _logged = tracing::subscriber::set_default(logger);
+    let log = Log::capture();
     let gateway = Gateway::new("gtw_1");
     let controls = GatewayControls::new();
     controls
