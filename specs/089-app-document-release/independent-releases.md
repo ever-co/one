@@ -47,4 +47,6 @@ This is the public GitHub transport and local authoring profile for [the App doc
 
 30. A workspace target report uses the same authorized target read as placement. Require healthy workspace scope, a recent health observation, TCP and a supported CPU architecture. Check server group membership when requested. A flat GitOps destination uses its Kubernetes observer for compute capabilities and the earlier health timestamp. Do not copy target configuration, connection identifiers, arbitrary labels or observed regions to the report. An available volume does not offer a data service.
 
+31. A development test uses a separate gateway with a new origin, a fixed snapshot and no interactive preview records. A worker gets its own fresh issuer and in-memory stores, with Visitor as the default. An explicit test person applies only to that run. Use a single root request by default. Allow an operator-supplied program after `--` with the App URL and minimal system environment, preserve its exit code and stop the test gateway. Never take that program from the checkout.
+
 See the [implementation plan](plan.md), [verification tasks](independent-tasks.md) and [command guide](../../docs/app-releases.md).

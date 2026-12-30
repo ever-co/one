@@ -17,6 +17,9 @@ pub(super) async fn open(file: &Path) -> sqlx::Result<SqlitePool> {
         .busy_timeout(Duration::from_secs(2));
     let db = SqlitePoolOptions::new()
         .max_connections(1)
+        // A test store lives for the full gateway run, including idle periods.
+        .idle_timeout(None)
+        .max_lifetime(None)
         .connect_with(opts)
         .await?;
     sqlx::raw_sql(

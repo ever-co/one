@@ -5,6 +5,7 @@ mod open;
 mod owner;
 mod people;
 mod roster;
+mod test_run;
 pub(crate) mod worker;
 
 use std::collections::BTreeMap;
@@ -38,6 +39,8 @@ pub(crate) struct Dev {
 
 #[derive(Debug, clap::Subcommand)]
 enum DevAction {
+    /// Check a fresh gateway and empty data stores, optionally with a local test command.
+    Test(test_run::TestRun),
     /// Select a local test person by name, or Visitor to sign out.
     As { name: String },
     /// List the available local test people.
@@ -190,24 +193,26 @@ pub(crate) async fn serve_package(fixed: Snapshot) -> Result<(Running, String)> 
     Ok((running, url))
 }
 
-async fn run(args: &Dev) -> Result<()> {
+async fn run(args: &Dev) -> Result<i32> {
     let root = args.dir.canonicalize().context("open the App directory")?;
     check_secrets(&root)?;
     if let Some(action) = &args.action {
-        ensure!(args.port == 0, "dev subcommands do not start a listener");
+        ensure!(args.port == 0, "dev subcommands do not accept a fixed port");
         let selection = || {
             let bundle = crate::app_author::preview_worker(&root)?
                 .context("test people require a worker App")?;
             people::Selection::for_folder(&root, &bundle.roles)
         };
         return match action {
+            DevAction::Test(test) => return test.run(&root, args.json).await,
             DevAction::As { name } => selection()?.select(name, args.json),
             DevAction::People => selection()?.list(args.json),
             #[cfg(unix)]
             DevAction::Open { person } => open::run(&root, person.as_deref(), args.json).await,
             #[cfg(not(unix))]
             DevAction::Open { .. } => anyhow::bail!("dev open requires a Unix preview or WSL"),
-        };
+        }
+        .map(|()| 0);
     }
     if let Some(bundle) = crate::app_author::preview_worker(&root)? {
         return worker::serve(
@@ -217,13 +222,14 @@ async fn run(args: &Dev) -> Result<()> {
             json!({"target":"local"}),
             args.json,
         )
-        .await;
+        .await
+        .map(|()| 0);
     }
     let initial = load(&root).await?;
     let name = initial.name.clone();
     let Some(mut owner) = owner::Owner::start(&root, args.port, &name, "static", args.json).await?
     else {
-        return Ok(());
+        return Ok(0);
     };
     let (writer, reader) = watch::channel(Some(initial));
     let (running, url, port) = start(
@@ -269,13 +275,15 @@ async fn run(args: &Dev) -> Result<()> {
     }
     owner.serving(false);
     running.drain().await;
-    Ok(())
+    Ok(0)
 }
 
 pub(crate) async fn command(args: Dev) -> i32 {
-    if let Err(error) = run(&args).await {
-        let _ = writeln!(std::io::stderr(), "ever-one dev: {error}");
-        return 2;
+    match run(&args).await {
+        Ok(code) => code,
+        Err(error) => {
+            let _ = writeln!(std::io::stderr(), "ever-one dev: {error}");
+            2
+        }
     }
-    0
 }

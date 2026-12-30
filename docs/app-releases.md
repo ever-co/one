@@ -269,6 +269,20 @@ The development profile reads from SQLite for both consistency settings. Values 
 
 Use up to 32 stores. A key can hold 512 UTF-8 bytes, a value 1 MiB and JSON metadata 1,024 bytes. One list page holds up to 1,000 keys. Read up to 100 keys per batch. Each store accepts 1,000 operations a second, with at most eight requests in progress across the App. New databases allow 16,384 SQLite pages including indexes.
 
+### Test against empty development data
+
+Run `ever one dev test` from the App folder. It takes a snapshot, starts a separate gateway, checks that `GET /` succeeds and shuts down. A worker starts as Visitor with a fresh issuer and empty in-memory stores. Your running preview keeps its address, data and selected person.
+
+```sh
+ever one dev test --json
+ever one dev test --as Ana
+ever one dev test --as Ben -- node tests/member.mjs
+```
+
+The last example runs a test program you supply instead of the default request. It receives `EVER_APP_URL` and `EVER_ENVIRONMENT=local`. Use a client that resolves `.localhost` to loopback. Only use trusted programs after `--`. They run on your computer in the App folder, outside the worker sandbox. One passes a small set of system variables and starts the program directly. It never picks a test command from the App document.
+
+The CLI returns the test program's exit code. For a machine-readable result, place `--json` before `--`. This suppresses the child program's standard output. Standard error remains available for diagnostics. A static App has no test people.
+
 ### Exercise model calls without a provider
 
 A worker in `ever one dev` can test the chat API offline. Under `spec` in the App document declare only the model classes you need.

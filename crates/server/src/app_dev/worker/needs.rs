@@ -82,13 +82,17 @@ mod linux {
     impl Running {
         pub(in crate::app_dev::worker) async fn start(
             dir: &Path,
-            owner: &Owner,
+            owner: Option<&Owner>,
             app: &str,
             needs: &[Need],
         ) -> Result<Self> {
             let names = needs.iter().map(|n| n.binding.clone()).collect::<Vec<_>>();
+            let database = match owner {
+                Some(owner) => owner.data_file(app)?,
+                None => PathBuf::from(":memory:"),
+            };
             let local = ever_one_local_needs::Local::open(
-                &owner.data_file(app)?,
+                &database,
                 &names,
                 ever_one_crypto::random_key()?,
             )

@@ -150,7 +150,7 @@ impl Runtime {
 
     pub(super) async fn start_data(
         &mut self,
-        owner: &crate::app_dev::owner::Owner,
+        owner: Option<&crate::app_dev::owner::Owner>,
         bundle: &super::Bundle,
     ) -> Result<()> {
         self.data = Some(

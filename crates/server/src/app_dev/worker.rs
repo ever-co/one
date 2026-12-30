@@ -257,6 +257,53 @@ const config :Workerd.Config = (
     }
 }
 
+/// Test a fixed worker with a new issuer and in-memory stores. Never
+/// consult or modify an interactive gateway's selection or listening port.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub(super) async fn test(
+    root: &Path,
+    bundle: &Bundle,
+    test: &super::test_run::TestRun,
+    machine: bool,
+) -> Result<i32> {
+    let selection = super::people::Selection::for_folder(root, &bundle.roles)?;
+    let wanted = test.person.as_deref().unwrap_or("Visitor");
+    let actor = selection
+        .roster
+        .people
+        .iter()
+        .find(|(name, _)| name.eq_ignore_ascii_case(wanted))
+        .map(|(_, actor)| actor.clone())
+        .context("unknown test person, see dev people")?;
+    let (_sender, receiver) = tokio::sync::watch::channel(actor);
+    let mut runtime = linux::Runtime::new()?;
+    let (listener, host, url) = super::reserve(0).await?;
+    let (gateway, keys) = super::gateway::worker(
+        &listener,
+        &host,
+        runtime.socket(),
+        None,
+        Some((&selection.roster, receiver)),
+    )
+    .await?;
+    let (worker, connection) = ever_one_app_gateway_server::serve::LocalWorker::open(None)?;
+    if !bundle.needs.is_empty() {
+        runtime.start_data(None, bundle).await?;
+    }
+    runtime.load(bundle, &keys, &url, &connection).await?;
+    let running = tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        gateway.start_worker(listener, Some(worker)),
+    )
+    .await??;
+    let result = test.execute(root, &url, machine).await;
+    let healthy = runtime.serving();
+    running.drain().await;
+    runtime.stop().await;
+    ensure!(healthy?, "worker stopped during test");
+    result
+}
+
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 async fn reload(root: &Path) -> Option<Bundle> {
     let folder = root.to_owned();
@@ -330,7 +377,7 @@ pub(crate) async fn serve(
         let owner = owner
             .as_ref()
             .context("local data requires a foreground development preview")?;
-        runtime.start_data(owner, &bundle).await?;
+        runtime.start_data(Some(owner), &bundle).await?;
         report["localStores"] = json!(bundle.needs.iter().map(|n| &n.binding).collect::<Vec<_>>());
     }
     runtime.load(&bundle, &keys, &url, &connection).await?;

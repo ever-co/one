@@ -12,6 +12,28 @@ import time
 from urllib.parse import urlsplit
 
 
+def test_gateway(invoke, folder, *args, script):
+    program = """
+import http.client
+import json
+import os
+from urllib.parse import urlsplit
+url = urlsplit(os.environ["EVER_APP_URL"])
+assert os.environ["EVER_ENVIRONMENT"] == "local"
+assert url.hostname.endswith(".localhost")
+assert "ONE_APP_WORKERD" not in os.environ and "ONE_API_KEY" not in os.environ
+def read(path):
+    conn = http.client.HTTPConnection("127.0.0.1",url.port,timeout=4)
+    conn.request("GET",path,headers={"Host":url.netloc})
+    res = conn.getresponse()
+    assert res.status == 200
+    return json.loads(res.read())
+"""
+    result = json.loads(invoke("dev", "test", "--json", "--dir", folder, *args, "--",
+                               "python3", "-c", program + script))
+    assert result == {"ephemeral":True, "status":"passed", "exitCode":0}
+
+
 def exercise_sdk(home, sdk, invoke, serving, eventually):
     """Use a prebuilt, dependency-free ESM bundle supplied by the app SDK workspace."""
     repo = "https://github.com/acme/roles"
@@ -40,11 +62,17 @@ export default {
         assert fetch("/admin")[0] == 403
         assert fetch("/member")[0] == 403
         assert fetch.people()["current"] == "Visitor"
+        test_gateway(invoke, "roles", "--as", "ana", script='assert read("/admin")["sub"] == "per_ana"')
+        assert json.loads(invoke("dev", "test", "--json", "--dir", "roles"))["status"] == "passed"
+        assert who() == visitor
+        invoke("dev", "test", "--dir", "roles", "--as", "unknown", expected=2)
         opened = json.loads(invoke("dev", "open", "--as", "ana", "--dir", "roles", "--json"))
         assert set(opened) == {"name", "url", "form", "person", "status"}
         assert opened["person"] == "Ana" and opened["form"] == "worker"
         assert opened["name"] == "roles" and who()["sub"] == "per_ana"
         assert fetch("/admin")[0] == 200 and fetch.people()["current"] == "Ana"
+        test_gateway(invoke, "roles", script='assert read("/")["sub"] == "nobody"')
+        assert fetch.people()["current"] == "Ana"
         invoke("dev", "open", "--as", "unknown", "--dir", "roles", "--json", expected=2)
         assert who()["sub"] == "per_ana"
         invoke("dev", "open", "--as", "Visitor", "--dir", "roles", "--json")
@@ -236,6 +264,13 @@ export default {
         assert json.loads(fetch("/save")[1]) == {"version":1}
         assert json.loads(fetch("/save")[1])["status"] == 409
         assert json.loads(fetch("/limit")[1])["limit"] == "kv.ttlSeconds"
+        for _ in range(2):
+            test_gateway(invoke, "notebook", script="""
+assert read("/")["value"] is None
+assert read("/save")["version"] == 1
+assert read("/remove")["value"] is None
+""")
+        assert json.loads(fetch("/")[1])["value"] == "one"
         assert json.loads(fetch("/read")[1]) == {
             "keys":["é/%_a", "é/%_b"], "final":True, "data":[0,255,1,128],
             "batch":{"é/%_a":"one", "é/%_b":"two", "absent":None},

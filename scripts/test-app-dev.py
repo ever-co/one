@@ -7,6 +7,7 @@ from pathlib import Path
 import signal
 import socket
 import subprocess
+import sys
 import tempfile
 import time
 from urllib.parse import urlsplit
@@ -51,6 +52,16 @@ def exercise(home, binary, router, check_launcher):
     command = [str(router), "one"] if router else [str(binary)]
     subprocess.run(command + ["app", "new", "paper", "--no-git"], env=env, cwd=root, check=True)
     app = root / "paper"
+    verify = [*command, "dev", "test", "--json"]
+    probe = "import os; assert 'ONE_API_KEY' not in os.environ; print('child'); raise SystemExit(17)"
+    for arguments, code in [([], 0), (["--", sys.executable, "-c", probe], 17)]:
+        check = subprocess.run(verify + arguments, cwd=app, env={**env, "ONE_API_KEY":"local-fixture"},
+                               text=True, capture_output=True, timeout=15)
+        assert check.returncode == code, (check.returncode, check.stderr[:150])
+        assert json.loads(check.stdout) == {"status":"passed" if not code else "failed",
+                                            "exitCode":code, "ephemeral":True}
+        assert not (app / ".ever/gateway.lock").exists()
+    print("Fresh static gateway check and test program exit passed.")
     started = time.monotonic()
     proc = subprocess.Popen(command + ["dev", "--json"], env=env, cwd=app, text=True,
                             stdout=subprocess.PIPE, start_new_session=True)
