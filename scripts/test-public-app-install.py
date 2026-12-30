@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import signal
 import subprocess
+import sys
 import tempfile
 from urllib.parse import urlsplit
 
@@ -17,19 +18,20 @@ KEY_SHA256 = "361043043e1dc834192949c2151d35fba68c982c7670fa8eda163de73a571454"
 PEM_SHA256 = "a47c6a707401fdeffb6a49c1cf75e3be07de2a2b3223128d70840634bd934945"
 
 
-def exercise(directory, binary, router, pem):
+def exercise(directory, binary, router, pem, *, offline=False, reopen=False):
     env = {k: os.environ[k] for k in ("PATH", "SystemRoot", "TEMP", "TMP") if k in os.environ}
     env.update(HOME=directory, USERPROFILE=directory, PATH=str(binary.parent) + os.pathsep + env["PATH"])
     command = [str(router), "one"] if router else [str(binary)]
     assert hashlib.sha256(pem.read_bytes().replace(b"\r\n", b"\n")).hexdigest() == PEM_SHA256
 
-    def launch(*args, interactive=False):
+    def launch(*args, interactive=False, saved=False):
         master = slave = None
         if interactive:
             import pty
             master, slave = pty.openpty()
         process = subprocess.Popen(
-            command + ["install", *args], env=env, cwd=directory, text=True, start_new_session=True,
+            command + (["app", "run"] if saved else ["install"]) + list(args),
+            env=env, cwd=directory, text=True, start_new_session=True,
             stdin=slave if interactive else subprocess.DEVNULL,
             stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         )
@@ -70,11 +72,32 @@ def exercise(directory, binary, router, pem):
                 os.close(master)
                 os.close(slave)
 
+    if reopen:
+        interfaces = Path("/proc/net/dev").read_text().splitlines()[2:]
+        assert [line.split(":")[0].strip() for line in interfaces] == ["lo"]
+        launch("one-app-example", saved=True)
+        launch(REPO, "--digest", DIGEST, "--json", saved=True)
+        print("Saved public release reopened by name and by URL with only loopback available.")
+        return
+
     if os.name == "posix":
         # Fresh profile, just the URL, an independent fingerprint and opt-in saving.
         launch(REPO, interactive=True)
         assert len(list((Path(directory) / ".ever/apps").glob("*/publisher.pem"))) == 1
         launch(REPO)
+        if offline:
+            # Browser-side requests and the App must run in the same network namespace.
+            # Keep the original temporary profile. No key or credentials are passed to the CLI.
+            child = """from pathlib import Path
+import runpy, sys
+_, script, directory, binary, router, pem = sys.argv
+runpy.run_path(script)['exercise'](directory, Path(binary), Path(router) if router else None,
+                                   Path(pem), reopen=True)
+"""
+            subprocess.run(["bwrap", "--unshare-net", "--die-with-parent", "--ro-bind", "/", "/",
+                            "--dev", "/dev", "--proc", "/proc", "--bind", directory, directory,
+                            sys.executable, "-c", child, str(Path(__file__).resolve()), directory,
+                            str(binary), str(router or ""), str(pem)], check=True, timeout=100, env=env)
         env.update(HOME=str(Path(directory) / "explicit"), USERPROFILE=str(Path(directory) / "explicit"))
     launch(REPO + "/releases/tag/" + TAG, "--publisher-key", str(pem), "--remember-publisher",
            "--digest", DIGEST, "--json")
@@ -120,6 +143,10 @@ if __name__ == "__main__":
     parser.add_argument("binary", type=Path)
     parser.add_argument("publisher_key", type=Path, help="Public PEM for the v1.0.0 example")
     parser.add_argument("--router", type=Path)
+    parser.add_argument("--prove-offline", action="store_true", help="Reopen the saved example with only loopback (Linux and Bubblewrap)")
     args = parser.parse_args()
+    if args.prove_offline and not sys.platform.startswith("linux"):
+        parser.error("--prove-offline requires Linux and Bubblewrap")
     with tempfile.TemporaryDirectory(prefix="one-live-example-") as home:
-        exercise(home, args.binary.resolve(), args.router and args.router.resolve(), args.publisher_key.resolve())
+        exercise(home, args.binary.resolve(), args.router and args.router.resolve(), args.publisher_key.resolve(),
+                 offline=args.prove_offline)
