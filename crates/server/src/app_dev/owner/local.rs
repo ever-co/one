@@ -214,14 +214,10 @@ async fn prove(ticket: &Ticket) -> Result<()> {
     Ok(())
 }
 
-fn records(root: &Path, create: bool) -> Result<(Files, bool)> {
-    if root.ancestors().any(|dir| dir.join(".git").exists()) {
-        super::super::ignored(
-            root,
-            LOCK,
-            "keep .ever/gateway.lock untracked and ignored before starting dev",
-        )?;
-    }
+pub(super) fn profile_record(
+    root: &Path,
+    create: bool,
+) -> Result<(File, bool, std::path::PathBuf)> {
     let home = std::env::home_dir()
         .context("missing local profile")?
         .canonicalize()?;
@@ -237,7 +233,6 @@ fn records(root: &Path, create: bool) -> Result<(Files, bool)> {
     directory(&home.join(".ever"), false, create)?;
     directory(&home.join(".ever/dev"), false, create)?;
     directory(&profile, true, create)?;
-    directory(&root.join(".ever"), false, create)?;
     let id = hex::encode(Sha256::digest(root.as_os_str().as_encoded_bytes()));
     let record = file(&profile.join(&id), create)?;
     let busy = match record.try_lock() {
@@ -245,9 +240,22 @@ fn records(root: &Path, create: bool) -> Result<(Files, bool)> {
         Err(TryLockError::WouldBlock) => true,
         Err(TryLockError::Error(e)) => return Err(e.into()),
     };
+    Ok((record, busy, profile.join(format!("{id}.issuer"))))
+}
+
+fn records(root: &Path, create: bool) -> Result<(Files, bool)> {
+    if root.ancestors().any(|dir| dir.join(".git").exists()) {
+        super::super::ignored(
+            root,
+            LOCK,
+            "keep .ever/gateway.lock untracked and ignored before starting dev",
+        )?;
+    }
+    let (record, busy, issuer) = profile_record(root, create)?;
+    directory(&root.join(".ever"), false, create)?;
     let files = Files {
         profile: record,
-        issuer: profile.join(format!("{id}.issuer")),
+        issuer,
         ticket: file(&root.join(LOCK), create && !busy)?,
     };
     Ok((files, busy))

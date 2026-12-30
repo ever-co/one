@@ -21,6 +21,7 @@ The checks below apply to [this profile](independent-releases.md). A checked tas
 - [x] Build the uploaded static files into a fresh OCI image in an isolated guest, push both requested tags and require the Kubernetes runtime to pull the matching digest. Check all signed bytes through Pod and Service addresses.
 - [x] Start the private gateway and Caddy on private Linux sockets with a pinned executable. Verify the first administrator, a signed probe, anonymous denial and restart.
 - [x] Check a cloud update against HTTP fixtures, PostgreSQL and a simulated private observer. Cover lost replies, wrong version, lease loss and a failed live proof.
+- [x] Require live acknowledgement before reporting a test identity switch. Verify immediate authenticated and visitor requests, refusal on grant drift, and a preselected identity before startup.
 - [x] Switch the local worker among an administrator, a member and a visitor. Verify identity signatures with the gateway key set and ensure cross-origin requests remain anonymous.
 - [x] Check static files beside worker modules, binary data, explicit route precedence, both fallbacks, reload, invalid folders and immutable signed offline restarts.
 - [x] Compare the private worker binding with the gateway public keys. Check issuer restrictions, refused administrative routes and fresh keys on restart.

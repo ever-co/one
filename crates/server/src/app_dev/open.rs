@@ -64,7 +64,7 @@ pub(super) async fn run(root: &Path, person: Option<&str>, json: bool) -> Result
 
 // The live switcher checks the current roster, commits the selection and
 // updates the watch channel before acknowledging this request.
-async fn select(report: &Value, port: u16, who: &str) -> Result<()> {
+pub(super) async fn select(report: &Value, port: u16, who: &str) -> Result<()> {
     let host = format!("apps.localhost:{port}");
     let key = report["peopleUrl"]
         .as_str()

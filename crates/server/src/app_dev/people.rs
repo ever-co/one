@@ -78,13 +78,17 @@ impl Selection {
             .cloned()
     }
 
-    fn choose(&self, name: &str) -> Result<&str> {
-        let name = self
-            .roster
+    fn canonical(&self, name: &str) -> Result<&str> {
+        self.roster
             .people
             .keys()
             .find(|label| label.eq_ignore_ascii_case(name))
-            .context("unknown test person, see dev people")?;
+            .map(String::as_str)
+            .context("unknown test person, see dev people")
+    }
+
+    fn choose(&self, name: &str) -> Result<&str> {
+        let name = self.canonical(name)?;
         let dir = self.path.parent().context("missing local profile")?;
         std::fs::create_dir_all(dir)?;
         ensure!(
@@ -142,20 +146,43 @@ impl Selection {
         );
     }
 
-    pub(super) fn select(&self, name: &str, json: bool) -> Result<()> {
-        let name = self.choose(name)?;
+    pub(super) async fn select(
+        &self,
+        root: &Path,
+        app: &str,
+        name: &str,
+        json: bool,
+    ) -> Result<()> {
+        let name = self.canonical(name)?;
+        #[cfg(unix)]
+        let live = if let Some(_idle) = super::owner::idle(root)? {
+            // Hold the same lock as startup until the saved selection is durable.
+            self.choose(name)?;
+            false
+        } else {
+            // A live process is authoritative. Never fall back to a delayed local
+            // write when proof fails or the current test grant has changed.
+            let (port, report) = super::owner::running(root, app, "worker").await?;
+            super::open::select(&report, port, name).await?;
+            true
+        };
+        #[cfg(not(unix))]
+        let live = {
+            let _ = (root, app);
+            self.choose(name)?;
+            false
+        };
         let mut out = std::io::stdout().lock();
         if json {
             writeln!(
                 out,
                 "{}",
-                serde_json::json!({"status":"selected","environment":"local","person":name})
+                serde_json::json!({"status":"selected","environment":"local","person":name,"live":live})
             )?;
+        } else if live {
+            writeln!(out, "Local worker preview as {name}. Refresh the page.")?;
         } else {
-            writeln!(
-                out,
-                "Local worker preview as {name}. Refresh after the next reload."
-            )?;
+            writeln!(out, "Selected {name} for the next local worker preview.")?;
         }
         Ok(())
     }

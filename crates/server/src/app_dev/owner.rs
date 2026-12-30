@@ -9,6 +9,12 @@ use tokio::sync::watch;
 mod local;
 
 #[cfg(unix)]
+pub(super) fn idle(root: &Path) -> Result<Option<std::fs::File>> {
+    let (record, busy, _) = local::profile_record(root, true)?;
+    Ok((!busy).then_some(record))
+}
+
+#[cfg(unix)]
 pub(super) async fn running(root: &Path, name: &str, form: &str) -> Result<(u16, Value)> {
     local::running(root, name, form).await
 }

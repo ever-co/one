@@ -81,11 +81,11 @@ export default {
         assert fetch.people("Ana")["current"] == "Ana" and fetch("/admin")[0] == 200
         assert fetch.people("Visitor")["current"] == "Visitor" and fetch("/admin")[0] == 403
         invoke("dev", "as", "Ben", "--dir", "roles")
-        eventually(lambda: who()["sub"] == "per_ben")
+        assert who()["sub"] == "per_ben"
         assert fetch("/member")[0] == 200
         assert fetch("/admin")[0] == 403
         invoke("dev", "as", "Ana", "--dir", "roles")
-        eventually(lambda: who()["sub"] == "per_ana")
+        assert who()["sub"] == "per_ana"
         assert fetch("/admin")[0] == 200
         assert fetch("/admin", more={"Sec-Fetch-Site":"cross-site"})[0] == 403
     invoke("app", "keygen", "--out", "publisher.der")
@@ -136,13 +136,14 @@ people:
         assert fetch("/member")[0] == 200
         assert fetch("/member", more={"Sec-Fetch-Site":"cross-site"})[0] == 403
         invoke("dev", "as", "role-editor", "--dir", "roles")
-        eventually(lambda: who()["sub"] == "per_test_role-editor")
+        assert who()["sub"] == "per_test_role-editor"
         assert who()["roles"] == ["user", "editor"]
         invoke("dev", "as", "Kim", "--dir", "roles")
-        eventually(lambda: who()["sub"] == "per_test_Kim")
+        assert who()["sub"] == "per_test_Kim"
         assert who()["roles"] == ["user"]
         settings.write_text(sheet.replace("roles: [user]", "roles: [admin]"))
         fetch.people("Kim",want=409)
+        invoke("dev", "as", "Kim", "--dir", "roles", expected=2)
         eventually(lambda: fetch("/")[0] != 200)
         invoke("dev", "--dir", "roles", "--json", expected=2)
     with serving("dev", "--dir", "roles") as fetch:
@@ -185,7 +186,9 @@ export default {
   })
 };
 """)
-    invoke("dev", "as", "Ben", "--dir", "chat")
+    offline = json.loads(invoke("dev", "as", "Ben", "--dir", "chat", "--json"))
+    assert offline["person"] == "Ben" and offline["live"] is False
+    assert not (home / "chat/.ever/gateway.lock").exists()
     with serving("dev", "--dir", "chat") as fetch:
         def reply(path):
             status, body = fetch(path)
@@ -681,8 +684,9 @@ export default {
         for key, value in [("EVER_APP_TOKEN", "test-only"), ("EVER_ENVIRONMENT", "production"),
                            ("EVER_SERVICES_URL", "https://service.invalid")]:
             invoke(*select, expected=2, settings={**env, key: value})
-        assert json.loads(invoke(*select))["person"] == "Ana"
-        eventually(lambda: (identity() or {}).get("name") == "Ana")
+        choice = json.loads(invoke(*select))
+        assert choice["person"] == "Ana" and choice["live"] is True
+        assert "url" not in choice and "peopleUrl" not in choice
         ana = identity()
         assert ana["sub"] == "per_ana" and "admin" in ana["roles"] and ana["kind"] == "person"
         assert identity({"Forwarded": "for=untrusted", "X-Forwarded-Host": "untrusted",
@@ -692,12 +696,12 @@ export default {
         assert identity({"Sec-Fetch-Site": "cross-site"}) == visitor
         assert identity() == ana
         invoke("dev", "--dir", "clock", "as", "ben")
-        eventually(lambda: (identity() or {}).get("name") == "Ben")
-        assert identity()["roles"] == ["user"]
-        invoke("dev", "as", "visitor", "--dir", "clock")
-        eventually(lambda: identity() == visitor)
-        invoke(*select)
-        eventually(lambda: identity() == ana)
+        assert identity()["name"] == "Ben" and identity()["roles"] == ["user"]
+        for _ in range(4):
+            invoke("dev", "as", "visitor", "--dir", "clock")
+            assert identity() == visitor
+            invoke(*select)
+            assert identity() == ana
         updated = updated.replace("async fetch(req) {", """async fetch(req, env) {
     if (new URL(req.url).pathname === "/profile") {
       const pub = await env.EVER.fetch(env.EVER_GATEWAY_URL + "/.well-known/ever-apps/jwks.json");

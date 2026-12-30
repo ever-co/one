@@ -201,12 +201,16 @@ async fn run(args: &Dev) -> Result<i32> {
         let selection = || {
             let bundle = crate::app_author::preview_worker(&root)?
                 .context("test people require a worker App")?;
-            people::Selection::for_folder(&root, &bundle.roles)
+            let people = people::Selection::for_folder(&root, &bundle.roles)?;
+            Ok::<_, anyhow::Error>((people, bundle.name))
         };
         return match action {
             DevAction::Test(test) => return test.run(&root, args.json).await,
-            DevAction::As { name } => selection()?.select(name, args.json),
-            DevAction::People => selection()?.list(args.json),
+            DevAction::As { name } => {
+                let (people, app) = selection()?;
+                people.select(&root, &app, name, args.json).await
+            }
+            DevAction::People => selection()?.0.list(args.json),
             #[cfg(unix)]
             DevAction::Open { person } => open::run(&root, person.as_deref(), args.json).await,
             #[cfg(not(unix))]

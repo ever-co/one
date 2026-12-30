@@ -61,4 +61,6 @@ This is the public GitHub transport and local authoring profile for [the App doc
 
 37. A local dry run and both local update checks must describe the signed request. Compare against the authenticated current receipt for this repository and publisher, or against the S1 defaults. Use the same comparison and rights hashes as the gateway. Report changes, requested roles, service names and types, canonical tool names, effects and hashes, and ordered migration metadata. Exclude source files, SQL text, settings and arbitrary publisher prose. A verified but unsupported candidate can explain the refusal. Invalid signatures, mismatched pins and retargeted tags must produce no review. A review neither records a grant nor relaxes a host check.
 
+38. When a worker preview owns the folder, `dev as` uses the same ownership proof and acknowledged switch as `dev open --as`. Success means the next request can use the selected identity. A failed proof, pause or changed grant stops the switch. Before startup the operator can save a choice under the folder lock without creating a checkout record.
+
 See the [implementation plan](plan.md), [verification tasks](independent-tasks.md) and [command guide](../../docs/app-releases.md).

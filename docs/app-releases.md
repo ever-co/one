@@ -215,7 +215,7 @@ To change the test person, keep `ever one dev` running and open the **peopleUrl*
 
 Keep the full link private, including in JSON logs. Its fragment lets the holder read and change the test selection for this run. The page clears the fragment from the address bar. Reopen the link printed by the current command after closing or reloading that page. Changes to people or roles require a restart. Static previews and installed releases have no switcher.
 
-Alternatively, open another terminal in the same folder and run one of these commands. Refresh after the next reload.
+Alternatively, open another terminal in the same folder and run one of these commands. Refresh the page when the command returns. A running gateway confirms that it applied the change. Before startup, the command saves your choice for the next preview. Use `--json` to distinguish a live change (`live: true`) from a saved one. A paused or unverified gateway cannot acknowledge a change.
 
 ```sh
 ever one dev people
