@@ -84,6 +84,31 @@ impl StepLease {
     /// # Errors
     /// A storage error must stop the action.
     pub async fn current(&self, scope: LeaseScope<'_>) -> Result<bool, OneError> {
+        self.check(scope, None).await
+    }
+
+    /// Check an exclusive child together with the exclusive parent that is
+    /// waiting for it on the same resource. A stop signal to either prevents
+    /// new actions, including before the parent can forward it to its child.
+    ///
+    /// # Errors
+    /// A storage error must stop the action.
+    pub async fn current_child(
+        &self,
+        scope: LeaseScope<'_>,
+        parent: LeaseScope<'_>,
+    ) -> Result<bool, OneError> {
+        if scope.workspace != parent.workspace || scope.subject != parent.subject {
+            return Ok(false);
+        }
+        self.check(scope, Some(parent)).await
+    }
+
+    async fn check(
+        &self,
+        scope: LeaseScope<'_>,
+        parent: Option<LeaseScope<'_>>,
+    ) -> Result<bool, OneError> {
         if !self.alive() || self.id.as_str() != scope.program || self.label != scope.label {
             return Ok(false);
         }
@@ -92,15 +117,24 @@ impl StepLease {
         };
         // A step woken from a wait has not committed its next status yet.
         // Compare expiry after the read so time waiting for the pool counts.
-        let row: Option<(OffsetDateTime, Option<OffsetDateTime>)> = sqlx::query_as(
-            "SELECT lease_until, hard_deadline_at FROM one_program p
-              WHERE id = $1 AND lease_owner = $2 AND lease_until IS NOT NULL
-                AND step_seq = $3 AND label = $4 AND kind = $5 AND active_kind = kind
-                AND workspace_id = $6 AND subject = $7 AND exclusive_group = $8
-                AND queued_group IS NULL AND ending IS NULL AND frames = '[]'::jsonb
-                AND status IN ('running','waiting')
+        // PostgreSQL LEAST ignores null deadlines. A child can never use
+        // a top-level check to omit its parent's scope and stop signals.
+        let expiry: Option<OffsetDateTime> = sqlx::query_scalar(
+            "SELECT LEAST(p.lease_until, p.hard_deadline_at, root.hard_deadline_at)
+               FROM one_program p LEFT JOIN one_program root ON p.parent_id = root.id
+              WHERE p.id = $1 AND p.lease_owner = $2 AND p.lease_until IS NOT NULL
+                AND p.step_seq = $3 AND p.label = $4 AND p.kind = $5 AND p.active_kind = p.kind
+                AND p.workspace_id = $6 AND p.subject = $7 AND p.exclusive_group = $8
+                AND p.queued_group IS NULL AND p.ending IS NULL AND p.frames = '[]'::jsonb
+                AND p.status IN ('running','waiting')
+                AND p.parent_id IS NOT DISTINCT FROM $11
+                AND ($11 IS NULL OR (root.kind = $12 AND root.active_kind = root.kind
+                    AND root.label = $13 AND root.exclusive_group = $14
+                    AND root.workspace_id = $6 AND root.subject = $7 AND root.ending IS NULL
+                    AND root.frames = '[]'::jsonb AND root.parent_id IS NULL
+                    AND root.status = 'waiting' AND root.wait_reason = 'children'))
                 AND NOT EXISTS (SELECT 1 FROM one_program_semaphore s
-                    WHERE s.program_id = p.id AND s.name IN ($9,$10) AND s.count > 0)",
+                    WHERE s.program_id IN (p.id, root.id) AND s.name IN ($9,$10) AND s.count > 0)",
         )
         .bind(self.id.as_str())
         .bind(&self.owner)
@@ -112,15 +146,17 @@ impl StepLease {
         .bind(scope.group)
         .bind(CANCEL)
         .bind(SUPERSEDE)
+        .bind(parent.map(|s| s.program))
+        .bind(parent.map(|s| s.kind))
+        .bind(parent.map(|s| s.label))
+        .bind(parent.map(|s| s.group))
         .fetch_optional(&engine.pool)
         .await
         .map_err(sql)?;
         let now = engine.clock.now();
         Ok(self.alive()
             && self.window_end.is_none_or(|end| now < end)
-            && row.is_some_and(|(until, deadline)| {
-                now < until && deadline.is_none_or(|end| now < end)
-            }))
+            && expiry.is_some_and(|until| now < until))
     }
 }
 

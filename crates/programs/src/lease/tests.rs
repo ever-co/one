@@ -44,6 +44,114 @@ async fn next(calls: &mut mpsc::Receiver<Call>) -> Call {
         .expect("running worker")
 }
 
+struct Parent;
+
+#[async_trait]
+impl Program for Parent {
+    type State = ();
+    const KIND: &'static str = "tests.parent";
+
+    fn spec(&self) -> Spec {
+        const SIGNALS: &[SignalSpec] = &[SignalSpec::new(CANCEL, "tests:write")];
+        Spec {
+            group: Some("resource-deploy"),
+            signals: SIGNALS,
+            ..Spec::DEFAULT
+        }
+    }
+
+    async fn step(&self, cx: &mut StepCx<'_>, (): &mut ()) -> StepResult {
+        cx.start_child::<Publisher>(Some("res_1"), &(), crate::ChildOptions::default())
+            .await?;
+        Ok(Flow::WaitChildren)
+    }
+}
+
+#[tokio::test]
+async fn the_parked_parent_and_the_active_child_must_both_allow_the_action() {
+    let Some(h) = ProgramHarness::new().await.unwrap() else {
+        return;
+    };
+    let (send, mut calls) = mpsc::channel(1);
+    h.register(Parent).unwrap();
+    h.register(Publisher(send)).unwrap();
+    let workspace = WorkspaceId::new();
+    let parent = h
+        .start_with::<Parent>(
+            Some("res_1"),
+            &(),
+            StartOptions {
+                workspace: Some(workspace),
+                ..StartOptions::default()
+            },
+        )
+        .await
+        .unwrap()
+        .id;
+    let engine = h.worker("worker");
+    assert_eq!(
+        engine.run_program(&parent).await.unwrap(),
+        Some(Stop::Parked)
+    );
+    let task = tokio::spawn(async move { engine.run_due(1).await.unwrap() });
+    let (child, resume) = next(&mut calls).await;
+    let s = scope(&child.id, workspace);
+    let p = LeaseScope {
+        program: parent.as_str(),
+        kind: Parent::KIND,
+        group: "resource-deploy",
+        ..s
+    };
+    assert!(!child.current(s).await.unwrap());
+    assert!(child.current_child(s, p).await.unwrap());
+    for wrong in [
+        LeaseScope {
+            program: "another",
+            ..p
+        },
+        LeaseScope {
+            kind: "tests.other",
+            ..p
+        },
+        LeaseScope {
+            label: "publish",
+            ..p
+        },
+        LeaseScope {
+            workspace: WorkspaceId::new(),
+            ..p
+        },
+        LeaseScope {
+            subject: "res_2",
+            ..p
+        },
+        LeaseScope {
+            group: "other",
+            ..p
+        },
+    ] {
+        assert!(!child.current_child(s, wrong).await.unwrap());
+    }
+    h.signal(&parent, CANCEL).await.unwrap();
+    assert!(!child.current_child(s, p).await.unwrap());
+    resume.send(()).unwrap();
+    let (second, finish) = next(&mut calls).await;
+    assert!(
+        !second
+            .current_child(
+                LeaseScope {
+                    label: "publish",
+                    ..s
+                },
+                p
+            )
+            .await
+            .unwrap()
+    );
+    finish.send(()).unwrap();
+    assert_eq!(task.await.unwrap(), 1);
+}
+
 struct Run {
     h: ProgramHarness,
     id: ProgramId,
