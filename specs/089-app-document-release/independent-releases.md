@@ -43,4 +43,6 @@ This is the public GitHub transport and local authoring profile for [the App doc
 
 28. Only a worker development preview with declared key-value needs can mount its private data socket. Use a fresh transport key per run, outside the App environment. Require the exact declared namespace on every operation. Keep durable SQLite data outside the checkout, separated by canonical folder, App name and binding. A conditional write compares and commits in one transaction. Never reuse a revision after deletion or expiry. Stop serving on declaration drift until restart or restoration. Keep the signed install and deployment checks in force.
 
+29. Evaluate the App document for the requested target kind and environment before selecting a runtime or resolving needs. Use the shared S1 comparison and original source locations. An invalid document gets no placement. A local development check must also read the prebuilt files through the preview profile. Saved reports are offline advice only. Require a timestamp within 24 hours, evaluate each alternative in its own place, and identify reports by position without printing supplied identifiers or unknown fields.
+
 See the [implementation plan](plan.md), [verification tasks](independent-tasks.md) and [command guide](../../docs/app-releases.md).

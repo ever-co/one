@@ -130,6 +130,22 @@ Use the same `--dir` and `--name` options on both calls. The digest covers the p
 - For a worker, the detector can read a prebuilt JavaScript entry, fixed compatibility date and optional assets from `wrangler.toml`, `wrangler.json` or JSON-compatible `wrangler.jsonc`. Convert commented JSON to strict JSON for this profile. Provider resource identifiers and secrets stay out of the document. Check the reported binding categories before packaging.
 - For a container, the proposal requires you to supply the separately built image by digest at packaging time. Run `ever one dev` only for supported local forms. For a stack or monorepo, choose one component directory with `--dir`.
 
+### Check a target before deploying
+
+Run these commands from the App folder. No project code runs and no target is contacted.
+
+```sh
+ever one app check
+ever one app check --local --json
+ever one app check --target-report edge.json --target-report node.json --environment staging --json
+```
+
+The first command validates the document. The second compares it with the local development profile and checks the prebuilt files for `.works/works.yml`. It includes a `localReport` object that you can save separately. The worker form needs a detected runtime. A successful check does not start the sandbox or grant any services.
+
+For a proposed deployment, use an [S1 capability report](../specs/089-app-document-release/contracts/S1-app-spec.md) for each target. Each JSON file must name a supported kind and include a `checkedAt` timestamp within the last 24 hours. Supply up to 16 reports. The first is primary unless you select `--local`. If it fails, `fits` lists the other matches by input position, such as `report-2`. A saved report compares declared capabilities only. The deploy command still has to verify the current target, permissions and package.
+
+The result includes the form, how the target could provide each need and any chosen database engine. A failed comparison exits with status 1. An unreadable, malformed or stale report exits with status 2. Use `--environment` with saved reports to check an environment other than development.
+
 ### Return to a running preview
 
 On Unix, run `ever one dev` again from the same folder. It prints the existing URL and exits. The original terminal continues to serve the App. Add `--json` to see `"reused": true`. A different explicit port, changed folder record or paused preview stops reuse. Ctrl+C in the original terminal ends the preview. The next start gets a fresh address and process key.

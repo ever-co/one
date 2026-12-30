@@ -7,6 +7,7 @@ pub(crate) use guide::Prompt;
 mod pack;
 pub(crate) use pack::{check_upload, preview, preview_worker};
 mod starter;
+mod target;
 #[cfg(test)]
 mod tests;
 
@@ -103,6 +104,8 @@ pub(crate) enum Action {
     Check {
         #[arg(default_value = DOCUMENT)]
         file: PathBuf,
+        #[command(flatten)]
+        check: target::TargetOptions,
         #[arg(long)]
         json: bool,
     },
@@ -217,11 +220,7 @@ fn run(action: Action) -> anyhow::Result<i32> {
                 dir.join(DOCUMENT).display()
             )
         }
-        Action::Check { file, json } => {
-            let read = read_bytes(&read_file(&file, SPEC_LIMIT)?);
-            writeln!(std::io::stdout(), "{}", check_report(&read, json))?;
-            return Ok(i32::from(!read.is_clean()));
-        }
+        Action::Check { file, check, json } => return check.run(&file, json),
         Action::Keygen { out, public } => {
             let public = public.unwrap_or_else(|| out.with_extension("pem"));
             keygen(&out, &public)?;
@@ -239,20 +238,23 @@ fn run(action: Action) -> anyhow::Result<i32> {
 }
 
 // Never echo document contents or suggested replacement text in a diagnostic.
+fn check_json(read: &Document) -> serde_json::Value {
+    let issues: Vec<_> = read
+        .issues
+        .iter()
+        .map(|issue| {
+            json!({
+                "code": issue.code.as_str(), "level": issue.level,
+                "line": issue.line, "column": issue.column,
+            })
+        })
+        .collect();
+    json!({"valid": read.is_clean(), "version": read.version, "issues": issues})
+}
+
 fn check_report(read: &Document, json_output: bool) -> String {
     if json_output {
-        let issues: Vec<_> = read
-            .issues
-            .iter()
-            .map(|issue| {
-                json!({
-                    "code": issue.code.as_str(), "level": issue.level,
-                    "line": issue.line, "column": issue.column,
-                })
-            })
-            .collect();
-        return json!({"valid": read.is_clean(), "version": read.version, "issues": issues})
-            .to_string();
+        return check_json(read).to_string();
     }
     let mut lines: Vec<_> = read
         .issues

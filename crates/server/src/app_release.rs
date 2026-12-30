@@ -371,6 +371,17 @@ pub(crate) fn output(json: bool, value: &Value) -> Result<()> {
     if json {
         writeln!(stdout, "{value}")?;
     } else {
+        if let Some(stores) = value["localStores"].as_array() {
+            let names = stores
+                .iter()
+                .filter_map(Value::as_str)
+                .collect::<Vec<_>>()
+                .join(", ");
+            writeln!(
+                stdout,
+                "Local development stores  {names} (private SQLite files, unencrypted)"
+            )?;
+        }
         for field in [
             "status",
             "name",

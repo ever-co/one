@@ -218,6 +218,36 @@ pub fn read(text: &str) -> Read {
 /// No code of the repository runs, no address is fetched and no other file is read.
 #[must_use]
 pub fn read_with(text: &str, facts: AppFacts<'_>) -> Read {
+    inspect(text, facts, None).0
+}
+
+/// Validate for the selected place, then compare the resolved document with
+/// the target. An invalid document never produces a placement. Both sorts of
+/// issue retain the original line and column. No files or services are read.
+#[must_use]
+pub fn read_for_target(
+    bytes: &[u8],
+    report: &CapabilityReport,
+    options: ComparisonOptions<'_>,
+) -> (Read, Option<Comparison>) {
+    let Ok(text) = std::str::from_utf8(bytes) else {
+        return (read_bytes(bytes), None);
+    };
+    let facts = AppFacts {
+        place: AppPlace {
+            target: Some(&report.kind),
+            environment: options.environment,
+        },
+        ..AppFacts::default()
+    };
+    inspect(text, facts, Some((report, options)))
+}
+
+fn inspect(
+    text: &str,
+    facts: AppFacts<'_>,
+    target: Option<(&CapabilityReport, ComparisonOptions<'_>)>,
+) -> (Read, Option<Comparison>) {
     let hash = hex::encode(Sha256::digest(text.as_bytes()));
     let lines = Lines::of(text);
     let tree = if text.len() > ever_one_yaml::BYTES_MAX {
@@ -227,22 +257,44 @@ pub fn read_with(text: &str, facts: AppFacts<'_>) -> Read {
     };
     let tree = match tree {
         Ok(tree) => tree,
-        Err(refusal) => return refused(text, &lines, hash, refusal),
+        Err(refusal) => return (refused(text, &lines, hash, refusal), None),
     };
     let mut issues = check_document(&tree.value, facts);
+    let comparison = target
+        .filter(|_| {
+            !issues
+                .iter()
+                .any(|issue| issue.level == AppIssueLevel::Error)
+        })
+        .map(|(report, options)| compare_with_target(&tree.value, report, options));
+    if let Some(found) = &comparison {
+        issues.extend(found.issues.iter().cloned());
+        issues.sort_by(ever_app_spec::compare_issues);
+    }
     issues.truncate(ISSUES_MAX);
     let issues = issues
         .into_iter()
-        .map(|issue| join(issue, text, &tree, &lines))
+        .map(|issue| {
+            let mut item = join(issue, text, &tree, &lines);
+            if item.level == AppIssueLevel::Error
+                && let Some(found) = &comparison
+            {
+                item.fits.clone_from(&found.fits);
+            }
+            item
+        })
         .collect();
-    Read {
-        document: read_document(&tree.value),
-        version: app_spec_version_of(&tree.value),
-        reading: Some(tree.reading),
-        value: Some(tree.value),
-        issues,
-        hash,
-    }
+    (
+        Read {
+            document: read_document(&tree.value),
+            version: app_spec_version_of(&tree.value),
+            reading: Some(tree.reading),
+            value: Some(tree.value),
+            issues,
+            hash,
+        },
+        comparison,
+    )
 }
 
 /// Reads a document's bytes as [`read`] reads its text. Bytes that are not UTF-8 are refused as

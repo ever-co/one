@@ -28,6 +28,13 @@ const RATE: usize = 1000;
 const KEY_SIZE: usize = 512;
 const DOMAIN: &[u8] = b"ever-one.local-needs.v1";
 
+/// S1 needs actually implemented in the development worker profile.
+#[must_use]
+pub fn offered() -> Value {
+    json!({"keyValue":{"available":true,"options":{"consistency":["eventual","strong"]},
+        "limits":{"keyBytes":KEY_SIZE,"valueBytes":MAX_VALUE,"metadataBytes":MAX_METADATA,"operationsPerSecond":RATE}}})
+}
+
 /// A single running preview. Discard its transport key when it stops.
 pub struct Local {
     db: sqlx::SqlitePool,
