@@ -157,6 +157,8 @@ pub struct Services {
     pub authority: Arc<dyn Authority>,
     /// The scoped SQL service for this customer's ledger.
     pub ledger: Arc<dyn CustomerLedger>,
+    /// Independent runtime evidence from the installation's connected account.
+    pub invocations: Arc<dyn ever_one_edge_cloud_api::InvocationSource>,
 }
 
 /// An outcome read after a restart. No outcome grants permission to activate.

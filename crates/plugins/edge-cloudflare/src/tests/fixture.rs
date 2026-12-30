@@ -146,6 +146,19 @@ pub(super) enum Case {
     PublicAfter,
     InexactStage,
     ForeignDeployment,
+    DelayedLog,
+    WrongAccountLog,
+    ReplayLog,
+    AmbiguousLog,
+    StaleLog,
+    CustomLog,
+    PreviewLog,
+    TruncatedLog,
+    WrongStatusLog,
+    WrongPathLog,
+    WrongScriptLog,
+    MissingVersionLog,
+    DuplicateMarker,
     UnprovenStage,
     StaleStage,
     LostStage,
@@ -527,6 +540,7 @@ async fn answer(
     }
     let mut status = StatusCode::OK;
     let result = match path {
+        "observability/telemetry/query" => super::invocation::reply(case, &body, ACCOUNT, SERVING),
         p if p == format!("d1/database/{VERSION}/query") => super::ledger::reply(case, &body),
         "scripts/paper/subdomain"
             if case == Case::PreviewAfterSwitch

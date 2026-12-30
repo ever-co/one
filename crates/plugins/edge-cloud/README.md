@@ -38,6 +38,14 @@ Use `ProbeHub::bind_edge_at` on a confirmed worker enrollment and policy. The si
 
 `BindingReply` includes the signed order's unique id for matching the provider's recorded invocation. It does not certify the serving version. The host must verify that separately and test both external addresses before allowing the rollout to proceed.
 
+### Independent invocation evidence
+
+Install the target's `AccountLedger` as `Services.invocations` as well as the ledger. The same workspace, connection, provider, target and actor checks apply to its separate observations. The Cloudflare driver uses a bounded [telemetry query](https://developers.cloudflare.com/api/observability/telemetry/methods/query/) for a single gateway order. Filters include the script, invocation event type and fresh probe id. No filter selects the expected version. One checks the returned account, method, private URL, status, timestamp and marker, then compares the [runtime version](https://developers.cloudflare.com/workers/observability/logs/workers-logs/#invocation-logs) with the verified candidate. The driver returns only the version or a bounded error. Raw event data can contain private headers and must never be logged.
+
+A missing record can be ingestion delay. One waits at most 50 seconds for that same invocation, charging each read to the account budget. A wrong version, ambiguous record, missing permission or missing evidence stops the release. A rate limit blocks both lanes. This also applies during reconciliation.
+
+The host must independently verify that the account already provides unsampled invocation records with the required fields, that the health request invokes the worker, and that retention and redaction meet the workspace policy. This code never enables logging. A directly served static asset can lack invocation evidence and must stay on hold. Live field availability, naming and ingestion latency still need a controlled account test before enablement.
+
 ## Interrupted traffic changes
 
 After an interrupted rollout, check the durable outcome. A failed health check after a switch can leave the new version live. For an unresolved final ledger write, first try the read-only settlement check above. For an unresolved traffic change with a verified upload, pass a fresh controller to `EdgeSession::recover_traffic` with the original principal, program and plan. The customer must still recognize the same unexpired holder and fence. The controller checks the current authorization and release inputs on every call.

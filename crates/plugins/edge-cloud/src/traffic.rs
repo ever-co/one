@@ -8,7 +8,7 @@ use crate::{
 };
 use async_trait::async_trait;
 use ever_one_edge_cloud_api::{
-    Deployment, Operation, Phase, ProviderError as Error, Reading, UploadPlan,
+    Deployment, EdgeUse, Invocation, Operation, Phase, ProviderError as Error, Reading, UploadPlan,
 };
 
 /// Observations from the trusted gateway and independent external checks.
@@ -22,8 +22,8 @@ pub struct ProbeEvidence {
     pub route: String,
     /// Effective settings after reading the provider.
     pub settings: String,
-    /// The built-in test identity reached the reviewed release.
-    pub authenticated_status: u16,
+    /// The signed service check to locate in the provider's runtime records.
+    pub invocation: Invocation,
     /// Anonymous access failed at the gateway.
     pub anonymous_denied: bool,
     /// A check from outside confirmed the public address cannot serve the App.
@@ -71,6 +71,8 @@ impl Controller {
 
     async fn prove(
         &self,
+        actor: &ever_one_core::Principal,
+        program: &str,
         plan: &UploadPlan,
         op: Operation,
         expected: &Deployment,
@@ -86,14 +88,46 @@ impl Controller {
             || proof.gateway_version != plan.gateway_version
             || proof.route != intent.route
             || proof.settings != plan.settings
-            || !(200..300).contains(&proof.authenticated_status)
+            || !(200..300).contains(&proof.invocation.status)
             || !proof.anonymous_denied
             || !proof.public_denied
             || !proof.preview_denied
         {
             return Err(Error::Conflict("missing proof of the private version"));
         }
-        Ok(())
+        // Invocation logs arrive asynchronously. Poll only the same check.
+        // Never repeat an App request just because a record is delayed.
+        let hash = plan.hash()?;
+        let verify = async {
+            loop {
+                self.refresh(actor, plan).await?;
+                self.services
+                    .authority
+                    .running(program, actor, &self.subject, &hash)
+                    .await?;
+                self.ensure_approved(plan, &hash, &Phase::Before(Operation::Read))
+                    .await?;
+                self.charge(plan, EdgeUse::Read, 1).await?;
+                match self
+                    .services
+                    .invocations
+                    .observed_version(actor, plan, &proof.invocation)
+                    .await
+                {
+                    Ok(Some(version)) if version == expected.version => return Ok(()),
+                    Ok(Some(_)) => return Err(Error::Conflict("different serving worker version")),
+                    Ok(None) => tokio::time::sleep(std::time::Duration::from_secs(5)).await,
+                    Err(Error::RateLimited(until)) => {
+                        self.block_account(plan, until).await?;
+                        return Err(Error::RateLimited(until));
+                    }
+                    Err(e) => return Err(e),
+                }
+            }
+        };
+        tokio::time::timeout(std::time::Duration::from_secs(50), verify)
+            .await
+            .map_err(|_| Error::Unavailable)?
     }
 
     pub(crate) async fn traffic(
@@ -123,7 +157,8 @@ impl Controller {
             if report.id.is_empty() || report.id.len() > 255 || report.id == p.deployment {
                 return Err(Error::Conflict("invalid deployment"));
             }
-            self.prove(p, *op, report).await?;
+            let (_, actor) = self.bound.get().ok_or(Error::Unauthorized)?;
+            self.prove(actor, program, p, *op, report).await?;
             Some(report)
         } else {
             None

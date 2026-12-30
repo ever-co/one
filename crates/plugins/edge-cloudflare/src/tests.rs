@@ -2,6 +2,7 @@
 
 mod deploy;
 mod fixture;
+mod invocation;
 mod ledger;
 
 use ever_one_edge_cloud_api::{EdgeUse, Operation, Phase, ProviderError as Error};

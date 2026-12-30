@@ -8,6 +8,7 @@ mod bundle;
 mod client;
 mod d1;
 mod deploy;
+mod invocation;
 
 #[cfg(test)]
 mod tests;
@@ -76,6 +77,13 @@ impl EdgeCloudProvider for Cloudflare {
         request: &ever_one_edge_cloud_api::LedgerRequest<'_>,
     ) -> Result<Option<ever_one_edge_cloud_api::Reading>, Error> {
         d1::query(self, request).await
+    }
+
+    async fn invocation_version(
+        &self,
+        request: &ever_one_edge_cloud_api::InvocationRequest<'_>,
+    ) -> Result<Option<String>, Error> {
+        invocation::query(self, request).await
     }
 
     async fn preflight(&self, call: &Call<'_>, package: Package<'_>) -> Result<(), Error> {

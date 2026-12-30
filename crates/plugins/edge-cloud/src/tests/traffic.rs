@@ -16,6 +16,9 @@ pub(super) enum Fault {
     Preview,
     LostFence,
     ChangedLedger,
+    IgnoredOverride,
+    WrongRuntime,
+    Delayed,
     LostSettlement,
     BeforeSettlement,
     Unreserved(Operation),
@@ -55,6 +58,37 @@ pub(super) async fn switch(
 }
 
 #[async_trait]
+impl ever_one_edge_cloud_api::InvocationSource for World {
+    async fn observed_version(
+        &self,
+        actor: &ever_one_core::Principal,
+        plan: &UploadPlan,
+        invocation: &ever_one_edge_cloud_api::Invocation,
+    ) -> Result<Option<String>, Error> {
+        assert_eq!(*actor, self.person);
+        assert_eq!(invocation.status, 200);
+        let fault = *self.failure.lock().unwrap();
+        let mut reads = self.reads.lock().unwrap();
+        reads.push(invocation.id.clone());
+        if fault == Some(Fault::Delayed) && reads.len() == 1 {
+            return Ok(None);
+        }
+        let changes = self.changes.lock().unwrap();
+        let (op, deployment) = changes.last().unwrap();
+        let ignored = matches!(
+            (op, fault),
+            (Operation::Stage, Some(Fault::IgnoredOverride))
+                | (Operation::Activate, Some(Fault::WrongRuntime))
+        );
+        Ok(Some(if ignored {
+            plan.version.clone()
+        } else {
+            deployment.version.clone()
+        }))
+    }
+}
+
+#[async_trait]
 impl PrivateProbe for World {
     async fn observe(
         &self,
@@ -63,6 +97,7 @@ impl PrivateProbe for World {
         expected: &Deployment,
     ) -> Result<ProbeEvidence, Error> {
         let fault = *self.failure.lock().unwrap();
+        self.checks.lock().unwrap().push(op);
         let mut serving = expected.clone();
         let mut settings = p.settings.clone();
         if op == Operation::Stage && fault == Some(Fault::WrongStage) {
@@ -86,7 +121,18 @@ impl PrivateProbe for World {
             gateway_version: p.gateway_version.clone(),
             route: p.rollout.as_ref().unwrap().route.clone(),
             settings,
-            authenticated_status: 200,
+            invocation: ever_one_edge_cloud_api::Invocation {
+                id: if op == Operation::Stage {
+                    "AAAAAAAAAAAAAAAAAAAAAA"
+                } else {
+                    "BBBBBBBBBBBBBBBBBBBBBQ"
+                }
+                .into(),
+                issued_at: p.created,
+                host: "paper.example.com".into(),
+                path: "/health".into(),
+                status: 200,
+            },
             anonymous_denied: fault != Some(Fault::Anonymous),
             public_denied: op != Operation::Activate || fault != Some(Fault::Public),
             preview_denied: op != Operation::Activate || fault != Some(Fault::Preview),
@@ -186,6 +232,8 @@ async fn cannot_inherit_upload_approval_or_skip_a_private_probe() {
 async fn uncertainty_or_drift_at_either_probe_keeps_the_script_reserved() {
     for fault in [
         Fault::WrongStage,
+        Fault::IgnoredOverride,
+        Fault::WrongRuntime,
         Fault::Anonymous,
         Fault::LiveDrift,
         Fault::Public,
@@ -225,7 +273,7 @@ async fn uncertainty_or_drift_at_either_probe_keeps_the_script_reserved() {
         assert_eq!(
             step,
             match fault {
-                Fault::WrongStage | Fault::Anonymous => "stage_reply",
+                Fault::WrongStage | Fault::Anonymous | Fault::IgnoredOverride => "stage_reply",
                 Fault::LostFence | Fault::ChangedLedger => "healthy",
                 _ => "live_reply",
             }
@@ -250,6 +298,34 @@ async fn uncertainty_or_drift_at_either_probe_keeps_the_script_reserved() {
 }
 
 mod recovery;
+
+#[tokio::test]
+#[ignore = "requires ONE_EDGE_TEST_SOCKET on an isolated PostgreSQL instance"]
+async fn delayed_invocation_polls_the_same_order_without_a_second_probe_or_write() {
+    let (world, controller) = setup().await;
+    intend(&world);
+    *world.failure.lock().unwrap() = Some(Fault::Delayed);
+    let plan = world.approved(&controller).await;
+    let lender = CredentialLender::new();
+    lender.install(world.clone()).unwrap();
+    let edge = lender.bound_to("edge-cloud").unwrap();
+    EdgeSession::open(&*world, &edge, &world.person, &controller, &plan, WRITE)
+        .await
+        .unwrap()
+        .deploy(world.artifact.edge_package(&plan).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(customer(&world).await, (2, "release-1".into()));
+    assert_eq!(world.changes.lock().unwrap().len(), 2);
+    assert_eq!(
+        *world.checks.lock().unwrap(),
+        [Operation::Stage, Operation::Activate]
+    );
+    let reads = world.reads.lock().unwrap();
+    assert_eq!(reads.len(), 3);
+    assert_eq!(reads[0], reads[1]);
+    assert_ne!(reads[1], reads[2]);
+}
 
 async fn interrupted(fault: Fault) -> (std::sync::Arc<World>, UploadPlan) {
     let (world, controller) = setup().await;

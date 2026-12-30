@@ -63,6 +63,8 @@ struct World {
     facts: Mutex<Evidence>,
     failure: Mutex<Option<traffic::Fault>>,
     changes: Mutex<Vec<(Operation, ever_one_edge_cloud_api::Deployment)>>,
+    checks: Mutex<Vec<Operation>>,
+    reads: Mutex<Vec<String>>,
     customer: SqlitePool,
     subject: Subject,
     person: Principal,
@@ -313,6 +315,8 @@ async fn setup() -> (Arc<World>, Controller) {
         artifact,
         failure: Mutex::default(),
         changes: Mutex::default(),
+        checks: Mutex::default(),
+        reads: Mutex::default(),
         facts: Mutex::new(Evidence {
             plan,
             previous_release: "old".into(),
@@ -341,6 +345,7 @@ impl World {
                 auth: self.clone(),
                 authority: self.clone(),
                 ledger: self.clone(),
+                invocations: self.clone(),
             },
             self.subject.clone(),
         )

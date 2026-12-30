@@ -38,7 +38,8 @@ impl Controller {
         let hash = plan.hash()?;
         self.confirm_successor(actor, plan, program, &hash, generation)
             .await?;
-        self.prove(plan, Operation::Activate, &expected).await?;
+        self.prove(actor, program, plan, Operation::Activate, &expected)
+            .await?;
         let observation = self
             .confirm_successor(actor, plan, program, &hash, generation)
             .await?;

@@ -22,10 +22,10 @@ async-trait = { workspace = true }
 serde_json = { workspace = true }
 sqlx = { workspace = true }
 ulid = { workspace = true }
+tokio = { workspace = true, features = ["time"] }
 
 [dev-dependencies]
 ever-one-crypto = { workspace = true }
 ever-app-package = { workspace = true }
 sqlx = { workspace = true, features = ["sqlite"] }
-tokio = { workspace = true }
 ever-one-account-api = { workspace = true }

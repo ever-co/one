@@ -4,6 +4,7 @@
 //! operation's borrowed credential. The target receives no token or network client.
 //! Traffic changes need a separate approval and a trusted private probe.
 
+mod invocation;
 mod ledger;
 mod session;
 
@@ -14,6 +15,7 @@ use ever_one_core::WorkspaceId;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
+pub use invocation::{Invocation, InvocationRequest, InvocationSource};
 pub use ledger::{
     AccountLedger, CustomerLedger, LedgerAccount, LedgerCall, LedgerRequest, LedgerStatement,
     Reading,
@@ -251,6 +253,15 @@ pub trait EdgeCloudProvider: Send + Sync {
         _request: &LedgerRequest<'_>,
     ) -> Result<Option<Reading>, ProviderError> {
         Err(ProviderError::Unsupported("account ledger"))
+    }
+
+    /// Look up the platform's invocation of the signed binding check. Never
+    /// derive this version from a requested override or an App response.
+    async fn invocation_version(
+        &self,
+        _request: &InvocationRequest<'_>,
+    ) -> Result<Option<String>, ProviderError> {
+        Err(ProviderError::Unsupported("runtime version evidence"))
     }
 
     /// Validate the bundle, owned deployment and private path without a write.

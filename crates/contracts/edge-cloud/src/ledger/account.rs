@@ -1,10 +1,13 @@
 //! An installation's account and database are resolved by the host. A release
 //! can neither choose the database nor supply an executable statement.
 use super::{CustomerLedger, LedgerCall, LedgerStatement, Reading};
-use crate::{EdgeCloudProvider, ProviderError as Error};
+use crate::{
+    EdgeCloudProvider, Invocation, InvocationRequest, InvocationSource, ProviderError as Error,
+    UploadPlan,
+};
 use async_trait::async_trait;
 use ever_one_account_api::{Credential, CredentialLender, LendError, LendPurpose};
-use ever_one_core::WorkspaceId;
+use ever_one_core::{Principal, WorkspaceId};
 use std::sync::Arc;
 
 /// The deployment host constructs this from a verified installation record.
@@ -94,10 +97,24 @@ impl CustomerLedger for AccountLedger {
         {
             return Err(Error::Conflict("ledger scope or parameters changed"));
         }
+        let credential = self.credential(call.actor).await?;
+        let request = LedgerRequest {
+            scope,
+            credential: &credential,
+            statement: call.statement,
+            args: &call.args,
+        };
+        self.provider.query_ledger(&request).await
+    }
+}
+
+impl AccountLedger {
+    async fn credential(&self, actor: &Principal) -> Result<Credential, Error> {
+        let scope = &self.scope;
         let lent = self
             .lender
             .lend(
-                call.actor,
+                actor,
                 scope.workspace,
                 &scope.connection,
                 LendPurpose::EdgeCloud,
@@ -107,15 +124,44 @@ impl CustomerLedger for AccountLedger {
                 LendError::Off | LendError::Internal => Error::Unavailable,
                 _ => Error::Unauthorized,
             })?;
-        if lent.provider != call.provider || lent.external_id != scope.account {
+        if lent.provider != self.provider.id() || lent.external_id != scope.account {
             return Err(Error::Conflict("connected ledger account changed"));
         }
-        let request = LedgerRequest {
-            scope,
-            credential: &lent.credential,
-            statement: call.statement,
-            args: &call.args,
-        };
-        self.provider.query_ledger(&request).await
+        Ok(lent.credential)
+    }
+}
+
+#[async_trait]
+impl InvocationSource for AccountLedger {
+    async fn observed_version(
+        &self,
+        actor: &Principal,
+        plan: &UploadPlan,
+        invocation: &Invocation,
+    ) -> Result<Option<String>, Error> {
+        let scope = &self.scope;
+        plan.hash()?;
+        if plan.rollout.is_none()
+            || scope.workspace != plan.workspace
+            || self.provider.id() != plan.provider
+            || scope.account != plan.account
+            || scope.connection != plan.connection
+            || scope.target != plan.target
+            || scope.database.is_empty()
+            || plan.created <= 0
+            || !(0..86_400).contains(&invocation.issued_at.saturating_sub(plan.created))
+            || !(200..300).contains(&invocation.status)
+        {
+            return Err(Error::Conflict("invocation outside the approved scope"));
+        }
+        let credential = self.credential(actor).await?;
+        self.provider
+            .invocation_version(&InvocationRequest {
+                account: &scope.account,
+                script: &plan.script,
+                invocation,
+                credential: &credential,
+            })
+            .await
     }
 }
