@@ -49,4 +49,6 @@ The checks below apply to [this profile](independent-releases.md). A checked tas
 - [x] Prove that a step's authority expires on return, cancellation, replacement and lease expiry. Reclaim the same step with the same worker name and confirm only the new claim is current.
 - [x] Bind the private proposal to the deployment and both program claims. Confirm a repeat and a withdrawal during a deferred publish against PostgreSQL. Recheck generated host ownership and placement drift.
 - [ ] Attach the authenticated package and operator decision to the assembled rollout, with the existing registry, domain and workspace slots. Prove gateway acknowledgement and recovery before offering the private target flow in the CLI.
+- [x] Compare signed local requests in fresh installation and upgrade checks. Cover a wider public access request, unchanged permissions, damaged inputs, a moved tag and a refused database and tool update with the original history intact.
+- [ ] Bind local storage approval to a reviewed or personally built release. Exercise private browser admission, the migration ledger and recovery before enabling data-backed installation.
 - [ ] Test first private installation, service grants, portability, data movement and revocation across supported targets.

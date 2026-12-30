@@ -55,7 +55,33 @@ def exercise(home, binary, router, worker):
     assert report["package"] == packages[0] == packages[1]
     assert report["tools"][0]["name"] == "garden-log__listNotes" and report["tools"][0]["effect"] == "read"
     assert report["migrations"][0]["path"] == "db/0001_notes.sql"
-    assert json.loads(cli("install", *signed, "--dry-run", expected=2))["status"] == "refused"
+    refused = json.loads(cli("install", *signed, "--dry-run", expected=2))
+    assert refused["status"] == "refused" and refused["code"] == 2
+    review = refused["review"]
+    assert review["tools"] == report["tools"] and review["migrations"] == report["migrations"]
+    assert review["needs"] == [{"name": "db", "type": "sql"}]
+    assert review["previous"] is None and review["package"] == packages[0]
+    assert "CREATE TABLE" not in str(review) and not (home / ".ever" / "apps").exists()
+    text = cli("install", *signed[:-1], "--dry-run", expected=2)
+    assert "db/0001_notes.sql" in text and "garden-log__listNotes" in text
+    # Compare a future data-backed release with an existing static installation.
+    base = home / "initial"
+    base.mkdir()
+    cli("app", "new", slug, "--here", "--no-git", cwd=base)
+    prior = json.loads(cli("app", "pack", "--dir", "initial", "--repository", repo, "--tag", "v0.9.0",
+                           "--key", "publisher.der", "--commit", "d"*40, "--out", "base.json", "--json"))
+    cli("install", repo, "--publisher-key", "publisher.pem", "--release-file", "base.json",
+        "--remember-publisher", "--no-run")
+    saved = cli("app", "list", "--json")
+    update = ["app", "update", slug, "--release-file", "first.json", "--json"]
+    waiting = json.loads(cli(*update, expected=2))["review"]
+    assert waiting["previous"]["package"] == prior["package"] and waiting["previous"]["form"] == "static"
+    assert waiting["form"] == "worker" and waiting["tools"] == report["tools"]
+    assert waiting == json.loads(cli("install", *signed, "--dry-run", expected=2))["review"]
+    assert waiting == json.loads(cli(*update, "--digest", packages[0], expected=2))["review"]
+    assert "review" not in json.loads(cli(*update, "--digest", prior["package"], expected=2))
+    assert cli("app", "list", "--json") == saved
+    assert len(json.loads(cli("app", "versions", slug, "--json"))["versions"]) == 1
     empty = home / "second"
     empty.mkdir()
     cli("app", "new", "second", "--here", "--template", "web", "--no-git", cwd=empty)

@@ -89,11 +89,16 @@ def exercise(directory, binary, router, pem):
     assert len(before["apps"]) == 1 and before["apps"][0]["package"] == DIGEST
     update = check("check-update", "one-app-example", "--digest", DIGEST)
     assert update["status"] == "current" and update["latestPackage"] == DIGEST
+    review = update["review"]
+    assert review["package"] == review["previous"]["package"] == DIGEST
+    assert review["tag"] == review["previous"]["tag"] == TAG
+    assert not review["expandedRights"] and review["rightsHash"] == review["previousRightsHash"]
     assert update["latestTag"] == TAG and check("list") == before
     history = check("versions", REPO)
     assert history["unverified"] == 0 and len(history["versions"]) == 1
     assert history["versions"][0]["current"] and history["versions"][0]["package"] == DIGEST
-    assert check("update", REPO, "--tag", TAG)["status"] == "current"
+    candidate = check("update", REPO, "--tag", TAG)
+    assert candidate["status"] == "current" and candidate["review"] == review
     assert check("update", REPO, "--tag", TAG, "--digest", DIGEST)["status"] == "selected"
     assert check("rollback", REPO, "--tag", TAG, "--digest", DIGEST)["status"] == "selected"
     assert check("list") == before

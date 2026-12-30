@@ -95,6 +95,15 @@ def exercise(root, binary, router):
     assert missing["status"] == "approval_required"
     dry = json.loads(invoke("install", repo, *options, *selected))
     assert dry["status"] == "verified" and dry["name"] == "paper"
+    proposal = dry["review"]
+    assert proposal["previous"] is None and proposal["target"] == "local"
+    assert proposal["package"] == dry["package"] and proposal["tag"] == dry["tag"]
+    assert proposal["attachment"] == packed["attachment"]
+    assert proposal["publisher"] == "sha256:" + dry["publisherFingerprint"]
+    assert not proposal["expandedRights"] and not proposal["tools"]
+    assert proposal["rights"] and all(item["change"] == "same" for item in proposal["rights"])
+    text = invoke("install", repo, "--release-file", attachment, "--dry-run", *selected)
+    assert "Requested permissions" in text and "members" in text
     verified = json.loads(invoke("app", "verify", repo, *selected, "--digest", dry["package"], "--json"))
     assert verified["status"] == "verified" and verified["package"] == packed["package"] == dry["package"]
     assert verified["attachment"] == packed["attachment"] and verified["size"] == packed["size"]
@@ -107,6 +116,9 @@ def exercise(root, binary, router):
     data["blobs"][0]["bytes"] = "bm90IHRoZSBzaWduZWQgYXBw"
     (root / "damaged.json").write_text(json.dumps(data))
     invoke("install", repo, "--release-file", "damaged.json", *selected, expected=2)
+    damaged = json.loads(invoke("install", repo, "--release-file", "damaged.json", "--dry-run",
+                                 "--json", *selected, expected=2))
+    assert damaged["status"] == "refused" and "review" not in damaged
     for verb in ["verify", "publish"]:
         refused = json.loads(invoke("app", verb, repo, "--release-file", "damaged.json",
                                    *selected, "--json", expected=2))
@@ -179,7 +191,8 @@ def exercise(root, binary, router):
     # Even a trusted publisher cannot silently redirect an installed tag to different content.
     invoke("app", "pack", "--dir", "paper", "--repository", repo, "--tag", "v1.0.0",
            "--key", "publisher.der", "--commit", "b"*40, "--out", "moved.json")
-    invoke("install", repo, "--release-file", "moved.json", "--dry-run", expected=2)
+    moved = json.loads(invoke("install", repo, "--release-file", "moved.json", "--dry-run", "--json", expected=2))
+    assert "review" not in moved
     invoke("install", repo, "--release-file", "moved.json", "--no-run", expected=2)
     assert json.loads(invoke("app", "list", "--json")) == listed
     # Retain version-specific receipts even when installation selects another tag.
@@ -190,6 +203,25 @@ def exercise(root, binary, router):
     update = ["app", "update", "paper", "--release-file", "upgrade.json", "--json"]
     preview = json.loads(invoke(*update))
     assert preview["previousTag"] == "v1.0.0" and preview["tag"] == "v1.1.0"
+    assert preview["review"]["previous"]["package"] == first
+    assert preview["review"]["previousRightsHash"] == preview["review"]["rightsHash"]
+    assert not preview["review"]["expandedRights"]
+    # Show proposed rights against the same verified release in both read-only entry points.
+    manifest = root / "paper/.works/works.yml"
+    original = manifest.read_bytes()
+    try:
+        manifest.write_bytes(original + b"\n  access: { default: public }\n")
+        invoke("app", "pack", "--dir", "paper", "--repository", repo, "--tag", "v1.2.0",
+               "--key", "publisher.der", "--commit", "d"*40, "--out", "wider.json")
+    finally:
+        manifest.write_bytes(original)
+    proposed = ["--release-file", "wider.json", "--json"]
+    change = json.loads(invoke("app", "update", "paper", *proposed))["review"]
+    assert change == json.loads(invoke("install", repo, "--dry-run", *proposed))["review"]
+    assert change["expandedRights"] and change["rightsHash"] != change["previousRightsHash"]
+    assert any(line["change"] == "wider" and line["right"]["name"] == "public"
+               and line["before"][0]["name"] == "members" for line in change["rights"])
+    assert json.loads(invoke("app", "list", "--json")) == listed
     invoke(*update, "--digest", first, expected=2)
     invoke(*update, "--tag", "v2.0.0", "--digest", next_release["package"], expected=2)
     assert json.loads(invoke("app", "list", "--json")) == listed

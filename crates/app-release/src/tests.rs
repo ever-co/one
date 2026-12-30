@@ -34,6 +34,14 @@ fn retain_the_exact_approved_bytes_for_a_provider() -> Result<()> {
     let package = package()?;
     let mut bytes = seal(&package, REPO, "v1.0.0", None, &key)?;
     let release = verify(&source, None, &bytes, &pem)?;
+    let plan = review_local(&source, None, &bytes, &pem, Some(release.details()))?;
+    assert_eq!(plan.report["previousRightsHash"], plan.report["rightsHash"]);
+    assert_eq!(plan.report["expandedRights"], false);
+    assert_eq!(plan.report["previous"]["package"], release.details().digest);
+    assert_eq!(plan.release?.envelope_digest(), release.envelope_digest());
+    assert!(review_local(&source, Some("v9.9.9"), &bytes, &pem, None).is_err());
+    let wrong_key = ecdsa::generate_p256()?.1;
+    assert!(review_local(&source, None, &bytes, &wrong_key, None).is_err());
     assert_eq!(release.repository(), REPO);
     assert_eq!(
         release.publisher_digest(),
@@ -86,6 +94,11 @@ fn signed_database_metadata_is_inspectable_but_cannot_be_deployed() -> Result<()
     let package = make(Some("db/0001.sql"), schema)?;
     let bytes = seal(&package, REPO, "v1.0.0", None, &key)?;
     let inspected = inspect(&source, None, &bytes, &pem)?;
+    let local = review_local(&source, None, &bytes, &pem, None)?;
+    assert!(local.release.is_err());
+    assert_eq!(local.report["needs"][0]["type"], "sql");
+    assert_eq!(local.report["migrations"][0]["digest"], hash(schema));
+    assert!(!local.report.to_string().contains("CREATE TABLE"));
     let steps = inspected.config.migrations.context("signed steps")?;
     assert_eq!(steps.files.len(), 1);
     assert_eq!(steps.files[0].digest, hash(schema));

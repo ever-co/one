@@ -6,6 +6,7 @@ mod github;
 pub(crate) mod library;
 mod local;
 mod publisher;
+mod review;
 
 #[cfg(test)]
 mod tests;
@@ -275,21 +276,23 @@ async fn deploy(args: &Install, target: &str, app: &Verified) -> Result<i32> {
     Ok(crate::deploy_flow_cli::command(*deployment).await)
 }
 
-async fn run(args: &Install) -> Result<i32> {
-    let source = Source::parse(&args.repository)?;
-    let selected = publisher(args, &source)?;
+struct Download {
+    tag: Option<String>,
+    bytes: Vec<u8>,
+    pem: String,
+    prompted: bool,
+}
+
+async fn download(args: &Install, source: &Source) -> Result<Option<Download>> {
+    let selected = publisher(args, source)?;
     let pin = if selected.is_none() || args.publisher_sha256.is_some() {
-        publisher::requested(args, &source)?
+        publisher::requested(args, source)?
     } else {
         None
     };
     let prompted = selected.is_none() && args.publisher_sha256.is_none();
     if selected.is_none() && pin.is_none() {
-        return Ok(report_error(
-            args.json,
-            6,
-            "publisher approval required; pass a trusted --publisher-key or --publisher-sha256",
-        ));
+        return Ok(None);
     }
     let (tag, bytes) = if let Some(file) = &args.release_file {
         (source.tag().map(str::to_owned), read_file(file, LIMIT)?)
@@ -304,17 +307,62 @@ async fn run(args: &Install) -> Result<i32> {
         pem
     } else {
         publisher::resolve(
-            &source,
+            source,
             tag.as_deref(),
             pin.as_deref().context("missing publisher")?,
         )
         .await?
     };
-    let app = envelope::verify(&source, tag.as_deref(), &bytes, &pem)?;
-    ensure!(
-        args.digest.as_ref().is_none_or(|d| d == &app.digest),
-        "release differs from the requested digest"
-    );
+    Ok(Some(Download {
+        tag,
+        bytes,
+        pem,
+        prompted,
+    }))
+}
+
+async fn run(args: &Install) -> Result<i32> {
+    let source = Source::parse(&args.repository)?;
+    let placement = args.placement()?;
+    let Some(Download {
+        tag,
+        bytes,
+        pem,
+        prompted,
+    }) = download(args, &source).await?
+    else {
+        return Ok(report_error(
+            args.json,
+            6,
+            "publisher approval required; pass a trusted --publisher-key or --publisher-sha256",
+        ));
+    };
+    let mut review = None;
+    let app = if args.dry_run && placement.is_none() && args.target.is_none() {
+        let baseline = library::baseline(&profile(&source)?, &pem)?;
+        let (info, candidate) = review::check(
+            &source,
+            tag.as_deref(),
+            &bytes,
+            &pem,
+            baseline.as_ref(),
+            args.digest.as_deref(),
+        )?;
+        let candidate = match candidate {
+            Ok(app) => app,
+            Err(error) => return review::refused(args.json, &info, &error),
+        };
+        review = Some(info);
+        candidate
+    } else {
+        let app = envelope::verify(&source, tag.as_deref(), &bytes, &pem)?;
+        ensure!(
+            args.digest.as_ref().is_none_or(|d| d == &app.digest),
+            "release differs from the requested digest"
+        );
+        compatible(&app, args.target.is_some() && placement.is_none())?;
+        app
+    };
     let mut report = json!({
         "repository": source.repository(), "tag": app.tag, "commit": app.config.commit,
         "publisherFingerprint": publisher::fingerprint(&pem)?,
@@ -322,8 +370,9 @@ async fn run(args: &Install) -> Result<i32> {
         "version": app.config.version, "form": app.config.form.name(), "image": app.image,
         "assets": app.assets.len(), "target": args.target.as_deref().unwrap_or("local"),
     });
-    let placement = args.placement()?;
-    compatible(&app, args.target.is_some() && placement.is_none())?;
+    if let Some(info) = review {
+        report["review"] = info;
+    }
     if let Some(destination) = placement {
         ensure!(
             app.config.form == PackageForm::Static,
@@ -371,6 +420,9 @@ pub(crate) fn output(json: bool, value: &Value) -> Result<()> {
     if json {
         writeln!(stdout, "{value}")?;
     } else {
+        if let Some(info) = value.get("review") {
+            review::display(&mut stdout, info)?;
+        }
         if let Some(stores) = value["localStores"].as_array() {
             let names = stores
                 .iter()

@@ -7,7 +7,7 @@ use anyhow::{Context as _, Result, ensure};
 use serde_json::json;
 
 use super::{Current, Installed, RECEIPT, find, output, profile, read_file, sha};
-use crate::app_release::{github::valid_tag, report_error};
+use crate::app_release::{github::valid_tag, report_error, review};
 
 fn receipt_path(dir: &Path, tag: &str) -> PathBuf {
     dir.join(format!("version-{}.json", sha(tag.as_bytes())))
@@ -196,7 +196,7 @@ pub(crate) struct Update {
 }
 
 impl Update {
-    async fn execute(&self) -> Result<()> {
+    async fn execute(&self) -> Result<i32> {
         let active = find(&self.app)?;
         let repo = active.source.repository();
         let source = if let Some(tag) = &self.tag {
@@ -211,24 +211,26 @@ impl Update {
             let (tag, bytes) = source.download(self.require_asset_digest).await?;
             (Some(tag), bytes)
         };
-        let candidate = super::envelope::verify(&source, tag.as_deref(), &bytes, &active.pem)?;
-        super::compatible(&candidate, false)?;
+        let (info, candidate) = review::check(
+            &source,
+            tag.as_deref(),
+            &bytes,
+            &active.pem,
+            Some(&active.app),
+            self.digest.as_deref(),
+        )?;
+        let candidate = match candidate {
+            Ok(app) => app,
+            Err(error) => return review::refused(self.json, &info, &error),
+        };
         let dir = profile(&active.source)?;
-        super::check_tag(&dir, &candidate, false)?;
-        ensure!(
-            candidate.config.name == active.app.config.name,
-            "release changed the App name"
-        );
         let mut report = json!({
             "status":"verified", "repository":repo, "tag":candidate.tag, "package":candidate.digest,
             "name":candidate.config.name,"version":candidate.config.version, "target":"local",
             "publisherFingerprint":active.receipt.publisher, "previousTag":active.app.tag,
+            "review":info,
         });
-        if let Some(expected) = &self.digest {
-            ensure!(
-                expected == &candidate.digest,
-                "release differs from the requested digest"
-            );
+        if self.digest.is_some() {
             let path = super::local::persist(&dir, &bytes)?;
             ensure!(
                 super::record(
@@ -263,12 +265,13 @@ impl Update {
                 )
             });
         }
-        output(self.json, &report)
+        output(self.json, &report)?;
+        Ok(0)
     }
 
     pub(crate) async fn command(&self) -> i32 {
         match self.execute().await {
-            Ok(()) => 0,
+            Ok(code) => code,
             Err(e) => report_error(self.json, 2, &e.to_string()),
         }
     }

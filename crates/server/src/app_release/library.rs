@@ -52,7 +52,19 @@ fn sha(value: &[u8]) -> String {
 /// A remembered release tag is stable even if a publisher moves a GitHub tag.
 /// Hash the tag instead of using it as a file name on the user's system.
 pub(super) fn check_tag(dir: &Path, app: &Verified, register: bool) -> Result<()> {
-    let path = dir.join(format!("tag-{}.pin", sha(app.tag.as_bytes())));
+    tag_pin(dir, &app.tag, &app.digest, register)
+}
+
+pub(super) fn baseline(dir: &Path, pem: &str) -> Result<Option<Verified>> {
+    if !dir.join(RECEIPT).try_exists()? {
+        return Ok(None);
+    }
+    let prior = Installed::open(dir)?;
+    Ok((prior.receipt.publisher == publisher::fingerprint(pem)?).then_some(prior.app))
+}
+
+pub(super) fn tag_pin(dir: &Path, tag: &str, digest: &str, register: bool) -> Result<()> {
+    let path = dir.join(format!("tag-{}.pin", sha(tag.as_bytes())));
     if register {
         match std::fs::OpenOptions::new()
             .create_new(true)
@@ -60,7 +72,7 @@ pub(super) fn check_tag(dir: &Path, app: &Verified, register: bool) -> Result<()
             .open(&path)
         {
             Ok(mut file) => {
-                file.write_all(app.digest.as_bytes())?;
+                file.write_all(digest.as_bytes())?;
                 file.sync_all()?;
                 return Ok(());
             }
@@ -71,7 +83,7 @@ pub(super) fn check_tag(dir: &Path, app: &Verified, register: bool) -> Result<()
         return Ok(());
     }
     ensure!(
-        read_file(&path, 128)? == app.digest.as_bytes(),
+        read_file(&path, 128)? == digest.as_bytes(),
         "the signed package at this release tag changed; ask the publisher for a new tag"
     );
     Ok(())
@@ -304,7 +316,7 @@ pub(crate) struct Select {
 }
 
 impl Select {
-    async fn execute(&self, updates: bool) -> Result<()> {
+    async fn execute(&self, updates: bool) -> Result<i32> {
         let saved = find(&self.app)?;
         ensure!(
             self.digest.as_ref().is_none_or(|d| d == &saved.app.digest),
@@ -312,16 +324,22 @@ impl Select {
         );
         let mut report = saved.report()?;
         if !updates {
-            return local::serve(saved.app, report, self.json).await;
+            return local::serve(saved.app, report, self.json).await.map(|()| 0);
         }
         let (tag, bytes) = saved.source.download(false).await?;
-        let latest = envelope::verify(&saved.source, Some(&tag), &bytes, &saved.pem)?;
-        compatible(&latest, false)?;
-        check_tag(&profile(&saved.source)?, &latest, false)?;
-        ensure!(
-            latest.config.name == saved.app.config.name,
-            "latest release changed the App name"
-        );
+        let (info, latest) = super::review::check(
+            &saved.source,
+            Some(&tag),
+            &bytes,
+            &saved.pem,
+            Some(&saved.app),
+            None,
+        )?;
+        let latest = match latest {
+            Ok(app) => app,
+            Err(error) => return super::review::refused(self.json, &info, &error),
+        };
+        report["review"] = info;
         let same = latest.digest == saved.app.digest;
         ensure!(
             same || latest.tag != saved.app.tag,
@@ -338,12 +356,13 @@ impl Select {
                 latest.digest
             ));
         }
-        output(self.json, &report)
+        output(self.json, &report)?;
+        Ok(0)
     }
 
     pub(crate) async fn command(&self, updates: bool) -> i32 {
         match self.execute(updates).await {
-            Ok(()) => 0,
+            Ok(code) => code,
             Err(error) => super::report_error(self.json, 2, &error.to_string()),
         }
     }

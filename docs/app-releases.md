@@ -59,6 +59,10 @@ The check compares the current local package with the latest public release. It 
 
 ### Update a remembered App
 
+The local `install --dry-run`, `app check-update` and `app update` commands compare the signed requests with those of the selected release for the same repository and publisher. A new installation uses the standard S1 defaults. Read the changes before deciding. For example, a switch from members to public access appears as a wider request. The comparison describes the document. Local serving stays on loopback.
+
+Use `--json` to read `review.rights`, `review.expandedRights`, `review.roles`, `review.needs`, `review.tools` and `review.migrations`. Check the status separately. An authenticated release can return `refused` and exit 2 with a review when the local host cannot provide a requested service. The current version stays selected. A failed signature, tag or digest check returns no review. The review grants no access and never runs a migration.
+
 Run `ever one app update one-app-example` to verify the latest release with your saved key. One displays the tag, version and package digest. Review these values. To change the local selection, repeat with `--tag TAG --digest sha256:…` using the exact values from the check. The tag and digest together protect against the latest release changing between commands. Use `--release-file PATH` on both calls to update from a signed attachment offline. The command refuses a changed app name or a publisher that differs from the saved one.
 
 ### Restore a local release

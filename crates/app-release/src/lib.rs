@@ -13,6 +13,8 @@ use serde_json::Value;
 use sha2::{Digest as _, Sha256};
 
 pub mod private;
+mod review;
+pub use review::{LocalReview, review_local};
 pub mod tools;
 
 #[cfg(test)]
@@ -392,6 +394,10 @@ pub fn verify(
     pem: &str,
 ) -> Result<Authenticated> {
     let (verified, tools) = authenticate(source, tag, bytes, pem)?;
+    supported(verified, &tools)
+}
+
+fn supported(verified: Authenticated, tools: &[Value]) -> Result<Authenticated> {
     ensure!(
         tools.is_empty(),
         "the selected installer cannot grant App tools"
