@@ -16,6 +16,8 @@ pub mod private;
 mod review;
 pub use review::{LocalReview, review_local};
 pub mod tools;
+mod upgrade;
+pub use upgrade::inspect_upgrade;
 
 #[cfg(test)]
 mod tests;
@@ -432,15 +434,19 @@ pub struct Inspection {
 /// Returns an error if the source, signature, document and archive do not agree.
 pub fn inspect(source: &Source, tag: Option<&str>, bytes: &[u8], pem: &str) -> Result<Inspection> {
     let (verified, tools) = authenticate(source, tag, bytes, pem)?;
+    Ok(inspection(verified, tools))
+}
+
+fn inspection(verified: Authenticated, tools: Vec<Value>) -> Inspection {
     let app = verified.into_details();
-    Ok(Inspection {
+    Inspection {
         config: app.config,
         digest: app.digest,
         tag: app.tag,
         image: app.image,
         assets: app.assets.len(),
         tools,
-    })
+    }
 }
 
 fn check_migrations(config: &PackageConfig, spec: &Value) -> Result<()> {

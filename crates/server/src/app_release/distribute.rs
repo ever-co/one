@@ -24,6 +24,12 @@ pub(crate) struct Verify {
     /// Require the exact S6 sha256:… package digest.
     #[arg(long)]
     digest: Option<String>,
+    /// Compare against this earlier signed attachment from the same repository and publisher.
+    #[arg(long, requires = "previous_digest", value_name = "FILE")]
+    previous: Option<PathBuf>,
+    /// Trusted S6 package digest of the earlier release.
+    #[arg(long, requires = "previous", value_name = "SHA256")]
+    previous_digest: Option<String>,
     /// Print the result as JSON.
     #[arg(long)]
     json: bool,
@@ -55,14 +61,26 @@ impl Verify {
         let source = Source::parse(&self.repository)?;
         let bytes = read_file(&self.release_file, LIMIT)?;
         let pem = String::from_utf8(read_file(&self.publisher_key, 4096)?)?;
-        let verified = ever_one_app_release::inspect(&source, source.tag(), &bytes, &pem)?;
+        let (verified, review) = match (&self.previous, &self.previous_digest) {
+            (Some(path), Some(pin)) => {
+                let prior = read_file(path, LIMIT)?;
+                let (checked, review) =
+                    ever_one_app_release::inspect_upgrade(&source, &bytes, &pem, &prior, pin)?;
+                (checked, Some(review))
+            }
+            (None, None) => (
+                ever_one_app_release::inspect(&source, source.tag(), &bytes, &pem)?,
+                None,
+            ),
+            _ => bail!("supply both --previous and --previous-digest"),
+        };
         ensure!(
             self.digest.as_ref().is_none_or(|d| d == &verified.digest),
             "release differs from the requested digest"
         );
         let commit = verified.config.commit.context("missing publisher commit")?;
         let attachment = format!("sha256:{}", hex::encode(Sha256::digest(&bytes)));
-        let report = json!({
+        let mut report = json!({
             "status":"verified", "repository":source.repository(), "tag": verified.tag,
             "name": verified.config.name, "version":verified.config.version,
             "form":verified.config.form.name(), "commit":commit, "package":verified.digest,
@@ -71,6 +89,9 @@ impl Verify {
             "migrations":verified.config.migrations.map(|m|m.files).unwrap_or_default(),
             "tools":verified.tools
         });
+        if let Some(review) = review {
+            report["review"] = review;
+        }
         Ok(Checked {
             source,
             tag: verified.tag,

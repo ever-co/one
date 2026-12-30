@@ -456,6 +456,29 @@ For automated upload, create a public GitHub release on the signed commit with t
 
 The release asset must be named `ever-app-release.json`. The file contains a signed package and prebuilt outputs. The publisher supplies the commit. Signing does not prove that the build came from that commit. The installer accepts up to 64 MiB decoded and 96 MiB of attachment bytes. This version packages one runtime form at a time. Worker packaging expects prebuilt modules in a dedicated folder. Container packaging needs `--image registry.example.com/owner/name@sha256:…`.
 
+### Check an upgrade before publishing
+
+Save the previously approved signed attachment as `previous.json`. Set `OLD_PACKAGE` to its
+trusted `sha256:…` **package** digest from your release record. Keep the candidate in
+`ever-app-release.json`. Use the same repository and publisher for both.
+
+```sh
+ever one app verify https://github.com/acme/paper \
+  --publisher-key ../paper-publisher.pem \
+  --previous previous.json --previous-digest "$OLD_PACKAGE" --json
+```
+
+This comparison is offline. Read `review.schemaChanges` for retained and additional
+migrations per database. A changed, reordered or missing step stops the upgrade with
+`migrations_ahead`. Restore the signed history and add a new migration. The comparison
+cannot determine which migrations ran on a particular target.
+
+Check `review.toolChanges` for changed hashes and effects, including a changed description
+under the same name. `review.serviceChanges` flags a changed definition even if its type
+stays the same. The report omits service settings and SQL bodies. Its permission
+comparison describes the local development profile. It grants no permissions.
+Use the same two flags with `app publish` to check the baseline before contacting GitHub.
+
 ### Rehearse a release in CI
 
 Use the [GitHub Actions example](examples/app-release/github-actions.yml) or [GitLab CI example](examples/app-release/gitlab-ci.yml) with [the same Python check](examples/app-release/check-release.py). Put the Python file at `scripts/check-release.py` in your App. These examples use a fresh, trusted Linux x86-64 runner with Git, Python 3, a verified `ever-one` on PATH and, for workers, the packaged runtime and Bubblewrap. Use a disposable runner restricted to reviewed commits. Do not give the job a publisher key or deployment access.

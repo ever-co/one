@@ -94,6 +94,16 @@ def exercise(directory, binary, router, pem):
     assert review["tag"] == review["previous"]["tag"] == TAG
     assert not review["expandedRights"] and review["rightsHash"] == review["previousRightsHash"]
     assert update["latestTag"] == TAG and check("list") == before
+    # Compare the public release against the exported signed baseline without a new download.
+    saved = check("export", REPO, "--out", "original.json", "--digest", DIGEST)
+    assert saved["attachment"] == "sha256:433cc4636a193dd8d365760864e2171230ea2cf241e746539cedb5f4678f0d09"
+    repeated = check("verify", REPO + "/releases/tag/" + TAG, "--publisher-key", str(pem),
+                     "--release-file", "original.json", "--digest", DIGEST,
+                     "--previous", "original.json", "--previous-digest", DIGEST)
+    comparison = repeated["review"]
+    assert comparison["previous"]["attachment"] == comparison["attachment"] == saved["attachment"]
+    assert comparison["rightsHash"] == review["rightsHash"] and not comparison["expandedRights"]
+    assert comparison["toolChanges"] == comparison["schemaChanges"] == comparison["serviceChanges"] == []
     history = check("versions", REPO)
     assert history["unverified"] == 0 and len(history["versions"]) == 1
     assert history["versions"][0]["current"] and history["versions"][0]["package"] == DIGEST

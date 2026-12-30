@@ -36,7 +36,7 @@ fn fields(right: &Right) -> Value {
     json!({"kind":right.kind, "name":right.name, "values":right.values})
 }
 
-fn changes(current: Option<&Details>, candidate: &Details) -> Result<Value> {
+pub(super) fn changes(current: Option<&Details>, candidate: &Details) -> Result<Value> {
     let before = current
         .map(document)
         .transpose()?

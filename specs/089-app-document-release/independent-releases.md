@@ -63,4 +63,6 @@ This is the public GitHub transport and local authoring profile for [the App doc
 
 38. When a worker preview owns the folder, `dev as` uses the same ownership proof and acknowledged switch as `dev open --as`. Success means the next request can use the selected identity. A failed proof, pause or changed grant stops the switch. Before startup the operator can save a choice under the folder lock without creating a checkout record.
 
+39. Allow a publisher to compare two signed attachments offline. Bind the predecessor by its S6 digest. Require the same trusted key, repository and App, and reject changed content under a reused tag. Each database must retain its exact ordered migration prefix even when files of another binding move in the archive. Report additions per database, changed service declarations without settings, local rights and canonical tool changes. Check before any release-host request during publication. This does not substitute for checking the target ledger.
+
 See the [implementation plan](plan.md), [verification tasks](independent-tasks.md) and [command guide](../../docs/app-releases.md).

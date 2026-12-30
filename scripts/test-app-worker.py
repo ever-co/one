@@ -420,6 +420,39 @@ assert read("/save")["count"] == "2"
         assert migration["digest"] == "sha256:" + hashlib.sha256((migrations / file).read_bytes()).hexdigest()
     refused = json.loads(invoke("install", *signed, "--dry-run", expected=2))
     assert "migration" in refused["reason"]
+    previous = ("--previous", "ledger.json", "--previous-digest", a["package"])
+    upgrade = ("app", "pack", "--dir", "ledger", "--repository", repo, "--tag", "v1.1.0",
+               "--key", "publisher.der", "--commit", "b"*40, "--json")
+    # Adding to db shifts every file of spare in the archive. Prefixes are per database.
+    fifth = migrations / "0005_tags.sql"
+    fifth.write_text("CREATE TABLE tags(id INTEGER PRIMARY KEY);")
+    manifest.write_text(doc.replace("type: keyValue", "type: keyValue, consistency: strong"))
+    newer = json.loads(invoke(*upgrade, "--out", "ledger-next.json"))
+    check = (repo + "/releases/tag/v1.1.0", "--publisher-key", "publisher.pem",
+             "--release-file", "ledger-next.json")
+    report = json.loads(invoke("app", "verify", *check, *previous, "--digest", newer["package"], "--json"))
+    review = report["review"]
+    assert review["previous"]["package"] == a["package"] and review["package"] == newer["package"]
+    assert review["schemaChanges"] == [{"store": name, "retained": 4, "added": 1}
+                                       for name in ["db", "spare"]]
+    assert review["serviceChanges"] == [{"name": "cache", "change": "changed",
+                                         "before": "keyValue", "after": "keyValue"}]
+    assert not review["toolChanges"] and "CREATE TABLE" not in str(review)
+    assert "4 retained  1 added" in invoke("app", "verify", *check, *previous)
+    invoke("app", "verify", *check, "--previous", "ledger.json", expected=2)
+    invoke("app", "verify", *check, "--previous-digest", a["package"], expected=2)
+    wrong = json.loads(invoke("app", "verify", *check, *previous[:-1], newer["package"], "--json", expected=2))
+    assert "previous release" in wrong["reason"] and "review" not in wrong
+    shortened = json.loads(invoke("app", "verify", *signed, "--previous", "ledger-next.json",
+                                  "--previous-digest", newer["package"], expected=2))
+    assert "migrations_ahead" in shortened["reason"]
+    # New SQL is valid alone. Changing even one previously applied file stops publication.
+    fourth.write_text("CREATE INDEX extra_labels_v2 ON extra(label);")
+    invoke(*upgrade, "--out", "ledger-changed.json")
+    for verb in ["verify", "publish"]:
+        drift = json.loads(invoke("app", verb, *check[:-1], "ledger-changed.json",
+                                  *previous, "--json", expected=2))
+        assert "migrations_ahead" in drift["reason"] and "review" not in drift
     fourth.write_text("DROP TABLE notes;")
     invoke(*args, "--out", "destructive.json", expected=2)
     assert not (home / "destructive.json").exists()
@@ -476,6 +509,22 @@ export default { fetch(request) {
     assert verified["tools"] == [{"name":"paper__listNotes", "effect":"read",
                                   "hash":"sha256:" + hashlib.sha256(wire).hexdigest()}]
     assert "tools" in json.loads(invoke("install", *signed, "--dry-run", expected=2))["reason"]
+    api.write_text(definition.replace("description: List notes","description: List recent notes"))
+    pack = ("app", "pack", "--dir", "paper", "--repository", repo,
+            "--key", "publisher.der", "--commit", "b" * 40)
+    invoke(*pack, "--tag", "v1.1.0", "--out", "new-tools.json")
+    before = ("--previous", "tools.json", "--previous-digest", verified["package"])
+    compare = ("app", "verify", repo, "--publisher-key", "publisher.pem", "--json", *before, "--release-file")
+    revised = json.loads(invoke(*compare, "new-tools.json"))
+    delta = revised["review"]["toolChanges"]
+    assert delta == [{"name":"paper__listNotes","change":"changed",
+                      "before":verified["tools"][0],"after":revised["tools"][0]}]
+    assert delta[0]["before"]["hash"] != delta[0]["after"]["hash"]
+    assert "List recent notes" not in str(revised)
+    invoke(*pack, "--tag", "v1.0.0", "--out", "replaced-tools.json")
+    assert "tag changed" in json.loads(invoke(*compare, "replaced-tools.json", expected=2))["reason"]
+    first = json.loads(invoke(*compare, "tools.json"))
+    assert not first["review"]["toolChanges"]
     for bad in [definition.replace("#/components/schemas/Note","https://example.invalid/"),
                 definition.replace("operationId: listNotes","operationId: unlisted"),
                 definition + "paths: {}\n"]:

@@ -119,6 +119,39 @@ pub(super) fn display(out: &mut impl Write, info: &Value) -> Result<()> {
             label(&tool["hash"])
         )?;
     }
+    differences(out, info)
+}
+
+fn differences(out: &mut impl Write, info: &Value) -> Result<()> {
+    for item in info["serviceChanges"].as_array().into_iter().flatten() {
+        writeln!(
+            out,
+            "  Service {}  {}  {} -> {}",
+            label(&item["change"]),
+            label(&item["name"]),
+            label(&item["before"]),
+            label(&item["after"])
+        )?;
+    }
+    for item in info["toolChanges"].as_array().into_iter().flatten() {
+        writeln!(
+            out,
+            "  Tool {}  {}  {} -> {}",
+            label(&item["change"]),
+            label(&item["name"]),
+            label(&item["before"]["hash"]),
+            label(&item["after"]["hash"])
+        )?;
+    }
+    for item in info["schemaChanges"].as_array().into_iter().flatten() {
+        writeln!(
+            out,
+            "  Database {}  {} retained  {} added",
+            label(&item["store"]),
+            item["retained"],
+            item["added"]
+        )?;
+    }
     for step in info["migrations"].as_array().into_iter().flatten() {
         writeln!(
             out,
