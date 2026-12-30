@@ -682,7 +682,7 @@ impl Engine {
         let mut state = ch.row.state.clone();
         let stepped = std::time::Instant::now();
         let outcome = {
-            let mut cx = StepCx::new(self, &facts, sems.counts.clone(), now, budget);
+            let mut cx = StepCx::new(self, &facts, owner, lost, sems.counts.clone(), now, budget);
             // A panicking step is a transient failure, counted like any other (not a dead worker
             // whose lease must expire, retried for ever).
             let step = futures_util::FutureExt::catch_unwind(std::panic::AssertUnwindSafe(

@@ -35,5 +35,6 @@ The checks below apply to [this profile](independent-releases.md). A checked tas
 - [x] Recover a lost settlement reply on a fresh controller. Repeat private checks, require the exact successor and original fence, commit once under contention and make no provider changes.
 - [ ] Connect the private edge probe service, reconcile interrupted writes, exercise recovery with a retained package and pass authorized live account tests before enablement.
 - [x] Lower a verified private container into the node and Kubernetes adapters. Exercise real signing, target admission, changed settings, approval, staging and lost authority during publication with fixture providers.
+- [x] Prove that a step's authority expires on return, cancellation, replacement and lease expiry. Reclaim the same step with the same worker name and confirm only the new claim is current.
 - [ ] Bind the private proposal to durable deployment and host reservations in the pipeline. Prove gateway acknowledgement and recovery before offering the private target flow in the CLI.
 - [ ] Test first private installation, service grants, portability, data movement and revocation across supported targets.

@@ -42,6 +42,7 @@ mod engine;
 #[cfg(feature = "harness")]
 pub mod harness;
 mod hooks;
+mod lease;
 mod metrics;
 mod model;
 pub mod reconcile;
@@ -58,6 +59,7 @@ pub use engine::{
     Engine, EngineBuilder, EventView, HEARTBEAT, LEASE, ListFilter, ProgramView, Request, Starter,
 };
 pub use hooks::{Crash, Faults, Hooks, NoHooks, Point};
+pub use lease::{LeaseScope, StepLease};
 pub use model::{
     CANCEL, CHECKUP, Child, ChildOptions, DEFAULT_MAX_ATTEMPTS, DEFAULT_STEP_BUDGET, Flow, Label,
     MAX_STEP_BUDGET, OnConflict, ProgramId, Returned, SignalSpec, Spec, StartOptions, Started,

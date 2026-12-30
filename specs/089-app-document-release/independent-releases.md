@@ -33,4 +33,6 @@ This is the public GitHub transport and local authoring profile for [the App doc
 
 23. Every local workerd launch needs a separate key between the gateway and the private entry module. Include the key only on the gateway's internal request. Require a direct unauthenticated request to the candidate socket to fail before advertising the App or switching to an edited worker. Remove the key and forwarded headers before asset dispatch and user code.
 
+24. Before a private deployment changes a target or publishes a route, the controller must still own the exact exclusive resource step. Check the current claim from the program engine, its workspace, operation, label, resource, group and deadline. A return from the step ends that authority even if the worker drives another step immediately. A pending cancellation or replacement prevents a new action. Repeat the check after waiting on external work. Keep target preconditions and idempotency checks in force.
+
 See the [implementation plan](plan.md), [verification tasks](independent-tasks.md) and [command guide](../../docs/app-releases.md).

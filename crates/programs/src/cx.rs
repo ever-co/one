@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 use std::str::FromStr as _;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use ever_one_core::{Clock, PendingEvent, Principal, WorkspaceId};
@@ -9,6 +10,9 @@ use ever_one_db::PgPool;
 use serde::de::DeserializeOwned;
 use sqlx::{PgConnection, Postgres, Transaction};
 use time::OffsetDateTime;
+use tokio_util::sync::CancellationToken;
+
+use crate::lease::StepLease;
 
 use crate::definition::{Program, owner_of};
 use crate::engine::{Engine, NewProgram};
@@ -44,6 +48,9 @@ pub struct StepCx<'a> {
     /// The owner plugin's pool (spec 010): what the step writes, it writes as its plugin.
     pool: PgPool,
     facts: &'a Facts,
+    owner: &'a str,
+    lost: &'a CancellationToken,
+    lifetime: OnceLock<Arc<()>>,
     now: OffsetDateTime,
     budget_until: tokio::time::Instant,
     tx: Option<Transaction<'static, Postgres>>,
@@ -66,6 +73,8 @@ impl<'a> StepCx<'a> {
     pub(crate) fn new(
         engine: &'a Engine,
         facts: &'a Facts,
+        owner: &'a str,
+        lost: &'a CancellationToken,
         pending: BTreeMap<String, i32>,
         now: OffsetDateTime,
         budget: Duration,
@@ -74,6 +83,9 @@ impl<'a> StepCx<'a> {
             pool: engine.pool_for(owner_of(&facts.active_kind)),
             engine,
             facts,
+            owner,
+            lost,
+            lifetime: OnceLock::new(),
             now,
             budget_until: tokio::time::Instant::now() + budget,
             tx: None,
@@ -91,6 +103,21 @@ impl<'a> StepCx<'a> {
             events: self.events,
             notify: self.notify,
         }
+    }
+
+    /// A read-only check for an adapter which must revalidate this claim after
+    /// waiting on external work. A saved handle stops working when this step
+    /// returns, even if the worker drives the next step under the same claim.
+    #[must_use]
+    pub fn lease(&self) -> StepLease {
+        StepLease::new(
+            self.engine,
+            self.facts,
+            self.owner,
+            self.lost,
+            self.budget_until,
+            self.lifetime.get_or_init(Arc::default),
+        )
     }
 
     /// The program's id.
