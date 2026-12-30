@@ -1,0 +1,9 @@
+check-app-release:
+  stage: test
+  tags: [one-app-preview]
+  timeout: 10 minutes
+  rules:
+    - if: '$CI_COMMIT_REF_PROTECTED == "true"'
+      when: manual
+  script:
+    - python3 -I scripts/check-release.py "${APP_GITHUB_URL:?Set the public GitHub repository URL}" "$CI_COMMIT_SHA"

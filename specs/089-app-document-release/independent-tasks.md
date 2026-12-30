@@ -11,6 +11,7 @@ The checks below apply to [this profile](independent-releases.md). A checked tas
 - [x] Exercise static and worker authorship, signed local installation, verified offline reopening, updates and history.
 - [x] Verify offline archive and restore, export into a clean profile, preserved history, refused overwrites, changed contents and duplicate names.
 - [x] Install an unlisted public GitHub release from a clean profile. Check the first-use prompt, remembered key, exact package digest, browser response and shutdown.
+- [x] Exercise the GitHub Actions and GitLab CI job commands on clean static and worker repositories. Check repeat digests, offline plans and a mismatched commit. Hosted runners remain a separate check.
 - [x] Check GitHub release upload against a local provider fixture and verify an existing asset on GitHub in read-only mode.
 - [x] Exercise folder and signed attachment uploads against a disposable server, worker and PostgreSQL instance. Recheck approval, generation and reruns.
 - [x] Build the uploaded static files into a fresh OCI image in an isolated guest, push both requested tags and require the Kubernetes runtime to pull the matching digest. Check all signed bytes through Pod and Service addresses.

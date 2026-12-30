@@ -370,6 +370,15 @@ For automated upload, create a public GitHub release on the signed commit with t
 
 The release asset must be named `ever-app-release.json`. The file contains a signed package and prebuilt outputs. The publisher supplies the commit. Signing does not prove that the build came from that commit. The installer accepts up to 64 MiB decoded and 96 MiB of attachment bytes. This version packages one runtime form at a time. Worker packaging expects prebuilt modules in a dedicated folder. Container packaging needs `--image registry.example.com/owner/name@sha256:…`.
 
+### Rehearse a release in CI
+
+Use the [GitHub Actions example](examples/app-release/github-actions.yml) or [GitLab CI example](examples/app-release/gitlab-ci.yml) with [the same Python check](examples/app-release/check-release.py). Put the Python file at `scripts/check-release.py` in your App. These examples use a fresh, trusted Linux x86-64 runner with Git, Python 3, a verified `ever-one` on PATH and, for workers, the packaged runtime and Bubblewrap. Use a disposable runner restricted to reviewed commits. Do not give the job a publisher key or deployment access.
+
+- For GitHub, copy the workflow to `.github/workflows/check-app.yml`. Configure the runner label `one-app-preview` and dispatch it on a reviewed ref in the App repository.
+- For a GitLab mirror, add the job to `.gitlab-ci.yml`. Set `APP_GITHUB_URL` to the canonical public GitHub URL. Run the manual job on a protected ref using a runner tagged `one-app-preview`.
+
+Start with a clean checkout containing the prebuilt static files or worker modules. The helper checks the commit, validates the local profile and runs a separate gateway test. It creates a temporary signing key, packages the App twice at the trial tag `v0.0.0`, compares the package digests and verifies both offline install plans. It uploads nothing. Use your own trusted publisher and the real release tag for distribution.
+
 ## Deploy separately
 
 Use `ever one deploy https://github.com/OWNER/REPOSITORY --plan` to review a trusted **source build**. A missing published attachment never triggers a build.

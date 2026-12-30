@@ -49,4 +49,6 @@ This is the public GitHub transport and local authoring profile for [the App doc
 
 31. A development test uses a separate gateway with a new origin, a fixed snapshot and no interactive preview records. A worker gets its own fresh issuer and in-memory stores, with Visitor as the default. An explicit test person applies only to that run. Use a single root request by default. Allow an operator-supplied program after `--` with the App URL and minimal system environment, preserve its exit code and stop the test gateway. Never take that program from the checkout.
 
+32. A CI rehearsal requires the expected source commit, prebuilt files and a local preview check. Use a temporary key outside the checkout, build the package twice and compare package digests. Check both attachments and offline install plans. Keep the release publisher and deployment credentials out of this job.
+
 See the [implementation plan](plan.md), [verification tasks](independent-tasks.md) and [command guide](../../docs/app-releases.md).
