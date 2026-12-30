@@ -1,6 +1,8 @@
 //! Local data bindings for a single development App. No account or provider
 //! credentials. Mount only on a private listener under the preview owner.
+mod sql;
 mod store;
+pub use sql::Database;
 #[cfg(test)]
 mod tests;
 
@@ -31,7 +33,8 @@ const DOMAIN: &[u8] = b"ever-one.local-needs.v1";
 /// S1 needs actually implemented in the development worker profile.
 #[must_use]
 pub fn offered() -> Value {
-    json!({"keyValue":{"available":true,"options":{"consistency":["eventual","strong"]},
+    json!({"sql":{"available":true,"engines":["sqlite"],"versions":{"sqlite":rusqlite::version()},"extensions":{"sqlite":[]}},
+        "keyValue":{"available":true,"options":{"consistency":["eventual","strong"]},
         "limits":{"keyBytes":KEY_SIZE,"valueBytes":MAX_VALUE,"metadataBytes":MAX_METADATA,"operationsPerSecond":RATE}}})
 }
 
@@ -41,6 +44,7 @@ pub struct Local {
     credentials: String,
     rates: BTreeMap<String, Mutex<VecDeque<Instant>>>,
     slots: Semaphore,
+    databases: BTreeMap<String, sql::Handle>,
 }
 
 impl Local {
@@ -61,7 +65,36 @@ impl Local {
                 .map(|n| (n.clone(), Mutex::default()))
                 .collect(),
             slots: Semaphore::new(8),
+            databases: BTreeMap::new(),
         }))
+    }
+
+    /// Apply additive migrations once before accepting worker traffic.
+    /// No new privileges or databases can be added to a running worker.
+    ///
+    /// # Errors
+    /// Fails if the listener has started, a binding collides, the applied
+    /// history differs, or the database cannot apply all pending files.
+    pub async fn prepare(
+        local: &mut Arc<Self>,
+        databases: Vec<Database>,
+    ) -> std::result::Result<(), &'static str> {
+        let local = Arc::get_mut(local).ok_or("local binding listener already started")?;
+        for db in databases {
+            let name = db.name.clone();
+            if local.rates.contains_key(&name) {
+                return Err("duplicate binding");
+            }
+            let connection=tokio::task::spawn_blocking(move ||sql::Engine::open(db))
+                .await.map_err(|_|"database task unavailable")?
+                .map_err(|error|match error {
+                    Fault::Conflict=>"applied SQLite migrations changed. Restore the original files and append new migrations",
+                    _=>"could not open the local SQLite database or apply its migrations. Use one CREATE TABLE or CREATE INDEX per file",
+                })?;
+            local.databases.insert(name.clone(), connection);
+            local.rates.insert(name, Mutex::default());
+        }
+        Ok(())
     }
 
     /// Inject this value at the transport, never into App code or environment.
@@ -196,6 +229,25 @@ async fn request(
         .slots
         .try_acquire()
         .map_err(|_| Fault::Busy("kv.concurrent"))?;
+    if let Some(engine) = local.databases.get(&binding) {
+        if op != "query" {
+            return Err(Fault::Denied);
+        }
+        let bytes = tokio::time::timeout(Duration::from_secs(5), to_bytes(body, MAX_VALUE))
+            .await
+            .map_err(|_| Fault::Invalid)?
+            .map_err(|_| Fault::Limit("sql.requestBytes"))?;
+        let commands = serde_json::from_slice(&bytes).map_err(|_| Fault::Invalid)?;
+        let db = engine.clone();
+        let body = tokio::task::spawn_blocking(move || {
+            db.try_lock()
+                .map_err(|_| Fault::Busy("sql.concurrent"))?
+                .run(commands)
+        })
+        .await
+        .map_err(|_| Fault::Storage)??;
+        return Ok(([("content-type", "application/json")], body).into_response());
+    }
     let opts = Options::parse(&headers, &op)?;
     let bound = if op == "put" { MAX_VALUE } else { 0 };
     let bytes = tokio::time::timeout(Duration::from_secs(5), to_bytes(body, bound))

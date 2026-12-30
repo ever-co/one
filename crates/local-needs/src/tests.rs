@@ -217,3 +217,62 @@ async fn enforce_limits_before_applying_a_write() -> Result<()> {
     local.charge("NOTES")?;
     Ok(())
 }
+
+#[tokio::test]
+async fn only_declared_database_commands_reach_the_private_listener() -> Result<()> {
+    let mut local = fixture().await?;
+    Local::prepare(
+        &mut local,
+        vec![Database {
+            name: "DB".into(),
+            path: None,
+            migrations: vec![(
+                "0001.sql".into(),
+                "CREATE TABLE messages(label TEXT)".into(),
+            )],
+        }],
+    )
+    .await
+    .map_err(|_| Fault::Storage)?;
+    let token = local.transport_key();
+    let commands = json!([{"sql":"INSERT INTO messages(label) VALUES (?1)","args":["private"]},
+        {"sql":"SELECT label FROM messages","args":[]}])
+    .to_string()
+    .into_bytes();
+    for (route, key, expected) in [
+        ("DB/query", "", 403),
+        ("DB/query", "other", 403),
+        ("UNKNOWN/query", &token, 403),
+        ("DB/put", &token, 403),
+        ("NOTES/query", &token, 413),
+    ] {
+        assert_eq!(
+            call(&local, route, key, json!({}), commands.clone())
+                .await
+                .status(),
+            expected
+        );
+    }
+    let result = call(&local, "DB/query", &token, json!({}), commands).await;
+    assert_eq!(result.status(), 200);
+    let bytes = to_bytes(result.into_body(), MAX_VALUE)
+        .await
+        .map_err(|_| Fault::Storage)?;
+    let report: Value = serde_json::from_slice(&bytes).map_err(|_| Fault::Invalid)?;
+    assert_eq!(report[1]["results"], json!([{"label":"private"}]));
+    let broken = json!([{"sql":"SELECT secret FROM confidential","args":[]}]);
+    let problem = call(
+        &local,
+        "DB/query",
+        &token,
+        json!({}),
+        broken.to_string().into_bytes(),
+    )
+    .await;
+    assert_eq!(problem.status(), 400);
+    let bytes = to_bytes(problem.into_body(), MAX_VALUE)
+        .await
+        .map_err(|_| Fault::Storage)?;
+    assert!(!String::from_utf8_lossy(&bytes).contains("confidential"));
+    Ok(())
+}

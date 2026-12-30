@@ -51,4 +51,6 @@ This is the public GitHub transport and local authoring profile for [the App doc
 
 32. A CI rehearsal requires the expected source commit, prebuilt files and a local preview check. Use a temporary key outside the checkout, build the package twice and compare package digests. Check both attachments and offline install plans. Keep the release publisher and deployment credentials out of this job.
 
+33. A local development worker may declare a SQLite database with additive migrations. Each binding has a different private file for the App and folder. A test uses a new memory database. Before serving, require an exact hash and path match for the applied prefix and commit the remaining migrations together per database. Pause on any change to the migration snapshot. Refuse non-additive changes, database attachments, schema changes by the worker, access to the migration table and unbounded requests. A failed batch must leave no changes. Development grants never apply to a signed installation.
+
 See the [implementation plan](plan.md), [verification tasks](independent-tasks.md) and [command guide](../../docs/app-releases.md).

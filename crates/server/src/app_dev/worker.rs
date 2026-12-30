@@ -53,6 +53,7 @@ pub(crate) fn preview(
     spec: &Value,
     modules: &BTreeMap<String, Bytes>,
     files: &BTreeMap<String, Bytes>,
+    schemas: BTreeMap<String, Vec<(String, String)>>,
 ) -> Result<Bundle> {
     let mut base = spec.clone();
     let mut roles = Vec::new();
@@ -100,7 +101,7 @@ pub(crate) fn preview(
     } else {
         None
     };
-    let needs = needs::declarations(&mut base)?;
+    let needs = needs::declarations(&mut base, schemas)?;
     let mut bundle = build(name, &base, modules, files)?;
     bundle.needs = needs;
     bundle.echo = models;

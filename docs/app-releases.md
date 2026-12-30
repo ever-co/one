@@ -269,6 +269,41 @@ The development profile reads from SQLite for both consistency settings. Values 
 
 Use up to 32 stores. A key can hold 512 UTF-8 bytes, a value 1 MiB and JSON metadata 1,024 bytes. One list page holds up to 1,000 keys. Read up to 100 keys per batch. Each store accepts 1,000 operations a second, with at most eight requests in progress across the App. New databases allow 16,384 SQLite pages including indexes.
 
+### Use a SQLite table in a worker
+
+On Linux x86-64, add a SQL need to `spec` in `.works/works.yml`. If you already have a `needs` list, append the entry to it.
+
+```yaml
+  needs:
+    - name: db
+      type: sql
+      engines: [sqlite]
+      migrations:
+        dir: migrations
+```
+
+Create `migrations/0001_notes.sql` at the project root.
+
+```sql
+-- ever: expand
+CREATE TABLE notes (id INTEGER PRIMARY KEY, label TEXT NOT NULL);
+```
+
+In a worker handler, use the binding for that name. Bind values separately from SQL text. This example writes one note and returns the list in one transaction.
+
+```js
+const add = env.DB.prepare("INSERT INTO notes(label) VALUES (?1)")
+const list = env.DB.prepare("SELECT id, label FROM notes ORDER BY id")
+const [, page] = await env.DB.batch([add.bind("Buy coffee"), list])
+return Response.json(page.results)
+```
+
+Use `run()` for a single write, `all()` for a result page and `first()` for one row or `null`. Pass a column name to `first("label")` for one value. Use text, safe numbers, booleans or null as parameters. Only return text, safe numbers or null. Use distinct column aliases. Queries cannot change the schema, open another database, access migration history or load extensions.
+
+Start with `ever one dev test` to check the schema on empty data. Then run `ever one dev`. Each database belongs to the folder, App and binding. Its unencrypted file lives under `~/.ever/dev/gateways/` and survives a restart. Use test data. Editing a migration pauses the preview. Restore the original file and append a new one, then restart. One checks the hashes of applied files and runs the new files together in a transaction for that database.
+
+Use a flat directory of up to 128 ASCII filenames ending in `.sql`, in byte order. Give each a number with leading zeros. Each file holds one UTF-8 `CREATE TABLE` or `CREATE INDEX` statement of at most 64 KiB. Only additive migrations are supported. Each database allows 4,096 pages. A request can contain up to 32 prepared statements, each with up to 100 parameters. Limit each result to 1,000 rows and each request and response to 1 MiB. A failed statement cancels the batch.
+
 ### Test against empty development data
 
 Run `ever one dev test` from the App folder. It takes a snapshot, starts a separate gateway, checks that `GET /` succeeds and shuts down. A worker starts as Visitor with a fresh issuer and empty in-memory stores. Your running preview keeps its address, data and selected person.
@@ -473,6 +508,8 @@ From the repository root, run `python3 scripts/test-app-install.py /path/to/ever
 On Linux with unprivileged user and network namespaces and `bwrap`, run `python3 scripts/test-static-upload-runtime.py /path/to/ever-one` for the same server scenario plus the build and HTTP checks. This test passes four normalized archives through the real checkout and static detection code. It intercepts BuildKit at image export, verifies the generated recipe and runs One's static server in an isolated network namespace. A successful result here still needs a container build and target test.
 
 For the worker test, run `python3 scripts/test-app-worker.py /path/to/ever-one /path/to/workerd --router /path/to/ever`. It checks starter responses, module reload, invalid edits, isolated execution, signed test people with the gateway public keys, origin checks, local release signing and offline launch.
+
+Add `--sql` for the worker database checks or `--stores` for key-value storage.
 
 To check the TypeScript App SDK in the worker, build `@ever-co/app-sdk` in its workspace and bundle its `dist/index.js` entry with `esbuild --bundle --platform=neutral --format=esm --target=es2023 --outfile=/tmp/app-sdk.mjs`. Add `--sdk /tmp/app-sdk.mjs` to the worker test command for a separate integration run. It uses `withApp` and `app.requireRole` with the actual gateway binding, switches from Visitor to Ben to Ana, denies cross-site access and verifies that a signed install and offline restart both remain anonymous.
 

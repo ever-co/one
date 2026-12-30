@@ -6,9 +6,13 @@ use serde_json::Value;
 pub(super) struct Need {
     pub(super) binding: String,
     strong: bool,
+    sql: Option<Vec<(String, String)>>,
 }
 
-pub(super) fn declarations(spec: &mut Value) -> Result<Vec<Need>> {
+pub(super) fn declarations(
+    spec: &mut Value,
+    mut schemas: std::collections::BTreeMap<String, Vec<(String, String)>>,
+) -> Result<Vec<Need>> {
     let Some(needs) = spec
         .as_object_mut()
         .context("missing App spec")?
@@ -20,13 +24,27 @@ pub(super) fn declarations(spec: &mut Value) -> Result<Vec<Need>> {
     ensure!(entries.len() <= 32, "declare at most 32 local stores");
     let mut result = Vec::new();
     for entry in entries {
-        ensure!(
-            entry["type"] == "keyValue"
-                && entry.as_object().is_some_and(|o| o
-                    .keys()
-                    .all(|k| matches!(k.as_str(), "name" | "type" | "consistency"))),
-            "local workers support keyValue needs without external stores or other options"
-        );
+        let sql = entry["type"] == "sql";
+        let fields = entry.as_object().context("invalid local need")?;
+        if sql {
+            ensure!(
+                entry["engines"]
+                    .as_array()
+                    .is_some_and(|engines| engines.iter().any(|e| e == "sqlite" || e == "any"))
+                    && fields
+                        .keys()
+                        .all(|k| matches!(k.as_str(), "name" | "type" | "engines" | "migrations")),
+                "local SQL requires SQLite without external stores, version requirements or extensions"
+            );
+        } else {
+            ensure!(
+                entry["type"] == "keyValue"
+                    && fields
+                        .keys()
+                        .all(|k| matches!(k.as_str(), "name" | "type" | "consistency")),
+                "local workers support only keyValue and SQLite stores without external services"
+            );
+        }
         let name = entry["name"].as_str().context("missing local store name")?;
         ensure!(
             !name.is_empty()
@@ -56,7 +74,20 @@ pub(super) fn declarations(spec: &mut Value) -> Result<Vec<Need>> {
             Some(value) if value == "strong" => true,
             _ => anyhow::bail!("unknown keyValue consistency"),
         };
-        result.push(Need { binding, strong });
+        let sql = if sql {
+            Some(
+                schemas
+                    .remove(name)
+                    .context("declare a directory of additive SQLite migrations")?,
+            )
+        } else {
+            None
+        };
+        result.push(Need {
+            binding,
+            strong,
+            sql,
+        });
     }
     Ok(result)
 }
@@ -86,17 +117,38 @@ mod linux {
             app: &str,
             needs: &[Need],
         ) -> Result<Self> {
-            let names = needs.iter().map(|n| n.binding.clone()).collect::<Vec<_>>();
-            let database = match owner {
+            let names = needs
+                .iter()
+                .filter(|n| n.sql.is_none())
+                .map(|n| n.binding.clone())
+                .collect::<Vec<_>>();
+            let mut databases = Vec::new();
+            for need in needs {
+                if let Some(steps) = &need.sql {
+                    let name = need.binding.clone();
+                    let path = owner
+                        .map(|owner| owner.data_file(&format!("sql\0{app}\0{name}")))
+                        .transpose()?;
+                    databases.push(ever_one_local_needs::Database {
+                        name,
+                        path,
+                        migrations: steps.clone(),
+                    });
+                }
+            }
+            let database = match owner.filter(|_| !names.is_empty()) {
                 Some(owner) => owner.data_file(app)?,
                 None => PathBuf::from(":memory:"),
             };
-            let local = ever_one_local_needs::Local::open(
+            let mut local = ever_one_local_needs::Local::open(
                 &database,
                 &names,
                 ever_one_crypto::random_key()?,
             )
             .await?;
+            ever_one_local_needs::Local::prepare(&mut local, databases)
+                .await
+                .map_err(anyhow::Error::msg)?;
             let key = local.transport_key();
             let path = dir.join("data.sock");
             let socket = UnixListener::bind(&path)?;
@@ -118,9 +170,10 @@ mod linux {
             needs: &[Need],
         ) -> (String, String, String) {
             let module = literal(include_str!("kv.js"));
+            let sql = literal(include_str!("sql.js"));
             let key = literal(&self.key);
             let extension = format!(
-                r#"extensions=[(modules=[(name="ever-internal:kv",internal=true,esModule={module})])],"#
+                r#"extensions=[(modules=[(name="ever-internal:kv",internal=true,esModule={module}),(name="ever-internal:sql",internal=true,esModule={sql})])],"#
             );
             let service = format!(
                 r#"(name="local-data",external=(address="unix:/data.sock",http=(
@@ -129,9 +182,10 @@ mod linux {
             let mut bindings = String::new();
             for need in needs {
                 let binding = literal(&need.binding);
+                let kind = if need.sql.is_some() { "sql" } else { "kv" };
                 let _ = write!(
                     bindings,
-                    r#",(name={binding},wrapped=(moduleName="ever-internal:kv",innerBindings=[
+                    r#",(name={binding},wrapped=(moduleName="ever-internal:{kind}",innerBindings=[
                     (name="GATE",service="local-data"),(name="NAME",text={binding})]))"#
                 );
             }

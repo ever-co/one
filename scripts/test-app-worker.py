@@ -311,7 +311,99 @@ assert read("/remove")["value"] is None
     print("Private KV bindings, paging, bytes, reload, durable restart, App and folder boundaries passed.")
 
 
-def exercise(home, binary, runtime, router, sdk=None, models=False, stores=False):
+def exercise_sql(home, invoke, serving, eventually):
+    """The real worker cannot acquire schema or file privileges through the local binding."""
+    invoke("app", "new", "ledger", "--template", "worker", "--no-git")
+    root = home / "ledger"
+    manifest = root / ".works/works.yml"
+    doc = manifest.read_text() + """  needs:
+    - { name: db, type: sql, engines: [sqlite], migrations: { dir: migrations } }
+    - { name: spare, type: sql, engines: [sqlite], migrations: { dir: migrations } }
+    - { name: cache, type: keyValue }
+"""
+    manifest.write_text(doc)
+    migrations = root / "migrations"
+    migrations.mkdir()
+    first = migrations / "0001_init.sql"
+    initial = "-- ever: expand\nCREATE TABLE notes (id INTEGER PRIMARY KEY, label TEXT NOT NULL UNIQUE);\n"
+    first.write_text(initial)
+    second = migrations / "0002_index.sql"
+    index = "CREATE INDEX labels ON notes(label);\n"
+    (root / "dist/index.js").write_text(r"""
+export default {
+  async fetch(req, env) {
+    const db = env.DB;
+    const add = db.prepare("INSERT INTO notes(label) VALUES (?1)");
+    const list = db.prepare("SELECT id, label FROM notes ORDER BY id");
+    async function denied(fn) {
+      try { await fn(); return false; } catch { return true; }
+    }
+    const path = new URL(req.url).pathname;
+    if (path === "/save") {
+      const result = await db.batch([add.bind("it's here"), add.bind("second"), list]);
+      await env.CACHE.put("count", String(result[2].results.length));
+      return Response.json({changed: result[0].meta.changes, count:await env.CACHE.get("count")});
+    }
+    if (path === "/denied") return Response.json([
+      await denied(() => db.batch([add.bind("third"),add.bind("second")])),
+      await denied(() => db.prepare("DROP TABLE notes").run()),
+      await denied(() => db.prepare("DELETE FROM __ever_migrations").run()),
+      await denied(() => db.prepare("ATTACH ':memory:' AS other").run()),
+      await denied(() => db.batch([env.SPARE.prepare("SELECT 1")])),
+      await denied(() => add.bind(9007199254740992).run()),
+      await denied(() => db.prepare("SELECT 1; SELECT 2").all())
+    ]);
+    return Response.json({
+      rows: (await list.all()).results,
+      first: await list.first("label"),
+      other: await env.SPARE.prepare("SELECT id FROM notes").first(),
+      count: await env.CACHE.get("count")
+    });
+  }
+};
+""")
+    check = json.loads(invoke("app", "check", "ledger/.works/works.yml", "--local", "--json"))
+    assert check["localReport"]["needs"]["sql"]["engines"] == ["sqlite"]
+    empty = {"rows":[], "first":None, "other":None, "count":None}
+    expected = {"rows":[{"id":1,"label":"it's here"},{"id":2,"label":"second"}],
+                "first":"it's here","other":None,"count":"2"}
+    with serving("dev", "--dir", "ledger") as fetch:
+        assert json.loads(fetch("/")[1]) == empty
+        assert json.loads(fetch("/save")[1]) == {"changed":1, "count":"2"}
+        assert json.loads(fetch("/denied")[1]) == [True] * 7
+        assert json.loads(fetch("/")[1]) == expected
+        for _ in range(2):
+            test_gateway(invoke, "ledger", script="""
+assert read("/")["rows"] == [] and read("/")["count"] is None
+assert read("/save")["count"] == "2"
+""")
+        assert json.loads(fetch("/")[1]) == expected
+        second.write_text(index)
+        eventually(lambda: fetch("/")[0] == 502)
+    with serving("dev", "--dir", "ledger") as restarted:
+        assert json.loads(restarted("/")[1]) == expected
+    for invalid in [initial + "-- changed\n", "-- ever: contract\nDROP TABLE notes;",
+                    "-- Ever: expand\nCREATE TABLE other(x);"]:
+        first.write_text(invalid)
+        invoke("dev", "--dir", "ledger", "--json", expected=2)
+    first.write_text(initial)
+    second.rename(root / "held.sql")
+    invoke("dev", "--dir", "ledger", "--json", expected=2)
+    (root / "held.sql").rename(second)
+    third = migrations / "0003_extra.sql"
+    fourth = migrations / "0004_extra.sql"
+    third.write_text("CREATE TABLE extra(id INTEGER PRIMARY KEY);")
+    fourth.write_text("DROP TABLE notes;")
+    invoke("dev", "--dir", "ledger", "--json", expected=2)
+    # A partial application of the preceding batch would make this retry fail.
+    third.write_text("CREATE TABLE extra(id INTEGER PRIMARY KEY, label TEXT);")
+    fourth.write_text("CREATE INDEX extra_labels ON extra(label);")
+    with serving("dev", "--dir", "ledger") as restarted:
+        assert json.loads(restarted("/")[1]) == expected
+    print("SQLite and KV, isolated tests, restrictions, rollback, migration drift and durable restart passed.")
+
+
+def exercise(home, binary, runtime, router, sdk=None, models=False, stores=False, sql=False):
     repo = "https://github.com/acme/clock"
     env = dict(PATH=str(binary.parent) + os.pathsep + os.environ["PATH"], HOME=str(home))
     if runtime:
@@ -418,6 +510,8 @@ def exercise(home, binary, runtime, router, sdk=None, models=False, stores=False
                 raise RuntimeError("local worker did not reach expected state")
             time.sleep(.2)
 
+    if sql:
+        return exercise_sql(home, invoke, serving, eventually)
     if stores:
         return exercise_stores(home, invoke, serving, eventually)
     if models:
@@ -700,10 +794,11 @@ if __name__ == "__main__":
     parser.add_argument("--router", type=Path)
     parser.add_argument("--sdk", type=Path, help="Run the separate bundled App SDK integration test")
     parser.add_argument("--models", action="store_true", help="Exercise the SDK model client")
+    parser.add_argument("--sql", action="store_true", help="Exercise SQLite migrations and the private data service")
     parser.add_argument("--stores", action="store_true", help="Exercise the private local KV service")
     args = parser.parse_args()
     if args.models and not args.sdk:
         parser.error("--models requires --sdk")
     with tempfile.TemporaryDirectory(prefix="one-worker-test-") as directory:
         exercise(Path(directory), args.binary.resolve(), args.workerd and args.workerd.resolve(),
-                 args.router and args.router.resolve(), args.sdk and args.sdk.resolve(), args.models, args.stores)
+                 args.router and args.router.resolve(), args.sdk and args.sdk.resolve(), args.models, args.stores, args.sql)

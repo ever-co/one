@@ -336,6 +336,9 @@ tracing-opentelemetry = { version = "0.34", default-features = false }
 # Runtime queries only (`sqlx::query`), never the `query!` macros, so `cargo build` needs no live
 # database. `macros` is on for `sqlx::migrate!`-style embedding only; `tls-rustls` keeps one TLS
 # stack in the tree (deny.toml bans openssl).
+# SQLx 0.9.1 requires libsqlite3-sys <0.41. rusqlite 0.44 requires 0.41.
+# Use the newest compatible wrapper and a single bundled SQLite library.
+rusqlite = { version = "0.43", default-features = false, features = ["modern_sqlite", "hooks", "limits"] }
 sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "tls-rustls", "postgres", "macros", "migrate", "time", "uuid", "json"] }
 utoipa = { version = "5", features = ["axum_extras", "time", "ulid"] }
 sha2 = "0.11"

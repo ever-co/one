@@ -7,6 +7,7 @@ The checks below apply to [this profile](independent-releases.md). A checked tas
 - [x] Compare a worker against local and saved S1 reports, locate the unavailable need, suggest a viable alternative and reject missing files, unrecognized kinds and stale reports.
 - [x] Generate workspace reports for node, Kubernetes and flat GitOps placement. Refuse missing and stale observers, inappropriate scopes, unsupported compute facts and mismatched membership. Check the result against the source before planning.
 - [x] Check the standalone gateway, exit codes, empty test stores, role selection and live preview isolation with the real router.
+- [x] Verify private SQLite bindings, separate test data, additive migrations, rollback, persistence and refusal of schema and history changes through the worker.
 - [ ] Verify remaining local data services and the shared target capability report against each supported runtime.
 - [x] Exercise static and worker authorship, signed local installation, verified offline reopening, updates and history.
 - [x] Verify offline archive and restore, export into a clean profile, preserved history, refused overwrites, changed contents and duplicate names.
