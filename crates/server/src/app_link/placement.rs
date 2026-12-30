@@ -2,6 +2,9 @@
 //! An existing project owns the development environment. The platform owns creation, the
 //! build, any route and the rollout. Creating a project, paying for capacity or granting
 //! access is outside this flow.
+mod report;
+pub(super) use report::report;
+
 use std::io::IsTerminal as _;
 
 use anyhow::{Context as _, Result, ensure};
@@ -40,6 +43,12 @@ pub(super) struct Target {
 
 impl Target {
     pub(super) async fn read(id: &str, group: Option<&str>) -> Result<Self> {
+        Self::inspect(id, group)
+            .await
+            .map(|(placement, _)| placement)
+    }
+
+    async fn inspect(id: &str, group: Option<&str>) -> Result<(Self, Value)> {
         ensure!(
             id.starts_with("tgt_") && field(&json!(id)).is_ok(),
             "expected a One target id"
@@ -79,12 +88,15 @@ impl Target {
             let pin = super::fleet::pin(name, &dest).await?;
             digest = hash(&json!([digest, pin]))?;
         }
-        Ok(Self {
-            kind,
-            hash: digest,
-            gitops,
-            group: group.map(str::to_owned),
-        })
+        Ok((
+            Self {
+                kind,
+                hash: digest,
+                gitops,
+                group: group.map(str::to_owned),
+            },
+            dest,
+        ))
     }
 
     fn cluster(&self) -> bool {

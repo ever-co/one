@@ -126,7 +126,13 @@ pub(super) async fn resolve(target: Option<&str>, group: Option<&str>) -> Result
     field(&rows[0]["id"])
 }
 
-async fn show(name: Option<&str>, json: bool) -> Result<i32> {
+async fn show(name: Option<&str>, report: Option<&str>, json: bool) -> Result<i32> {
+    if let Some(id) = report {
+        platform()?;
+        let description = super::placement::report(id, name).await?;
+        output(true, &serde_json::to_value(description)?)?;
+        return Ok(0);
+    }
     let rows = visible(name).await?;
     if json {
         output(true, &json!({"serverGroup":name,"targets":rows}))?;
@@ -148,8 +154,8 @@ async fn show(name: Option<&str>, json: bool) -> Result<i32> {
     Ok(0)
 }
 
-pub(crate) async fn targets(name: Option<&str>, json: bool) -> i32 {
-    finish(show(name, json).await, json)
+pub(crate) async fn targets(name: Option<&str>, report: Option<&str>, json: bool) -> i32 {
+    finish(show(name, report, json).await, json)
 }
 
 #[cfg(test)]

@@ -1,5 +1,6 @@
 """Exercise One's linked folder commands and source upload API locally. Requires Git and zstd."""
 import argparse
+import datetime
 import http.server
 import io
 import json
@@ -37,6 +38,12 @@ def exercise(directory, binary, router):
     gitops = {**target["config"], "id": target["id"], "scope": "workspace", "host": "github",
               "connection": "conn_fixture", "path": "deploy", "controller": "flux",
               "auto_merge": False, "observer": "tgt_cluster"}
+    now = datetime.datetime.now(datetime.timezone.utc)
+    target["health_at"] = (now - datetime.timedelta(minutes=1)).isoformat()
+    target["capabilities"] = {"protocols":{"tcp": True}, "arch":["x86_64"], "regions":["do-not-print"]}
+    cluster = dict(target, id="tgt_cluster", kind="kubernetes",
+                   health_at=(now - datetime.timedelta(hours=1)).isoformat(),
+                   config={"private":"do-not-print"})
     change_after_read = []
     group = {"id": "grp_fixture", "name": "west", "selector": "zone=west",
              "policy": {}, "servers": ["srv_primary", "srv_other"]}
@@ -83,8 +90,8 @@ def exercise(directory, binary, router):
                     if group_change:
                         group.update(group_change.pop())
                 elif self.path == "/v1/actions/compute.targets.get":
-                    assert data == {"target": "tgt_fixture"}
-                    result = target
+                    assert data in ({"target": "tgt_fixture"}, {"target":"tgt_cluster"})
+                    result = cluster if data["target"] == "tgt_cluster" else target
                 elif self.path == "/v1/actions/kubernetes.gitops_target":
                     assert data == {"target": "tgt_fixture"}
                     result = dict(gitops)
@@ -143,6 +150,29 @@ def exercise(directory, binary, router):
             private = doc.read_text()
             public = private + "  access:\n    default: public\n"
             doc.write_text(public)
+            report = ["app", "targets", "--report", "tgt_fixture"]
+            live = invoke(*report)
+            assert live["kind"] == "kubernetes" and live["x-ever-one"]["delivery"] == "gitops"
+            assert live["privateNetwork"] is False and live["needs"] == {}
+            assert "do-not-print" not in str(live) and "conn_fixture" not in str(live)
+            assert datetime.datetime.fromisoformat(live["checkedAt"].replace("Z","+00:00")) == now - datetime.timedelta(hours=1)
+            (root / "workspace.json").write_text(json.dumps(live))
+            assert invoke("app", "check", "--target-report", str(root / "workspace.json"))["valid"]
+            for key, bad in [
+                ("health", "unknown"), ("kind", "node"), ("scope", "platform"),
+                ("health_at", (now - datetime.timedelta(days=2)).isoformat()),
+                ("capabilities", {"protocols":{"tcp":True}}),
+                ("capabilities", {"arch":["x86_64"]}),
+            ]:
+                previous = cluster[key]
+                cluster[key] = bad
+                assert invoke(*report, expected=2)["state"] == "error"
+                cluster[key] = previous
+            gitops["observer"] = None
+            assert invoke(*report, expected=2)["state"] == "error"
+            gitops["observer"] = "tgt_cluster"
+            assert invoke(*report) == live
+            print("Workspace report used the observer and refused stale, missing and incompatible compute.")
             gitops["layout"] = "fleet-v1"
             assert invoke("link", RESOURCE, expected=2)["state"] == "error"
             gitops["layout"] = "flat"
@@ -265,6 +295,9 @@ def exercise(directory, binary, router):
             new_app = [*signed[:2], "--project", "samples", "--target", "tgt_fixture", *signed[4:]]
             for kind in ("gitops", "kubernetes", "node"):
                 target["kind"] = kind
+                current = invoke(*report)
+                assert current["kind"] == ("node" if kind == "node" else "kubernetes")
+                assert current["x-ever-one"]["delivery"] == kind
                 planned = invoke(*new_app, "--dry-run")
                 spec = planned["create"]["spec"]
                 port = spec["processes"][0]["ports"][0]
@@ -280,6 +313,13 @@ def exercise(directory, binary, router):
             by_group = [*signed[:2], "--project", "samples", "--server-group", "west", *signed[4:]]
             extra = dict(target, id="tgt_other", name="other", config={"server_id": "srv_other"})
             extra_targets.extend([dict(extra, health="unknown"), dict(extra, scope="platform")])
+            scoped = invoke(*report, "--server-group", "west")
+            assert scoped["kind"] == "node" and "srv_primary" not in str(scoped)
+            members = group["servers"]
+            group["servers"] = ["srv_other"]
+            assert invoke(*report, "--server-group", "west", expected=2)["state"] == "error"
+            group["servers"] = members
+            assert invoke(*report, "--server-group", "west") == scoped
             choices = invoke("app", "targets", "--server-group", "west")
             assert choices == {"serverGroup": "west",
                                "targets": [{"id": "tgt_fixture", "name": "primary", "kind": "node"}]}

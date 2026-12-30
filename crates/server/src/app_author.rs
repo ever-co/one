@@ -31,6 +31,9 @@ pub(crate) enum Action {
     },
     /// List healthy workspace targets, optionally limited to a server group.
     Targets {
+        /// Print a fresh S1 JSON capability report for this workspace target.
+        #[arg(long, value_name = "TARGET")]
+        report: Option<String>,
         #[arg(long)]
         server_group: Option<String>,
         #[arg(long)]
@@ -137,8 +140,13 @@ pub(crate) async fn command(action: Action) -> i32 {
             from_draft: Some(pin),
             ..
         } => return draft::command(dir, name.as_deref(), false, Some(pin)).await,
-        Action::Targets { server_group, json } => {
-            return crate::app_link::targets(server_group.as_deref(), *json).await;
+        Action::Targets {
+            server_group,
+            report,
+            json,
+        } => {
+            return crate::app_link::targets(server_group.as_deref(), report.as_deref(), *json)
+                .await;
         }
         Action::Run(options) => return options.command(false).await,
         Action::Update(options) => return options.command().await,

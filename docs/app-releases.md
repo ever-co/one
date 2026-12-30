@@ -142,6 +142,16 @@ ever one app check --target-report edge.json --target-report node.json --environ
 
 The first command validates the document. The second compares it with the local development profile and checks the prebuilt files for `.works/works.yml`. It includes a `localReport` object that you can save separately. The worker form needs a detected runtime. A successful check does not start the sandbox or grant any services.
 
+With a configured One account, list your workspace targets and save the report of a healthy target. Use a new filename to keep earlier reports.
+
+```sh
+ever one app targets
+ever one app targets --report tgt_ID > workspace.json
+ever one app check --target-report workspace.json
+```
+
+Add `--server-group NAME` to check a node's current membership. The report uses the target's latest health observation. A flat GitOps target also requires a healthy Kubernetes observer in this workspace. The earlier of the two checks determines freshness. The report describes public development placement on supported container hosts, including static files built into an image. It assumes no managed data services or private network. You still need the build service, registry and appropriate access policy. A healthy observer does not prove that the GitOps controller has applied a release.
+
 For a proposed deployment, use an [S1 capability report](../specs/089-app-document-release/contracts/S1-app-spec.md) for each target. Each JSON file must name a supported kind and include a `checkedAt` timestamp within the last 24 hours. Supply up to 16 reports. The first is primary unless you select `--local`. If it fails, `fits` lists the other matches by input position, such as `report-2`. A saved report compares declared capabilities only. The deploy command still has to verify the current target, permissions and package.
 
 The result includes the form, how the target could provide each need and any chosen database engine. A failed comparison exits with status 1. An unreadable, malformed or stale report exits with status 2. Use `--environment` with saved reports to check an environment other than development.

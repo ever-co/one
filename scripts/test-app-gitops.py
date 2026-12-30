@@ -70,6 +70,17 @@ def client():
         assert member["id"] == target and member["kind"] == "node"
         destination = ["--server-group", "guests"]
         print("The server group selected the linked node without an explicit target ID.", flush=True)
+    reports = ["app", "targets", "--report", target]
+    if node == "group":
+        reports.extend(["--server-group", "guests"])
+    description = invoke(*reports)
+    assert description["kind"] == ("node" if node else "kubernetes")
+    assert description["x-ever-one"]["delivery"] == ("node" if node else "gitops")
+    assert description["privateNetwork"] is False and description["needs"] == {}
+    Path("target.json").write_text(json.dumps(description))
+    result = invoke("app", "check", "paper/.works/works.yml", "--target-report", "target.json")
+    assert result["valid"] and result["form"] == "static"
+    print("Verified the signed App source against the healthy workspace target report.", flush=True)
     install = ["install", repository, "--publisher-key", "publisher.pem", "--release-file",
                "public.json", "--project", project, *destination]
     plan = invoke(*install, "--dry-run")

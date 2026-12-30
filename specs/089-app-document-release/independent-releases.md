@@ -45,4 +45,6 @@ This is the public GitHub transport and local authoring profile for [the App doc
 
 29. Evaluate the App document for the requested target kind and environment before selecting a runtime or resolving needs. Use the shared S1 comparison and original source locations. An invalid document gets no placement. A local development check must also read the prebuilt files through the preview profile. Saved reports are offline advice only. Require a timestamp within 24 hours, evaluate each alternative in its own place, and identify reports by position without printing supplied identifiers or unknown fields.
 
+30. A workspace target report uses the same authorized target read as placement. Require healthy workspace scope, a recent health observation, TCP and a supported CPU architecture. Check server group membership when requested. A flat GitOps destination uses its Kubernetes observer for compute capabilities and the earlier health timestamp. Do not copy target configuration, connection identifiers, arbitrary labels or observed regions to the report. An available volume does not offer a data service.
+
 See the [implementation plan](plan.md), [verification tasks](independent-tasks.md) and [command guide](../../docs/app-releases.md).
