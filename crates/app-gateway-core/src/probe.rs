@@ -16,6 +16,52 @@ pub const LIFETIME: u64 = 60;
 /// The only accepted JOSE header. An identity or link proof cannot be an order.
 const HEADER: &[u8] = br#"{"alg":"ES256","typ":"ever-app-probe+jwt"}"#;
 
+/// A worker reachable only through its gateway's installed service binding.
+/// The override selects a version. Independent evidence is still required to
+/// establish which version actually handled a successful request.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct EdgeTarget {
+    /// Digest of the authorized transition.
+    pub plan: String,
+    /// Worker named by the approved binding.
+    pub script: String,
+    /// Expected deployment, even for a request without an override.
+    pub deployment: String,
+    /// Expected runtime version.
+    pub version: String,
+    /// Expected runtime version of the issuing gateway.
+    pub gateway_version: String,
+    /// Only a zero-percent candidate needs a version override.
+    pub staged: bool,
+}
+
+impl EdgeTarget {
+    fn valid(&self, binding: &str) -> bool {
+        let uuid = |s: &str| {
+            s.len() == 36
+                && s.bytes().enumerate().all(|(i, b)| {
+                    if matches!(i, 8 | 13 | 18 | 23) {
+                        b == b'-'
+                    } else {
+                        b.is_ascii_digit() || (b'a'..=b'f').contains(&b)
+                    }
+                })
+        };
+        binding.starts_with(|c: char| c.is_ascii_uppercase())
+            && binding.len() <= 64
+            && binding
+                .bytes()
+                .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
+            && label(&self.script)
+            && self.script.starts_with(|c: char| c.is_ascii_lowercase())
+            && hash(&self.plan)
+            && uuid(&self.deployment)
+            && uuid(&self.version)
+            && uuid(&self.gateway_version)
+    }
+}
+
 /// The exact app and version named by the approved release. Its stage and
 /// allowed paths are signed together with each test operation.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -37,8 +83,11 @@ pub struct Stage {
     pub host: String,
     /// Release envelope digest.
     pub version: String,
-    /// A node port behind the inner socket or a version-specific cluster Service.
+    /// Private node port, version-specific cluster Service or installed binding.
     pub to: Upstream,
+    /// Required only for a worker on the edge. Older orders remain byte-compatible.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub edge: Option<EdgeTarget>,
     /// Only the approved health and post-release paths.
     pub checks: Vec<String>,
     /// Reserved paths on the app that must never be reached by a health call.
@@ -158,9 +207,10 @@ impl Stage {
     }
 
     fn destination(&self, reach: Reach) -> bool {
-        match (reach, &self.to) {
-            (Reach::Node, Upstream::Port(port)) => *port > 0,
-            (Reach::Cluster, Upstream::Service(url)) => service(url),
+        match (reach, &self.to, &self.edge) {
+            (Reach::Node, Upstream::Port(port), None) => *port > 0,
+            (Reach::Cluster, Upstream::Service(url), None) => service(url),
+            (Reach::Edge, Upstream::Binding(name), Some(target)) => target.valid(name),
             _ => false,
         }
     }
@@ -365,10 +415,10 @@ impl Core {
             .iter()
             .find(|entry| entry.id == stage.app && entry.environment == stage.environment);
         let Some(entry) = current else {
-            return Ok(matches!(
-                policy.place(&stage.host, flow.now),
-                Place::Nowhere
-            ));
+            // A worker check can only travel through an already approved
+            // private binding on this installed gateway.
+            return Ok(self.settings.reach != Reach::Edge
+                && matches!(policy.place(&stage.host, flow.now), Place::Nowhere));
         };
         if entry.host != stage.host
             || !entry
@@ -386,7 +436,7 @@ impl Core {
             crate::AppState::Ready | crate::AppState::Deploying
         ) && !app.everybody
             && app.public_routes.is_empty()
-            && (self.settings.reach != Reach::Node || app.to == stage.to)
+            && (!matches!(self.settings.reach, Reach::Node | Reach::Edge) || app.to == stage.to)
             && crate::request::route_path(&app, &claims.path, &claims.method)
                 .is_ok_and(|route| matches!(route.kind, ever_app_route::PathKind::Private)))
     }
@@ -398,7 +448,8 @@ impl Core {
         let stage = &claims.stage;
         let kept = flow.newest_policy()?;
         let pin = kept.map_or(&self.settings.pin, |k| &k.pin);
-        if stage.owner != pin.owner
+        if (self.settings.reach == Reach::Edge && kept.is_none())
+            || stage.owner != pin.owner
             || stage.gateway != self.settings.gateway
             || stage.workspace != self.settings.workspace
             || stage.program != order.program
@@ -448,7 +499,26 @@ impl Core {
             return refused(flow);
         }
         let policy: Arc<dyn Policy> = Arc::new(PrivateStage(app.clone()));
-        self.probe_request(flow, &head, &policy, &app, route, claims.signed_in)
+        let mut decision =
+            self.probe_request(flow, &head, &policy, &app, route, claims.signed_in)?;
+        if let Some(target) = &stage.edge
+            && let Decision::Forward(request) = &mut decision
+        {
+            if !claims.signed_in || request.to != stage.to {
+                return refused(flow);
+            }
+            request
+                .fields
+                .push(("X-Ever-Probe-Id".into(), claims.jti.into()));
+            if target.staged {
+                let selector = format!("{}=\"{}\"", target.script, target.version);
+                request.fields.push((
+                    "Cloudflare-Workers-Version-Overrides".into(),
+                    selector.into(),
+                ));
+            }
+        }
+        Ok(decision)
     }
 }
 

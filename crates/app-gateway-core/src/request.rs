@@ -14,7 +14,8 @@ use crate::session::{Session, SessionKind};
 use crate::{Core, Reach};
 
 /// Fields that steer a hosting platform itself.
-const PLATFORM: [&str; 3] = [
+const PLATFORM: [&str; 4] = [
+    "x-ever-probe-id",
     "cloudflare-workers-version-overrides",
     "cloudflare-workers-version-key",
     "cf-worker",

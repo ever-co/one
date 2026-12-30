@@ -32,6 +32,8 @@ use ever_one_crypto::es256::Es256Signer;
 #[macro_use]
 mod common;
 use common::Db;
+#[path = "probe/binding.rs"]
+mod binding;
 mod running;
 
 #[cfg(unix)]
@@ -144,6 +146,7 @@ impl Release {
                 host: self.route.host.clone(),
                 version: self.version.clone(),
                 to: Upstream::Port(8080),
+                edge: None,
                 checks: self.route.check_paths.clone(),
                 closed: self.route.closed_paths.clone(),
             },

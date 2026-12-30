@@ -32,6 +32,12 @@ The host calls `EdgeSession::deploy` only with a separately approved rollout pla
 3. The trusted probe uses the gateway's internal service binding with a version override for the staged call. A 2xx response alone is insufficient. Verify the served version independently, the gateway release and route, delivery to the built-in identity, anonymous refusal and both external denials. Never accept a client override.
 4. Only a verified stage can reserve the switch. Re-read the stage, then set the candidate to 100%. Repeat the checks without an override. Update the customer record under the original ownership, release, revision and lease generation. Consume the plan and write the final receipt.
 
+### Gateway order
+
+Use `ProbeHub::bind_edge_at` on a confirmed worker enrollment and policy. The signed target names the plan hash, script, deployment, candidate version, gateway version and stage. The gateway must already have the same private App, host, check path and service binding in force. A staged check adds a version selector to the internal fetch. A live check uses the normal traffic policy. The gateway strips client selectors and caller-supplied probe ids. The anonymous check must fail before the App is called.
+
+`BindingReply` includes the signed order's unique id for matching the provider's recorded invocation. It does not certify the serving version. The host must verify that separately and test both external addresses before allowing the rollout to proceed.
+
 ## Interrupted traffic changes
 
 After an interrupted rollout, check the durable outcome. A failed health check after a switch can leave the new version live. For an unresolved final ledger write, first try the read-only settlement check above. For an unresolved traffic change with a verified upload, pass a fresh controller to `EdgeSession::recover_traffic` with the original principal, program and plan. The customer must still recognize the same unexpired holder and fence. The controller checks the current authorization and release inputs on every call.

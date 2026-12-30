@@ -16,7 +16,7 @@ use ever_one_app_gateway_api::{
 };
 use ever_one_app_gateway_core::{
     NONCE_BYTES, Reach, Upstream, link_body, link_nonce,
-    probe::{Claims, LIFETIME, Outcome, Receipt, Stage},
+    probe::{Claims, EdgeTarget, LIFETIME, Outcome, Receipt, Stage},
 };
 use ever_one_core::OneError;
 use ever_one_crypto::es256::{Es256PublicKey, Es256Signer};
@@ -66,6 +66,31 @@ struct Pending {
     expires: u64,
     token: Option<String>,
     reply: oneshot::Sender<Outcome>,
+}
+
+/// An edge check cannot be used as a generic successful version probe.
+/// Match the correlation id to an independent provider observation first.
+pub struct BindingProbe(Bound);
+
+/// An authenticated, content-free gateway response with its correlation id.
+/// It is not evidence that the version override was applied.
+pub struct BindingReply {
+    /// Random id from the one-use signed order.
+    pub id: String,
+    /// When the gateway order was issued, in whole Unix seconds.
+    pub issued_at: u64,
+    /// Status, latency and digest only.
+    pub result: ProbeResult,
+}
+
+impl BindingProbe {
+    /// Send an order over the existing authenticated control link.
+    ///
+    /// # Errors
+    /// Refuses unapproved requests, stale policy or an unconfirmed response.
+    pub async fn call(&self, probe: &ProbeCall) -> Result<BindingReply, OneError> {
+        self.0.request(probe).await
+    }
 }
 
 struct Bound {
@@ -121,7 +146,7 @@ impl ProbeHub {
         approved: ApprovedStage<'_>,
         signer: Arc<Es256Signer>,
     ) -> Result<Arc<dyn AppProbe>, OneError> {
-        self.bound(approved, signer, None)
+        Ok(Arc::new(self.bound(approved, signer, None, None)?))
     }
 
     /// Pin the control key and confirmed policy from the publisher's
@@ -139,7 +164,37 @@ impl ProbeHub {
         if key.is_empty() || policy == 0 {
             return Err(refused());
         }
-        self.bound(approved, signer, Some(Snapshot { key, policy }))
+        Ok(Arc::new(self.bound(
+            approved,
+            signer,
+            Some(Snapshot { key, policy }),
+            None,
+        )?))
+    }
+
+    /// Issue orders for one approved worker deployment only through the
+    /// confirmed enrollment, policy and private service binding.
+    ///
+    /// # Errors
+    /// Rejects missing confirmation, wrong form, unsafe selectors and public routes.
+    pub fn bind_edge_at(
+        &self,
+        approved: ApprovedStage<'_>,
+        signer: Arc<Es256Signer>,
+        key: String,
+        policy: u64,
+        target: EdgeTarget,
+    ) -> Result<BindingProbe, OneError> {
+        if key.is_empty() || policy == 0 {
+            return Err(refused());
+        }
+        self.bound(
+            approved,
+            signer,
+            Some(Snapshot { key, policy }),
+            Some(target),
+        )
+        .map(BindingProbe)
     }
 
     fn bound(
@@ -147,7 +202,8 @@ impl ProbeHub {
         approved: ApprovedStage<'_>,
         signer: Arc<Es256Signer>,
         snapshot: Option<Snapshot>,
-    ) -> Result<Arc<dyn AppProbe>, OneError> {
+        edge: Option<EdgeTarget>,
+    ) -> Result<Bound, OneError> {
         let ApprovedStage {
             wish,
             owner,
@@ -155,7 +211,7 @@ impl ProbeHub {
             route,
         } = approved;
         if wish.mode != GatewayMode::On
-            || wish.form != Form::Server
+            || (wish.form == Form::Worker) != edge.is_some()
             || wish.place != Place::Yours
             || wish.target != route.target
             || wish.workspace != route.app.workspace
@@ -170,9 +226,10 @@ impl ProbeHub {
             return Err(refused());
         }
         let (reach, to) = match &route.upstream {
+            AppUpstream::Binding(name) => (Reach::Edge, Upstream::Binding(name.clone())),
             AppUpstream::Port(port) => (Reach::Node, Upstream::Port(*port)),
             AppUpstream::Service(url) => (Reach::Cluster, Upstream::Service(url.clone())),
-            _ => return Err(refused()),
+            AppUpstream::Inner(_) => return Err(refused()),
         };
         let stage = Stage {
             gateway: wish.gateway.clone(),
@@ -184,20 +241,21 @@ impl ProbeHub {
             host: route.host.clone(),
             version: version.to_owned(),
             to,
+            edge,
             checks: route.check_paths.clone(),
             closed: route.closed_paths.clone(),
         };
         if !stage.permits(reach) {
             return Err(refused());
         }
-        Ok(Arc::new(Bound {
+        Ok(Bound {
             hub: self.clone(),
             snapshot,
             app: route.app.clone(),
             stage,
             reach,
             signer,
-        }))
+        })
     }
 
     fn pending(&self) -> MutexGuard<'_, HashMap<String, Pending>> {
@@ -329,6 +387,12 @@ impl Drop for Cancel<'_> {
 #[async_trait]
 impl AppProbe for Bound {
     async fn call(&self, probe: &ProbeCall) -> Result<ProbeResult, OneError> {
+        Ok(self.request(probe).await?.result)
+    }
+}
+
+impl Bound {
+    async fn request(&self, probe: &ProbeCall) -> Result<BindingReply, OneError> {
         if self.app != probe.app
             || self.stage.version != probe.version
             || !self.stage.checks.contains(&probe.path)
@@ -364,8 +428,14 @@ impl AppProbe for Bound {
             .sign(input.as_bytes())
             .map_err(|_| unavailable())?;
         let token = format!("{input}.{}", URL_SAFE_NO_PAD.encode(signature));
-        self.hub
+        let result = self
+            .hub
             .dispatch(&claims, token, self.snapshot.clone())
-            .await
+            .await?;
+        Ok(BindingReply {
+            id: claims.jti,
+            issued_at: iat,
+            result,
+        })
     }
 }

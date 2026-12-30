@@ -1,10 +1,12 @@
 //! Exercise the public link router with signed messages and a real pending
 //! probe. No result or installation is synthesized in the hub.
 use super::*;
+use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use ever_one_app_gateway_api::{
     Access, AppRef, AppRoute, AppSignIn, AppUpstream, Form, GatewayMode, GatewayWish, Place,
     ProbeCall, ProbeMethod,
 };
+use ever_one_app_gateway_core::probe::{Claims, EdgeTarget};
 use ever_one_app_gateway_link::probe::{ApprovedStage, ProbeHub};
 use ever_one_core::WorkspaceId;
 
@@ -18,6 +20,15 @@ async fn post_proof(router: &Router, gateway: &Gateway, proof: &Value, nonce: u8
 
 #[tokio::test]
 async fn only_the_current_private_check_can_be_answered_and_never_through_reports() {
+    exchange(false).await;
+}
+
+#[tokio::test]
+async fn the_signed_worker_order_and_receipt_share_one_invocation_id() {
+    exchange(true).await;
+}
+
+async fn exchange(worker: bool) {
     let gateway = Gateway::new("gtw_1");
     let other_key = Gateway::new(gateway.id);
     let fake = FakeGateway::new();
@@ -39,7 +50,7 @@ async fn only_the_current_private_check_can_be_answered_and_never_through_report
         workspace,
         target: "tgt_local".into(),
         home_host: "apps.example.com".into(),
-        form: Form::Server,
+        form: if worker { Form::Worker } else { Form::Server },
         place: Place::Yours,
         mode: GatewayMode::On,
         digest: digest(1),
@@ -54,7 +65,11 @@ async fn only_the_current_private_check_can_be_answered_and_never_through_report
         target: wish.target.clone(),
         resource: Some("res_notes".into()),
         host: "notes.example.com".into(),
-        upstream: AppUpstream::Port(8080),
+        upstream: if worker {
+            AppUpstream::Binding("APP_NOTES".into())
+        } else {
+            AppUpstream::Port(8080)
+        },
         access: Access::default(),
         rights: vec![],
         sign_in: AppSignIn::default(),
@@ -67,17 +82,42 @@ async fn only_the_current_private_check_can_be_answered_and_never_through_report
         version: &digest(2),
         route: &route,
     };
-    let probe = hub
-        .bind_at(approved, signer, gateway.key.clone(), 3)
-        .expect("pinned");
+    let target = EdgeTarget {
+        plan: digest(3),
+        deployment: "55555555-aaaa-bbbb-cccc-abcdef012345".into(),
+        script: "notes-private".into(),
+        version: "44444444-aaaa-bbbb-cccc-abcdef012345".into(),
+        gateway_version: "22222222-aaaa-bbbb-cccc-abcdef012345".into(),
+        staged: true,
+    };
     let call = ProbeCall {
-        app: route.app,
+        app: route.app.clone(),
         version: digest(2),
         method: ProbeMethod::Get,
         signed_in: true,
         path: "/health.json".into(),
     };
-    let answer = probe.call(&call);
+    let answer = async {
+        if worker {
+            let probe = hub
+                .bind_edge_at(
+                    approved,
+                    signer.clone(),
+                    gateway.key.clone(),
+                    3,
+                    target.clone(),
+                )
+                .expect("pinned worker");
+            let reply = probe.call(&call).await.expect("validated receipt");
+            assert_eq!(reply.issued_at, NOW);
+            (reply.result, Some(reply.id))
+        } else {
+            let probe = hub
+                .bind_at(approved, signer.clone(), gateway.key.clone(), 3)
+                .expect("pinned");
+            (probe.call(&call).await.expect("validated receipt"), None)
+        }
+    };
     tokio::pin!(answer);
     // Poll into the pending queue before the gateway's question.
     assert!(
@@ -96,7 +136,27 @@ async fn only_the_current_private_check_can_be_answered_and_never_through_report
     let response = send(&router, ask.request(&ask.field(&gateway))).await;
     assert_eq!(response.status, StatusCode::OK);
     let order: Value = serde_json::from_slice(&response.body).expect("order");
-    let id = link_body(order["probe"].as_str().expect("signed order").as_bytes());
+    let token = order["probe"].as_str().expect("signed order");
+    let (input, sig) = token.rsplit_once('.').expect("signature");
+    assert!(signer.public().verifies(
+        input.as_bytes(),
+        &URL_SAFE_NO_PAD.decode(sig).expect("signature bytes")
+    ));
+    let payload = input.split_once('.').expect("payload").1;
+    let claims: Claims =
+        serde_json::from_slice(&URL_SAFE_NO_PAD.decode(payload).expect("bytes")).expect("claims");
+    let reach = if worker {
+        ever_one_app_gateway_core::Reach::Edge
+    } else {
+        ever_one_app_gateway_core::Reach::Node
+    };
+    assert!(claims.permits(reach, NOW));
+    if worker {
+        assert_eq!(json!(claims.stage.edge), json!(target));
+    } else {
+        assert!(claims.stage.edge.is_none());
+    }
+    let id = link_body(token.as_bytes());
     let receipt = json!({"id":id,"result":{"outcome":"response","status":200,
         "milliseconds":90,"body_sha256":"a".repeat(64)}});
     let proof = json!({"gateway":gateway.id,"program":wish.digest,"policy":3,"receipt":receipt});
@@ -166,7 +226,9 @@ async fn only_the_current_private_check_can_be_answered_and_never_through_report
         post_proof(&router, &gateway, &proof, 21).await,
         StatusCode::NO_CONTENT
     );
-    assert_eq!(answer.await.expect("validated receipt").status, 200);
+    let (result, observed) = answer.await;
+    assert_eq!(result.status, 200);
+    assert_eq!(observed, worker.then_some(claims.jti));
     assert_eq!(
         post_proof(&router, &gateway, &proof, 21).await,
         StatusCode::UNAUTHORIZED
