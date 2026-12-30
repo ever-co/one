@@ -95,6 +95,26 @@ fn write(file: &mut File, data: &[u8]) -> Result<()> {
 }
 
 impl Files {
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    pub(super) fn data_file(&self, app: &str) -> Result<std::path::PathBuf> {
+        let dir = self.issuer.with_extension("data");
+        directory(&dir, true, true)?;
+        let name = format!("{}.db", hex::encode(Sha256::digest(app.as_bytes())));
+        let db = dir.join(&name);
+        file(&db, true)?;
+        for suffix in ["-wal", "-shm", "-journal"] {
+            let other = dir.join(format!("{name}{suffix}"));
+            match other.symlink_metadata() {
+                Ok(_) => {
+                    file(&other, false)?;
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => return Err(e.into()),
+            }
+        }
+        Ok(db)
+    }
+
     pub(super) async fn issuer(&self) -> Result<(Vault, Store)> {
         // Only the foreground owner can create this directory or initialise
         // an issuer. Never repair half an issuer by issuing a new key.

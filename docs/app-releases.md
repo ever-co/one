@@ -211,6 +211,38 @@ Signed workers use the same `ever one install URL` and `ever one app run NAME` c
 
 One builds its own runtime configuration. It supplies the modules and a private Unix listener inside an isolated environment, with no inherited application credentials, project directory or external networking. The browser only connects to the loopback gateway. The gateway restricts browser content to the same origin and filters worker response headers. This preview supports up to 256 JavaScript modules totaling 10 MiB. External service bindings, custom limits, external calls, redirects, cookies and login flows need a different profile. The local process runs without a cloud account and does not activate a Cloudflare version.
 
+### Keep data while developing a worker
+
+In the worker starter, add a store under `spec` in `.works/works.yml`, alongside `runtime`.
+
+```yaml
+  needs:
+    - name: private-notes
+      type: keyValue
+      consistency: strong
+```
+
+Restart `ever one dev`. Use `env.PRIVATE_NOTES` in the worker's request handler. The store belongs to the App, so all test people see the same data. The App must enforce any per-person access rules.
+
+```js
+const notes = env.PRIVATE_NOTES
+const current = await notes.getWithMetadata("welcome")
+if (current.value === null) {
+  try {
+    await notes.put("welcome", "Hello", { ifVersion: 0, metadata: { language: "en" } })
+  } catch (error) {
+    if (error.status !== 409) throw error
+  }
+}
+return Response.json(await notes.getWithMetadata("welcome"))
+```
+
+A missing key reads as `null`. Use `ifVersion: 0` to create only, or pass the previous version to replace only that revision. A stale write returns 409. Set `expirationTtl` in seconds or `expiration` as a Unix timestamp, at least 60 seconds ahead. Read text, JSON, bytes or a stream with `get(key, { type })` using `text`, `json`, `arrayBuffer` or `stream`. `getMany(keys)` returns a Map. `list({ prefix, limit, cursor })` returns keys in order, a continuation cursor and `list_complete`. Remove an entry with `delete(key)`.
+
+The development profile reads from SQLite for both consistency settings. Values survive reload and restart. A changed store declaration pauses the preview until you restart or restore the original declaration. The database is a private, unencrypted file under `~/.ever/dev/gateways/`, separate for each folder and App name. Use test data only. Another checkout starts empty. No data goes in the release. Installation still requires a target that supports the declared needs.
+
+Use up to 32 stores. A key can hold 512 UTF-8 bytes, a value 1 MiB and JSON metadata 1,024 bytes. One list page holds up to 1,000 keys. Read up to 100 keys per batch. Each store accepts 1,000 operations a second, with at most eight requests in progress across the App. New databases allow 16,384 SQLite pages including indexes.
+
 ### Exercise model calls without a provider
 
 A worker in `ever one dev` can test the chat API offline. Under `spec` in the App document declare only the model classes you need.

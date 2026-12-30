@@ -100,6 +100,7 @@ members = [
   "crates/build-step",              # ever-one-build-step     `ever-one build-step`: a build in its client container on a server (checkout, Dockerfile, buildctl, events) (spec 032 / H11)
   "crates/adopted",                 # ever-one-adopted        acting on adopted things in place: containers and stacks through the engine, services through the service manager
   "crates/formats",                 # ever-one-formats        files from elsewhere read with every key accounted for: Compose (spec 026 / H05 decision 17); H37 adds more
+  "crates/local-needs",             # ever-one-local-needs isolated local data bindings for development and desktop (H70, H71)
   "crates/app-release",             # ever-one-app-release verifies a signed release and its immutable package (spec 089 / H68)
   "crates/app-document",            # ever-one-app-document  the App document (spec 089 / H68): its text read with places, the shared rules joined to lines, fixes as text changes
   # The Ever One platform API's consumer side (spec 014): what Ever Ops (and any caller) builds against.
@@ -564,6 +565,7 @@ ever-one-build-detect = { path = "crates/build-detect" }
 ever-one-build-step = { path = "crates/build-step" }
 ever-one-adopted = { path = "crates/adopted" }
 ever-one-formats = { path = "crates/formats" }
+ever-one-local-needs = { path = "crates/local-needs" }
 ever-one-app-release = { path = "crates/app-release" }
 ever-one-app-document = { path = "crates/app-document" }
 ever-one-logs-api = { path = "crates/contracts/logs" }

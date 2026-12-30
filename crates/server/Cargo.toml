@@ -577,6 +577,9 @@ tokio-tungstenite = { workspace = true }
 futures-util = { workspace = true }
 url = { workspace = true }
 
+[target.'cfg(all(target_os = "linux", target_arch = "x86_64"))'.dependencies]
+ever-one-local-needs = { workspace = true }
+
 [target.'cfg(unix)'.dependencies]
 # Same ownership and no-follow checks as the local gateway.
 nix = { workspace = true }

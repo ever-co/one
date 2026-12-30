@@ -2247,6 +2247,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "ever-one-local-needs"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "base64 0.22.1",
+ "ever-one-crypto",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "time",
+ "tokio",
+ "tower",
+]
+
+[[package]]
 name = "ever-one-logs-api"
 version = "0.1.0"
 dependencies = [
@@ -5613,6 +5628,7 @@ dependencies = [
  "ever-one-instance-proto",
  "ever-one-k8s-apply",
  "ever-one-ledger",
+ "ever-one-local-needs",
  "ever-one-logs-api",
  "ever-one-mail-api",
  "ever-one-metrics-api",

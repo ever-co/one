@@ -2,6 +2,7 @@
 mod assets;
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 mod linux;
+mod needs;
 
 use anyhow::{Context as _, Result, ensure};
 use axum::body::Bytes;
@@ -28,6 +29,7 @@ pub(crate) struct Bundle {
     binding: String,
     services: String,
     echo: Option<String>,
+    needs: Vec<needs::Need>,
 }
 
 // A module's code is text, never a Cap'n Proto expression, import or path.
@@ -44,7 +46,7 @@ fn literal(text: &str) -> String {
     result
 }
 
-/// The checked role descriptions and echo classes only apply to local development.
+/// Role descriptions, data stores and echo classes only apply to local development.
 /// Ordinary installation still requires full gateway and service support.
 pub(crate) fn preview(
     name: &str,
@@ -98,7 +100,9 @@ pub(crate) fn preview(
     } else {
         None
     };
+    let needs = needs::declarations(&mut base)?;
     let mut bundle = build(name, &base, modules, files)?;
+    bundle.needs = needs;
     bundle.echo = models;
     bundle.roles = roles;
     Ok(bundle)
@@ -183,13 +187,21 @@ pub(crate) fn build(
         binding,
         services,
         echo: None,
+        needs: vec![],
         roles: vec![],
     })
 }
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 impl Bundle {
-    fn config(&self, keys: &super::gateway::LocalKeys, url: &str, connection: &str) -> Vec<u8> {
+    fn config(
+        &self,
+        keys: &super::gateway::LocalKeys,
+        url: &str,
+        connection: &str,
+        data: Option<&needs::Running>,
+    ) -> Vec<u8> {
+        let (extensions, store, kv) = data.map(|s| s.config(&self.needs)).unwrap_or_default();
         let Self {
             modules,
             flags,
@@ -222,6 +234,7 @@ impl Bundle {
         format!(
             r#"using Workerd = import "/workerd/workerd.capnp";
 const config :Workerd.Config = (
+  {extensions}
   services = [
    (name="ingress", worker=(modules=[(name="ingress.js", esModule={ingress})],
       compatibilityDate="{date}", globalOutbound="internet",
@@ -230,8 +243,8 @@ const config :Workerd.Config = (
       compatibilityFlags = [{flags}], globalOutbound = "internet", bindings = [
         (name="EVER", service="ever"), (name="EVER_ENVIRONMENT", text={environment}),
         (name="EVER_APP_URL", text={url}), (name="EVER_APP_ID", text="app_local"),
-        (name="EVER_GATEWAY_URL", text={issuer}){extra}
-      ])),{services}
+        (name="EVER_GATEWAY_URL", text={issuer}){extra}{kv}
+      ])),{services}{store}
    (name="ever", worker=(modules=[(name="services.js", esModule={script}),(name="echo.js",esModule={echo_script})],
       compatibilityDate="{date}", globalOutbound="internet",
       bindings=[(name="ISSUER",text={issuer}), (name="PUBLIC_KEYS",json={public}),(name="MODELS",json={echo})])),
@@ -313,9 +326,14 @@ pub(crate) async fn serve(
         (None, None)
     };
     let (worker, connection) = ever_one_app_gateway_server::serve::LocalWorker::open(panel)?;
-    runtime
-        .load(&bundle.config(&keys, &url, &connection))
-        .await?;
+    if !bundle.needs.is_empty() {
+        let owner = owner
+            .as_ref()
+            .context("local data requires a foreground development preview")?;
+        runtime.start_data(owner, &bundle).await?;
+        report["localStores"] = json!(bundle.needs.iter().map(|n| &n.binding).collect::<Vec<_>>());
+    }
+    runtime.load(&bundle, &keys, &url, &connection).await?;
     let running = tokio::time::timeout(
         std::time::Duration::from_secs(10),
         gateway.start_worker(listener, Some(worker)),
@@ -402,7 +420,7 @@ impl Preview<'_> {
                         break Err(anyhow::anyhow!("worker stopped unexpectedly"));
                     }
                     let Some(root)=root else {continue};
-                    let next=reload(root).await.filter(|b|b.name==bundle.name && b.roles == bundle.roles);
+                    let next=reload(root).await.filter(|b|b.name==bundle.name && b.roles == bundle.roles && b.needs==bundle.needs);
                     let valid=selection.as_ref().is_some_and(|s| s.matches(root,&bundle.roles));
                     let next=next.filter(|_|valid);
                     writer.send_replace(if next.is_some() {
@@ -410,7 +428,7 @@ impl Preview<'_> {
                     } else {ever_one_app_gateway_core::PreviewPerson::Visitor});
                     if let Some(next)=next{
                         if !paused && next==bundle {continue;}
-                        if runtime.load(&next.config(keys,url,&connection)).await.is_ok() {
+                        if runtime.load(&next,keys,url,&connection).await.is_ok() {
                             if bundle.echo != next.echo && next.echo.is_some() {
                                 let _=writeln!(std::io::stderr(),"Models use the local echo fixture only.");
                             }
@@ -426,7 +444,7 @@ impl Preview<'_> {
                     if let Some(owner)=&owner {owner.serving(false);}
                     runtime.stop().await;
                     if !paused {
-                        let _=writeln!(std::io::stderr(),"Worker preview paused. Check the original name, document and modules. Restart dev after changing roles or test people.");
+                        let _=writeln!(std::io::stderr(),"Worker preview paused. Check the original name, document and modules. Restart dev after changing bindings, roles or test people.");
                     }
                     paused=true;
                 }

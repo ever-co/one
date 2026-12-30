@@ -175,7 +175,108 @@ export default {
     print("Bundled model client, private workerd binding, streaming, tools and error handling passed.")
 
 
-def exercise(home, binary, runtime, router, sdk=None, models=False):
+def exercise_stores(home, invoke, serving, eventually):
+    """Use real wrapped bindings and the real data socket through the gateway."""
+    invoke("app", "new", "notebook", "--template", "worker", "--no-git")
+    root = home / "notebook"
+    manifest = root / ".works/works.yml"
+    doc = manifest.read_text() + """  needs:
+    - name: private-notes
+      type: keyValue
+      consistency: strong
+    - name: other
+      type: keyValue
+"""
+    manifest.write_text(doc)
+    entry = root / "dist/index.js"
+    source = r"""
+export default {
+  async fetch(req, env) {
+    const path = new URL(req.url).pathname;
+    const db = env.PRIVATE_NOTES;
+    const key = "\u00e9/%_a";
+    try {
+      if (env.GATE || env.NAME || env.KEY || db.GATE || req.headers.get("x-ever-binding"))
+        return new Response("binding leak", {status:500});
+      if (path === "/revision") return new Response("next");
+      if (path === "/save") {
+        const first = await db.put(key, "one", { ifVersion:0, metadata:{who:"Jo"} });
+        await db.put("\u00e9/%_b", "two");
+        await db.put("\u00e9/xxb", "three", {expirationTtl:120});
+        await db.put("blob", new Uint8Array([0,255,1,128]));
+        await db.put("doc", JSON.stringify({hello:true}));
+        return Response.json(first);
+      }
+      if (path === "/read") {
+        const page = await db.list({prefix:"\u00e9/%_", limit:1});
+        const next = await db.list({prefix:"\u00e9/%_", cursor:page.cursor, limit:1});
+        return Response.json({
+          keys:[page.keys[0].name, next.keys[0].name],
+          final:next.list_complete,
+          batch:Object.fromEntries(await db.getMany([key, "\u00e9/%_b", "absent"])),
+          data:[...new Uint8Array(await db.get("blob",{type:"arrayBuffer"}))],
+          doc:await db.get("doc","json"), other:await env.OTHER.get(key),
+          stream:await new Response(await db.get(key,"stream")).text()
+        });
+      }
+      if (path === "/replace") return Response.json(await db.put(key,"next",{ifVersion:1}));
+      if (path === "/limit") return Response.json(await db.put(key,"drop",{expirationTtl:5}));
+      if (path === "/remove") await db.delete(key);
+      return Response.json(await db.getWithMetadata(key, {cacheTtl:5}));
+    } catch (e) {
+      return Response.json({status:e.status, limit:e.limit, message:e.message});
+    }
+  }
+};
+"""
+    entry.write_text(source)
+    invoke("app", "check", str(manifest))
+    with serving("dev", "--dir", "notebook") as fetch:
+        assert json.loads(fetch("/")[1])["value"] is None
+        assert json.loads(fetch("/save")[1]) == {"version":1}
+        assert json.loads(fetch("/save")[1])["status"] == 409
+        assert json.loads(fetch("/limit")[1])["limit"] == "kv.ttlSeconds"
+        assert json.loads(fetch("/read")[1]) == {
+            "keys":["é/%_a", "é/%_b"], "final":True, "data":[0,255,1,128],
+            "batch":{"é/%_a":"one", "é/%_b":"two", "absent":None},
+            "other":None, "doc":{"hello":True}, "stream":"one"}
+        entry.write_text(source.replace('"next"', '"updated"'))
+        eventually(lambda: fetch("/revision") == (200, b"updated"))
+        manifest.write_text(doc.replace("strong", "eventual"))
+        eventually(lambda: fetch("/")[0] == 502)
+        manifest.write_text(doc)
+        eventually(lambda: fetch("/")[0] == 200)
+        assert json.loads(fetch("/")[1]) == {
+            "value":"one", "version":1, "expiration":None, "metadata":{"who":"Jo"}}
+        assert json.loads(fetch("/replace")[1])["version"] > 1
+        assert json.loads(fetch("/")[1])["value"] == "updated"
+
+    invoke("app", "new", "parallel", "--template", "worker", "--no-git")
+    (home / "parallel/.works/works.yml").write_text(doc)
+    (home / "parallel/dist/index.js").write_text(source)
+    with serving("dev", "--dir", "parallel") as other:
+        assert json.loads(other("/")[1])["value"] is None
+    assert "name: 'notebook'" in doc
+    manifest.write_text(doc.replace("name: 'notebook'", "name: 'separate'"))
+    with serving("dev", "--dir", "notebook") as other:
+        assert json.loads(other("/")[1])["value"] is None
+    manifest.write_text(doc)
+    with serving("dev", "--dir", "notebook") as reopened:
+        assert json.loads(reopened("/")[1])["value"] == "updated"
+        assert json.loads(reopened("/remove")[1])["value"] is None
+    manifest.write_text(doc.replace("type: keyValue", "type: queue"))
+    invoke("dev", "--dir", "notebook", "--json", expected=2)
+    manifest.write_text(doc)
+    invoke("app", "keygen", "--out", "publisher.der")
+    repo = "https://github.com/acme/notebook"
+    invoke("app", "pack", "--dir", "notebook", "--repository", repo, "--tag", "v1.0.0",
+           "--key", "publisher.der", "--commit", "a"*40, "--out", "notebook.json")
+    invoke("install", repo, "--publisher-key", "publisher.pem", "--release-file", "notebook.json",
+           "--dry-run", "--json", expected=2)
+    print("Private KV bindings, paging, bytes, reload, durable restart, App and folder boundaries passed.")
+
+
+def exercise(home, binary, runtime, router, sdk=None, models=False, stores=False):
     repo = "https://github.com/acme/clock"
     env = dict(PATH=str(binary.parent) + os.pathsep + os.environ["PATH"], HOME=str(home))
     if runtime:
@@ -282,6 +383,8 @@ def exercise(home, binary, runtime, router, sdk=None, models=False):
                 raise RuntimeError("local worker did not reach expected state")
             time.sleep(.2)
 
+    if stores:
+        return exercise_stores(home, invoke, serving, eventually)
     if models:
         return exercise_models(home, sdk, invoke, serving, eventually)
     if sdk:
@@ -562,9 +665,10 @@ if __name__ == "__main__":
     parser.add_argument("--router", type=Path)
     parser.add_argument("--sdk", type=Path, help="Run the separate bundled App SDK integration test")
     parser.add_argument("--models", action="store_true", help="Exercise the SDK model client")
+    parser.add_argument("--stores", action="store_true", help="Exercise the private local KV service")
     args = parser.parse_args()
     if args.models and not args.sdk:
         parser.error("--models requires --sdk")
     with tempfile.TemporaryDirectory(prefix="one-worker-test-") as directory:
         exercise(Path(directory), args.binary.resolve(), args.workerd and args.workerd.resolve(),
-                 args.router and args.router.resolve(), args.sdk and args.sdk.resolve(), args.models)
+                 args.router and args.router.resolve(), args.sdk and args.sdk.resolve(), args.models, args.stores)

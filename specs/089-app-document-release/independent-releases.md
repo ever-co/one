@@ -41,4 +41,6 @@ This is the public GitHub transport and local authoring profile for [the App doc
 
 27. Open only a live preview of the same folder after the normal process proof. Accept just the generated loopback App hostname and verified port. Send only that address to the desktop launcher. JSON output must omit the switch link and skip the launcher. A worker can select a test person before opening through the running gateway's same-origin switcher. Require acknowledgement of the exact person.
 
+28. Only a worker development preview with declared key-value needs can mount its private data socket. Use a fresh transport key per run, outside the App environment. Require the exact declared namespace on every operation. Keep durable SQLite data outside the checkout, separated by canonical folder, App name and binding. A conditional write compares and commits in one transaction. Never reuse a revision after deletion or expiry. Stop serving on declaration drift until restart or restoration. Keep the signed install and deployment checks in force.
+
 See the [implementation plan](plan.md), [verification tasks](independent-tasks.md) and [command guide](../../docs/app-releases.md).

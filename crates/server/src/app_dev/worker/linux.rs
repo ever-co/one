@@ -15,6 +15,7 @@ pub(super) struct Runtime {
     binary: Executable,
     dir: PathBuf,
     child: Option<Child>,
+    data: Option<super::needs::Running>,
 }
 
 // The only automatic choice is the exact binary tested for this release.
@@ -123,6 +124,7 @@ impl Runtime {
             binary,
             dir,
             child: None,
+            data: None,
         })
     }
 
@@ -137,17 +139,39 @@ impl Runtime {
     }
 
     pub(super) fn serving(&mut self) -> Result<bool> {
+        if self.data.as_ref().is_some_and(|s| !s.serving()) {
+            return Ok(false);
+        }
         Ok(match self.child.as_mut() {
             Some(child) => child.try_wait()?.is_none(),
             None => false,
         })
     }
 
-    pub(super) async fn load(&mut self, config: &[u8]) -> Result<()> {
+    pub(super) async fn start_data(
+        &mut self,
+        owner: &crate::app_dev::owner::Owner,
+        bundle: &super::Bundle,
+    ) -> Result<()> {
+        self.data = Some(
+            super::needs::Running::start(&self.dir, owner, &bundle.name, &bundle.needs).await?,
+        );
+        Ok(())
+    }
+
+    pub(super) async fn load(
+        &mut self,
+        bundle: &super::Bundle,
+        keys: &crate::app_dev::gateway::LocalKeys,
+        url: &str,
+        connection: &str,
+    ) -> Result<()> {
+        let config = bundle.config(keys, url, connection, self.data.as_ref());
+        let data = self.data.as_ref().map(|s| s.path.as_path());
         let socket = self.dir.join("candidate.sock");
         let listener = UnixListener::bind(&socket)?;
         let child = tokio::time::timeout(Duration::from_secs(10), async {
-            let child = spawn(self.binary.source()?, listener, config).await?;
+            let child = spawn(self.binary.source()?, listener, &config, data).await?;
             check_private(&socket).await?;
             Ok(child)
         })
@@ -171,7 +195,8 @@ impl Runtime {
 
 impl Drop for Runtime {
     fn drop(&mut self) {
-        // Only the two listening sockets One created in this process's private directory.
+        // Drop the private binding listener before removing our own socket directory.
+        drop(self.data.take());
         let _ = std::fs::remove_file(self.socket());
         let _ = std::fs::remove_file(self.dir.join("candidate.sock"));
         let _ = std::fs::remove_dir(&self.dir);
@@ -194,7 +219,12 @@ async fn check_private(socket: &Path) -> Result<()> {
     Ok(())
 }
 
-async fn spawn(binary: &Path, listener: UnixListener, config: &[u8]) -> Result<Child> {
+async fn spawn(
+    binary: &Path,
+    listener: UnixListener,
+    config: &[u8],
+    data: Option<&Path>,
+) -> Result<Child> {
     let mut launch = Command::new("/usr/bin/bwrap");
     launch
         .env_clear()
@@ -230,7 +260,10 @@ async fn spawn(binary: &Path, listener: UnixListener, config: &[u8]) -> Result<C
     ] {
         launch.args(["--ro-bind", library, library]);
     }
-    // The only channel to the host is the inherited listener. fd 0 becomes
+    if let Some(path) = data {
+        launch.arg("--ro-bind").arg(path).arg("/data.sock");
+    }
+    // Only the inherited listener and declared data socket reach the host. fd 0 becomes
     // a read-only config in the namespace. fd 2 carries the readiness event.
     let mut child = launch
         .args([

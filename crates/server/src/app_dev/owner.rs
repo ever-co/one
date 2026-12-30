@@ -53,6 +53,11 @@ impl Owner {
         }
     }
 
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    pub(super) fn data_file(&self, app: &str) -> Result<std::path::PathBuf> {
+        self.files.data_file(app)
+    }
+
     pub(super) async fn issuer(
         &self,
     ) -> Result<
