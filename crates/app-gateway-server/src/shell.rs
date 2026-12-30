@@ -112,6 +112,15 @@ impl Shell {
         Ok(shell)
     }
 
+    pub(crate) fn preview_action(
+        &self,
+        control: &ever_one_app_gateway_core::PreviewControl,
+        head: &ever_one_app_gateway_core::Head,
+    ) -> Option<ever_one_app_gateway_core::PreviewAction> {
+        self.preview.as_ref()?;
+        self.core().preview_action(control, head)
+    }
+
     #[cfg(unix)]
     pub(crate) const fn is_preview(&self) -> bool {
         self.preview.is_some()

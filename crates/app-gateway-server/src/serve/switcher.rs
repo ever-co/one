@@ -1,28 +1,24 @@
 //! A separate origin on the local worker's reserved port. No sessions and no
 //! control endpoint in installed Apps. Only the operator's terminal has the
 //! per-run fragment. The browser never sends it in the request URI.
-use super::{Head, Out, Peer, ServeError};
-use base64::{
-    Engine as _,
-    engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD},
-};
+use super::{Head, Out, ServeError};
+use base64::{Engine as _, engine::general_purpose::STANDARD};
+use ever_one_app_gateway_core::{PreviewAction, PreviewControl};
 use http_body_util::{BodyExt as _, Full};
-use hyper::{Response, StatusCode, body::Bytes, http::HeaderMap};
+use hyper::{Response, StatusCode, body::Bytes};
 use ring::{
-    digest::{Digest, SHA256, digest},
+    digest::{SHA256, digest},
     rand::{SecureRandom as _, SystemRandom},
 };
 use std::time::Duration;
 use tokio::sync::{mpsc, oneshot};
 
-const PATH: &str = "/.ever/local";
 const STYLE: &str = include_str!("switcher/ui.css");
 const SCRIPT: &str = include_str!("switcher/ui.js");
 
 /// Scoped link between the terminal's local worker and its own gateway.
 pub struct LocalSwitcher {
-    host: String,
-    pin: Digest,
+    control: PreviewControl,
     sender: mpsc::Sender<SelectionRequest>,
 }
 
@@ -65,65 +61,31 @@ impl LocalSwitcher {
         SystemRandom::new()
             .fill(&mut bytes)
             .map_err(|_| ServeError::Unsafe("no local random source".into()))?;
-        let key = URL_SAFE_NO_PAD.encode(bytes);
-        let pin = digest(&SHA256, key.as_bytes());
-        let host = format!("apps.localhost:{port}");
-        let url = format!("http://{host}{PATH}#{key}");
+        let (control, url) = PreviewControl::new(port, &bytes);
         let (sender, receiver) = mpsc::channel(4);
-        Ok((Self { host, pin, sender }, url, receiver))
+        Ok((Self { control, sender }, url, receiver))
     }
 
-    pub(super) async fn handle(&self, h: &Head, headers: &HeaderMap) -> Option<Response<Out>> {
-        if h.path != PATH || h.host != self.host {
-            return None;
-        }
-        let refused = || {
-            Some(answer(
-                StatusCode::FORBIDDEN,
-                b"Local preview only".to_vec(),
-                false,
-            ))
-        };
-        if h.query.is_some()
-            || !matches!(&h.peer,Peer::Address(ip) if ip=="127.0.0.1"||ip=="::1")
-            || ["authorization", "upgrade", "transfer-encoding", "expect"]
-                .iter()
-                .any(|key| headers.contains_key(*key))
-            || headers.get("content-length").is_some_and(|v| v != "0")
-        {
-            return refused();
-        }
-        if h.method == "GET" {
-            let html = include_str!("switcher/index.html")
-                .replace("/*style*/", STYLE)
-                .replace("/*script*/", SCRIPT);
-            return Some(answer(StatusCode::OK, html.into_bytes(), true));
-        }
-        let one = |key: &str| {
-            let mut values = headers.get_all(key).iter();
-            let text = values.next()?.to_str().ok()?;
-            values.next().is_none().then_some(text)
-        };
-        let origin = format!("http://{}", self.host);
-        if h.method != "POST"
-            || one("origin") != Some(origin.as_str())
-            || one("sec-fetch-site") != Some("same-origin")
-            || !one("x-ever-preview").is_some_and(|value| {
-                value.len() == 43 && digest(&SHA256, value.as_bytes()).as_ref() == self.pin.as_ref()
-            })
-        {
-            return refused();
-        }
-        let name = if headers.contains_key("x-ever-person") {
-            let Some(name) = one("x-ever-person").filter(|n| {
-                (1..=48).contains(&n.len())
-                    && n.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
-            }) else {
-                return refused();
-            };
-            Some(name.to_string())
-        } else {
-            None
+    pub(super) async fn handle(
+        &self,
+        shell: &crate::shell::Shell,
+        h: &Head,
+    ) -> Option<Response<Out>> {
+        let name = match shell.preview_action(&self.control, h)? {
+            PreviewAction::Refuse => {
+                return Some(answer(
+                    StatusCode::FORBIDDEN,
+                    b"Local preview only".to_vec(),
+                    false,
+                ));
+            }
+            PreviewAction::Page => {
+                let html = include_str!("switcher/index.html")
+                    .replace("/*style*/", STYLE)
+                    .replace("/*script*/", SCRIPT);
+                return Some(answer(StatusCode::OK, html.into_bytes(), true));
+            }
+            PreviewAction::Select(name) => name,
         };
         let (tx, rx) = oneshot::channel();
         if self.sender.try_send(SelectionRequest { name, tx }).is_ok()

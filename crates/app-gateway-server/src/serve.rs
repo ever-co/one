@@ -542,7 +542,7 @@ async fn handle(ctx: &Arc<Ctx>, peer: Peer, request: Request<Incoming>) -> Respo
         }
     };
     if let Some(panel) = &ctx.switcher
-        && let Some(reply) = panel.handle(&head, &parts.headers).await
+        && let Some(reply) = panel.handle(&ctx.shell, &head).await
     {
         return reply;
     }
