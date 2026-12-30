@@ -67,4 +67,6 @@ This is the public GitHub transport and local authoring profile for [the App doc
 
 40. Read local worker runtime settings only for declared S1 inputs. Use the shared secret classification and reject unsupported sources. Only explicitly prompted private inputs can read a private, ignored, untracked `.ever/secrets.env` in the checkout. A missing required value prevents preview and test. A changed set of private bindings requires restart. Keep values out of status, CLI diagnostics, child command environments, packages and deployments. An operator must trust the worker to handle any values they provide. Ordinary installation grants no file access.
 
+41. Give authors the same rights comparison as an installation plan before packaging. Use checked version 2 documents, the same App name, target kind and environment. Default to the local development profile. Suppress values and publisher prose. Distinguish an unsigned document request from a signed release and an actual grant. Comparing documents must not change receipts, grants or preview state.
+
 See the [implementation plan](plan.md), [verification tasks](independent-tasks.md) and [command guide](../../docs/app-releases.md).

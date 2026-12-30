@@ -37,12 +37,58 @@ fn fields(right: &Right) -> Value {
 }
 
 pub(super) fn changes(current: Option<&Details>, candidate: &Details) -> Result<Value> {
-    let before = current
-        .map(document)
-        .transpose()?
-        .map(|doc| rights_of(&doc, PLACE));
+    let before = current.map(document).transpose()?;
     let doc = document(candidate)?;
-    let wanted = rights_of(&doc, PLACE);
+    let mut report = requests(before.as_ref(), &doc, PLACE);
+    report["tag"] = json!(candidate.tag);
+    report["package"] = json!(candidate.digest);
+    report["form"] = json!(candidate.config.form.name());
+    report["previous"] = json!(
+        current
+            .map(|app| json!({"tag":app.tag,"package":app.digest,"form":app.config.form.name()}))
+    );
+    report["migrations"] = json!(
+        candidate
+            .config
+            .migrations
+            .as_ref()
+            .map(|m| m.files.as_slice())
+            .unwrap_or_default()
+    );
+    Ok(report)
+}
+
+/// Compare the rights requested by checked authoring documents, without
+/// reading output files or treating either document as an installation grant.
+///
+/// # Errors
+/// Returns an error on invalid documents, version 1 or different App names.
+pub fn review_documents(
+    previous: Option<&ever_one_app_document::Read>,
+    candidate: &ever_one_app_document::Read,
+    place: AppPlace<'_>,
+) -> Result<Value> {
+    fn checked(read: &ever_one_app_document::Read) -> Result<&Value> {
+        ensure!(
+            read.is_clean() && read.version == Some(2),
+            "rights review requires a valid version 2 App document"
+        );
+        read.value.as_ref().context("missing App document")
+    }
+    let before = previous.map(checked).transpose()?;
+    let doc = checked(candidate)?;
+    ensure!(
+        before.is_none_or(|old| old["name"] == doc["name"]),
+        "compare documents for the same App"
+    );
+    let mut report = requests(before, doc, place);
+    report["source"] = json!("documents");
+    Ok(report)
+}
+
+fn requests(current: Option<&Value>, doc: &Value, place: AppPlace<'_>) -> Value {
+    let before = current.map(|old| rights_of(old, place));
+    let wanted = rights_of(doc, place);
     let lines = compare_rights(before.as_deref(), &wanted);
     let differences: Vec<_> = lines
         .iter()
@@ -51,7 +97,7 @@ pub(super) fn changes(current: Option<&Details>, candidate: &Details) -> Result<
                "before":line.before.iter().map(fields).collect::<Vec<_>>()})
         })
         .collect();
-    let resolved = resolve_document(&doc, PLACE);
+    let resolved = resolve_document(doc, place);
     let spec = &resolved.document["spec"];
     let needs: Vec<_> = spec["needs"]
         .as_array()
@@ -69,16 +115,20 @@ pub(super) fn changes(current: Option<&Details>, candidate: &Details) -> Result<
         .flatten()
         .filter_map(|role| role["name"].as_str())
         .collect();
-    Ok(json!({
-        "target":"local","environment":"development",
-        "name":candidate.config.name,"tag":candidate.tag,"package":candidate.digest,"form":candidate.config.form.name(),
-        "previous":current.map(|app|json!({"tag":app.tag,"package":app.digest,"form":app.config.form.name()})),
+    let schedules: Vec<_> = spec["cron"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| entry["name"].as_str())
+        .collect();
+    json!({
+        "target":place.target,"environment":place.environment,
+        "name":doc["name"], "schedules":schedules,
         "previousRightsHash":before.as_deref().map(hash_rights),
         "rightsHash":hash_rights(&wanted),
         "expandedRights":lines.iter().any(|line|matches!(line.change,RightChange::Added|RightChange::Wider)),
-        "rights":differences, "needs":needs,"roles":roles,
-        "migrations":candidate.config.migrations.as_ref().map(|m|m.files.as_slice()).unwrap_or_default()
-    }))
+        "rights":differences, "needs":needs,"roles":roles
+    })
 }
 
 /// Compare a candidate with a previously authenticated, locally supported release from

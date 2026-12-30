@@ -161,6 +161,25 @@ Use the same `--dir` and `--name` options on both calls. The digest covers the p
 - For a worker, the detector can read a prebuilt JavaScript entry, fixed compatibility date and optional assets from `wrangler.toml`, `wrangler.json` or JSON-compatible `wrangler.jsonc`. Convert commented JSON to strict JSON for this profile. Provider resource identifiers and secrets stay out of the document. Check the reported binding categories before packaging.
 - For a container, the proposal requires you to supply the separately built image by digest at packaging time. Run `ever one dev` only for supported local forms. For a stack or monorepo, choose one component directory with `--dir`.
 
+### Review permissions before building
+
+Run the following command in an App folder to see the access requested by `.works/works.yml` compared with the platform defaults.
+
+```sh
+ever one app check --rights
+```
+
+To compare an edit against a saved document for the same App, pass the earlier file. You can also select the kind of target and environment through a saved report.
+
+```sh
+ever one app check --rights --previous-document ../original.yml --json
+ever one app check --rights --target-report ../node.json --environment staging
+```
+
+The first command reads only the two documents. The default comparison uses the local target and the development environment. The report includes the rights hash, each access change, roles, requested services and schedules. It omits setting values, free-form descriptions, source code and SQL. Use `--local` as well to check the actual preview files and required settings.
+
+A document comparison records no approval. The previous request may differ from the rights someone actually granted. A signed installation plan also authenticates the publisher and release bytes and can describe individual tool and migration hashes. The rights hash alone does not identify a package.
+
 ### Check a target before deploying
 
 Run these commands from the App folder. No project code runs and no target is contacted.

@@ -66,7 +66,12 @@ def exercise(home, binary, runtime, router):
     assert rejected["issues"][0]["code"] == "need_option_missing"
     assert rejected["issues"][0]["line"] > 10
     assert check(*args, expected=1) == rejected
-    assert check("--target-report", "host.json", "--environment", "staging")["valid"]
+    scoped = check("--target-report", "host.json", "--environment", "staging", "--rights")
+    assert scoped["valid"] and scoped["review"]["target"] == "node"
+    assert scoped["review"]["environment"] == "staging"
+    assert scoped["review"]["needs"] == [{"name":"private-notes", "type":"keyValue"}]
+    assert "review" not in check(*args, "--rights", expected=1)
+    assert not (home / ".ever/dev").exists() and not (home / ".ever/apps").exists()
     assert "report-3" in invoke("check", str(path), *args, expected=1)
     save("stale.json", {**base,"kind":"node","checkedAt":(
         datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=2)).isoformat()})
@@ -74,7 +79,9 @@ def exercise(home, binary, runtime, router):
     save("invalid.json", {**base,"kind":"hidden-marker"})
     invoke("check", str(path), "--target-report", "invalid.json", expected=2)
     path.write_text(doc.replace("dist/index.js","dist/missing.js"))
-    assert check("--local", expected=1)["issues"][-1]["code"] == "local_preview_unavailable"
+    missing = check("--local", "--rights", expected=1)
+    assert missing["issues"][-1]["code"] == "local_preview_unavailable"
+    assert missing["review"] == check("--rights")["review"]
     path.write_text(doc.replace("keyValue","queue").replace("      consistency: strong\n",""))
     assert check("--local", expected=1)["issues"][0]["code"] == "need_unavailable"
     path.write_text(doc + "  hidden-marker: bad\n")

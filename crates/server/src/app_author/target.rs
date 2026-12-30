@@ -1,4 +1,6 @@
 //! Offline S1 comparison. A saved report is descriptive, never deployment authority.
+mod rights;
+
 use anyhow::{Context as _, Result, ensure};
 use ever_one_app_document::{CapabilityReport, ComparisonOptions, read_for_target};
 use serde_json::{Value, json};
@@ -8,6 +10,12 @@ use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
 #[derive(Debug, clap::Args)]
 pub(crate) struct TargetOptions {
+    /// Show the document's requested access without granting it.
+    #[arg(long)]
+    rights: bool,
+    /// Compare requested rights with an earlier version 2 document of this App.
+    #[arg(long, requires = "rights", value_name = "FILE")]
+    previous_document: Option<PathBuf>,
     /// Compare with the installed development preview and check prebuilt files.
     #[arg(long)]
     local: bool,
@@ -110,7 +118,8 @@ impl TargetOptions {
                 "select --local or --target-report for an environment"
             );
             let read = super::read_bytes(&bytes);
-            writeln!(std::io::stdout(), "{}", super::check_report(&read, machine))?;
+            let report = self.rights_report(&read, "local", "development")?;
+            rights::standalone(&read, machine, report.as_ref())?;
             return Ok(i32::from(!read.is_clean()));
         }
         let environment = self.environment.as_deref().unwrap_or("development");
@@ -158,7 +167,9 @@ impl TargetOptions {
                 }
             }
         }
+        let report = self.rights_report(&read, &primary.kind, environment)?;
         let outcome = Outcome {
+            report: report.as_ref(),
             environment,
             primary,
             read: &read,
@@ -173,6 +184,7 @@ impl TargetOptions {
 }
 
 struct Outcome<'a> {
+    report: Option<&'a Value>,
     environment: &'a str,
     primary: &'a CapabilityReport,
     read: &'a super::Document,
@@ -185,6 +197,7 @@ struct Outcome<'a> {
 impl Outcome<'_> {
     fn print(self, machine: bool) -> Result<()> {
         let Self {
+            report,
             environment,
             primary,
             read,
@@ -200,6 +213,9 @@ impl Outcome<'_> {
         if machine {
             let mut result = super::check_json(read);
             result["valid"] = json!(valid);
+            if let Some(review) = report {
+                result["review"] = review.clone();
+            }
             result["target"] = json!(primary.target);
             result["kind"] = json!(primary.kind);
             result["form"] = json!(form);
@@ -253,6 +269,9 @@ impl Outcome<'_> {
                     item.kind,
                     item.engine.as_deref().unwrap_or_default()
                 )?;
+            }
+            if let Some(review) = report {
+                rights::print(&mut out, review)?;
             }
             if !fits.is_empty() {
                 writeln!(out, "Other reports that fit  {}", fits.join(", "))?;

@@ -35,7 +35,12 @@ def exercise(home, binary, router, worker):
         assert "<title>Garden Log</title>" in (folder / path).read_text()
     assert "name: 'garden-log'" in (folder / ".works/works.yml").read_text()
     cli("app", "guide", "check", cwd=folder)
-    check = json.loads(cli("app", "check", "--local", "--json", cwd=folder))
+    author = json.loads(cli("app", "check", "--rights", "--json", cwd=folder))["review"]
+    assert author["source"] == "documents" and author["target"] == "local"
+    assert "package" not in author and "publisher" not in author
+    check = json.loads(cli("app", "check", "--local", "--rights", "--json", cwd=folder))
+    assert check["review"] == author
+    assert "No rights were granted" in cli("app", "check", "--rights", cwd=folder)
     assert check["valid"] and check["needs"][0]["engine"] == "sqlite"
     assert json.loads(cli("dev", "test", "--json", cwd=folder))["status"] == "passed"
     for role in ["Visitor", "Ana", "Ben"]:
@@ -58,6 +63,8 @@ def exercise(home, binary, router, worker):
     refused = json.loads(cli("install", *signed, "--dry-run", expected=2))
     assert refused["status"] == "refused" and refused["code"] == 2
     review = refused["review"]
+    for key in ["name", "target", "environment", "rightsHash", "rights", "expandedRights", "roles", "needs", "schedules"]:
+        assert author[key] == review[key]
     assert review["tools"] == report["tools"] and review["migrations"] == report["migrations"]
     assert review["needs"] == [{"name": "db", "type": "sql"}]
     assert review["previous"] is None and review["package"] == packages[0]
@@ -75,6 +82,19 @@ def exercise(home, binary, router, worker):
     saved = cli("app", "list", "--json")
     update = ["app", "update", slug, "--release-file", "first.json", "--json"]
     waiting = json.loads(cli(*update, expected=2))["review"]
+    earlier = base / ".works/works.yml"
+    previous = ["--previous-document", str(earlier)]
+    diff = json.loads(cli("app", "check", "--rights", "--json", *previous, cwd=folder))["review"]
+    for key in ["previousRightsHash", "rightsHash", "rights", "expandedRights"]:
+        assert diff[key] == waiting[key]
+    # The document-only mode reads no build output, settings files or workspace state.
+    cli("app", "check", *previous, cwd=folder, expected=2)
+    wider = home / "wider.yml"
+    wider.write_text(earlier.read_text() + "  access: {default: public}\n  env: [{name: NOTE, value: dummy-label}]\n")
+    public = cli("app", "check", str(wider), "--rights", "--json", *previous)
+    assert "dummy-label" not in public
+    assert json.loads(public)["review"]["expandedRights"]
+    assert "dummy-label" not in cli("app", "check", str(wider), "--rights", *previous)
     assert waiting["previous"]["package"] == prior["package"] and waiting["previous"]["form"] == "static"
     assert waiting["form"] == "worker" and waiting["tools"] == report["tools"]
     assert waiting == json.loads(cli("install", *signed, "--dry-run", expected=2))["review"]
@@ -87,6 +107,10 @@ def exercise(home, binary, router, worker):
     cli("app", "new", "second", "--here", "--template", "web", "--no-git", cwd=empty)
     assert not (empty / ".git").exists()
     cli("app", "check", "--local", cwd=empty)
+    cli("app", "check", "--rights", *previous, cwd=empty, expected=2)
+    invalid = home / "invalid.yml"
+    invalid.write_text("invalid document")
+    assert "review" not in json.loads(cli("app", "check", str(invalid), "--rights", "--json", expected=1))
     print("Web starter passed offline creation, guided checks, three identities, clean Git, signing and permission refusal.")
 
 
