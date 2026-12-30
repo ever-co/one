@@ -63,7 +63,7 @@ pub(crate) enum Action {
     Update(crate::app_release::library::history::Update),
     /// Compare a local App with the signed latest public release. Makes no changes.
     CheckUpdate(crate::app_release::library::Select),
-    /// Create a static App or a prebuilt worker in a new directory.
+    /// Create an offline static, worker or full web project.
     New {
         /// Lowercase project slug, for example notes.
         name: String,
@@ -209,12 +209,17 @@ fn run(action: Action) -> anyhow::Result<i32> {
             } else {
                 format!("cd {name} && ")
             };
-            let file = if template == starter::Template::Worker {
-                "dist/index.js"
-            } else {
-                "public/index.html"
-            };
-            format!("Created {name}. Edit {file}.\nRun {prefix}ever-one dev")
+            match template {
+                starter::Template::Web => format!(
+                    "Created {name}. Run {prefix}ever one dev\nOpen the test people link and choose Ana to edit notes. See README.md to rebuild the page and worker."
+                ),
+                starter::Template::Worker => {
+                    format!("Created {name}. Edit dist/index.js.\nRun {prefix}ever-one dev")
+                }
+                starter::Template::Static => {
+                    format!("Created {name}. Edit public/index.html.\nRun {prefix}ever-one dev")
+                }
+            }
         }
         Action::Init {
             dir,

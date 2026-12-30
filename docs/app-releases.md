@@ -107,6 +107,33 @@ The first command prints the verified address and asks the system browser to ope
 
 Development and installed static files pass through the same local One gateway. Each run has an ephemeral store and signing keys. No separate app port, provider credentials or repository commands are needed. Keep `.ever/secrets.env` ignored and untracked. The default starter serves static files. It does not emulate remote databases, provider services or sign-in.
 
+### Build a full example with SQLite and roles
+
+Use the `web` template on Linux x86-64 or Ubuntu in WSL. The distributed worker runtime and Bubblewrap are required. No package download, account, model provider or agent is needed to start the prebuilt example.
+
+```sh
+ever one app new field-notes --template web
+cd field-notes
+ever one dev
+```
+
+Open the App address. The preview starts as Visitor, with no access to saved notes. Open the separate test people link and choose Ana. Refresh the App, then select **Add examples**. Edit a note and save it. Switch to Ben and refresh to see the same notes with read-only access. The worker verifies the SDK identity and checks the administrator role on every write. Use `--no-git` when you do not want a local repository. The web starter refuses `--public`.
+
+The generated folder includes a Hono worker, Solid page, stylesheet, SQL migration, health check, read operation, lockfile, tests, guidance and the prebuilt JavaScript and assets. Change `src/worker.ts`, `src/page.tsx` or `src/ever-app.css` and rebuild. With the versions of Node and pnpm named in the project, run the following in the generated folder.
+
+```sh
+pnpm install --frozen-lockfile --ignore-scripts
+pnpm check
+pnpm test
+pnpm build
+ever one app check --local
+ever one dev test --as Ana -- node tests/gateway.mjs Ana
+ever one dev test --as Ben -- node tests/gateway.mjs Ben
+ever one dev test --as Visitor -- node tests/gateway.mjs Visitor
+```
+
+The SDK and token packages are pinned preview archives in `vendor/`. Other build dependencies need a registry or populated cache. This is a local example. Signing and verifying its package does not approve data or agent access on a deployment target.
+
 ### Adopt a project without running it
 
 From a folder without an App document, ask One to inspect the project. This works offline. No script, build or agent runs. Nothing is written by the inspection.
@@ -379,7 +406,7 @@ This local profile accepts up to 4,096 asset files totaling 10 MiB. Use at most 
 
 ## Work offline or with a coding agent
 
-Both starters include a short `AGENTS.md`. These commands work without an account, provider or AI service.
+All three starters include a short `AGENTS.md`. These commands work without an account, provider or AI service.
 
 ```sh
 ever one app guide show
@@ -534,5 +561,9 @@ Add `--sql` for the worker database checks, `--stores` for key-value storage or 
 To check the TypeScript App SDK in the worker, build `@ever-co/app-sdk` in its workspace and bundle its `dist/index.js` entry with `esbuild --bundle --platform=neutral --format=esm --target=es2023 --outfile=/tmp/app-sdk.mjs`. Add `--sdk /tmp/app-sdk.mjs` to the worker test command for a separate integration run. It uses `withApp` and `app.requireRole` with the actual gateway binding, switches from Visitor to Ben to Ana, denies cross-site access and verifies that a signed install and offline restart both remain anonymous.
 
 For an SDK build that includes `app.ai(request)`, run the same integration command with `--sdk /tmp/app-sdk.mjs --models`. It exercises `models.list()` and `chat.completions.create()` through the private worker binding. The example uses the local model fixture only, including streaming and simulated tool calls. No provider credentials are needed.
+
+Run `python3 scripts/test-web-starter.py /path/to/ever-one --router /path/to/ever` with Node on PATH and a packaged worker runtime for the editable example. It exercises both creation modes and the three roles without a package install.
+
+To reproduce the web bundle as a maintainer, check out the [pinned modules source](https://github.com/ever-co/modules/tree/27825f606a1deb9befce056e19f4f44af971b39a/starters) and follow its build instructions outside the monorepo. With Python 3.14 or newer run `python scripts/package-app-web.py MODULES_REPO BUILT_APP NEW_DIRECTORY`. Compare the generated manifest and archive against `crates/server/src/app_author/starter/web/`. The builder reads only the listed files and verifies every source against its commit. Inspect the built outputs and notices before accepting a new pin.
 
 For the opt-in public GitHub test, run `python3 scripts/test-public-app-install.py /path/to/ever-one /path/to/publisher.pem --router /path/to/ever`. The test checks the example key fingerprint before use.

@@ -1,4 +1,6 @@
-//! The built-in, no-build starter and the document for adopting an existing app.
+//! Offline starters and the App document for adopting an existing folder.
+
+mod web;
 
 use super::{DOCUMENT, create_file, read_bytes};
 use anyhow::{Context as _, ensure};
@@ -10,6 +12,8 @@ use std::process::{Command, Stdio};
 pub(crate) enum Template {
     Static,
     Worker,
+    /// Editable Solid page, Hono worker, roles, SQLite and an `OpenAPI` read operation.
+    Web,
 }
 
 fn document(name: &str, public: bool, template: Template) -> anyhow::Result<String> {
@@ -21,6 +25,10 @@ fn document(name: &str, public: bool, template: Template) -> anyhow::Result<Stri
                 .all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == b'-')
             && !name.ends_with('-'),
         "use 1–32 lowercase letters, digits or hyphens, beginning with a letter and ending with a letter or digit"
+    );
+    ensure!(
+        !(template == Template::Web && public),
+        "the web starter uses signed people and cannot be made public with this flag"
     );
     let mut text = format!(
         "version: 2\nkind: app\nname: '{name}'\nspec:\n  appSpecVersion: 2\n  runtime:\n    form: static\n    static:\n      dir: public\n      notFound: 404\n"
@@ -82,18 +90,24 @@ pub(super) fn create(
         fs::create_dir(dir).context("choose a new directory name")?;
     }
     fs::create_dir(dir.join(".works"))?;
-    let output = match template {
+    let base = |output: &str| {
+        [DOCUMENT, ".gitignore", "AGENTS.md", "README.md", output]
+            .map(str::to_owned)
+            .to_vec()
+    };
+    let files = match template {
         Template::Static => {
             create_static(dir, name, &text)?;
-            "public"
+            base("public")
         }
         Template::Worker => {
             create_worker(dir, &text)?;
-            "dist"
+            base("dist")
         }
+        Template::Web => web::write(dir, name, &app_title(name))?,
     };
     if git {
-        initialize(dir, output)?;
+        initialize(dir, &files)?;
     }
     Ok(())
 }
@@ -129,10 +143,8 @@ fn create_worker(dir: &Path, text: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn create_static(dir: &Path, name: &str, text: &str) -> anyhow::Result<()> {
-    fs::create_dir(dir.join("public"))?;
-    let title = name
-        .split('-')
+fn app_title(name: &str) -> String {
+    name.split('-')
         .filter(|word| !word.is_empty())
         .map(|word| {
             let mut word = word.to_owned();
@@ -140,7 +152,12 @@ fn create_static(dir: &Path, name: &str, text: &str) -> anyhow::Result<()> {
             word
         })
         .collect::<Vec<_>>()
-        .join(" ");
+        .join(" ")
+}
+
+fn create_static(dir: &Path, name: &str, text: &str) -> anyhow::Result<()> {
+    fs::create_dir(dir.join("public"))?;
+    let title = app_title(name);
     for (path, body) in [
         (DOCUMENT, text),
         (
@@ -166,18 +183,12 @@ fn create_static(dir: &Path, name: &str, text: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn initialize(dir: &Path, output: &str) -> anyhow::Result<()> {
+fn initialize(dir: &Path, files: &[String]) -> anyhow::Result<()> {
+    let mut add = vec!["add", "--"];
+    add.extend(files.iter().map(String::as_str));
     for args in [
         &["init", "--template=", "--initial-branch=main"][..],
-        &[
-            "add",
-            "--",
-            ".works/works.yml",
-            ".gitignore",
-            "AGENTS.md",
-            "README.md",
-            output,
-        ],
+        &add,
         &["commit", "-m", "Create the app"],
     ] {
         let mut command = Command::new("git");

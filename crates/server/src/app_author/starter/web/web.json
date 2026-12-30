@@ -1,0 +1,33 @@
+{
+  "files": {
+    ".gitignore": "54ec03fd999329d296686b49ebed14bd8fbadb4b439c9e2d2ad57893c657ca2d",
+    ".nvmrc": "a2e342fda451679eb902477294d81cbdaef188031853e42712fae1fb563de4d9",
+    ".works/works.yml": "d3deeac90e6526031e579722f3037b80cd4afc8dae8fe391e97dd4e36ba50877",
+    "AGENTS.md": "583150a89e51cef88316a2cc1a19e39f86a57776dc4b9e92455b1544b591a448",
+    "README.md": "18414edf1030063d45b4bdd63131c5fd0447393dde9578435de6a604ba27dd28",
+    "build.mjs": "fbfd5ac931506c7d43f29cc1e35370a3047211d82de56cb40135d7af164b4b2e",
+    "dist/index.js": "b293330451921185bfa969086e545a9b50261e333c22699aa01bc4135f0965ee",
+    "index.html": "d7d9739cc5702b2591a96db62c680726e7f5917cb978edadc7bcd0ab175bd6fa",
+    "migrations/0001_notes.sql": "205a39d7d0846dfe24cb55f5f0fbce8b6819154728f4e8833679f0bdfd72a1b7",
+    "openapi.yml": "db219b8caf138e94412cd1ab7dda4f7bf9dc62bccf773afd14c9f8910558a69c",
+    "package.json": "cdabebaea05446bf0919924a0187c8df2c279c7422853b7fccbd6727305dacd9",
+    "pnpm-lock.yaml": "716c1cb8c9b84b39fd8b032a257ab27412f0d746a225aad58efc34bf2e919b21",
+    "pnpm-workspace.yaml": "79b582ebbbd9731b1ed446133bef67ca4fc7b2292c921528384455d93df89587",
+    "public/app.js": "b8a038bf92475e952a44b9e6540b33f3380b7eaa221a106dcbe3227a340e2db4",
+    "public/index.css": "d3493e3bbbbbb1f3e0e539ef33607115f2d038269727545956853e28a827105d",
+    "public/index.html": "f0ee187410ae076d301b4b875bf6c9430408a5b10682c676b13aee668b0c7484",
+    "public/licenses.md": "f457d15985e3397b4569d564be41c690c8c2bc1708aa53e5b8050de21a5ca41f",
+    "public/worker-licenses.md": "cea1ede208130432404c806b2747604f546f6e6c59ea6e9cced96e313e08fffb",
+    "src/ever-app.css": "9c3fec2a586dde1907e23a319edbae1242889d30640168f611a626fe65c7cdb0",
+    "src/notes.ts": "a4a6c69eb7161444cdf27bbbcec0eb52e35869de39fba31bc53892497602e22e",
+    "src/page.tsx": "8fdc356af29f5f0931214614df935d8941e9eda285c6a216ecb73ee096717bfd",
+    "src/worker.ts": "601e8ac7ecffec7b51d5aabb7a3ccbda4de4d4862e1454922d768dfd4522b1a6",
+    "tests/gateway.mjs": "a53eb70b0eca26ae15e35318a4274afe0590701cdd04f704f7b4820d8ee4cb7e",
+    "tests/notes.test.ts": "881dcf8efa5064c59b2588cf64234f4948239cc02944255ba0c5730fcb732152",
+    "tsconfig.json": "b7804ae20c61f9209f783d20abe317ba5d2afe4f03cb8f49054e5751e6f4dc78",
+    "vendor/app-sdk-0.1.2.tgz": "5b202862b6e32da0fc7212a4f83127fe98ed2af392624343ed2a26a4c95aeaf9",
+    "vendor/app-token-0.1.0.tgz": "86c938137106ae947e6773cfd592900af171781f79f034be51524e01facce3da"
+  },
+  "modules": "27825f606a1deb9befce056e19f4f44af971b39a",
+  "sha256": "0bfb71ca89dbb641444b1a8b75a0a720c1f5918f5826095cdab4d54384d69487"
+}

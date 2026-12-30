@@ -1,0 +1,75 @@
+"""Create, test and sign the bundled web starter. No dependency installation or network required."""
+import argparse
+import json
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+
+
+def exercise(home, binary, router, worker):
+    command = [router, "one"] if router else [binary]
+    env = dict(PATH=str(binary.parent) + os.pathsep + os.environ["PATH"], HOME=str(home),
+               GIT_AUTHOR_NAME="Starter test", GIT_COMMITTER_NAME="Starter test",
+               GIT_AUTHOR_EMAIL="starter@example.invalid", GIT_COMMITTER_EMAIL="starter@example.invalid")
+    if worker:
+        env["ONE_APP_WORKERD"] = str(worker)
+
+    def cli(*args, cwd=home, expected=0):
+        proc = subprocess.run(command + list(args), env=env, cwd=cwd, stdin=subprocess.DEVNULL,
+                              capture_output=True, timeout=60, text=True)
+        assert proc.returncode == expected, (args[:2], proc.returncode, proc.stderr[:240], proc.stdout[:180])
+        return proc.stdout
+
+    slug = "garden-log"
+    folder = home / slug
+    cli("app", "new", slug, "--template", "web", "--public", expected=2)
+    assert not folder.exists()
+    cli("app", "new", slug, "--template", "web")
+    cli("app", "new", slug, "--template", "web", expected=2)
+    cli("app", "new", "ignored", "--here", "--template", "web", cwd=folder, expected=2)
+    files = subprocess.check_output(["git", "ls-files"], env=env, cwd=folder, text=True).splitlines()
+    assert len(files) == 27 and not (folder / "node_modules").exists()
+    assert json.loads((folder / "package.json").read_text())["name"] == slug
+    for path in ["public/index.html", "index.html"]:
+        assert "<title>Garden Log</title>" in (folder / path).read_text()
+    assert "name: 'garden-log'" in (folder / ".works/works.yml").read_text()
+    cli("app", "guide", "check", cwd=folder)
+    check = json.loads(cli("app", "check", "--local", "--json", cwd=folder))
+    assert check["valid"] and check["needs"][0]["engine"] == "sqlite"
+    assert json.loads(cli("dev", "test", "--json", cwd=folder))["status"] == "passed"
+    for role in ["Visitor", "Ana", "Ben"]:
+        cli("dev", "test", "--as", role, "--", "node", "tests/gateway.mjs", role, cwd=folder)
+    assert subprocess.check_output(["git", "status", "--porcelain"], env=env, cwd=folder) == b""
+
+    commit = subprocess.check_output(["git", "rev-parse", "HEAD"], env=env, cwd=folder, text=True).strip()
+    cli("app", "keygen", "--out", "publisher.der")
+    repo = "https://github.com/acme/garden-log"
+    packages = []
+    for name in ["first.json", "again.json"]:
+        report = json.loads(cli("app", "pack", "--dir", slug, "--repository", repo, "--tag", "v1.0.0",
+                                "--key", "publisher.der", "--commit", commit, "--out", name, "--json"))
+        packages.append(report["package"])
+    signed = [repo, "--publisher-key", "publisher.pem", "--release-file", "first.json", "--json"]
+    report = json.loads(cli("app", "verify", *signed))
+    assert report["package"] == packages[0] == packages[1]
+    assert report["tools"][0]["name"] == "garden-log__listNotes" and report["tools"][0]["effect"] == "read"
+    assert report["migrations"][0]["path"] == "db/0001_notes.sql"
+    assert json.loads(cli("install", *signed, "--dry-run", expected=2))["status"] == "refused"
+    empty = home / "second"
+    empty.mkdir()
+    cli("app", "new", "second", "--here", "--template", "web", "--no-git", cwd=empty)
+    assert not (empty / ".git").exists()
+    cli("app", "check", "--local", cwd=empty)
+    print("Web starter passed offline creation, guided checks, three identities, clean Git, signing and permission refusal.")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("binary", type=Path)
+    parser.add_argument("--router", type=Path)
+    parser.add_argument("--workerd", type=Path)
+    args = parser.parse_args()
+    with tempfile.TemporaryDirectory() as tmp:
+        exercise(Path(tmp), args.binary.resolve(), args.router and args.router.resolve(),
+                 args.workerd and args.workerd.resolve())
