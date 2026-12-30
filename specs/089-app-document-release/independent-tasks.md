@@ -24,6 +24,7 @@ The checks below apply to [this profile](independent-releases.md). A checked tas
 - [x] Prove a second Unix start against the running folder gateway. Test changed records, a different listener, port conflicts, a paused gateway, linked files, untracked state and key rotation.
 - [x] Verify stable, sealed worker identity keys within one folder and distinct issuers across checkouts and installed releases. Stop on damaged local key material.
 - [x] Prove private worker entry on startup, reload and offline installation. Refuse an unauthenticated direct socket request and strip forwarded fields and internal bindings before App code.
+- [x] Package a pinned Linux x64 worker binary, run with no override, require a trusted checksum and refuse an executable replaced during reload.
 - [ ] Add the remaining local service fixtures.
 - [x] Compare framework, start and port with 33 existing build and deploy fixtures. Refuse an ambiguous stack, monorepo or unknown layout. Verify a Zero static output and require explicit acceptance of a private proposal.
 - [ ] Extend the detector to multi-component drafts, build-adapter compatibility, commented provider JSON, managed catalog suggestions and complete target capability comparison.

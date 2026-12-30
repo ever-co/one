@@ -12,26 +12,108 @@ use tokio::io::{AsyncBufReadExt as _, AsyncReadExt as _, AsyncWriteExt as _, Buf
 use tokio::process::{Child, Command};
 
 pub(super) struct Runtime {
-    binary: PathBuf,
+    binary: Executable,
     dir: PathBuf,
     child: Option<Child>,
 }
 
-pub(super) fn binary() -> Result<PathBuf> {
-    let path = std::env::var_os("ONE_APP_WORKERD")
-        .map(PathBuf::from)
-        .context("set ONE_APP_WORKERD to the absolute path of a trusted workerd executable")?;
+// The only automatic choice is the exact binary tested for this release.
+// Bubblewrap cannot resolve the parent's descriptors inside its user namespace.
+// Check a protected installation path and refuse replacement during a run.
+pub(super) struct Executable {
+    path: PathBuf,
+    stamp: Option<(u64, u64, i64, i64)>,
+}
+
+fn stamp(path: &Path) -> Result<(u64, u64, i64, i64)> {
+    use nix::unistd::Uid;
+    use std::os::unix::fs::MetadataExt as _;
+    let owned = |m: &std::fs::Metadata| {
+        (m.uid() == Uid::effective().as_raw() || m.uid() == 0) && m.mode() & 0o022 == 0
+    };
+    for dir in path.ancestors().skip(1) {
+        let info = dir.symlink_metadata()?;
+        ensure!(
+            info.is_dir() && owned(&info),
+            "install the worker runtime in a protected directory"
+        );
+    }
+    let meta = path.symlink_metadata()?;
     ensure!(
-        path.is_absolute() && path.is_file(),
-        "ONE_APP_WORKERD must be an absolute executable path"
+        meta.is_file() && meta.len() == 154_049_080 && owned(&meta) && meta.mode() & 0o111 != 0,
+        "expected the pinned Linux worker runtime in a protected installation"
     );
+    Ok((meta.dev(), meta.ino(), meta.ctime(), meta.ctime_nsec()))
+}
+
+impl Executable {
+    fn source(&self) -> Result<&Path> {
+        if let Some(expected) = self.stamp {
+            ensure!(
+                stamp(&self.path)? == expected,
+                "worker runtime changed, restart the preview"
+            );
+        }
+        Ok(&self.path)
+    }
+}
+
+fn packaged() -> Result<Executable> {
+    use nix::libc;
+    use sha2::{Digest as _, Sha256};
+    use std::os::unix::fs::OpenOptionsExt as _;
+    let cli = std::env::current_exe()?;
+    let bin = cli.parent().context("missing CLI directory")?;
+    let prefix = bin.parent().context("missing CLI prefix")?;
+    let path = prefix.join("libexec/ever-one/workerd");
+    ensure!(
+        path.try_exists()?,
+        "install the One worker runtime or set ONE_APP_WORKERD to a trusted absolute executable path"
+    );
+    let expected = stamp(&path)?;
+    let mut file = std::fs::OpenOptions::new()
+        .read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(&path).context("install the One worker runtime or set ONE_APP_WORKERD to a trusted absolute executable path")?;
+    let mut digest = Sha256::new();
+    let mut buf = vec![0u8; 64 * 1024];
+    loop {
+        let n = std::io::Read::read(&mut file, &mut buf)?;
+        if n == 0 {
+            break;
+        }
+        digest.update(&buf[..n]);
+    }
+    ensure!(
+        hex::encode(digest.finalize()) == include_str!("workerd-linux-x64.sha256").trim(),
+        "bundled worker runtime failed verification"
+    );
+    ensure!(
+        stamp(&path)? == expected,
+        "worker runtime changed during verification"
+    );
+    Ok(Executable {
+        path,
+        stamp: Some(expected),
+    })
+}
+
+pub(super) fn binary() -> Result<Executable> {
     ensure!(
         Path::new("/usr/bin/bwrap").is_file(),
         "local workers require Bubblewrap"
     );
-    Ok(path.canonicalize()?)
+    let Some(path) = std::env::var_os("ONE_APP_WORKERD").map(PathBuf::from) else {
+        return packaged();
+    };
+    ensure!(
+        path.is_absolute() && path.is_file(),
+        "ONE_APP_WORKERD must be an absolute executable path"
+    );
+    Ok(Executable {
+        path: path.canonicalize()?,
+        stamp: None,
+    })
 }
-
 impl Runtime {
     pub(super) fn new() -> Result<Self> {
         let binary = binary()?;
@@ -65,7 +147,7 @@ impl Runtime {
         let socket = self.dir.join("candidate.sock");
         let listener = UnixListener::bind(&socket)?;
         let child = tokio::time::timeout(Duration::from_secs(10), async {
-            let child = spawn(&self.binary, listener, config).await?;
+            let child = spawn(self.binary.source()?, listener, config).await?;
             check_private(&socket).await?;
             Ok(child)
         })

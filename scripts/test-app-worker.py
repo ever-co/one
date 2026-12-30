@@ -168,8 +168,9 @@ export default {
 
 def exercise(home, binary, runtime, router, sdk=None, models=False):
     repo = "https://github.com/acme/clock"
-    env = dict(PATH=str(binary.parent) + os.pathsep + os.environ["PATH"], HOME=str(home),
-               ONE_APP_WORKERD=str(runtime))
+    env = dict(PATH=str(binary.parent) + os.pathsep + os.environ["PATH"], HOME=str(home))
+    if runtime:
+        env["ONE_APP_WORKERD"] = str(runtime)
     command = [str(router), "one"] if router else [str(binary)]
 
     def invoke(*args, expected=0, settings=None):
@@ -417,8 +418,11 @@ export default {
                               "--key", "publisher.der", "--commit", "a"*40, "--json"))
     options = ["install", repo, "--publisher-key", "publisher.pem", "--release-file", "ever-app-release.json"]
     assert json.loads(invoke(*options, "--json", "--dry-run"))["package"] == packed["package"]
-    unset = {k: v for k, v in env.items() if k != "ONE_APP_WORKERD"}
-    invoke(*options, "--remember-publisher", "--json", settings=unset, expected=2)
+    invalid = {**env, "ONE_APP_WORKERD": "untrusted-relative-path"}
+    invoke(*options, "--remember-publisher", "--json", settings=invalid, expected=2)
+    if runtime and not (binary.parent.parent / "libexec/ever-one/workerd").is_file():
+        unset = {k: v for k, v in env.items() if k != "ONE_APP_WORKERD"}
+        invoke(*options, "--remember-publisher", "--json", settings=unset, expected=2)
     assert not (home / ".ever/apps").exists()
     invoke(*options, "--resource", "res_test", "--dry-run", "--json", expected=2)
     with serving(*options, "--remember-publisher") as fetch:
@@ -545,7 +549,7 @@ export default {
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
-    parser.add_argument("workerd", type=Path)
+    parser.add_argument("workerd", type=Path, nargs="?", help="Omit to exercise the packaged runtime")
     parser.add_argument("--router", type=Path)
     parser.add_argument("--sdk", type=Path, help="Run the separate bundled App SDK integration test")
     parser.add_argument("--models", action="store_true", help="Exercise the SDK model client")
@@ -553,5 +557,5 @@ if __name__ == "__main__":
     if args.models and not args.sdk:
         parser.error("--models requires --sdk")
     with tempfile.TemporaryDirectory(prefix="one-worker-test-") as directory:
-        exercise(Path(directory), args.binary.resolve(), args.workerd.resolve(),
+        exercise(Path(directory), args.binary.resolve(), args.workerd and args.workerd.resolve(),
                  args.router and args.router.resolve(), args.sdk and args.sdk.resolve(), args.models)

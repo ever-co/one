@@ -129,14 +129,17 @@ Keep `.ever/` ignored by Git. One needs user-only file permissions for `.ever/ga
 
 ### Develop and install a worker
 
-On x86-64 Linux, including WSL, set `ONE_APP_WORKERD` to an absolute, independently trusted [workerd](https://github.com/cloudflare/workerd) executable. This profile needs a glibc system with Bubblewrap at `/usr/bin/bwrap` and unprivileged user namespaces. It was tested on Ubuntu 24.04 with the official `@cloudflare/workerd-linux-64` package. Set this once in your shell. Keep the executable outside the App folder.
+On x86-64 Linux, including WSL, a One distribution with the verified [workerd](https://github.com/cloudflare/workerd) runtime runs workers immediately. This profile needs a glibc system with Bubblewrap at `/usr/bin/bwrap` and unprivileged user namespaces. It was tested on Ubuntu 24.04. It does not search the App folder or PATH, run a package manager or download code at launch.
 
 ```sh
-export ONE_APP_WORKERD=/absolute/path/to/workerd
 ever one app new clock --template worker
 cd clock
 ever one dev
 ```
+
+For a source build without a bundled runtime, set `ONE_APP_WORKERD` once to an absolute, independently trusted executable outside the App folder. An invalid override stops startup.
+
+For an offline distribution with `bin/ever-one`, use `python3 scripts/stage-app-worker.py PREFIX /absolute/path/to/workerd`. Supply the executable from `@cloudflare/workerd-linux-64` version `1.20261227.1`. The packaging tool verifies the pinned SHA-256 before writing `libexec/ever-one/workerd` under that prefix. One rechecks the binary at startup and rejects replacements during reloads. Run `python3 scripts/test-app-worker.py PREFIX/bin/ever-one --router PREFIX/bin/ever` to exercise this distribution.
 
 One supplies a different internal key each time the worker preview or installed App starts. Before accepting a worker, the CLI checks that a request sent directly to the new socket without the key receives HTTP 403. The worker's trusted entry module removes the key and forwarding headers before invoking App code or returning assets.
 
