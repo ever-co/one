@@ -28,4 +28,7 @@ This is the public GitHub transport and local authoring profile for [the App doc
 
 20. Serve the worker's local identity switcher on the gateway home origin at `/.ever/local`. Issue a fresh link for each run. A page load must never select a person. Allow changes only through an authenticated same-origin request and the same roster, selection store and policy checks as the CLI. Keep this control out of installed releases and static previews.
 
+21. A repeated Unix development start must prove ownership before reporting a running App. Require both the user's locked profile and an ignored, user-only folder record. Never send the folder key, accept a redirect or use an address supplied by the checkout. Refuse a different requested port and paused or changed previews. Generate a new process key on every restart.
+22. Only the worker developer profile retains its sealed identity signing table per canonical folder. Keep the table in a private directory outside the checkout. A new gateway still starts with fresh policy and sessions. Never carry the development issuer into an installed App.
+
 See the [implementation plan](plan.md), [verification tasks](independent-tasks.md) and [command guide](../../docs/app-releases.md).

@@ -62,6 +62,8 @@ pub mod recovery;
 pub struct Shell {
     enrollment: std::sync::OnceLock<crate::store::Enrollment>,
     core: Mutex<Core>,
+    proof: Option<LocalProof>,
+    issuer: Option<Store>,
     preview: Option<tokio::sync::watch::Receiver<ever_one_app_gateway_core::PreviewPerson>>,
     store: Store,
     vault: Vault,
@@ -72,6 +74,11 @@ pub struct Shell {
     last_policy: Mutex<Option<Value>>,
     /// Refresh the change sender on a committed write or a new signed marker.
     local_write: tokio::sync::Notify,
+}
+
+struct LocalProof {
+    key: zeroize::Zeroizing<[u8; 32]>,
+    ready: tokio::sync::watch::Receiver<bool>,
 }
 
 impl std::fmt::Debug for Shell {
@@ -88,6 +95,8 @@ impl Shell {
             enrollment: std::sync::OnceLock::new(),
             core: Mutex::new(Core::new(settings)),
             preview: None,
+            proof: None,
+            issuer: None,
             store,
             vault,
             keys: tokio::sync::Mutex::new(KeyTable::default()),
@@ -110,6 +119,58 @@ impl Shell {
         let mut shell = Self::new(settings, Store::ephemeral().await?, vault);
         shell.preview = Some(selection);
         Ok(shell)
+    }
+
+    /// Allow a second developer terminal to prove which process holds this
+    /// particular folder. The core accepts only a direct local challenge.
+    #[must_use]
+    pub fn with_local_proof(
+        mut self,
+        key: [u8; 32],
+        ready: tokio::sync::watch::Receiver<bool>,
+    ) -> Self {
+        self.proof = Some(LocalProof {
+            key: zeroize::Zeroizing::new(key),
+            ready,
+        });
+        self
+    }
+
+    /// Persist only the encrypted signing key table of this development folder.
+    /// Sessions, the signed policy and test selections keep their own lifetimes.
+    ///
+    /// # Errors
+    /// The shell is not a development preview or its existing keys cannot be opened.
+    pub async fn with_preview_issuer(mut self, store: Store) -> Result<Self, StoreError> {
+        if self.preview.is_none() || self.proof.is_none() {
+            return Err(StoreError::Changed);
+        }
+        let Answered::Keys(table) = store.step(&StoreOp::KeysGet, &[]).await else {
+            return Err(StoreError::Changed);
+        };
+        for key in &table.keys {
+            self.vault.signer(key)?;
+        }
+        self.issuer = Some(store);
+        Ok(self)
+    }
+
+    fn key_store(&self) -> &Store {
+        self.issuer.as_ref().unwrap_or(&self.store)
+    }
+
+    pub(crate) fn local_proof(&self, head: &ever_one_app_gateway_core::Head) -> Option<String> {
+        let proof = self.proof.as_ref()?;
+        if proof.ready.has_changed().is_err() || !*proof.ready.borrow() {
+            return None;
+        }
+        let key = &proof.key;
+        let core = self.core();
+        let challenge = core.preview_challenge(head)?;
+        Some(ever_one_crypto::hmac_sha256_hex(
+            key.as_ref(),
+            format!("ever-one-dev-v1:{challenge}").as_bytes(),
+        ))
     }
 
     pub(crate) fn preview_action(
@@ -431,7 +492,12 @@ impl Shell {
 
     async fn need(&self, need: &Need, outside: &mut impl Outside) -> Answered {
         match need {
-            Need::Store { op, audit } => self.store.step(op, audit).await,
+            Need::Store { op, audit } => match op {
+                StoreOp::KeysGet | StoreOp::KeysPut { .. } => {
+                    self.key_store().step(op, audit).await
+                }
+                _ => self.store.step(op, audit).await,
+            },
             Need::Sign { key, text } => self.sign(key, text.as_bytes()).await,
             Need::MakeKey => match self.vault.make_key() {
                 Ok((x, y, sealed)) => Answered::Key { x, y, sealed },
@@ -454,7 +520,7 @@ impl Shell {
     async fn sign(&self, id: &str, text: &[u8]) -> Answered {
         let mut keys = self.keys.lock().await;
         if !keys.keys.iter().any(|key| key.id == id) {
-            match self.store.step(&StoreOp::KeysGet, &[]).await {
+            match self.key_store().step(&StoreOp::KeysGet, &[]).await {
                 Answered::Keys(table) => *keys = table,
                 _ => return Answered::Away,
             }

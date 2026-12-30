@@ -90,6 +90,42 @@ impl PreviewControl {
 }
 
 impl Core {
+    /// A second terminal can ask a local development gateway to prove ownership.
+    /// No browser or forwarded request may use the proof operation. The random
+    /// challenge is public. The secret never travels in either direction.
+    #[must_use]
+    pub fn preview_challenge<'a>(&self, head: &'a Head) -> Option<&'a str> {
+        let Profile::Local { port } = self.settings.profile else {
+            return None;
+        };
+        if port == 0
+            || head.path != "/.ever/local/proof"
+            || head.host != format!("apps.localhost:{port}")
+            || head.method != "POST"
+            || head.query.is_some()
+            || !local(&self.settings, head)
+            || [
+                "origin",
+                "cookie",
+                "sec-fetch-site",
+                "expect",
+                "transfer-encoding",
+                "upgrade",
+                "forwarded",
+                "x-forwarded-for",
+                "x-forwarded-host",
+                "x-forwarded-proto",
+            ]
+            .iter()
+            .any(|k| head.all(k).next().is_some())
+            || head.all("content-length").any(|v| v != Some("0"))
+        {
+            return None;
+        }
+        head.one("x-ever-local-challenge")
+            .filter(|c| c.len() == 64 && c.bytes().all(|b| b.is_ascii_hexdigit()))
+    }
+
     /// Route only the reserved control path on the exact development origin.
     /// All other requests follow the normal signed policy and request flow.
     #[must_use]
@@ -205,6 +241,61 @@ mod tests {
                 query: None,
             },
         )
+    }
+
+    #[test]
+    fn only_a_local_terminal_can_ask_for_a_process_proof() {
+        let (settings, mut head) = base();
+        let core = Core::new(settings.clone());
+        head.path = "/.ever/local/proof".into();
+        head.host = "apps.localhost:41234".into();
+        head.method = "POST".into();
+        let challenge = "b9".repeat(32);
+        let field = "x-ever-local-challenge";
+        head.fields.push((field.into(), challenge.clone().into()));
+        assert_eq!(core.preview_challenge(&head), Some(challenge.as_str()));
+        for (key, value) in [
+            ("origin", "null"),
+            ("cookie", "value"),
+            ("sec-fetch-site", "none"),
+            ("x-forwarded-host", "apps.localhost"),
+            ("transfer-encoding", "chunked"),
+            ("content-length", "1"),
+            (field, &challenge),
+        ] {
+            let mut changed = head.clone();
+            changed.fields.push((key.into(), value.into()));
+            assert!(core.preview_challenge(&changed).is_none());
+        }
+        for changed in [
+            Head {
+                host: "app-clock.localhost:41234".into(),
+                ..head.clone()
+            },
+            Head {
+                method: "GET".into(),
+                ..head.clone()
+            },
+            Head {
+                peer: Peer::Address("192.0.2.1".into()),
+                ..head.clone()
+            },
+            Head {
+                query: Some("why".into()),
+                ..head.clone()
+            },
+            Head {
+                fields: vec![(field.into(), "short".into())],
+                ..head.clone()
+            },
+        ] {
+            assert!(core.preview_challenge(&changed).is_none());
+        }
+        let hosted = Core::new(Settings {
+            profile: Profile::Web,
+            ..settings
+        });
+        assert!(hosted.preview_challenge(&head).is_none());
     }
 
     #[test]

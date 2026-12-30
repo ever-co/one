@@ -121,6 +121,12 @@ Use the same `--dir` and `--name` options on both calls. The digest covers the p
 - For a worker, the detector can read a prebuilt JavaScript entry, fixed compatibility date and optional assets from `wrangler.toml`, `wrangler.json` or JSON-compatible `wrangler.jsonc`. Convert commented JSON to strict JSON for this profile. Provider resource identifiers and secrets stay out of the document. Check the reported binding categories before packaging.
 - For a container, the proposal requires you to supply the separately built image by digest at packaging time. Run `ever one dev` only for supported local forms. For a stack or monorepo, choose one component directory with `--dir`.
 
+### Return to a running preview
+
+On Unix, run `ever one dev` again from the same folder. It prints the existing URL and exits. The original terminal continues to serve the App. Add `--json` to see `"reused": true`. A different explicit port, changed folder record or paused preview stops reuse. Ctrl+C in the original terminal ends the preview. The next start gets a fresh address and process key.
+
+Keep `.ever/` ignored by Git. One needs user-only file permissions for `.ever/gateway.lock` and your profile records under `~/.ever/dev/gateways/`. In WSL, use the Linux filesystem if your mounted drive cannot enforce Unix file permissions. Each run checks the private profile, lock and a fresh response from the loopback process. The folder alone cannot supply an address. Never copy a lock into another checkout. The installed release and Windows-native static preview run independently.
+
 ### Develop and install a worker
 
 On x86-64 Linux, including WSL, set `ONE_APP_WORKERD` to an absolute, independently trusted [workerd](https://github.com/cloudflare/workerd) executable. This profile needs a glibc system with Bubblewrap at `/usr/bin/bwrap` and unprivileged user namespaces. It was tested on Ubuntu 24.04 with the official `@cloudflare/workerd-linux-64` package. Set this once in your shell. Keep the executable outside the App folder.
@@ -147,7 +153,7 @@ ever one dev as Ben
 ever one dev as Visitor
 ```
 
-Ana has the sample administrator role. Ben is a user. Visitor is anonymous and is the initial setting. One remembers the choice per folder under your home directory. Add `--dir PATH` to select the project from elsewhere. Start without deployment credentials, a remote environment or a services URL. The preview has its own temporary keys and a signed local policy. The gateway signs a short-lived identity for each test person in environment `local`. No browser session, workspace membership or account is created. Static files and installed releases never receive a test person. Live service grants are outside this preview.
+Ana has the sample administrator role. Ben is a user. Visitor is anonymous and is the initial setting. One remembers the choice per folder under your home directory. Add `--dir PATH` to select the project from elsewhere. Start without deployment credentials, a remote environment or a services URL. The worker gateway keeps the folder's encrypted signing keys in your private profile. Each run gets a new signed local policy, switch link and session store. Another checkout or an installed release has separate keys. The gateway signs a short-lived identity for each test person in environment `local`. No browser session, workspace membership or account is created. Static files and installed releases never receive a test person. Live service grants are outside this preview.
 
 For a custom role, add a definition under `spec.access` in `.works/works.yml`. The app needs to check the verified roles when handling a protected request.
 

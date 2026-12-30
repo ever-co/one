@@ -260,17 +260,27 @@ fn reload_timer() -> tokio::time::Interval {
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub(crate) async fn serve(
-    mut bundle: Bundle,
+    bundle: Bundle,
     port: u16,
     root: Option<&Path>,
     mut report: Value,
     json: bool,
 ) -> Result<()> {
     use serde_json::json;
-    use std::io::Write as _;
     let selection = root
         .map(|p| super::people::Selection::for_folder(p, &bundle.roles))
         .transpose()?;
+    let mut owner = match root {
+        Some(path) => {
+            let Some(owner) =
+                super::owner::Owner::start(path, port, &bundle.name, "worker", json).await?
+            else {
+                return Ok(());
+            };
+            Some(owner)
+        }
+        None => None,
+    };
     let (writer, reader) = tokio::sync::watch::channel(
         selection
             .as_ref()
@@ -279,14 +289,16 @@ pub(crate) async fn serve(
     );
     let mut runtime = linux::Runtime::new()?;
     let (listener, host, url) = super::reserve(port).await?;
+    let assigned = listener.local_addr()?.port();
     let (gateway, keys) = super::gateway::worker(
         &listener,
         &host,
         runtime.socket(),
+        owner.as_ref(),
         selection.as_ref().map(|s| (&s.roster, reader)),
     )
     .await?;
-    let (panel, mut requests) = if root.is_some() {
+    let (panel, requests) = if root.is_some() {
         let (panel, link, requests) =
             ever_one_app_gateway_server::serve::LocalSwitcher::open(listener.local_addr()?.port())?;
         report["peopleUrl"] = json!(link);
@@ -309,60 +321,106 @@ pub(crate) async fn serve(
     if bundle.echo.is_some() {
         report["models"] = json!("local echo only");
     }
+    if let Some(owner) = owner.as_mut() {
+        owner.announce(assigned, &report)?;
+    }
     crate::app_release::output(json, &report)?;
-    let mut paused = false;
-    let stop = tokio::signal::ctrl_c();
-    tokio::pin!(stop);
-    let mut reload_at = reload_timer();
-    let result = loop {
-        tokio::select! {
-            _=&mut stop => break Ok(()),
-            request=async {
-                match &mut requests {
-                    Some(rx)=>rx.recv().await,
-                    None=>std::future::pending().await,
-                }
-            }=>{
-                let Some(request)=request else { requests=None; continue };
-                let (Some(root),Some(selector))=(root,selection.as_ref()) else {continue};
-                if !paused {selector.answer(request,root,&bundle.roles,&bundle.name,&writer);}
-            },
-            _=reload_at.tick()=>{
-                if !paused && !runtime.serving()? {
-                    break Err(anyhow::anyhow!("worker stopped unexpectedly"));
-                }
-                let Some(root)=root else {continue};
-                let next=reload(root).await.filter(|b|b.name==bundle.name && b.roles == bundle.roles);
-                let valid=selection.as_ref().is_some_and(|s| s.matches(root,&bundle.roles));
-                let next=next.filter(|_|valid);
-                writer.send_replace(if next.is_some() {
-                    selection.as_ref().map(super::people::Selection::current).unwrap_or_default()
-                } else {ever_one_app_gateway_core::PreviewPerson::Visitor});
-                if let Some(next)=next{
-                    if !paused && next==bundle {continue;}
-                    if runtime.load(&next.config(&keys,&url)).await.is_ok() {
-                        if bundle.echo != next.echo && next.echo.is_some() {
-                            let _=writeln!(std::io::stderr(),"Models use the local echo fixture only.");
-                        }
-                        bundle=next;
-                        if paused {
-                            let _=writeln!(std::io::stderr(),"Worker preview resumed.");
-                        }
-                        paused=false;
-                        continue;
-                    }
-                }
-                runtime.stop().await;
-                if !paused {
-                    let _=writeln!(std::io::stderr(),"Worker preview paused. Check the original name, document and modules. Restart dev after changing roles or test people.");
-                }
-                paused=true;
-            }
-        }
+    let preview = Preview {
+        root,
+        owner: owner.as_ref(),
+        selection,
+        requests,
+        writer,
     };
+    let result = preview.follow(&mut runtime, bundle, &keys, &url).await;
+    if let Some(owner) = &owner {
+        owner.serving(false);
+    }
     running.drain().await;
     runtime.stop().await;
     result
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+struct Preview<'a> {
+    root: Option<&'a Path>,
+    owner: Option<&'a super::owner::Owner>,
+    selection: Option<super::people::Selection>,
+    requests:
+        Option<tokio::sync::mpsc::Receiver<ever_one_app_gateway_server::serve::SelectionRequest>>,
+    writer: tokio::sync::watch::Sender<ever_one_app_gateway_core::PreviewPerson>,
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+impl Preview<'_> {
+    async fn follow(
+        self,
+        runtime: &mut linux::Runtime,
+        mut bundle: Bundle,
+        keys: &super::gateway::LocalKeys,
+        url: &str,
+    ) -> Result<()> {
+        use std::io::Write as _;
+        let Self {
+            root,
+            owner,
+            selection,
+            mut requests,
+            writer,
+        } = self;
+        let mut paused = false;
+        let stop = tokio::signal::ctrl_c();
+        tokio::pin!(stop);
+        let mut reload_at = reload_timer();
+        loop {
+            tokio::select! {
+                _=&mut stop => break Ok(()),
+                request=async {
+                    match &mut requests {
+                        Some(rx)=>rx.recv().await,
+                        None=>std::future::pending().await,
+                    }
+                }=>{
+                    let Some(request)=request else { requests=None; continue };
+                    let (Some(root),Some(selector))=(root,selection.as_ref()) else {continue};
+                    if !paused {selector.answer(request,root,&bundle.roles,&bundle.name,&writer);}
+                },
+                _=reload_at.tick()=>{
+                    if !paused && !runtime.serving()? {
+                        break Err(anyhow::anyhow!("worker stopped unexpectedly"));
+                    }
+                    let Some(root)=root else {continue};
+                    let next=reload(root).await.filter(|b|b.name==bundle.name && b.roles == bundle.roles);
+                    let valid=selection.as_ref().is_some_and(|s| s.matches(root,&bundle.roles));
+                    let next=next.filter(|_|valid);
+                    writer.send_replace(if next.is_some() {
+                        selection.as_ref().map(super::people::Selection::current).unwrap_or_default()
+                    } else {ever_one_app_gateway_core::PreviewPerson::Visitor});
+                    if let Some(next)=next{
+                        if !paused && next==bundle {continue;}
+                        if runtime.load(&next.config(keys,url)).await.is_ok() {
+                            if bundle.echo != next.echo && next.echo.is_some() {
+                                let _=writeln!(std::io::stderr(),"Models use the local echo fixture only.");
+                            }
+                            bundle=next;
+                            if paused {
+                                let _=writeln!(std::io::stderr(),"Worker preview resumed.");
+                            }
+                            if let Some(owner)=&owner {owner.serving(true);}
+                            paused=false;
+                            continue;
+                        }
+                    }
+                    if let Some(owner)=&owner {owner.serving(false);}
+                    runtime.stop().await;
+                    if !paused {
+                        let _=writeln!(std::io::stderr(),"Worker preview paused. Check the original name, document and modules. Restart dev after changing roles or test people.");
+                    }
+                    paused=true;
+                }
+            }
+        }
+    }
 }
 
 #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]

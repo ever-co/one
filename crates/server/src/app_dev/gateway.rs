@@ -117,11 +117,19 @@ async fn prepare(
     app: &str,
     port: u16,
     apps: Apps,
+    owner: Option<&super::owner::Owner>,
     selection: Option<Preview<'_>>,
 ) -> Result<Serve> {
     let signer = Es256Signer::generate()?.1;
     let settings = settings(&signer, listener.local_addr()?.port());
-    let vault = Vault::read(GATEWAY, &Vault::new_line("k1")?)?;
+    let issuer = match (owner, selection.is_some()) {
+        (Some(owner), true) => owner.issuer().await?,
+        _ => None,
+    };
+    let (vault, keys) = match issuer {
+        Some((vault, store)) => (vault, Some(store)),
+        None => (Vault::read(GATEWAY, &Vault::new_line("k1")?)?, None),
+    };
     let (policy_offer, mut doc) = offer(
         &signer,
         host,
@@ -129,9 +137,17 @@ async fn prepare(
         port,
         selection.as_ref().map(|(r, _)| *r),
     )?;
-    let shell = Arc::new(match selection {
+    let shell = match selection {
         None => Shell::new(settings, Store::ephemeral().await?, vault),
         Some((_, selection)) => Shell::preview(settings, vault, selection).await?,
+    };
+    let shell = match owner {
+        Some(owner) => owner.configure(shell),
+        None => shell,
+    };
+    let shell = Arc::new(match keys {
+        Some(store) => shell.with_preview_issuer(store).await?,
+        None => shell,
     });
     let clock = system_clock();
     match shell
@@ -170,6 +186,7 @@ pub(super) async fn worker(
     listener: &TcpListener,
     host: &str,
     path: std::path::PathBuf,
+    owner: Option<&super::owner::Owner>,
     selection: Option<Preview<'_>>,
 ) -> Result<(Serve, LocalKeys)> {
     use ever_one_app_gateway_core::{Head, Peer};
@@ -187,10 +204,11 @@ pub(super) async fn worker(
         "app_local",
         port,
         Apps::Inner(path),
+        owner,
         selection,
     )
     .await?;
-    // The local store and key pair are fresh for each run. Obtain only the public key set,
+    // The policy and sessions are fresh for each run. Obtain only the public key set,
     // from the same gateway event that answers the well-known URL. No external fetch.
     let shell = &serve.shell;
     let now = (serve.clock)();
@@ -227,13 +245,19 @@ pub(super) async fn worker(
     Ok((serve, keys))
 }
 
-pub(super) async fn start(listener: TcpListener, host: &str, site: LocalSite) -> Result<Running> {
+pub(super) async fn start(
+    listener: TcpListener,
+    host: &str,
+    site: LocalSite,
+    owner: Option<&super::owner::Owner>,
+) -> Result<Running> {
     let serve = prepare(
         &listener,
         host,
         &site.app,
         site.port,
         Apps::Host("127.0.0.1".to_owned()),
+        owner,
         None,
     )
     .await?;

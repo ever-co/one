@@ -106,6 +106,7 @@ people:
         settings.write_text(sheet.replace("roles: [user]", "roles: [admin]"))
         fetch.people("Kim",want=409)
         eventually(lambda: fetch("/")[0] != 200)
+        invoke("dev", "--dir", "roles", "--json", expected=2)
     with serving("dev", "--dir", "roles") as fetch:
         assert who() == visitor
         invoke("dev", "as", "Kim", "--dir", "roles")
@@ -242,6 +243,8 @@ def exercise(home, binary, runtime, router, sdk=None, models=False):
                 finally:
                     conn.close()
             if args[0] == "dev":
+                duplicate = json.loads(invoke(*args, "--json"))
+                assert duplicate == {**ready, "reused": True}
                 parsed = urlsplit(ready["peopleUrl"])
                 assert parsed.netloc == host and parsed.path == "/.ever/local" and len(parsed.fragment) == 43
                 html = panel(method="GET")
@@ -314,6 +317,9 @@ export default {
     const path = "/.well-known/ever-apps/jwks.json";
     const home = env.EVER_GATEWAY_URL;
     const keys = (await (await env.EVER.fetch(home + path)).json()).keys;
+    for (const field of ["forwarded", "x-forwarded-for", "x-forwarded-host", "x-forwarded-proto"]) {
+      if ((req.headers.get(field) || "").includes("untrusted")) return new Response("unexpected forwarding data");
+    }
     if (home !== TRUSTED_ORIGIN || env.EVER_APP_ID !== "app_local" || env.EVER_ENVIRONMENT !== "local" ||
         env.EVER_APP_TOKEN || !keys.every(key => TRUSTED_KEYS.some(k => k.kid === key.kid && k.x === key.x && k.y === key.y)) ||
         (await env.EVER.fetch("https://example.invalid" + path)).status !== 403 ||
@@ -352,6 +358,8 @@ export default {
         eventually(lambda: (identity() or {}).get("name") == "Ana")
         ana = identity()
         assert ana["sub"] == "per_ana" and "admin" in ana["roles"] and ana["kind"] == "person"
+        assert identity({"Forwarded": "for=untrusted", "X-Forwarded-Host": "untrusted",
+                         "X-Forwarded-For": "untrusted", "X-Forwarded-Proto": "untrusted"}) == ana
         assert identity({"Origin": "https://example.invalid"}) == visitor
         assert identity({"Sec-Fetch-Site": "cross-site"}) == visitor
         assert identity() == ana
@@ -369,6 +377,32 @@ export default {
     }""")
         entry.write_text(updated)
         eventually(lambda: fetch("/") == (200, "café".encode()))
+
+    # Issuer keys are per folder. Process and browser credentials are per run.
+    with serving("dev", "--dir", "clock") as restarted_dev:
+        _, same_keys = restarted_dev("keys")
+        assert same_keys == keys
+        profile = json.loads(restarted_dev("/profile")[1])
+        assert profile["keys"] == [k["kid"] for k in keys]
+        assert profile["environment"] == "local"
+        assert restarted_dev.people()["current"] == "Ana"
+    # A second folder with the same App name cannot share an issuer or selection.
+    import hashlib
+    import shutil
+    clone = home / "copy"
+    shutil.copytree(home / "clock", clone, ignore=shutil.ignore_patterns(".ever"))
+    with serving("dev", "--dir", "copy") as another:
+        assert another("keys")[1] != keys
+        assert another.people()["current"] == "Visitor"
+    identity = hashlib.sha256(os.fsencode(clone.resolve())).hexdigest()
+    issuer = home / ".ever/dev/gateways" / (identity + ".issuer")
+    assert issuer.stat().st_mode & 0o777 == 0o700
+    for private in ("seal", "signing.db"):
+        assert (issuer / private).stat().st_mode & 0o777 == 0o600
+    # Corrupted private material must stop the preview before it advertises a URL.
+    (issuer / "seal").write_text("no key")
+    invoke("dev", "--dir", "copy", "--json", expected=2)
+    print("Folder key continuity, isolated issuers and refusal of a damaged local vault passed.")
 
     invoke("app", "keygen", "--out", "publisher.der")
     # The shared package accepts ASCII JS. Exercise a literal in dev, then

@@ -541,6 +541,17 @@ async fn handle(ctx: &Arc<Ctx>, peer: Peer, request: Request<Incoming>) -> Respo
             return refused;
         }
     };
+    if let Some(proof) = ctx.shell.local_proof(&head) {
+        let body = Full::new(Bytes::from(proof))
+            .map_err(Into::into)
+            .boxed_unsync();
+        let mut response = Response::new(body);
+        response.headers_mut().insert(
+            header::CACHE_CONTROL,
+            header::HeaderValue::from_static("no-store"),
+        );
+        return response;
+    }
     if let Some(panel) = &ctx.switcher
         && let Some(reply) = panel.handle(&ctx.shell, &head).await
     {

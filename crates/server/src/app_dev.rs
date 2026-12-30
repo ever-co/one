@@ -1,5 +1,6 @@
 //! Local development using checked static files or isolated worker modules.
 mod gateway;
+mod owner;
 mod people;
 mod roster;
 pub(crate) mod worker;
@@ -110,6 +111,14 @@ pub(crate) fn check_secrets(root: &Path) -> Result<()> {
     if !root.join(".ever/secrets.env").try_exists()? {
         return Ok(());
     }
+    ignored(
+        root,
+        ".ever/secrets.env",
+        "keep .ever/secrets.env untracked and ignored before starting dev",
+    )
+}
+
+fn ignored(root: &Path, file: &str, message: &str) -> Result<()> {
     let status = std::process::Command::new("git")
         .current_dir(root)
         .env_remove("GIT_DIR")
@@ -121,16 +130,13 @@ pub(crate) fn check_secrets(root: &Path) -> Result<()> {
             "check-ignore",
             "--quiet",
             "--",
-            ".ever/secrets.env",
+            file,
         ])
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .status()?;
-    ensure!(
-        status.success(),
-        "keep .ever/secrets.env untracked and ignored before starting dev"
-    );
+    ensure!(status.success(), "{message}");
     Ok(())
 }
 
@@ -155,7 +161,11 @@ async fn reserve(port: u16) -> Result<(TcpListener, String, String)> {
     Ok((listener, host, url))
 }
 
-async fn start(port: u16, lookup: AssetLookup) -> Result<(Running, String)> {
+async fn start(
+    port: u16,
+    lookup: AssetLookup,
+    owner: Option<&owner::Owner>,
+) -> Result<(Running, String, u16)> {
     let (listener, host, url) = reserve(port).await?;
     let port = listener.local_addr()?.port();
     let site = LocalSite {
@@ -163,12 +173,13 @@ async fn start(port: u16, lookup: AssetLookup) -> Result<(Running, String)> {
         port,
         lookup,
     };
-    let running = gateway::start(listener, &host, site).await?;
-    Ok((running, url))
+    let running = gateway::start(listener, &host, site, owner).await?;
+    Ok((running, url, port))
 }
 
 pub(crate) async fn serve_package(fixed: Snapshot) -> Result<(Running, String)> {
-    start(0, Arc::new(move |path| fixed.lookup(path))).await
+    let (running, url, _) = start(0, Arc::new(move |path| fixed.lookup(path)), None).await?;
+    Ok((running, url))
 }
 
 async fn run(args: &Dev) -> Result<()> {
@@ -199,20 +210,24 @@ async fn run(args: &Dev) -> Result<()> {
     }
     let initial = load(&root).await?;
     let name = initial.name.clone();
+    let Some(mut owner) = owner::Owner::start(&root, args.port, &name, "static", args.json).await?
+    else {
+        return Ok(());
+    };
     let (writer, reader) = watch::channel(Some(initial));
-    let (running, url) = start(
+    let (running, url, port) = start(
         args.port,
         Arc::new(move |path| reader.borrow().as_ref()?.lookup(path)),
+        Some(&owner),
     )
     .await?;
+    let report =
+        json!({"status":"serving","url":url,"name":name,"form":"static","gateway":"local"});
+    owner.announce(port, &report)?;
     {
         let mut out = std::io::stdout().lock();
         if args.json {
-            writeln!(
-                out,
-                "{}",
-                json!({"status":"serving","url":url,"name":name,"form":"static","gateway":"local"})
-            )?;
+            writeln!(out, "{report}")?;
         } else {
             writeln!(
                 out,
@@ -231,6 +246,7 @@ async fn run(args: &Dev) -> Result<()> {
                 let next = load(&root).await.ok().filter(|s| s.name == name);
                 if paused != next.is_none() {
                     paused = next.is_none();
+                    owner.serving(!paused);
                     let notice = if paused {
                         "Preview paused. Check the original app name, document and public files."
                     } else { "Preview resumed." };
@@ -240,6 +256,7 @@ async fn run(args: &Dev) -> Result<()> {
             }
         }
     }
+    owner.serving(false);
     running.drain().await;
     Ok(())
 }
