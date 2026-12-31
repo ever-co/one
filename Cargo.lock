@@ -1652,6 +1652,7 @@ dependencies = [
  "ever-one-app-gateway-api",
  "ever-one-core",
  "ever-one-deploy-api",
+ "serde",
 ]
 
 [[package]]
@@ -3262,6 +3263,7 @@ dependencies = [
  "axum",
  "ever-one-app-gateway-api",
  "ever-one-app-release",
+ "ever-one-app-target-api",
  "ever-one-audit",
  "ever-one-auth",
  "ever-one-core",
@@ -3270,6 +3272,7 @@ dependencies = [
  "ever-one-deploy-api",
  "ever-one-edge-api",
  "ever-one-http-api",
+ "ever-one-image-registry-api",
  "ever-one-outbound",
  "ever-one-plugin-api",
  "ever-one-programs",

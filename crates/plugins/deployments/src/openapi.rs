@@ -44,6 +44,18 @@ pub(crate) const ROUTES: &[(&str, &str, &str, Option<&str>)] = &[
     ),
     (
         "post",
+        "/resources/{id}/bundle",
+        "deployments.bundle",
+        Some("resource"),
+    ),
+    (
+        "post",
+        "/resources/{id}/bundle/review",
+        "deployments.bundle_review",
+        Some("resource"),
+    ),
+    (
+        "post",
         "/resources/{id}/rollback",
         "deployments.rollback",
         Some("resource"),

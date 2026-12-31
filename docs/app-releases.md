@@ -697,6 +697,19 @@ This checks the exact public attachment with One and then launches a compatible 
 
 Use `--dry-run` to review first. With `--no-run`, the CLI saves the signed file and prints the command to check and launch this exact version later. Neither choice changes a remembered key or selects a new version of an existing local App. You cannot combine this mode with target placement, a local release file or a separate publisher choice.
 
+### Review a private container in development
+
+This is an opt-in controller API. It requires the App gateway, App document and deployment plugins, a running worker, an approved publisher and a workspace registry connection. An operator must already have enrolled the gateway, reserved the App's generated hostname and created a development resource with the signed App name. Use a single healthy workspace node or attached Kubernetes target. This first installation supports one private container without services, migrations, pools or placement constraints.
+
+Configure `deployments.private_app_gateways` on the server. Each entry has a `package_repository` such as `registry.example.com/org/notes` and an `installation` with the gateway's enrolled `wish`, pinned `image`, control plane `owner` and target `settings`. For `kind: node`, supply its dedicated home subject. For `kind: kubernetes`, supply the approved bridge, control host, Secret name, ingress controller namespace and labels, proxy networks and listener. Use the existing installation's values. Never take gateway configuration or registry credentials from an App. The default list is empty. Duplicate matches are refused.
+
+1. With `deployments:create` on the resource, POST to `/v1/deployments/resources/{id}/bundle`. Supply `workspace_id`, current `generation`, `target`, the full GitHub release URL ending in `/releases/tag/VERSION` as `source`, and the verified `publisher`, `attachment` and `document` SHA-256 digests. Both `package` and `signature` must be full references of the form `registry.example.com/org/notes@sha256:…` in the configured repository. The server verifies both with the workspace connection.
+2. Inspect the returned selection and pinned image. Repeat the request with `approve_plan` equal to the returned `plan` digest. Keep the returned `deployment` ID. The ordinary deployment policy can require approval before placement review.
+3. In the requesting account's browser session, POST `workspace_id`, `deployment` and `decision` set to `review` to `/v1/deployments/resources/{id}/bundle/review`. Wait for the deployment to reach the placement step. Check the returned proposal, including its host, gateway and rights. To confirm, send `decision` set to `confirm`, the proposal's `hash` from the response and the independently verified `publisher` digest. The same session can send `revoke` to stop a pending confirmation. A CLI key cannot confirm.
+4. Check for a separate gateway rights question. Follow `GET /v1/deployments/{deployment}` to completion. Only `ready` indicates that the controller observed the reviewed release running after gateway acknowledgement.
+
+The equivalent actions are `deployments.bundle` and `deployments.bundle_review`. Include `resource` in their input. The public deployment commands below have a separate approval flow.
+
 ## Deploy separately
 
 Use `ever one deploy https://github.com/OWNER/REPOSITORY --plan` to review a trusted **source build**. A missing published attachment never triggers a build.

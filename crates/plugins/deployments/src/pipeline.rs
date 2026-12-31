@@ -382,6 +382,9 @@ pub struct PipelineState {
     /// How.
     #[serde(default)]
     pub options: DeployOptions,
+    /// Internal controller digest of a private order saved with this pipeline.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) private_order: Option<String>,
     /// The commit being deployed, once known.
     #[serde(default)]
     pub commit: Option<String>,
@@ -466,6 +469,7 @@ impl PipelineState {
             trigger,
             source,
             options,
+            private_order: None,
             commit: None,
             build: None,
             images: BTreeMap::new(),
@@ -637,6 +641,9 @@ impl Pipeline {
     }
 
     async fn source(&self, state: &mut PipelineState) -> StepResult {
+        if state.private_order.is_some() {
+            return Ok(Flow::next("release"));
+        }
         match state.source.clone() {
             DeploySource::Release { id } => {
                 if !self
@@ -769,6 +776,11 @@ impl Pipeline {
         match self.ports.cut(state).await {
             Ok(release) => state.release = Some(release),
             Err(e) => return refused(state, e),
+        }
+        if state.private_order.is_some() {
+            // No ordinary pre-pull, release commands or snapshot jobs. The
+            // private controller reconciles the signed package under approval.
+            return Ok(Flow::next("artefacts"));
         }
         // What runs around the switch is read with the release (a rollback or a restart runs
         // none of it).
@@ -1069,6 +1081,11 @@ impl Pipeline {
             {
                 return ended(state);
             }
+            if let Some(order) = &state.private_order {
+                let id = crate::private::bundle::start(cx, state, release, order).await?;
+                state.rollout = Some(id);
+                return Ok(Flow::WaitChildren);
+            }
             let mut child = RolloutState::new(
                 state.workspace,
                 &state.resource,
@@ -1106,6 +1123,15 @@ impl Pipeline {
             return fail(state, "the rollout's program is gone");
         };
         match child.status {
+            Status::Succeeded if state.private_order.is_some() => {
+                if crate::private::bundle::confirmed(child.outcome.as_ref(), state, &release) {
+                    // Verification and the acknowledged switch live inside the
+                    // private controller. Never fall through to a public probe.
+                    Ok(Flow::next("finish"))
+                } else {
+                    fail(state, "private App has no confirmed live receipt")
+                }
+            }
             Status::Succeeded => {
                 if went_live(child) {
                     state.delivered = delivered_by(child);

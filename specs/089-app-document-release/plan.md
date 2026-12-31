@@ -18,6 +18,10 @@ For recovery, `WorkspaceRelease::restore` takes the owner's retained references 
 
 Serialize release creation for a deployment under the resource lock. Reuse an existing private release only for equal source, workload, configuration, spec, actor and reason. Route private activation through `Releases::activate_private`, bound to deployments. Check and update the pointer in the same transaction. An interrupted controller can report the same release again. Generic activation refuses a private candidate or a current private release.
 
+For a first private container, the deployments plugin selects one configured installation by workspace, target and package repository. Derive the workload from the signed bundle. Pin the actor, resource generation, target configuration, installation and exclusive host in the plan digest. Store the request in `p_deployments.private_app_orders` in the same transaction as the deployment. Recheck the plan when cutting the release. Preserve the deployment queue, policy and approval gates. The private path never asks the ordinary image rollout to run this workload.
+
+Run a `deployments.bundle` child while the pipeline is waiting at rollout. Let it bind its own identifier to that order. Accept the rendered decision only from the requesting account's current browser session. Keep the gateway's rights question separate. Reopen the release and the reviewed placement, then advance one recorded stage at a time under both program leases. Require fresh gateway confirmation for activation. The pipeline requires the matching child's receipt, an observed generation and a running resource on that release before completing.
+
 ## 1. Data model
 
 Schema `p_app_document`, owned by plugin `app-document`. A document's text is kept only for apps without a repository; for the others One keeps commit, hash, issues and the compiled spec.

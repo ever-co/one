@@ -4,6 +4,9 @@
 //! Only the deployment controller can present a live rollout claim. The
 //! browser approves a digest and publisher, never a caller-provided route.
 
+pub(crate) mod actions;
+pub(crate) mod bundle;
+pub(crate) mod order;
 mod state;
 
 use std::sync::Arc;
@@ -121,16 +124,19 @@ impl DeploymentsPlugin {
     /// The deployments plugin has not been initialized.
     pub fn private_apps(&self) -> Result<PrivateApps, OneError> {
         let deps = self.deps.get().ok_or_else(denied)?;
-        Ok(PrivateApps {
-            pool: deps.pool.clone(),
-            current: Arc::new(deps.clone()),
-            signers: deps.app_signers.clone(),
-            stages: deps.app_stages.clone(),
-        })
+        Ok(PrivateApps::from_deps(deps))
     }
 }
 
 impl PrivateApps {
+    fn from_deps(deps: &crate::Deps) -> Self {
+        Self {
+            pool: deps.pool.clone(),
+            current: Arc::new(deps.clone()),
+            signers: deps.app_signers.clone(),
+            stages: deps.app_stages.clone(),
+        }
+    }
     async fn authorize(
         &self,
         operator: &Principal,
@@ -373,7 +379,7 @@ impl Guard {
             program: &app.program,
             subject: &app.subject.resource,
             workspace: app.subject.workspace,
-            kind: "deployments.rollout",
+            kind: "deployments.bundle",
             group: "resource-lifecycle",
             label: "apply",
         };

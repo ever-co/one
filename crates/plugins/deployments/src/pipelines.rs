@@ -110,6 +110,9 @@ impl PipelinePorts for Platform {
     }
 
     async fn cut(&self, state: &PipelineState) -> Result<String, OneError> {
+        if state.private_order.is_some() {
+            return crate::private::order::cut(&self.0, state).await;
+        }
         // Images built before (today's configuration over a release, a promotion) keep the commit
         // they were built from: what runs names its commit (spec 089 / H68 decision 6).
         let commit = match (&state.commit, &state.source) {
@@ -525,10 +528,25 @@ impl PipelinePorts for Platform {
         let Some(release) = state.release.clone() else {
             return Ok(ever_one_deploy_api::pipeline::ArtefactVerdict::Pass);
         };
-        let images = self
-            .release_images(state.workspace, &release)
-            .await?
-            .unwrap_or_default();
+        let images = if let Some(order) = &state.private_order {
+            let item = self
+                .0
+                .catalog
+                .release(state.workspace, &release)
+                .await?
+                .filter(|r| {
+                    r.resource_id == state.resource
+                        && r.private_app.is_some()
+                        && r.deployment_id.as_ref() == Some(&state.deployment)
+                        && &r.config_hash == order
+                })
+                .ok_or_else(|| OneError::conflict("private App release changed"))?;
+            images_of(&item.workload)
+        } else {
+            self.release_images(state.workspace, &release)
+                .await?
+                .unwrap_or_default()
+        };
         self.0
             .artefacts
             .check(&ever_one_deploy_api::pipeline::ArtefactQuery {
@@ -601,6 +619,9 @@ impl PipelinePorts for Platform {
     }
 
     async fn finish(&self, state: &PipelineState, release: &str) -> Result<(), OneError> {
+        if state.private_order.is_some() {
+            crate::private::bundle::check_live(&self.0, state, release).await?;
+        }
         let mut tx = self.0.pool.begin().await.map_err(pg)?;
         // A delivered release is live but unobserved: `unknown`, never `ready` on faith.
         let status = if state.delivered.is_some() {
@@ -684,6 +705,9 @@ impl PipelinePorts for Platform {
         tx.commit().await.map_err(pg)?;
         // The resource model's own pointer (spec 022 decision 17); the rollout's switch moved it
         // already, so this repeats nothing.
+        if state.private_order.is_some() {
+            return Ok(());
+        }
         self.0.releases.set_current(release).await
     }
 }
@@ -1236,8 +1260,17 @@ fn state_of(order: &DeployOrder, resource: &str, id: &str) -> PipelineState {
 /// queue policy ends the older ones that have not reached approval (decision 9).
 pub(crate) async fn start(
     deps: &Deps,
+    order: DeployOrder,
+    source: &str,
+) -> Result<Requested, OneError> {
+    start_order(deps, order, source, None).await
+}
+
+pub(crate) async fn start_order(
+    deps: &Deps,
     mut order: DeployOrder,
     source: &str,
+    private: Option<&crate::private::order::Order>,
 ) -> Result<Requested, OneError> {
     let Some(programs) = &deps.programs else {
         return Err(OneError::NotConfigured(
@@ -1250,11 +1283,16 @@ pub(crate) async fn start(
         Ok(id) => id,
         Err(replayed) => return Ok(replayed),
     };
+    let mut state = state_of(&order, &p.resource.id, &id);
+    if let Some(plan) = private {
+        plan.record(&mut tx, &id).await?;
+        state.private_order = Some(plan.hash());
+    }
     let program = programs
         .start::<Pipeline>(
             &mut tx,
             Some(&p.resource.id),
-            &state_of(&order, &p.resource.id, &id),
+            &state,
             StartOptions {
                 workspace: Some(order.workspace),
                 created_by: order.actor.map(|a| a.to_string()),

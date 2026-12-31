@@ -145,7 +145,7 @@ struct Rollout {
 
 #[async_trait]
 impl Program for Rollout {
-    const KIND: &'static str = "deployments.rollout";
+    const KIND: &'static str = "deployments.bundle";
     type State = String;
 
     fn spec(&self) -> Spec {

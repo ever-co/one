@@ -15,7 +15,9 @@ fn placed(r: &ResourceSnapshot, row: &Reservation, app: &Approval) -> bool {
         && !r.untrusted
         && r.ref_key.is_empty()
         && subject.instance.is_none()
-        && r.current_release_id.is_none()
+        && r.current_release_id
+            .as_ref()
+            .is_none_or(|id| id == &row.release)
         && r.generation == row.generation
         && r.workspace == subject.workspace
         && r.id == subject.resource

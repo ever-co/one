@@ -22,6 +22,8 @@ ever-one-tenancy = { workspace = true }
 ever-one-deploy-api = { workspace = true }
 ever-one-app-release = { workspace = true }
 ever-one-app-gateway-api = { workspace = true }
+ever-one-app-target-api = { workspace = true }
+ever-one-image-registry-api = { workspace = true }
 ever-one-edge-api = { workspace = true }
 ever-one-resources-api = { workspace = true }
 ever-one-project-registry-api = { workspace = true }

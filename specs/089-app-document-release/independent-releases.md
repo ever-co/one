@@ -107,4 +107,6 @@ This is the public GitHub transport and local authoring profile for [the App doc
 
 60. Concurrent retries of a private deployment must resolve to one release. Reject altered inputs and mixed private and ordinary requests for that deployment. Only the deployments controller can record a private activation. Compare the workspace, resource, generation, deployment, release and previous pointer under a lock. For this first-install profile allow an empty pointer or the same private release. An ordinary pointer change cannot replace it.
 
+61. For a first private container installation in development, let a human or their API key inspect the plan and enqueue its exact digest. Find a single operator-configured gateway for the workspace, target and registry repository. Require a preassigned exclusive hostname. Keep the standard deployment queue and approval gates. Require a separate browser confirmation of the resulting placement from the requesting account, plus any required gateway rights approval. A queued request, a prior deployment or a completed upload cannot establish readiness.
+
 See the [implementation plan](plan.md), [verification tasks](independent-tasks.md) and [command guide](../../docs/app-releases.md).

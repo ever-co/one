@@ -16,7 +16,8 @@ use std::{collections::BTreeMap, sync::Arc};
 mod tests;
 
 /// Settings of an already approved gateway. Never load these from an App.
-#[derive(Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Installation {
     /// Identity, placement, mode, program and policy key from enrollment.
     pub wish: GatewayWish,
@@ -29,7 +30,8 @@ pub struct Installation {
 }
 
 /// The gateway settings required to reproduce one private rendering.
-#[derive(Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "kind", rename_all = "lowercase", deny_unknown_fields)]
 pub enum Settings {
     /// Dedicated home resource under the same workspace's management.
     Node {

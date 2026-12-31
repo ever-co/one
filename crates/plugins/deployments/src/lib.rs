@@ -152,6 +152,11 @@ const MIGRATIONS: &[Migration] = &[
         name: "private_app_claims",
         sql: include_str!("../migrations/20261230180000_private_app_claims.sql"),
     },
+    Migration {
+        version: 20_261_231_040_000,
+        name: "private_app_orders",
+        sql: include_str!("../migrations/20261231040000_app_orders.sql"),
+    },
 ];
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -159,6 +164,8 @@ const MIGRATIONS: &[Migration] = &[
 struct Settings {
     /// The target when the request names none (default: the last registered).
     default_target: Option<String>,
+    /// Explicit operator configuration for preinstalled private gateways.
+    private_app_gateways: Vec<private::order::Profile>,
 }
 
 #[derive(Clone)]
@@ -192,6 +199,9 @@ struct Deps {
     /// Current workspace publisher trust for private Apps (H68 decision 41).
     app_signers: ever_one_deploy_api::pipeline::AppSigners,
     app_stages: ever_one_deploy_api::pipeline::stages::AppStages,
+    app_registries: ever_one_image_registry_api::RegistryReaders,
+    app_gateways: ever_one_app_gateway_api::GatewayApps,
+    app_hosts: ever_one_app_target_api::PrivateAppHosts,
     /// Whether a push releases (spec 089 decision 6): empty, every push does.
     pushes: ever_one_deploy_api::pipeline::PushGates,
     /// Seals a deploy hook's signing secret (decision 7).
@@ -883,6 +893,48 @@ async fn list_page(
     Ok(json!({ "items": items, "nextCursor": next }))
 }
 
+async fn bundle_input(
+    deps: &Deps,
+    p: &Principal,
+    id: String,
+    mut input: Value,
+) -> ApiResult<(Actor, Value)> {
+    let actor = actor_on(deps, p, "deployments:create", |ws| {
+        scope::resource(deps, ws, &id)
+    })
+    .await?;
+    let fields = input
+        .as_object_mut()
+        .ok_or_else(|| OneError::invalid("expected a private App request"))?;
+    if fields
+        .insert("resource".into(), Value::String(id))
+        .is_some()
+    {
+        return Err(OneError::invalid("the resource is selected by the path").into());
+    }
+    Ok((actor, input))
+}
+
+async fn deploy_bundle(
+    State(deps): State<Deps>,
+    CurrentPrincipal(p): CurrentPrincipal,
+    Path(id): Path<String>,
+    Json(value): Json<Value>,
+) -> ApiResult<Json<Value>> {
+    let (actor, input) = bundle_input(&deps, &p, id, value).await?;
+    Ok(Json(private::actions::request(&deps, &actor, input).await?))
+}
+
+async fn review_bundle(
+    State(deps): State<Deps>,
+    CurrentPrincipal(p): CurrentPrincipal,
+    Path(id): Path<String>,
+    Json(value): Json<Value>,
+) -> ApiResult<Json<Value>> {
+    let (actor, input) = bundle_input(&deps, &p, id, value).await?;
+    Ok(Json(private::actions::review(&deps, &actor, &input).await?))
+}
+
 async fn show(
     State(deps): State<Deps>,
     CurrentPrincipal(p): CurrentPrincipal,
@@ -1550,6 +1602,44 @@ macro_rules! action {
 }
 
 action!(
+    BundleAction,
+    "deployments.bundle",
+    "Plan an authenticated private App on an existing resource. Queue only with the exact approve_plan digest.",
+    "deployments:create",
+    false,
+    private::actions::request_schema(),
+    |deps, cx, input| {
+        if input["workspace_id"] != cx.workspace.to_string() {
+            return Err(OneError::forbidden("the selected App workspace changed"));
+        }
+        private::actions::request(deps, &actor_of(cx), input).await
+    },
+    object =
+        |deps, cx, input| scope::resource(deps, cx.workspace, required_str(input, "resource")?)
+            .await
+);
+
+action!(
+    ReviewBundleAction,
+    "deployments.bundle_review",
+    "Review, confirm or revoke this account's private App placement in a browser session.",
+    "deployments:create",
+    false,
+    private::actions::review_schema(),
+    |deps, cx, input| {
+        if !cx.principal.is_browser() {
+            return Err(OneError::forbidden(
+                "private placement review requires a browser session",
+            ));
+        }
+        private::actions::review(deps, &actor_of(cx), &input).await
+    },
+    object =
+        |deps, cx, input| scope::resource(deps, cx.workspace, required_str(input, "resource")?)
+            .await
+);
+
+action!(
     DeployAction,
     "deployments.deploy",
     "Deploy a resource through its pipeline (`resource`, with at most one of `commit`, `image` and `release`; none deploys its head), or a Zero project (`project`: build its render and serve it) to an environment (production by default).",
@@ -2114,6 +2204,8 @@ fn with(deps: Option<&Deps>) -> Vec<Arc<dyn Action>> {
     let d = || deps.cloned();
     vec![
         Arc::new(DeployAction(d())) as Arc<dyn Action>,
+        Arc::new(BundleAction(d())),
+        Arc::new(ReviewBundleAction(d())),
         Arc::new(DeployEnvironmentAction(d())),
         Arc::new(PromoteAction(d())),
         Arc::new(DiffAction(d())),
@@ -2206,6 +2298,15 @@ impl Plugin for DeploymentsPlugin {
             artefacts: r
                 .get::<ever_one_deploy_api::pipeline::ArtefactChecks>()
                 .unwrap_or_default(),
+            app_registries: r
+                .get::<ever_one_image_registry_api::RegistryReaders>()
+                .unwrap_or_default(),
+            app_gateways: r
+                .get::<ever_one_app_gateway_api::GatewayApps>()
+                .unwrap_or_default(),
+            app_hosts: r
+                .get::<ever_one_app_target_api::PrivateAppHosts>()
+                .unwrap_or_default(),
             app_stages: r
                 .get::<ever_one_deploy_api::pipeline::stages::AppStages>()
                 .unwrap_or_default(),
@@ -2281,6 +2382,7 @@ impl Plugin for DeploymentsPlugin {
             .map(|d| {
                 vec![
                     ever_one_programs::contribute(rollouts::program(d)),
+                    ever_one_programs::contribute(private::bundle::Bundle(d.clone())),
                     ever_one_programs::contribute(pipelines::program(d)),
                     ever_one_programs::contribute(group::Group(d.clone())),
                     ever_one_programs::contribute(rollouts::release_commands(d)),
@@ -2318,6 +2420,8 @@ impl HttpSurface for DeploymentsPlugin {
                 "/resources/{id}",
                 get(resource_deployments).post(deploy_resource),
             )
+            .route("/resources/{id}/bundle", post(deploy_bundle))
+            .route("/resources/{id}/bundle/review", post(review_bundle))
             .route("/resources/{id}/rollback", post(rollback_resource))
             .route("/resources/{id}/promote", post(promote_resource))
             .route("/resources/{id}/release-lock", post(release_lock))
