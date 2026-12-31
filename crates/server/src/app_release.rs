@@ -401,7 +401,7 @@ async fn run(args: &Install) -> Result<i32> {
         ));
     };
     let mut review = None;
-    let app = if args.dry_run && placement.is_none() && args.target.is_none() {
+    let app = if placement.is_none() && args.target.is_none() {
         let baseline = library::baseline(&profile(&source)?, &pem)?;
         let (info, candidate) = review::check(
             &source,
@@ -415,7 +415,9 @@ async fn run(args: &Install) -> Result<i32> {
             Ok(app) => app,
             Err(error) => return review::refused(args.json, &info, &error),
         };
-        review = Some(info);
+        // Keep ordinary success output short. A refused local install always
+        // explains the authenticated requirements, even without --dry-run.
+        review = args.dry_run.then_some(info);
         candidate
     } else {
         let app = envelope::verify(&source, tag.as_deref(), &bytes, &pem)?;

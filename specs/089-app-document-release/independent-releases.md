@@ -115,4 +115,6 @@ This is the public GitHub transport and local authoring profile for [the App doc
 
 64. Offer local creation from an empty Apps page. Show the exact terminal command for each offline starter and a copyable prompt for the developer's own agent. Require an explicit choice for public static access. Hide commands and prompts when input is invalid. Never send the idea to a service, create a hosted session or execute the command from this dialog.
 
+65. When an authenticated release needs services outside the local install profile, give the same review on a direct install as on its dry run. Keep saved versions unchanged. Refuse an unexpected change of App name from the selected repository and publisher even when the new version is otherwise usable.
+
 See the [implementation plan](plan.md), [verification tasks](independent-tasks.md) and [command guide](../../docs/app-releases.md).

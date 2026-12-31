@@ -62,6 +62,13 @@ def exercise(home, binary, router, worker):
     assert report["migrations"][0]["path"] == "db/0001_notes.sql"
     refused = json.loads(cli("install", *signed, "--dry-run", expected=2))
     assert refused["status"] == "refused" and refused["code"] == 2
+    # A direct install must provide the same signed explanation before it
+    # remembers a publisher, creates a store, selects a release or starts code.
+    assert refused["requires"] == ["service bindings", "database migrations", "tool authorization"]
+    assert "No local permissions were granted" in refused["next"]
+    for flags in [[], ["--no-run"], ["--remember-publisher"]]:
+        assert json.loads(cli("install", *signed, *flags, expected=2)) == refused
+    assert "review" not in json.loads(cli("install", *signed, "--digest", "sha256:" + "0"*64, expected=2))
     review = refused["review"]
     for key in ["name", "target", "environment", "rightsHash", "rights", "expandedRights", "roles", "needs", "schedules"]:
         assert author[key] == review[key]
@@ -98,6 +105,17 @@ def exercise(home, binary, router, worker):
     assert waiting["previous"]["package"] == prior["package"] and waiting["previous"]["form"] == "static"
     assert waiting["form"] == "worker" and waiting["tools"] == report["tools"]
     assert waiting == json.loads(cli("install", *signed, "--dry-run", expected=2))["review"]
+    assert waiting == json.loads(cli("install", *signed, expected=2))["review"]
+    assert "database migrations" in cli("install", *signed[:-1], expected=2)
+    # A compatible static release could otherwise silently replace the app
+    # via the repository URL even though the update command forbids renames.
+    cli("app", "new", "renamed", "--no-git")
+    renamed = json.loads(cli("app", "pack", "--dir", "renamed", "--repository", repo, "--tag", "v2.0.0",
+                             "--key", "publisher.der", "--commit", "e"*40, "--out", "renamed.json", "--json"))
+    for flag in ["--dry-run", "--no-run"]:
+        result = json.loads(cli("install", repo, "--release-file", "renamed.json",
+                                "--digest", renamed["package"], flag, "--json", expected=2))
+        assert "review" not in result and "changed the App name" in result["reason"]
     assert waiting == json.loads(cli(*update, "--digest", packages[0], expected=2))["review"]
     assert "review" not in json.loads(cli(*update, "--digest", prior["package"], expected=2))
     assert cli("app", "list", "--json") == saved
@@ -108,6 +126,18 @@ def exercise(home, binary, router, worker):
     assert not (empty / ".git").exists()
     cli("app", "check", "--local", cwd=empty)
     cli("app", "check", "--rights", *previous, cwd=empty, expected=2)
+    role_spec = empty / ".works/works.yml"
+    role_spec.write_text(role_spec.read_text() + """  access:
+    roles:
+      - name: editor
+        description: Edit a document
+""")
+    role_repo = "https://github.com/acme/second"
+    cli("app", "pack", "--dir", "second", "--repository", role_repo, "--tag", "v1.0.0",
+        "--key", "publisher.der", "--commit", "a"*40, "--out", "roles.json")
+    needs = json.loads(cli("install", role_repo, "--publisher-key", "publisher.pem", "--release-file",
+                           "roles.json", "--no-run", "--json", expected=2))
+    assert needs["review"]["roles"] == ["editor"] and "role assignment" in needs["requires"]
     invalid = home / "invalid.yml"
     invalid.write_text("invalid document")
     assert "review" not in json.loads(cli("app", "check", str(invalid), "--rights", "--json", expected=1))

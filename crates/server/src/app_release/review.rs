@@ -31,9 +31,38 @@ pub(super) fn check(
 }
 
 pub(super) fn refused(json: bool, info: &Value, error: &anyhow::Error) -> Result<i32> {
+    // These are host requirements derived from the verified release. Do not
+    // suggest passing flags to grant unsupported services or print package text
+    // as shell commands.
+    let requirements: Vec<_> = [
+        ("needs", "service bindings"),
+        ("migrations", "database migrations"),
+        ("roles", "role assignment"),
+        ("tools", "tool authorization"),
+        ("schedules", "scheduling"),
+    ]
+    .into_iter()
+    .filter_map(|(key, label)| {
+        info[key]
+            .as_array()
+            .is_some_and(|entries| !entries.is_empty())
+            .then_some(label)
+    })
+    .collect();
+    let next = if !requirements.is_empty() {
+        format!(
+            "Choose a host with {} or ask the publisher for a self-contained release. No local permissions were granted.",
+            requirements.join(", ")
+        )
+    } else if info["form"] == "container" {
+        "Run ever one app targets to check workspace targets for this image.".to_owned()
+    } else {
+        "Ask the publisher for a release compatible with the local gateway.".to_owned()
+    };
     output(
         json,
-        &json!({"status":"refused","reason":error.to_string(),"code":2,"review":info}),
+        &json!({"status":"refused","reason":error.to_string(),"code":2,"review":info,
+            "requires":requirements,"next":next}),
     )?;
     if !json {
         writeln!(std::io::stderr(), "Local release refused. {error}")?;

@@ -106,11 +106,23 @@ pub(super) fn record(
         // A one-time key must never replace a remembered installation.
         return Ok(false);
     }
+    let path = dir.join(RECEIPT);
+    let active = path
+        .try_exists()?
+        .then(|| Installed::open(dir))
+        .transpose()?;
     if let Some(expected) = expected {
-        let active = Installed::open(dir)?;
         ensure!(
-            active.receipt.attachment == expected,
+            active
+                .as_ref()
+                .is_some_and(|prior| prior.receipt.attachment == expected),
             "the current version changed, review again"
+        );
+    }
+    if let Some(active) = &active {
+        ensure!(
+            active.app.config.name == app.config.name,
+            "release changed the App name"
         );
     }
     check_tag(dir, app, true)?;
@@ -128,10 +140,8 @@ pub(super) fn record(
             .context("missing package")?
             .to_owned(),
     };
-    let path = dir.join(RECEIPT);
     let data = serde_json::to_vec(&current)?;
-    if path.try_exists()? {
-        let active = Installed::open(dir)?;
+    if let Some(active) = active {
         history::retain(dir, &active.app.tag, &serde_json::to_vec(&active.receipt)?)?;
     }
     history::retain(dir, &app.tag, &data)?;
