@@ -684,18 +684,33 @@ const fn builder_name(builder: Builder) -> &'static str {
 /// # Errors
 /// The tree's source errors (a host that fails); a source without a file API is not an error but
 /// the finding `detect.no_file_api`.
-#[allow(
-    clippy::too_many_lines,
-    reason = "one pass over the plan's steps, in their order"
-)]
 pub async fn analyze(
     tree: &dyn FileTree,
     presets: &[Preset],
     options: &Options,
 ) -> Result<Analysis, TreeError> {
     let budget = BudgetTree::new(tree, options.budget);
+    let listing = budget.list(TREE_LIMIT).await;
+    listed(&budget, listing, presets, options).await
+}
+
+/// Continue detection after checking higher priority files. Use the same
+/// budget and listing throughout, including when a file belongs to another kind.
+///
+/// # Errors
+/// As for [`analyze`]. A host without a file API produces a finding.
+#[allow(
+    clippy::too_many_lines,
+    reason = "one pass over the plan's steps, in their order"
+)]
+pub async fn listed(
+    budget: &BudgetTree<'_>,
+    listing: Result<crate::Listing, TreeError>,
+    presets: &[Preset],
+    options: &Options,
+) -> Result<Analysis, TreeError> {
     let mut out = Analysis::default();
-    let listing = match budget.list(TREE_LIMIT).await {
+    let listing = match listing {
         Ok(listing) => listing,
         Err(TreeError::Unsupported(_)) => {
             out.findings.push(blocker(
@@ -717,7 +732,7 @@ pub async fn analyze(
         .map(|e| e.path)
         .collect();
     let dirs = crate::tree::dirs_of(&files);
-    let mut reader = Reader::new(&budget);
+    let mut reader = Reader::new(budget);
     let mut evidence: Vec<Evidence> = Vec::new();
 
     // Step 4: the roots.

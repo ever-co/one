@@ -23,16 +23,39 @@ pub(crate) fn upstream(message: impl std::fmt::Display) -> OneError {
     }
 }
 
+fn rate_pause(headers: &reqwest::header::HeaderMap, now: i64) -> Option<i64> {
+    let number = |name: &str| headers.get(name)?.to_str().ok()?.parse::<i64>().ok();
+    let reset = (number("x-ratelimit-remaining") == Some(0))
+        .then(|| number("x-ratelimit-reset").map(|until| until.saturating_sub(now)))
+        .flatten();
+    reset
+        .max(number("retry-after"))
+        .filter(|seconds| *seconds > 0)
+}
+
 pub(crate) async fn fail(response: Response) -> OneError {
     let status = response.status();
+    let exhausted = response
+        .headers()
+        .get("x-ratelimit-remaining")
+        .is_some_and(|v| v == "0");
+    let pause = rate_pause(
+        response.headers(),
+        time::OffsetDateTime::now_utc().unix_timestamp(),
+    );
     let body = response.text().await.unwrap_or_default();
     let detail: String = body.chars().take(300).collect();
     // GitHub answers a rate limit with 403 (or 429): a pause, never a refused grant (which would
     // ask the person to reconnect, or count as "cannot see").
     let limited = status == StatusCode::TOO_MANY_REQUESTS
-        || (status == StatusCode::FORBIDDEN && detail.to_ascii_lowercase().contains("rate limit"));
+        || (status == StatusCode::FORBIDDEN
+            && (exhausted || detail.to_ascii_lowercase().contains("rate limit")));
     if limited {
-        return OneError::too_many(format!("GitHub rate limit: {detail}"));
+        // The upstream error body may contain the server's outbound address.
+        let seconds = pause.unwrap_or(60);
+        return OneError::too_many(format!(
+            "GitHub rate limit reached. Wait at least {seconds} seconds before retrying."
+        ));
     }
     match status {
         StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => {
@@ -44,6 +67,19 @@ pub(crate) async fn fail(response: Response) -> OneError {
         }
         _ => upstream(format!("{status}: {detail}")),
     }
+}
+
+#[test]
+fn retry_guidance_respects_both_limits() {
+    let mut headers = reqwest::header::HeaderMap::new();
+    headers.insert("x-ratelimit-reset", "170".parse().unwrap());
+    assert_eq!(rate_pause(&headers, 100), None);
+    headers.insert("x-ratelimit-remaining", "0".parse().unwrap());
+    assert_eq!(rate_pause(&headers, 100), Some(70));
+    headers.insert("retry-after", "90".parse().unwrap());
+    assert_eq!(rate_pause(&headers, 100), Some(90));
+    headers.insert("retry-after", "invalid".parse().unwrap());
+    assert_eq!(rate_pause(&headers, 175), None);
 }
 
 pub(crate) fn path_segment(s: &str) -> String {

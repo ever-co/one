@@ -25,6 +25,7 @@ ever-one-project-registry-api = { workspace = true }
 ever-one-vcs-api = { workspace = true }
 ever-one-preflight-api = { workspace = true }
 ever-one-build-detect = { workspace = true }
+ever-one-app-document = { workspace = true }
 # A stack's services, read at detection: the Compose reader and its stack shape.
 ever-one-formats = { workspace = true }
 # A stack image's grammar: the registries contract's reference.

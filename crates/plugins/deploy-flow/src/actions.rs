@@ -407,6 +407,29 @@ pub(crate) async fn compute_plan(
             let (id, detection, stored) = detect_and_record(deps, cx, &detect_input).await?;
             (id, detection, stored, false)
         };
+    // A generic source flow must never manufacture build operations, a public
+    // route or a database for an App whose own document governs the release.
+    if detection["app_document"].is_object() {
+        let mut source = plan_source(&detection);
+        source["app_document"] = detection["app_document"].clone();
+        let hash = plan::plan_hash(&source, &json!([]), &json!([]));
+        let findings = detection["findings"].clone();
+        let doc = json!({
+            "version":plan::VERSION, "flow":id, "source":source, "names":{},
+            "operations":[], "skipped":[], "findings":findings, "blocked":true,
+            "not_done":plan::NOT_DONE, "next_actions":[], "plan_hash":hash,
+        });
+        return Ok(Planned {
+            id,
+            doc,
+            stored_input: json!({"detect":detected_input,"choices":choices}),
+            detection: detected_again.then_some(detection),
+            findings,
+            hash,
+            operations: 0,
+            blocked: true,
+        });
+    }
     let target = detected_input.target.clone();
     let names = plan::names(deps, cx, &detection, &choices, target.clone()).await?;
     let public_connection = public_connection_exists(deps, cx, &detection).await;
@@ -715,6 +738,9 @@ action!(
                 .detection
                 .unwrap_or(Value::Null)
         };
+        if detection["app_document"].is_object() {
+            return Ok(json!({"flow":id, "targets":[], "app_document":detection["app_document"]}));
+        }
         // The flow's recorded detection: the one its last plan read (a directory picked brings
         // its own kind and port).
         let needs = detect::Needs::of(&detection);

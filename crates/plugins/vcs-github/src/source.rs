@@ -25,6 +25,9 @@ use serde_json::{Value, json};
 use time::format_description::well_known::Rfc3339;
 use time::{Duration, OffsetDateTime};
 
+mod public;
+pub(crate) use public::Public;
+
 use crate::GitHub;
 use crate::api::{Api, path_segment, upstream};
 
@@ -289,6 +292,115 @@ struct Reader {
     api: Api,
 }
 
+impl Reader {
+    async fn branches(&self, repo: &RepoRef) -> Result<Vec<RefInfo>, OneError> {
+        let mut out = Vec::new();
+        for page in 1..=PAGES_MAX {
+            let batch = self
+                .api
+                .refs_page(&self.token, repo, "branches", page)
+                .await?;
+            let full = batch.len() == 100;
+            out.extend(batch);
+            if !full {
+                break;
+            }
+        }
+        Ok(out)
+    }
+
+    async fn tree(
+        &self,
+        repo: &RepoRef,
+        git_ref: &str,
+        path: &str,
+        limit: usize,
+    ) -> Result<Vec<TreeEntry>, OneError> {
+        let sha = self
+            .resolve(repo, git_ref)
+            .await?
+            .ok_or_else(|| OneError::not_found(format!("the ref `{git_ref}`")))?;
+        let Some(tree) = self.api.tree_json(&self.token, repo, &sha).await? else {
+            return Ok(Vec::new());
+        };
+        // The host can truncate its own recursive listing before our limit.
+        // Missing paths in that listing cannot establish that an App document is absent.
+        if tree["truncated"] == true {
+            return Err(OneError::invalid(
+                "GitHub returned an incomplete tree. Select a smaller repository before detection.",
+            ));
+        }
+        let under = path.trim_matches('/');
+        let prefix = format!("{under}/");
+        let limit = limit.min(TREE_LIMIT_MAX);
+        Ok(tree
+            .get("tree")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|e| {
+                let path = text(e, "/path")?;
+                if !under.is_empty() && !path.starts_with(&prefix) {
+                    return None;
+                }
+                let kind = match (
+                    e.get("type").and_then(Value::as_str)?,
+                    e.get("mode").and_then(Value::as_str),
+                ) {
+                    ("tree", _) => TreeKind::Dir,
+                    ("commit", _) => TreeKind::Submodule,
+                    (_, Some("120000")) => TreeKind::Symlink,
+                    _ => TreeKind::File,
+                };
+                Some(TreeEntry {
+                    path,
+                    kind,
+                    size: e.get("size").and_then(Value::as_u64),
+                })
+            })
+            .take(limit)
+            .collect())
+    }
+
+    async fn blob(
+        &self,
+        repo: &RepoRef,
+        git_ref: &str,
+        path: &str,
+        max_bytes: u64,
+    ) -> Result<Option<Vec<u8>>, OneError> {
+        let Some(sha) = self.resolve(repo, git_ref).await? else {
+            return Ok(None);
+        };
+        self.api
+            .blob(&self.token, repo, &sha, path.trim_matches('/'), max_bytes)
+            .await
+    }
+
+    async fn resolve(&self, repo: &RepoRef, git_ref: &str) -> Result<Option<String>, OneError> {
+        let token = self.token.as_str();
+        let sha_of = |v: Option<Value>| v.as_ref().and_then(|v| text(v, "/sha"));
+        let spelled = if let Some(branch) = git_ref.strip_prefix("refs/heads/") {
+            format!("heads/{branch}")
+        } else if let Some(tag) = git_ref.strip_prefix("refs/tags/") {
+            format!("tags/{tag}")
+        } else if is_commit_id(git_ref) {
+            git_ref.to_owned()
+        } else {
+            // A bare name is a branch first, then a tag.
+            let branch = self
+                .api
+                .commit_json(token, repo, &format!("heads/{git_ref}"))
+                .await?;
+            if branch.is_some() {
+                return Ok(sha_of(branch));
+            }
+            format!("tags/{git_ref}")
+        };
+        Ok(sha_of(self.api.commit_json(token, repo, &spelled).await?))
+    }
+}
+
 impl GitHub {
     /// A connection on another GitHub instance than this plugin's is refused: per-workspace Apps
     /// with their own addresses are not supported.
@@ -466,17 +578,7 @@ impl GitHub {
         cx: &SourceCx,
         repo: &RepoRef,
     ) -> Result<Vec<RefInfo>, OneError> {
-        let r = self.reader(cx, false).await?;
-        let mut out = Vec::new();
-        for page in 1..=PAGES_MAX {
-            let batch = r.api.refs_page(&r.token, repo, "branches", page).await?;
-            let full = batch.len() == 100;
-            out.extend(batch);
-            if !full {
-                break;
-            }
-        }
-        Ok(out)
+        self.reader(cx, false).await?.branches(repo).await
     }
 
     pub(crate) async fn src_tags(
@@ -489,34 +591,6 @@ impl GitHub {
         r.api.refs_page(&r.token, repo, "tags", page.max(1)).await
     }
 
-    async fn resolve_with(
-        &self,
-        r: &Reader,
-        repo: &RepoRef,
-        git_ref: &str,
-    ) -> Result<Option<String>, OneError> {
-        let token = r.token.as_str();
-        let sha_of = |v: Option<Value>| v.as_ref().and_then(|v| text(v, "/sha"));
-        let spelled = if let Some(branch) = git_ref.strip_prefix("refs/heads/") {
-            format!("heads/{branch}")
-        } else if let Some(tag) = git_ref.strip_prefix("refs/tags/") {
-            format!("tags/{tag}")
-        } else if is_commit_id(git_ref) {
-            git_ref.to_owned()
-        } else {
-            // A bare name is a branch first, then a tag.
-            let branch = r
-                .api
-                .commit_json(token, repo, &format!("heads/{git_ref}"))
-                .await?;
-            if branch.is_some() {
-                return Ok(sha_of(branch));
-            }
-            format!("tags/{git_ref}")
-        };
-        Ok(sha_of(r.api.commit_json(token, repo, &spelled).await?))
-    }
-
     pub(crate) async fn src_resolve(
         &self,
         cx: &SourceCx,
@@ -524,7 +598,7 @@ impl GitHub {
         git_ref: &str,
     ) -> Result<Option<String>, OneError> {
         let r = self.reader(cx, false).await?;
-        self.resolve_with(&r, repo, git_ref).await
+        r.resolve(repo, git_ref).await
     }
 
     pub(crate) async fn src_commit(
@@ -558,44 +632,10 @@ impl GitHub {
         path: &str,
         limit: usize,
     ) -> Result<Vec<TreeEntry>, OneError> {
-        let r = self.reader(cx, false).await?;
-        let sha = self
-            .resolve_with(&r, repo, git_ref)
+        self.reader(cx, false)
             .await?
-            .ok_or_else(|| OneError::not_found(format!("the ref `{git_ref}`")))?;
-        let Some(tree) = r.api.tree_json(&r.token, repo, &sha).await? else {
-            return Ok(Vec::new());
-        };
-        let under = path.trim_matches('/');
-        let prefix = format!("{under}/");
-        let limit = limit.min(TREE_LIMIT_MAX);
-        Ok(tree
-            .get("tree")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .filter_map(|e| {
-                let path = text(e, "/path")?;
-                if !under.is_empty() && !path.starts_with(&prefix) {
-                    return None;
-                }
-                let kind = match (
-                    e.get("type").and_then(Value::as_str)?,
-                    e.get("mode").and_then(Value::as_str),
-                ) {
-                    ("tree", _) => TreeKind::Dir,
-                    ("commit", _) => TreeKind::Submodule,
-                    (_, Some("120000")) => TreeKind::Symlink,
-                    _ => TreeKind::File,
-                };
-                Some(TreeEntry {
-                    path,
-                    kind,
-                    size: e.get("size").and_then(Value::as_u64),
-                })
-            })
-            .take(limit)
-            .collect())
+            .tree(repo, git_ref, path, limit)
+            .await
     }
 
     pub(crate) async fn src_blob(
@@ -606,12 +646,9 @@ impl GitHub {
         path: &str,
         max_bytes: u64,
     ) -> Result<Option<Vec<u8>>, OneError> {
-        let r = self.reader(cx, false).await?;
-        let Some(sha) = self.resolve_with(&r, repo, git_ref).await? else {
-            return Ok(None);
-        };
-        r.api
-            .blob(&r.token, repo, &sha, path.trim_matches('/'), max_bytes)
+        self.reader(cx, false)
+            .await?
+            .blob(repo, git_ref, path, max_bytes)
             .await
     }
 

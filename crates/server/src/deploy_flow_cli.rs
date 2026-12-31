@@ -934,6 +934,66 @@ fn finding_lines(findings: &Value) -> Vec<String> {
         .collect()
 }
 
+fn app_lines(app: &Value, source: &Value, lines: &mut Vec<String>) {
+    let facts: Vec<&str> = app["detected"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect();
+    let kind = if facts.is_empty() {
+        "check required".to_owned()
+    } else {
+        facts.join(" · ")
+    };
+    lines.push(format!("detected   .works/works.yml · {kind}"));
+    lines.push("guessed    none".to_owned());
+    lines.push("targets    none verified for this App".to_owned());
+    for issue in app["issues"].as_array().into_iter().flatten().take(5) {
+        lines.push(format!(
+            "  {} at line {}, column {}",
+            text(&issue["code"]),
+            issue["line"],
+            issue["column"]
+        ));
+    }
+
+    if app["status"] == "app_document.required"
+        && source["visibility"] == "public"
+        && source["host"] == "github"
+        && let Some(url) = source["html_url"].as_str()
+        && let Ok(release) = ever_one_app_release::Source::parse(url)
+        && release.tag().is_none()
+        && source["repo"]
+            .as_str()
+            .is_some_and(|repo| repo.eq_ignore_ascii_case(release.slug()))
+    {
+        lines.push("If a signed release exists, install the latest release locally. Its commit may differ from this branch.".to_owned());
+        lines.push(format!("  ever one install {}", release.repository()));
+    }
+}
+
+fn read_lines(read: &Value, lines: &mut Vec<String>) {
+    if read.is_object() {
+        lines.push(format!(
+            "read       {} files, {} bytes{}",
+            read["files"],
+            read["bytes"],
+            if read["truncated"] == true {
+                " (the listing was cut)"
+            } else {
+                ""
+            }
+        ));
+        for path in read["skipped"].as_array().into_iter().flatten() {
+            lines.push(format!(
+                "skipped    {}: larger than a read allows, never read",
+                text(path)
+            ));
+        }
+    }
+}
+
 /// What a detection says, as lines (a repository's, or a local folder's analysis).
 pub(crate) fn detection_lines(d: &Value) -> Vec<String> {
     let mut lines = Vec::new();
@@ -952,6 +1012,11 @@ pub(crate) fn detection_lines(d: &Value) -> Vec<String> {
         ));
     } else if let Some(address) = source["address"].as_str() {
         lines.push(format!("repository {address}: not found, or private"));
+    }
+    if let Some(app) = d.get("app_document").filter(|v| v.is_object()) {
+        app_lines(app, source, &mut lines);
+        read_lines(&d["read"], &mut lines);
+        return lines;
     }
     let what: Vec<&str> = [&d["kind"], &d["framework"], &d["plan"]["language"]]
         .into_iter()
@@ -1015,25 +1080,7 @@ pub(crate) fn detection_lines(d: &Value) -> Vec<String> {
     if !variables.is_empty() {
         lines.push(format!("variables  {}", variables.join(", ")));
     }
-    let read = &d["read"];
-    if read.is_object() {
-        lines.push(format!(
-            "read       {} files, {} bytes{}",
-            read["files"],
-            read["bytes"],
-            if read["truncated"] == true {
-                " (the listing was cut)"
-            } else {
-                ""
-            }
-        ));
-        for path in read["skipped"].as_array().into_iter().flatten() {
-            lines.push(format!(
-                "skipped    {}: larger than a read allows, never read",
-                text(path)
-            ));
-        }
-    }
+    read_lines(&d["read"], &mut lines);
     lines
 }
 
@@ -2053,6 +2100,39 @@ mod tests {
         ENDINGS, Ending, Io, Mode, Pace, Platform, READ_MAX, Stdin, VALUE_MAX, args_of, ask, mode,
         parsed, read_capped, run, run_captured, run_to_its_end, usage_error,
     };
+
+    #[test]
+    fn release_hint_requires_a_matching_public_repository() {
+        let mut d = json!({"source":{"repo":"Acme/paper","host":"github","visibility":"public","html_url":"https://github.com/acme/paper"},
+              "app_document":{"status":"app_document.required","detected":["app","v2","static"]}});
+        let lines = super::detection_lines(&d);
+        assert!(
+            lines
+                .iter()
+                .any(|line| line.trim() == "ever one install https://github.com/acme/paper")
+        );
+        for (field, value) in [
+            ("repo", "different/paper"),
+            ("visibility", "private"),
+            ("host", "other"),
+            ("html_url", "https://github.com/acme/paper/releases/tag/v1"),
+            ("html_url", "https://github.com/acme/paper;echo"),
+        ] {
+            let mut other = d.clone();
+            other["source"][field] = json!(value);
+            assert!(
+                !super::detection_lines(&other)
+                    .iter()
+                    .any(|line| line.contains("ever one install"))
+            );
+        }
+        d["app_document"]["status"] = json!("app_document.invalid");
+        assert!(
+            !super::detection_lines(&d)
+                .iter()
+                .any(|line| line.contains("ever one install"))
+        );
+    }
 
     /// Between two reads of a flow, in these tests.
     const FAST: Duration = Duration::from_millis(5);

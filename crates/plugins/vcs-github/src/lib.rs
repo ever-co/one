@@ -16,7 +16,8 @@
 //! `ONE_GITHUB_CLIENT_SECRET`, `app_id` / `ONE_GITHUB_APP_ID`, `private_key` /
 //! `ONE_GITHUB_APP_PRIVATE_KEY` (PEM, PKCS#1 or PKCS#8), `webhook_secret` /
 //! `ONE_GITHUB_WEBHOOK_SECRET`, `app_slug` / `ONE_GITHUB_APP_SLUG`, `api_base`, `web_base`.
-//! Without a client id the plugin is dormant.
+//! Without a client id the plugin is dormant unless the operator explicitly enables
+//! `public_read` for anonymous source inspection on github.com.
 
 #![cfg_attr(
     test,
@@ -108,6 +109,8 @@ const MIGRATIONS: &[Migration] = &[Migration {
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Settings {
+    #[serde(default)]
+    public_read: bool,
     client_id: Option<String>,
     client_secret: Option<String>,
     app_id: Option<String>,
@@ -130,7 +133,26 @@ fn settings(config: &Value) -> PluginResult<Settings> {
     } else {
         serde_json::from_value(config.clone()).map_err(|e| PluginError::config(MANIFEST.id, e))?
     };
+    if s.public_read
+        && (s.api_base.is_some()
+            || s.web_base.is_some()
+            || s.client_id.is_some()
+            || s.client_secret.is_some()
+            || s.app_id.is_some()
+            || s.private_key.is_some()
+            || s.app_slug.is_some()
+            || s.webhook_secret.is_some())
+    {
+        return Err(PluginError::config(
+            MANIFEST.id,
+            "public_read cannot be combined with GitHub connection settings",
+        ));
+    }
+    if s.public_read {
+        return Ok(s);
+    }
     Ok(Settings {
+        public_read: false,
         client_id: env_or(s.client_id, "ONE_GITHUB_CLIENT_ID"),
         client_secret: env_or(s.client_secret, "ONE_GITHUB_CLIENT_SECRET"),
         app_id: env_or(s.app_id, "ONE_GITHUB_APP_ID"),
@@ -284,6 +306,19 @@ impl Plugin for GitHubPlugin {
 
     async fn init(&self, cx: &PluginContext) -> PluginResult<()> {
         let s = settings(cx.config())?;
+        if s.public_read {
+            let http = ever_one_outbound::builder(&MANIFEST, std::iter::empty::<&String>())
+                .user_agent(concat!("ever-one/", env!("CARGO_PKG_VERSION")))
+                .redirect(reqwest::redirect::Policy::none())
+                .timeout(std::time::Duration::from_secs(20))
+                .build()
+                .map_err(|e| PluginError::init(MANIFEST.id, e))?;
+            cx.resources()
+                .require::<VcsProviders>(MANIFEST.id)?
+                .register(Arc::new(source::Public::new(http)));
+            let _ = self.provider.set(None);
+            return Ok(());
+        }
         let (Some(client_id), Some(client_secret)) = (s.client_id, s.client_secret) else {
             tracing::info!("vcs-github: no client id/secret; dormant");
             let _ = self.provider.set(None);

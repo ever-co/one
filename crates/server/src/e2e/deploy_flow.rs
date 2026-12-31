@@ -469,6 +469,121 @@ fn codes(findings: &Value) -> Vec<String> {
         .collect()
 }
 
+/// A branch can gain a private App document after an ordinary Git flow is approved.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn app_document_added_while_the_program_waits_prevents_a_generic_build() {
+    let Some(app) = app().await else { return };
+    let (mut owner, _) = owner(&app, "dfl-late-document").await;
+    let target = target_of(&mut owner, "dfl-late-document").await;
+    let files =
+        ever_one_plugin_vcs_fake::scripted::load_fixture(&fixture_dir("express-api")).unwrap();
+    let name = project_name("late-doc");
+    let host = ever_one_plugin_vcs_fake::scripted::FakeHost::new();
+    let repo = host
+        .fake()
+        .put_repo("fake-org", &name, &files, Visibility::Public)
+        .unwrap();
+    let address = format!("fake:fake-org/{name}");
+    let flow = start_flow(&mut owner, &address, &target, &project_name("doc-app")).await;
+    host.fake()
+        .commit_to(
+            &repo,
+            "main",
+            &std::collections::BTreeMap::from([(
+                ".works/works.yml".into(),
+                Some("kind: app\nname: paper\nspec:\n  appSpecVersion: 2\n".into()),
+            )]),
+            "Declare private App",
+        )
+        .unwrap();
+    let (status, steps) = drive(&app, &flow).await;
+    assert_eq!(status, "failed", "{steps:?}");
+    let step = steps.iter().find(|s| s["op"] == "deploy").unwrap();
+    assert_eq!(step["state"], "failed", "{step}");
+    assert!(step["object"].is_null());
+    assert!(
+        step["error"].as_str().unwrap().contains(".works/works.yml"),
+        "{step}"
+    );
+}
+
+/// An App with its own access policy cannot be exposed by picking another builder.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn app_document_precedes_the_generic_build_and_blocks_creation() {
+    let Some(app) = app().await else { return };
+    let pool = app.inspect();
+    let (mut alice, ws) = owner(&app, "dfl-document").await;
+    let (status, _) = alice.call(Method::GET, "/v1/compute/targets", None).await;
+    assert_eq!(status, StatusCode::OK);
+    let before = rows_of(pool, ws).await;
+    let repo = format!("paper-{}", ulid::Ulid::new().to_string().to_lowercase());
+    let mut files =
+        ever_one_plugin_vcs_fake::scripted::load_fixture(&fixture_dir("dockerfile-app")).unwrap();
+    let text = "version: 2\nkind: app\nname: paper\nspec:\n  appSpecVersion: 2\n  runtime:\n    form: static\n    static:\n      dir: public\n      notFound: 404\n# never-store-this-value\n";
+    files.insert(".works/works.yml".into(), text.into());
+    files.insert(
+        "compose.yml".into(),
+        "services: { paper: {image: never-read} }".into(),
+    );
+    files.insert("wrangler.toml".into(), "account_id = 'never-retain'".into());
+    ever_one_plugin_vcs_fake::scripted::FakeHost::new()
+        .fake()
+        .put_repo("fake-org", &repo, &files, Visibility::Public)
+        .unwrap();
+    let address = format!("fake:fake-org/{repo}");
+    let (status, detected) = detect(&mut alice, json!({"repository":address})).await;
+    assert_eq!(status, StatusCode::CREATED, "{detected}");
+    let d = &detected["detection"];
+    let flow = detected["flow"].as_str().unwrap();
+    assert_eq!(
+        d["app_document"]["detected"],
+        json!(["app", "v2", "static"]),
+        "{d}"
+    );
+    assert_eq!(d["app_document"]["public_default"], false);
+    assert_eq!(d["app_document"]["guessed"], json!([]));
+    assert_eq!(d["app_document"]["targets_that_fit"], json!([]));
+    assert_eq!(d["read"]["files"], 1);
+    assert_eq!(d["read"]["bytes"], text.len());
+    assert_eq!(d["builder"], Value::Null);
+    assert_eq!(d["compatibility"]["checked"], false);
+    assert!(!d.to_string().contains("never-"));
+    let (status, targets) = alice
+        .call(
+            Method::GET,
+            &format!("/v1/deploy-flow/flows/{flow}/targets"),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{targets}");
+    assert_eq!(targets["targets"], json!([]));
+    let blocked = plan(
+        &mut alice,
+        json!({"flow":flow, "builder":"dockerfile", "port":8080}),
+    )
+    .await;
+    assert_eq!(blocked["blocked"], true, "{blocked}");
+    assert_eq!(blocked["operations"], json!([]));
+    assert_eq!(blocked["next_actions"], json!([]));
+    let blockers = codes(&blocked["findings"]);
+    assert!(blockers.contains(&"app_document.required".to_owned()));
+    assert!(blockers.contains(&"two_documents".to_owned()));
+    let (status, refused) = create(
+        &mut alice,
+        json!({"flow":flow,"plan_hash":blocked["plan_hash"]}),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+    assert_eq!(refused["reason"], "plan_blocked");
+    let (status, view) = alice
+        .call(Method::GET, &format!("/v1/deploy-flow/flows/{flow}"), None)
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(!view.to_string().contains("never-"));
+    assert_eq!(rows_of(pool, ws).await, before);
+}
+
 /// A-H62-1: detect answers the documented shape on every fixture, reads within its bounds, and
 /// creates no row of the workspace outside the flow's own record; creating a project (the control)
 /// does change the counts.

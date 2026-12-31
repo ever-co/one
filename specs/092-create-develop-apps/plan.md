@@ -35,6 +35,14 @@ The registered actions have no ability to change settings, run models, accept fi
 
 POST `/v1/app-studio/rights/seen` takes the subject plus `package`, `rights_hash` and `placement_hash`. It is only available to a human in a browser with a proof less than 15 minutes old, checked again after the release read. Recompute the page before recording. Use the database clock, the authenticated account and the App ID of the reviewed route. A repeated request creates no additional record or audit event. Store neither purposes nor sentences in the journal. This receipt confers no authority to deploy, trust a publisher or approve an access request.
 
+## Repository inspection
+
+The deploy flow reads the tree at the resolved commit through the source reader. Give the canonical App reader first access to a regular `.works/works.yml` within the detector's file, byte and time limits. A different explicit kind can proceed to ordinary detection on the same listing and budget. A malformed document, an incomplete listing, linked metadata or a selection among additional Apps requires review.
+
+For an App, store a digest, version, runtime classification, public default, issue codes and locations. Keep the document, provider identifiers, commands and input values out of the report. The initial result has no guesses or verified targets. The plan carries the findings, has zero operations and blocks creation. The first generic deployment checks the actual commit again before transferring that pinned revision to the pipeline. A changed branch cannot bypass the document gate.
+
+The optional GitHub public reader uses the existing host registry and GitHub read methods with a fixed API origin. The account connection surface stays dormant. No credentials or per-workspace host overrides are accepted. A server with a configured connection continues to use its existing provider.
+
 ## Later delivery
 
 Use the existing source, preview, approval and deployment owners. Store the grant review against the immutable package and access comparison. Neither a prompt nor a session is an approval. Delivery of a signed GitHub release stays independent of Studio and catalogue membership.

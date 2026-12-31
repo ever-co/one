@@ -191,6 +191,20 @@ ever one dev test --as Visitor -- node tests/gateway.mjs Visitor
 
 The SDK and token packages are pinned preview archives in `vendor/`. Other build dependencies need a registry or populated cache. This is a local example. Signing and verifying its package does not approve data or agent access on a deployment target.
 
+### Inspect an App repository
+
+Use the install command above for a signed release. To inspect source before deploying, sign in to a One server with a Git host reader and run
+
+```sh
+ever one deploy https://github.com/ever-co/one-app-example --plan
+```
+
+For this private example the plan stops with exit code 1 and zero operations. One found an App document, so it leaves the Dockerfile and other build hints alone. The console output distinguishes declared facts, guesses and verified placements. An empty target list here means that no placement has been verified. A repository's default branch may differ from its latest signed release.
+
+For an App you maintain, check out the source and run `ever one app check`. Use `ever one dev` for a supported local preview. The public static folder workflow below requires explicit public access. A builder override or `--yes` cannot publish an App by ignoring its document.
+
+**Server configuration.** A server with the GitHub provider already configured can read public repositories. For anonymous inspection only, set `"vcs-github": {"public_read": true}` in the server's plugin configuration. This mode accepts only public github.com reads. It ignores connection environment settings and refuses a mix of connection fields and `public_read`. It cannot create a connection, publish a branch or start a checkout. If the public API is rate limited, wait for the reported interval. Direct signed installs do not need this provider.
+
 ### Adopt a project without running it
 
 From a folder without an App document, ask One to inspect the project. This works offline. No script, build or agent runs. Nothing is written by the inspection.

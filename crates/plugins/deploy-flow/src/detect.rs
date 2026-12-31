@@ -8,7 +8,9 @@ use std::future::Future;
 use std::time::Duration;
 
 use ever_one_build_api::{BuildExecutors, BuilderInfo, BuilderTier};
-use ever_one_build_detect::{Analysis, Builder, Options, RemoteTree, analyze};
+use ever_one_build_detect::{
+    Analysis, BudgetTree, Builder, FileTree, Options, RemoteTree, analyze,
+};
 use ever_one_core::{OneError, WorkspaceId};
 use ever_one_deploy_api::pipeline::Builds;
 use ever_one_image_registry_api::Reference;
@@ -21,6 +23,7 @@ use serde_json::{Value, json};
 use crate::Deps;
 use crate::errors::{self, from_host};
 
+mod document;
 pub(crate) mod stack;
 
 pub(crate) use stack::PortValues;
@@ -684,44 +687,13 @@ async fn repository(
         builder: builder_asked(input.builder.as_deref())?,
         ..Options::default()
     };
-    let analysis: Analysis =
-        analyze(&tree, &deps.presets, &options)
-            .await
-            .map_err(|e| match e {
-                ever_one_build_detect::TreeError::Source(e) => from_host(e),
-                other => OneError::internal(other),
-            })?;
-    let mut doc = analysis_doc(&analysis)?;
-    // A stack's file, its services, its primary and its `stack.*` findings; its
-    // `port` stays the one asked: the plan routes to the primary's own port.
-    if let Some(files) = &analysis.stack_files {
-        doc["stack_file"] = json!(stack_file_name(&files.compose));
-    }
-    let stack = stack::read(
-        &tree,
-        &analysis,
-        options.budget,
-        &input.port_values,
-        input.port,
-    )
-    .await?;
-    if let Some(stack) = stack {
-        doc["services"] = serde_json::to_value(&stack.services).map_err(OneError::internal)?;
-        doc["primary"] = json!(stack.primary);
-        if let Some(list) = doc["findings"].as_array_mut() {
-            list.extend(stack.findings.iter().map(finding_json));
-        }
-        stack_next_actions(
-            &mut doc,
-            &analysis.findings,
-            &stack.findings,
-            stack.primary.as_deref(),
-        );
-        // What the document says was read counts the stack's files too: one budget for both.
-        doc["read"] = serde_json::to_value(stack::read_in_all(&analysis.read, &stack.read))
-            .map_err(OneError::internal)?;
-    }
-    let compat = compatibility(deps, cx, input.target.as_deref(), Needs::of(&doc)).await;
+    let mut doc = examine(&tree, &deps.presets, &options, input).await?;
+    let compat = if doc["app_document"].is_object() {
+        json!({"target": input.target, "checked": false, "items": [],
+            "why":"Check the App document against a target report before installation."})
+    } else {
+        compatibility(deps, cx, input.target.as_deref(), Needs::of(&doc)).await
+    };
     doc["found"] = Value::Bool(true);
     doc["source"] = source_json(&located, &git_ref, kind_of_ref, Some(&commit));
     if kind_of_ref.is_none() {
@@ -747,6 +719,81 @@ async fn repository(
                 e.push(json!({ "file": "", "decided": "read anonymously: a public repository needs no connection" }));
             })
             .unwrap_or_default();
+    }
+    Ok(doc)
+}
+
+/// Recheck the commit that will actually be handed to the build. A branch
+/// may acquire an App document after planning or while a program waits.
+pub(crate) async fn check_build_source(
+    tree: &RemoteTree,
+    root: Option<&str>,
+) -> Result<(), OneError> {
+    let budget = BudgetTree::new(tree, ever_one_build_detect::Budget::default());
+    let listing = budget
+        .list(analyze::TREE_LIMIT)
+        .await
+        .map_err(|error| match error {
+            ever_one_build_detect::TreeError::Source(e) => from_host(e),
+            _ => OneError::invalid("Cannot verify the repository listing before deployment"),
+        })?;
+    if document::first(&budget, &listing, root).await?.is_some() {
+        return Err(OneError::invalid(
+            "An App document may govern the current commit. Run the deployment plan again and review .works/works.yml.",
+        ));
+    }
+    Ok(())
+}
+
+async fn examine(
+    tree: &dyn FileTree,
+    presets: &[ever_one_build_detect::Preset],
+    options: &Options,
+    input: &DetectInput,
+) -> Result<Value, OneError> {
+    let budget = BudgetTree::new(tree, options.budget);
+    let listing = budget.list(analyze::TREE_LIMIT).await;
+    if let Ok(files) = &listing
+        && let Some(mut doc) = document::first(&budget, files, options.root.as_deref()).await?
+    {
+        doc["read"] = serde_json::to_value(budget.stats()).map_err(OneError::internal)?;
+        return Ok(doc);
+    }
+    let analysis: Analysis = analyze::listed(&budget, listing, presets, options)
+        .await
+        .map_err(|e| match e {
+            ever_one_build_detect::TreeError::Source(e) => from_host(e),
+            other => OneError::internal(other),
+        })?;
+    let mut doc = analysis_doc(&analysis)?;
+    // A stack's file, its services, its primary and its `stack.*` findings; its
+    // `port` stays the one asked: the plan routes to the primary's own port.
+    if let Some(files) = &analysis.stack_files {
+        doc["stack_file"] = json!(stack_file_name(&files.compose));
+    }
+    let stack = stack::read(
+        tree,
+        &analysis,
+        options.budget,
+        &input.port_values,
+        input.port,
+    )
+    .await?;
+    if let Some(stack) = stack {
+        doc["services"] = serde_json::to_value(&stack.services).map_err(OneError::internal)?;
+        doc["primary"] = json!(stack.primary);
+        if let Some(list) = doc["findings"].as_array_mut() {
+            list.extend(stack.findings.iter().map(finding_json));
+        }
+        stack_next_actions(
+            &mut doc,
+            &analysis.findings,
+            &stack.findings,
+            stack.primary.as_deref(),
+        );
+        // What the document says was read counts the stack's files too: one budget for both.
+        doc["read"] = serde_json::to_value(stack::read_in_all(&analysis.read, &stack.read))
+            .map_err(OneError::internal)?;
     }
     Ok(doc)
 }

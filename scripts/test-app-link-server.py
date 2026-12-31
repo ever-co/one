@@ -29,7 +29,7 @@ def wait_for(fn, timeout=30):
     raise RuntimeError("Timed out waiting for " + fn.__name__)
 
 
-def exercise(directory, binary, router, *, task=None):
+def exercise(directory, binary, router, *, task=None, public_reader=False):
     root = Path(directory)
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
@@ -56,6 +56,8 @@ def exercise(directory, binary, router, *, task=None):
             "builder-fake": {"enabled": True}, "deploy-fake": {"enabled": True, "fake_builder": False, "delay_ms": 20},
             "registry-fake": {"enabled": True}, "payments-fake": {"enabled": True},
         }
+        if public_reader:
+            plugins["vcs-github"] = {"public_read": True}
         srv = {**env, "ONE_BIND": bind, "ONE_PUBLIC_URL": origin,
                "DATABASE_URL": "postgres://onesmoke@localhost/postgres?host=" + quote(directory, safe=""),
                "ONE_PLUGIN_CONFIG": json.dumps(plugins), "RUST_LOG": "error",

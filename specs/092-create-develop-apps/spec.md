@@ -21,6 +21,7 @@ Spec 092 (H71) builds on the [App document and signed release](../089-app-docume
 - A4b. Record the full requested access on a signed private placement only for the authenticated requester after a recent sign-in. A key, a stale page or a different release cannot record it. A read receipt cannot advance placement or grant access.
 - A5. A hosted agent works with a scoped delegation, an explicit budget and a stop control. A fresh checkout runs checks outside the agent. Before publication compare the signed requests with the current release and record the person's decision. A wider permission needs approval even when the deploy command uses automatic confirmation.
 - A6. Keep local authoring usable while the platform is unavailable. The console offers a command with the stream down and with an empty catalogue. Require keyboard access, readable contrast and a layout that fits 360 pixels.
+- A6a. Inspect the App document before build inference. Preserve the access policy on private Apps, including when a repository contains a Dockerfile or Compose file or when the branch changes during deployment. A source plan cannot substitute for approval of a signed release.
 - A7. An unlinked folder never chooses a project or target silently. Keep the normal server-side target and approval checks. Folder upload excludes local state and secrets. Confirm success through the observed release and resource generation.
 
 See the [implementation plan](plan.md).

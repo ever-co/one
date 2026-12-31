@@ -3247,6 +3247,7 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "axum",
+ "ever-one-app-document",
  "ever-one-audit",
  "ever-one-auth",
  "ever-one-build-api",

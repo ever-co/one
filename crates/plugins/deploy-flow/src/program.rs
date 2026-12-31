@@ -759,22 +759,27 @@ impl CreateProgram {
 
     /// "The head" is the commit the ref names now, read from the repository: the deploy records
     /// it, and needs no commit the source's watcher has not seen yet. Any other source as is.
-    async fn resolve_head(&self, x: &Ctx, source: DeploySource) -> Result<DeploySource, StepError> {
+    async fn resolve_head(&self, x: &Ctx, source: DeploySource) -> Result<DeploySource, OneError> {
         if source != DeploySource::Head {
             return Ok(source);
         }
-        let Some(plan_source) = x.flow.plan.as_ref().map(|p| p["source"].clone()) else {
-            return Ok(source);
-        };
+        let plan_source = x
+            .flow
+            .plan
+            .as_ref()
+            .map(|p| p["source"].clone())
+            .ok_or_else(|| OneError::invalid("the flow lost its planned source"))?;
         match self
             .ports
             .head(&x.principal, x.workspace, &plan_source)
             .await
         {
             Ok(Some(sha)) => Ok(DeploySource::Commit { sha }),
-            Err(e) if transient(&e) => Err(StepError::Transient(e.to_string())),
-            // The pipeline resolves the head itself, and says so if it cannot.
-            Ok(None) | Err(_) => Ok(source),
+            // Never replace a failed inspection with a second, unchecked ref lookup.
+            Err(e) => Err(e),
+            Ok(None) => Err(OneError::invalid(
+                "Cannot verify the commit to deploy. Check the source and run the plan again.",
+            )),
         }
     }
 
@@ -814,7 +819,11 @@ impl CreateProgram {
         // Read only for a deploy that may run: a refused one
         // reads nothing from the repository.
         if fail.is_none() {
-            source = self.resolve_head(&x, source).await?;
+            match self.resolve_head(&x, source.clone()).await {
+                Ok(checked) => source = checked,
+                Err(e) if transient(&e) => return Err(StepError::Transient(e.to_string())),
+                Err(e) => fail = Some(failure_of(&op, &e)),
+            }
         }
         let mut write = None;
         if fail.is_none() {
@@ -1420,9 +1429,17 @@ impl Ports for Live {
         let Some(located) = deps.reader.locate(&cx, &locator).await? else {
             return Ok(None);
         };
-        deps.reader
+        let Some(commit) = deps
+            .reader
             .resolve_ref(&cx, &located, source["ref"].as_str().unwrap_or("main"))
-            .await
+            .await?
+        else {
+            return Ok(None);
+        };
+        let tree =
+            ever_one_build_detect::RemoteTree::new(deps.reader.clone(), cx, located, &commit);
+        crate::detect::check_build_source(&tree, source["root"].as_str()).await?;
+        Ok(Some(commit))
     }
 
     async fn alive(&self, credential: Option<&Value>) -> Result<(), OneError> {

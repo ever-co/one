@@ -250,6 +250,39 @@ def workspace_check(binary, router, pem):
         suite["exercise"](home, binary, router, task=scenario)
 
 
+def source_check(binary, router):
+    """Use the ordinary Git host reader and an isolated One workspace."""
+    suite = runpy.run_path(str(Path(__file__).with_name("test-app-link-server.py")))
+
+    def scenario(root, env, origin, binary, router):
+        api = suite["browser_owner"](origin)
+        api("/v1/teams", {"name": "App source"})
+        key = api("/v1/account/api-keys", {"name": "source preview"})["key"]
+        env.update(ONE_URL=origin, ONE_API_KEY=key)
+        command = [str(router), "one"] if router else [str(binary)]
+        result = subprocess.run(command + ["deploy", REPO, "--plan", "--json"],
+                                cwd=root, env=env, stdin=subprocess.DEVNULL,
+                                capture_output=True, timeout=100, text=True)
+        assert key not in result.stdout + result.stderr
+        answer = json.loads(result.stdout or "{}")
+        assert result.returncode == 1 and "detection" in answer, (
+            result.returncode, answer.get("ending"), result.stderr[:240])
+        detected = answer["detection"]
+        assert detected["source"]["repo"] == "ever-co/one-app-example"
+        assert detected["source"]["visibility"] == "public"
+        app = detected["app_document"]
+        assert app["detected"] == ["app", "v2", "static"] and not app["public_default"]
+        assert app["digest"] == "sha256:b21474bd745c1e7bc274b895dcc337aa11d14d70005bd2d407c69cf2e0d6e886"
+        assert detected["read"]["files"] == 1 and detected["builder"] is None
+        plan = answer["plan"]
+        assert plan["blocked"] and not answer["deploys"] and plan["operations"] == []
+        assert plan["source"]["app_document"] == app
+        print("Public App source checked at", detected["source"]["commit"], "without a generic build.")
+
+    with tempfile.TemporaryDirectory(prefix="one-app-source-") as home:
+        suite["exercise"](home, binary, router, task=scenario, public_reader=True)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
@@ -257,6 +290,7 @@ if __name__ == "__main__":
     parser.add_argument("--router", type=Path)
     parser.add_argument("--prove-offline", action="store_true", help="Reopen the saved example with only loopback (Linux and Bubblewrap)")
     parser.add_argument("--workspace", action="store_true", help="Also check the public release against an isolated One and PostgreSQL")
+    parser.add_argument("--source", action="store_true", help="Also inspect the source through a temporary One server and the public GitHub API")
     args = parser.parse_args()
     if args.prove_offline and not sys.platform.startswith("linux"):
         parser.error("--prove-offline requires Linux and Bubblewrap")
@@ -265,3 +299,5 @@ if __name__ == "__main__":
                  offline=args.prove_offline)
     if args.workspace:
         workspace_check(args.binary.resolve(), args.router and args.router.resolve(), args.publisher_key.resolve())
+    if args.source:
+        source_check(args.binary.resolve(), args.router and args.router.resolve())
