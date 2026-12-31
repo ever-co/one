@@ -7,6 +7,7 @@ import "./api-stub";
 import account from "@ever-one/plugin-account";
 import accounts from "@ever-one/plugin-accounts";
 import admin from "@ever-one/plugin-admin";
+import appDocument from "@ever-one/plugin-app-document";
 import apps from "@ever-one/plugin-apps";
 import assistant from "@ever-one/plugin-assistant";
 import auth from "@ever-one/plugin-auth";
@@ -54,6 +55,7 @@ export const byPackage: Record<string, FrontendPlugin> = {
   "@ever-one/plugin-account": account,
   "@ever-one/plugin-accounts": accounts,
   "@ever-one/plugin-admin": admin,
+  "@ever-one/plugin-app-document": appDocument,
   "@ever-one/plugin-apps": apps,
   "@ever-one/plugin-assistant": assistant,
   "@ever-one/plugin-auth": auth,
@@ -411,6 +413,15 @@ export const PAGES: Page[] = [
     },
   ),
   page("the team's cloud providers", compute, "/infrastructure/clouds", "DigitalOcean"),
+  page(
+    "workspace App publishers",
+    appDocument,
+    "/settings/app-publishers",
+    "No approved publishers",
+    {
+      fixtures: { "/v1/actions/app-document.signers.list": { signers: [], next: null } },
+    },
+  ),
   page("the apps catalogue", apps, "/apps", "Acme Shop"),
   page("the apps catalogue, one category", apps, "/apps", "Stats", {
     url: "/apps?category=analytics",

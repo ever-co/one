@@ -75,4 +75,6 @@ This is the public GitHub transport and local authoring profile for [the App doc
 
 44. The shared worker detector reads JSONC comments and trailing commas only in `wrangler.jsonc`. Keep quoted text and source lines intact. A comment cannot join tokens, supply a field or change a location. Refuse ambiguous keys at any depth and withhold source locations where the name occurs in several objects. Never copy a provider identifier, setting value or comment to a draft.
 
+45. Keep workspace publisher decisions independent from local installs. Require the current workspace, a human browser session with signing trust permission, a matching full public key fingerprint and a bounded validity period. Store only public key material. Emit a single event per change and keep the history after expiry or withdrawal. Recheck the workspace signer when confirming a private deployment and before each stage or publication. Reject an absent registry, a mismatched key and a stale decision. An approved publisher alone confers no runtime rights.
+
 See the [implementation plan](plan.md), [verification tasks](independent-tasks.md) and [command guide](../../docs/app-releases.md).

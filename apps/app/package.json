@@ -17,6 +17,7 @@
     "@ever-one/plugin-account": "workspace:*",
     "@ever-one/plugin-accounts": "workspace:*",
     "@ever-one/plugin-admin": "workspace:*",
+    "@ever-one/plugin-app-document": "workspace:*",
     "@ever-one/plugin-apps": "workspace:*",
     "@ever-one/plugin-assistant": "workspace:*",
     "@ever-one/plugin-auth": "workspace:*",

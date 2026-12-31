@@ -604,6 +604,18 @@ Use the [GitHub Actions example](examples/app-release/github-actions.yml) or [Gi
 
 Start with a clean checkout containing the prebuilt static files or worker modules. The helper checks the commit, validates the local profile and runs a separate gateway test. It creates a temporary signing key, packages the App twice at the trial tag `v0.0.0`, compares the package digests and verifies both offline install plans. It uploads nothing. Use your own trusted publisher and the real release tag for distribution.
 
+## Approve a publisher for private releases
+
+A URL install on your computer needs no workspace or catalogue entry. Remembering a key there affects only your local installs. Workspace approval is a separate step for the private deployment controller.
+
+1. In the One console, check the selected workspace and open **App publishers** under Team (`/settings/app-publishers`). Viewing the list requires `app-document:read`.
+2. Choose **Approve a publisher**. Enter a recognizable name and paste only the P-256 public key from `publisher.pem`. Obtain the full SHA-256 fingerprint independently from the publisher. Use HTTPS or a loopback address so the browser can compare the key and fingerprint before sending anything.
+3. Set the start and end dates in UTC. Approval starts at midnight on the start date and stops at midnight **as the end date begins**. Review the saved fingerprint and dates.
+
+Approval and withdrawal require a human browser session with `app-document:sign_trust`. A CLI key cannot make this decision. The controller checks the publisher again when confirming, staging and publishing a private release. App permissions and the deployment decision still require their own checks. The public deployment commands below do not offer a private rollout yet.
+
+Choose **Withdraw** beside an approved or scheduled publisher and confirm the fingerprint to stop future use of that key in this workspace. Running Apps continue. Expired and withdrawn keys stay in the history. To approve the publisher again, use a new key and verify its fingerprint independently.
+
 ## Deploy separately
 
 Use `ever one deploy https://github.com/OWNER/REPOSITORY --plan` to review a trusted **source build**. A missing published attachment never triggers a build.

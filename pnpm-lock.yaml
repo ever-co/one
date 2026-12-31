@@ -37,6 +37,9 @@ importers:
       '@ever-one/plugin-admin':
         specifier: workspace:*
         version: link:../../packages/plugins/admin
+      '@ever-one/plugin-app-document':
+        specifier: workspace:*
+        version: link:../../packages/plugins/app-document
       '@ever-one/plugin-apps':
         specifier: workspace:*
         version: link:../../packages/plugins/apps
@@ -407,6 +410,25 @@ importers:
         version: 4.1.12(@types/node@26.6.12)(happy-dom@21.0.4)(jsdom@30.1.3(@noble/hashes@1.8.0))(vite@8.4.6(@types/node@26.6.12)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1))
 
   packages/plugins/admin:
+    dependencies:
+      '@ever-one/plugin-sdk':
+        specifier: workspace:*
+        version: link:../../sdk/plugin-sdk
+      '@ever-one/ui':
+        specifier: workspace:*
+        version: link:../../kit/ui
+      lucide-solid:
+        specifier: ^1.96.0
+        version: 1.96.0(solid-js@1.9.21)
+    devDependencies:
+      solid-js:
+        specifier: ^1.9.21
+        version: 1.9.21
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+
+  packages/plugins/app-document:
     dependencies:
       '@ever-one/plugin-sdk':
         specifier: workspace:*
