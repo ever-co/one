@@ -539,6 +539,7 @@ ever-one-importer-api = { workspace = true }
 ever-one-flow-api = { workspace = true }
 ever-one-preflight-api = { workspace = true }
 ever-one-image-registry-api = { workspace = true }
+ever-one-oci = { workspace = true }
 ever-one-edge-api = { workspace = true }
 ever-one-backup-api = { workspace = true }
 ever-one-build-detect = { workspace = true }

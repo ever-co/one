@@ -5649,6 +5649,7 @@ dependencies = [
  "ever-one-model-gateway-api",
  "ever-one-node-proto",
  "ever-one-notify-api",
+ "ever-one-oci",
  "ever-one-payments-api",
  "ever-one-platform-api",
  "ever-one-platform-client",

@@ -6,6 +6,7 @@ mod github;
 pub(crate) mod library;
 mod local;
 mod publisher;
+mod registry;
 mod review;
 mod workspace;
 
@@ -55,8 +56,10 @@ pub(crate) struct Install {
     /// Verify a local ever-app-release.json against the named repository, offline.
     #[arg(long)]
     release_file: Option<PathBuf>,
+    #[command(flatten)]
+    oci: registry::Pull,
     /// Also require matching GitHub API asset metadata and SHA-256 (uses API quota).
-    #[arg(long, conflicts_with = "release_file")]
+    #[arg(long, conflicts_with_all = ["release_file","registry"])]
     require_asset_digest: bool,
     /// Require this exact S6 sha256:… package digest.
     #[arg(long)]
@@ -91,6 +94,18 @@ pub(crate) struct Install {
 }
 
 impl Install {
+    fn record_source(&self, report: &mut Value, signature: Option<&str>, bytes: &[u8]) {
+        if let Some(registry) = &self.oci.registry {
+            report["registry"] = json!(registry);
+            report["signatureDigest"] = json!(signature);
+        } else if let Some(workspace) = &self.publisher_workspace {
+            report["workspace"] = json!(workspace);
+        } else {
+            return;
+        }
+        report["attachment"] = json!(format!("sha256:{}", hex::encode(Sha256::digest(bytes))));
+    }
+
     fn placement(&self) -> Result<Option<crate::app_link::Destination<'_>>> {
         let placement = match (&self.resource, &self.target, &self.project) {
             (Some(id), None, None) => Some(crate::app_link::Destination::Resource(id)),
@@ -285,6 +300,7 @@ async fn deploy(args: &Install, target: &str, app: &Verified) -> Result<i32> {
 }
 
 struct Download {
+    signature: Option<String>,
     tag: Option<String>,
     bytes: Vec<u8>,
     pem: String,
@@ -309,6 +325,17 @@ async fn download(args: &Install, source: &Source) -> Result<Option<Download>> {
         return Ok(Some(download));
     }
     let selected = publisher(args, source)?;
+    if args.oci.registry.is_some() {
+        let pem = selected.context("a trusted public key is required for a registry install")?;
+        let (bytes, signature) = args.oci.fetch(source, &pem, args.digest.as_deref()).await?;
+        return Ok(Some(Download {
+            signature: Some(signature),
+            tag: source.tag().map(str::to_owned),
+            bytes,
+            pem,
+            prompted: false,
+        }));
+    }
     let pin = if selected.is_none() || args.publisher_sha256.is_some() {
         publisher::requested(args, source)?
     } else {
@@ -338,6 +365,7 @@ async fn download(args: &Install, source: &Source) -> Result<Option<Download>> {
         .await?
     };
     Ok(Some(Download {
+        signature: None,
         tag,
         bytes,
         pem,
@@ -349,6 +377,7 @@ async fn run(args: &Install) -> Result<i32> {
     let source = Source::parse(&args.repository)?;
     let placement = args.placement()?;
     let Some(Download {
+        signature,
         tag,
         bytes,
         pem,
@@ -394,10 +423,7 @@ async fn run(args: &Install) -> Result<i32> {
         "version": app.config.version, "form": app.config.form.name(), "image": app.image,
         "assets": app.assets.len(), "target": args.target.as_deref().unwrap_or("local"),
     });
-    if let Some(workspace) = &args.publisher_workspace {
-        report["workspace"] = json!(workspace);
-        report["attachment"] = json!(format!("sha256:{}", hex::encode(Sha256::digest(&bytes))));
-    }
+    args.record_source(&mut report, signature.as_deref(), &bytes);
     if let Some(info) = review {
         report["review"] = info;
     }
@@ -472,6 +498,8 @@ pub(crate) fn output(json: bool, value: &Value) -> Result<()> {
             "commit",
             "publisherFingerprint",
             "package",
+            "registry",
+            "signatureDigest",
             "attachment",
             "next",
             "form",

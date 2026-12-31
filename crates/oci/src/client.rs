@@ -12,6 +12,8 @@
 //! it. A blob's redirect is followed by hand, at most [`REDIRECTS_MAX`] hops, without the
 //! registry's credential when it leaves the registry.
 
+mod referrers;
+
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::sync::Arc;
@@ -454,7 +456,19 @@ impl Session<'_> {
         media_type: &str,
         bytes: &[u8],
     ) -> Result<Digest, RegistryError> {
-        let mut headers = HeaderMap::new();
+        self.put_manifest_bytes(repository, reference, media_type, bytes, HeaderMap::new())
+            .await?;
+        Ok(Digest::sha256_of(bytes))
+    }
+
+    async fn put_manifest_bytes(
+        &mut self,
+        repository: &str,
+        reference: &str,
+        media_type: &str,
+        bytes: &[u8],
+        mut headers: HeaderMap,
+    ) -> Result<Response, RegistryError> {
         headers.insert(
             header::CONTENT_TYPE,
             HeaderValue::from_str(media_type)
@@ -475,7 +489,7 @@ impl Session<'_> {
                 .refused(response, &format!("{repository}:{reference}"))
                 .await);
         }
-        Ok(Digest::sha256_of(bytes))
+        Ok(response)
     }
 
     /// Deletes the manifest `digest` of `repository`.
@@ -559,6 +573,15 @@ impl Session<'_> {
         repository: &str,
         digest: &Digest,
     ) -> Result<Option<Value>, RegistryError> {
+        self.read_referrers(repository, digest, false).await
+    }
+
+    async fn read_referrers(
+        &mut self,
+        repository: &str,
+        digest: &Digest,
+        require_complete: bool,
+    ) -> Result<Option<Value>, RegistryError> {
         let mut headers = HeaderMap::new();
         headers.insert(
             header::ACCEPT,
@@ -581,6 +604,11 @@ impl Session<'_> {
             return Err(self
                 .refused(response, &format!("{repository}@{digest}"))
                 .await);
+        }
+        if require_complete && response.headers().contains_key(header::LINK) {
+            return Err(RegistryError::Unsupported(
+                "incomplete referrers index".into(),
+            ));
         }
         let body = read_capped(response, MANIFEST_MAX).await?;
         serde_json::from_slice(&body)

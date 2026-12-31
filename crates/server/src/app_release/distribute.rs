@@ -1,6 +1,6 @@
 //! CI distribution of the same signed attachment the independent installer consumes.
-//! Author verification is offline. The optional workspace check only uses public releases.
-//! Publication targets one existing public release and never replaces an asset.
+//! The default verification is offline. The optional workspace check uses public releases.
+//! Explicit OCI operations use only the named registry and the supplied public key.
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
@@ -16,7 +16,9 @@ use super::{LIMIT, Source, github, publisher, read_file};
 pub(crate) struct Verify {
     #[command(flatten)]
     artifact: Artifact,
-    /// Verify offline with an independently trusted P-256 public key.
+    #[command(flatten)]
+    oci: super::registry::Pull,
+    /// Verify with an independently trusted P-256 public key.
     #[arg(long, required_unless_present = "workspace")]
     publisher_key: Option<PathBuf>,
     /// Check a public GitHub release with this One workspace (sends the signed attachment).
@@ -49,13 +51,15 @@ struct Artifact {
 pub(crate) struct Publish {
     #[command(flatten)]
     artifact: Artifact,
+    #[command(flatten)]
+    oci: super::registry::Access,
     /// Trusted P-256 public key.
     #[arg(long)]
     publisher_key: PathBuf,
-    /// Review the public tag, source commit, release and attachment. Upload nothing.
+    /// Review the release and destination. Upload nothing.
     #[arg(long, conflicts_with = "yes")]
     dry_run: bool,
-    /// Upload the verified attachment to this release using `GH_TOKEN`.
+    /// Upload the verified release. Only GitHub publication reads `GH_TOKEN`.
     #[arg(long)]
     yes: bool,
 }
@@ -65,13 +69,13 @@ struct Checked {
     tag: String,
     commit: String,
     attachment: String,
+    pem: String,
     bytes: Vec<u8>,
     report: Value,
 }
 
 impl Artifact {
     fn check(&self, publisher_key: &Path) -> Result<Checked> {
-        let source = Source::parse(&self.repository)?;
         let bytes = read_file(
             self.release_file
                 .as_deref()
@@ -79,6 +83,10 @@ impl Artifact {
             LIMIT,
         )?;
         let pem = String::from_utf8(read_file(publisher_key, 4096)?)?;
+        self.check_bytes(Source::parse(&self.repository)?, pem, bytes)
+    }
+
+    fn check_bytes(&self, source: Source, pem: String, bytes: Vec<u8>) -> Result<Checked> {
         let (verified, review) = match (&self.previous, &self.previous_digest) {
             (Some(path), Some(pin)) => {
                 let prior = read_file(path, LIMIT)?;
@@ -115,6 +123,7 @@ impl Artifact {
             tag: verified.tag,
             commit,
             attachment,
+            pem,
             bytes,
             report,
         })
@@ -125,6 +134,19 @@ impl Verify {
     pub(crate) fn run(self) -> Result<i32> {
         let input = self.artifact;
         let result = match (self.publisher_key, self.workspace) {
+            (Some(key), None) if self.oci.registry.is_some() => tokio::runtime::Handle::current()
+                .block_on(async {
+                    let source = Source::parse(&input.repository)?;
+                    let pem = String::from_utf8(read_file(&key, 4096)?)?;
+                    let (bytes, signature) = self
+                        .oci
+                        .fetch(&source, &pem, input.digest.as_deref())
+                        .await?;
+                    let mut report = input.check_bytes(source, pem, bytes)?.report;
+                    report["registry"] = json!(self.oci.registry);
+                    report["signatureDigest"] = json!(signature);
+                    Ok(report)
+                }),
             (Some(pem), None) => input.check(&pem).map(|checked| checked.report),
             (None, Some(workspace)) => tokio::runtime::Handle::current().block_on(
                 super::workspace::check(&workspace, &input.repository, input.digest.as_deref()),
@@ -162,7 +184,17 @@ impl Publish {
             .artifact
             .check(&self.publisher_key)
             .and_then(|checked| {
-                tokio::runtime::Handle::current().block_on(checked.publish(self.yes))
+                let handle = tokio::runtime::Handle::current();
+                if self.oci.registry.is_some() {
+                    return handle.block_on(self.oci.publish(
+                        &checked.source,
+                        &checked.bytes,
+                        &checked.pem,
+                        checked.report,
+                        self.yes,
+                    ));
+                }
+                handle.block_on(checked.publish(self.yes))
             });
         finish(self.artifact.json, result)
     }
@@ -339,6 +371,7 @@ mod tests {
             commit: "a".repeat(40),
             bytes: b"content".to_vec(),
             attachment: "sha256:known".into(),
+            pem: String::new(),
             report: json!({}),
         }
     }

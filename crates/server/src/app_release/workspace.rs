@@ -58,6 +58,7 @@ pub(super) async fn download(
     let verified = report(&workspace, identity, &result)?;
     Ok((
         super::Download {
+            signature: None,
             tag: Some(tag),
             bytes,
             pem,

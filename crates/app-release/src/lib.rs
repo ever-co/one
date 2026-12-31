@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest as _, Sha256};
 
+pub mod detached;
 pub mod private;
 mod review;
 pub mod stages;
@@ -542,15 +543,12 @@ fn check_migrations(config: &PackageConfig, spec: &Value) -> Result<()> {
     Ok(())
 }
 
-fn authenticate(
+fn check_signature(
     source: &Source,
     tag: Option<&str>,
-    bytes: &[u8],
+    env: &Envelope,
     pem: &str,
-) -> Result<(Authenticated, Vec<Value>)> {
-    ensure!(bytes.len() <= LIMIT, "oversized release");
-    let env: Envelope =
-        serde_json::from_slice(bytes).map_err(|_| anyhow::anyhow!("invalid release envelope"))?;
+) -> Result<(String, Vec<u8>)> {
     ensure!(
         env.schema == 1 && env.repository == source.repository(),
         "unsupported schema or repository mismatch"
@@ -569,6 +567,19 @@ fn authenticate(
         ecdsa::verify_p256(pem, &env.message()?, &signature),
         "release signature does not match the trusted publisher"
     );
+    Ok((publisher, signature))
+}
+
+fn authenticate(
+    source: &Source,
+    tag: Option<&str>,
+    bytes: &[u8],
+    pem: &str,
+) -> Result<(Authenticated, Vec<Value>)> {
+    ensure!(bytes.len() <= LIMIT, "oversized release");
+    let env: Envelope =
+        serde_json::from_slice(bytes).map_err(|_| anyhow::anyhow!("invalid release envelope"))?;
+    let (publisher, signature) = check_signature(source, tag, &env, pem)?;
     let (manifest, blobs) = unpack(&env)?;
     let content = read_package(&env.digest, &manifest, &blobs)
         .map_err(|_| anyhow::anyhow!("package content failed verification"))?;

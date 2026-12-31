@@ -95,4 +95,6 @@ This is the public GitHub transport and local authoring profile for [the App doc
 
 54. A resumed private container must match the authenticated package and the complete deployment approval. The first-install profile accepts one process without services or migrations. Reconcile the exact node scope or cluster objects, then recheck readiness, isolation and both gateway probes. Repeat the probes before publishing. Report live only after observing the reviewed policy in effect. Repeating the operation must not upload again or issue a second policy.
 
+55. Authenticate and publish the exact S6 manifest, configuration and layers by digest. Store the signed release identity as an OCI 1.1 referrer. Confirm the subject through the native API or the standard digest-derived referrers index. Discover the signature again before declaring success. Reassemble the original attachment without changing its digest. Require explicit package pins, trusted public keys and an unambiguous publisher signature on reads. A registry grant cannot sign an App or satisfy a deployment decision.
+
 See the [implementation plan](plan.md), [verification tasks](independent-tasks.md) and [command guide](../../docs/app-releases.md).

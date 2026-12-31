@@ -28,6 +28,50 @@ fn package() -> Result<WrittenPackage> {
 }
 
 #[test]
+fn detached_registry_signature_only_reassembles_the_original_release() -> Result<()> {
+    use detached::{Signature, split};
+    let (key, pem) = ecdsa::generate_p256()?;
+    let source = Source::parse(REPO)?;
+    let other = Source::parse("https://github.com/acme/other")?;
+    let wrong = Source::parse(&format!("{REPO}/releases/tag/v2.0.0"))?;
+    let package = package()?;
+    let digest = &package.head.digest;
+    let mut bytes = seal(&package, REPO, "v1.0.0", None, &key)?;
+    let parts = split(&source, &bytes, &pem)?;
+    assert_eq!(parts.manifest, package.manifest);
+    assert_eq!(parts.blobs, package.blobs);
+    let select = || Signature::check(&source, digest, &parts.statement, &pem);
+    assert!(Signature::check(&other, digest, &parts.statement, &pem).is_err());
+    assert!(Signature::check(&wrong, digest, &parts.statement, &pem).is_err());
+    assert!(Signature::check(&source, &hash(b"other"), &parts.statement, &pem).is_err());
+    assert!(
+        Signature::check(
+            &source,
+            digest,
+            &parts.statement,
+            &ecdsa::generate_p256()?.1
+        )
+        .is_err()
+    );
+    assert!(Signature::check(&source, digest, &bytes, &pem).is_err());
+    assert!(select()?.required(b"bad manifest").is_err());
+    assert_eq!(
+        select()?.required(&parts.manifest)?.len(),
+        parts.blobs.len()
+    );
+    assert_eq!(select()?.attach(&parts.manifest, &parts.blobs)?, bytes);
+    let mut bad = parts.blobs;
+    let first = bad.values_mut().next().context("missing layer")?;
+    first[0] ^= 1;
+    assert!(select()?.attach(&parts.manifest, &bad).is_err());
+    bad.pop_first();
+    assert!(select()?.attach(&parts.manifest, &bad).is_err());
+    bytes.push(b'\n');
+    assert!(split(&source, &bytes, &pem).is_err());
+    Ok(())
+}
+
+#[test]
 fn retain_the_exact_approved_bytes_for_a_provider() -> Result<()> {
     let source = Source::parse(REPO)?;
     let (key, pem) = ecdsa::generate_p256()?;

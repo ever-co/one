@@ -576,6 +576,34 @@ For automated upload, create a public GitHub release on the signed commit with t
 
 The release asset must be named `ever-app-release.json`. The file contains a signed package and prebuilt outputs. The publisher supplies the commit. Signing does not prove that the build came from that commit. The installer accepts up to 64 MiB decoded and 96 MiB of attachment bytes. This version packages one runtime form at a time. Worker packaging expects prebuilt modules in a dedicated folder. Container packaging needs `--image registry.example.com/owner/name@sha256:…`.
 
+### Publish and install by registry digest
+
+You can distribute the same signed App through an OCI registry. The GitHub URL names the source the publisher signed. When you select a registry, the commands below contact only that registry. They need no GitHub release, catalog entry, One account or local Docker daemon.
+
+After packing, review the destination, package digest and signature digest. The first command works offline. The second uploads the package and reads it back.
+
+```sh
+SOURCE=https://github.com/acme/paper
+REGISTRY=registry.example.com/acme/paper
+KEY=../paper-publisher.pem
+
+ever one app publish "$SOURCE" --registry "$REGISTRY" --publisher-key "$KEY" --dry-run --json
+ever one app publish "$SOURCE" --registry "$REGISTRY" --publisher-key "$KEY" --yes --json
+```
+
+For installation, obtain the publisher's public key independently. Set `PACKAGE` to the complete `sha256:…` value of `package` from the reviewed publication. The registry name takes a host and repository path without a scheme, tag or digest.
+
+```sh
+ever one app verify "$SOURCE" --registry "$REGISTRY" --digest "$PACKAGE" --publisher-key "$KEY" --json
+ever one install "$SOURCE" --registry "$REGISTRY" --digest "$PACKAGE" --publisher-key "$KEY"
+```
+
+If several signatures match, add `--signature-digest "$SIGNATURE"` using the full `signatureDigest` of the chosen publication. A URL ending in `/releases/tag/VERSION` also requires the signed tag to match. For a local copy you can reopen offline, add `--remember-publisher --no-run` and then use `ever one app run paper`. Updates by name still look on GitHub. Repeat the registry install with the new approved digest to select a registry release.
+
+Access defaults to anonymous. For private access supply `--registry-grant-file /private/grant.json` with a current One `RegistryGrant` for exactly that host and repository. It must expire within an hour. Use a pull grant to verify or install, and a pull and push grant to publish. Keep it outside the checkout with mode `0600` on Unix. The CLI does not consult the Docker credential store, project settings or `GH_TOKEN`. Use HTTPS registries with same-origin uploads, downloads and authentication. Only loopback registries can use HTTP.
+
+One stores the original S6 manifest and each part by digest and attaches a small signature referring to that manifest. Registries with the referrers API need no tags. On other registries One appends the signature descriptor to the standard `sha256-HEX` discovery index. It refuses to overwrite an unrelated object there. Serialize publishers for the same package if the registry ignores conditional writes. Keep the two digests and any discovery index in the registry's retention policy. A failed upload may leave untagged content. Retry with the same original attachment. Success requires signature discovery, verification of all parts and byte-for-byte reconstruction. Publication does not supply runtime services, push a referenced container image or grant deployment rights.
+
 ### Check an upgrade before publishing
 
 Save the previously approved signed attachment as `previous.json`. Set `OLD_PACKAGE` to its
