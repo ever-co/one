@@ -95,20 +95,68 @@ pub trait Target: Send + Sync {
     ) -> Result<Published, TargetError>;
 }
 
+/// The original signature retained when binding a verified package to its
+/// final placement. Never serialized or constructed from operator input.
+#[derive(Clone)]
+pub struct PublisherProof {
+    plan: String,
+    signature: bytes::Bytes,
+}
+
+impl PublisherProof {
+    /// Verify the signed package identity again with the current workspace
+    /// key. The deployment hash binds the original checked bytes and rendering
+    /// to this attempt. A resumed program must reopen the signed attachment.
+    ///
+    /// # Errors
+    /// The approval, package identity, public key or signature differs.
+    pub fn recheck(&self, app: &Approval, key: &str) -> Result<(), OneError> {
+        let refuse = || OneError::forbidden("private App signature no longer matches");
+        if self.plan != app.hash()
+            || crate::publisher_digest(key).map_err(|_| refuse())? != app.publisher
+        {
+            return Err(refuse());
+        }
+        let message =
+            crate::signed_message(1, &app.repository, &app.tag, &app.package, Some(&app.image))
+                .map_err(|_| refuse())?;
+        if !ever_one_crypto::ecdsa::verify_p256(key, &message, &self.signature) {
+            return Err(refuse());
+        }
+        Ok(())
+    }
+}
+
 /// Immutable, read-only proposal with no exposed mutation handle.
 pub struct Deployment<T> {
     approval: Arc<Approval>,
     release: ReleaseReview,
+    proof: PublisherProof,
     target: T,
 }
 
 impl<T: Target> Deployment<T> {
-    pub(super) fn new(approval: Approval, release: ReleaseReview, target: T) -> Self {
+    pub(super) fn new(
+        approval: Approval,
+        release: ReleaseReview,
+        target: T,
+        signature: bytes::Bytes,
+    ) -> Self {
         Self {
+            proof: PublisherProof {
+                plan: approval.hash(),
+                signature,
+            },
             approval: Arc::new(approval),
             release,
             target,
         }
+    }
+
+    /// Original signature bound to this exact private proposal.
+    #[must_use]
+    pub fn publisher_proof(&self) -> &PublisherProof {
+        &self.proof
     }
 
     /// The exact proposal shown to the operator.

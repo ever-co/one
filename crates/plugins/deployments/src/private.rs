@@ -10,7 +10,9 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use ever_one_app_gateway_api::GatewayApps;
-use ever_one_app_release::private::{Approval, Authority, Deployment, Pending, Target, digest};
+use ever_one_app_release::private::{
+    Approval, Authority, Deployment, Pending, PublisherProof, Target, digest,
+};
 use ever_one_core::{OneError, Principal};
 use ever_one_db::PgPool;
 use ever_one_programs::{LeaseScope, StepCx, StepLease};
@@ -100,6 +102,7 @@ impl PrivateApps {
         operator: &Principal,
         row: &Reservation,
         app: &Approval,
+        proof: &PublisherProof,
     ) -> Result<(), OneError> {
         self.current.check(operator, row, app).await?;
         // Independent issuer policy is read after the other live checks.
@@ -108,10 +111,7 @@ impl PrivateApps {
             .signers
             .approved(app.subject.workspace, &app.publisher)
             .await?;
-        if ever_one_app_release::publisher_digest(&key).map_err(|_| denied())? != app.publisher {
-            return Err(denied());
-        }
-        Ok(())
+        proof.recheck(app, &key)
     }
 
     /// Bind one decision to an authentic, fully rendered proposal. Replaying
@@ -137,7 +137,8 @@ impl PrivateApps {
         {
             return Err(denied());
         }
-        self.authorize(operator, row, app).await?;
+        self.authorize(operator, row, app, plan.publisher_proof())
+            .await?;
         let mut tx = self.pool.begin().await.map_err(pg)?;
         // Serialize against status changes on the deployment row. No I/O
         // through a provider or another plugin while this lock is held.
@@ -296,6 +297,7 @@ impl PrivateApps {
     ) -> Result<Pending<T>, OneError> {
         let guard = Guard {
             lease: cx.lease(),
+            proof: plan.publisher_proof().clone(),
             controller: self.clone(),
             row,
         };
@@ -305,6 +307,7 @@ impl PrivateApps {
 
 struct Guard {
     lease: StepLease,
+    proof: PublisherProof,
     controller: PrivateApps,
     row: Reservation,
 }
@@ -343,7 +346,9 @@ impl Authority for Guard {
     async fn check(&self, app: &Approval) -> Result<(), OneError> {
         self.live(app).await?;
         let operator = self.operator(app).await?;
-        self.controller.authorize(&operator, &self.row, app).await?;
+        self.controller
+            .authorize(&operator, &self.row, app, &self.proof)
+            .await?;
         if self.operator(app).await? != operator {
             return Err(denied());
         }

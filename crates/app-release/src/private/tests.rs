@@ -91,6 +91,39 @@ impl Target for Plan {
 }
 
 #[test]
+fn original_signature_is_rechecked_against_the_current_workspace_key() -> Result<()> {
+    let d = Placement::new();
+    let (key, pem) = ever_one_crypto::ecdsa::generate_p256()?;
+    let (_, other) = ever_one_crypto::ecdsa::generate_p256()?;
+    let bytes = testing::signed_container(&document(8080, "/ready"), &key)?;
+    let source = crate::Source::parse("https://github.com/acme/notes")?;
+    let mut verified = crate::verify(&source, None, &bytes, &pem)?;
+    let original = verified
+        .private_container(d.destination())?
+        .bind(Plan(None))?;
+    let proof = original.publisher_proof();
+    proof.recheck(original.proposal(), &pem)?;
+    assert!(proof.recheck(original.proposal(), &other).is_err());
+    let mut changed = original.proposal().clone();
+    changed.rendered = sha256("other");
+    assert!(proof.recheck(&changed, &pem).is_err());
+    // Simulate corrupted retained evidence. Every identity and the decision
+    // hash still agree, but a check of only the fingerprint would miss this.
+    verified.signature = bytes::Bytes::from_static(b"damaged");
+    let broken = verified
+        .private_container(d.destination())?
+        .bind(Plan(None))?;
+    assert_eq!(original.proposal().hash(), broken.proposal().hash());
+    assert!(
+        broken
+            .publisher_proof()
+            .recheck(broken.proposal(), &pem)
+            .is_err()
+    );
+    Ok(())
+}
+
+#[test]
 fn signed_process_host_and_policy_are_derived_once() -> Result<()> {
     let d = Placement::new();
     let release = container(&document(8080, "/ready"))?;

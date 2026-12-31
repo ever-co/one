@@ -136,16 +136,32 @@ struct Blob {
     bytes: String,
 }
 
+fn signed_message(
+    schema: u8,
+    repository: &str,
+    tag: &str,
+    digest: &str,
+    image: Option<&str>,
+) -> Result<Vec<u8>> {
+    Ok(serde_json::to_vec(&(
+        "ever-one-app-release",
+        schema,
+        repository,
+        tag,
+        digest,
+        image,
+    ))?)
+}
+
 impl Envelope {
     fn message(&self) -> Result<Vec<u8>> {
-        Ok(serde_json::to_vec(&(
-            "ever-one-app-release",
+        signed_message(
             self.schema,
             &self.repository,
             &self.tag,
             &self.digest,
-            &self.image,
-        ))?)
+            self.image.as_deref(),
+        )
     }
 }
 
@@ -223,6 +239,7 @@ pub struct Authenticated {
     details: Details,
     repository: String,
     envelope: String,
+    signature: Bytes,
     publisher: String,
     document: String,
     manifest: Vec<u8>,
@@ -582,6 +599,7 @@ fn authenticate(
             details,
             repository: env.repository,
             envelope: hash(bytes),
+            signature: Bytes::from(signature),
             publisher: signer,
             document,
             manifest,
