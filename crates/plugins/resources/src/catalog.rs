@@ -270,7 +270,8 @@ impl CatalogReader for Catalog {
         let mut conn = self.0.pool.acquire().await.map_err(pg)?;
         let row = sqlx::query(
             "SELECT id, resource_id, workload, workload_hash, config_hash,
-                    source->>'commit' AS commit_sha
+                    source->>'commit' AS commit_sha,source->>'package' AS package,
+                    source->'private_app' AS private_app,source->>'deployment_id' AS deployment_id
                FROM p_resources.releases WHERE workspace_id = $1 AND id = $2",
         )
         .bind(workspace.to_string())
@@ -281,6 +282,14 @@ impl CatalogReader for Catalog {
         row.map(|r| {
             let workload: serde_json::Value = r.try_get("workload").map_err(pg)?;
             Ok(ReleaseInfo {
+                package: r.try_get("package").map_err(pg)?,
+                deployment_id: r.try_get("deployment_id").map_err(pg)?,
+                private_app: r
+                    .try_get::<Option<serde_json::Value>, _>("private_app")
+                    .map_err(pg)?
+                    .map(serde_json::from_value)
+                    .transpose()
+                    .map_err(OneError::internal)?,
                 id: r.try_get("id").map_err(pg)?,
                 resource_id: r.try_get("resource_id").map_err(pg)?,
                 workload: serde_json::from_value(workload).map_err(OneError::internal)?,

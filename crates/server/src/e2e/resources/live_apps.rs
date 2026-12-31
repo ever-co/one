@@ -159,3 +159,149 @@ async fn retention_keeps_live_apps_and_their_packages_after_failed_stages() {
     assert_eq!(count, 60);
     releases.set_current(&ids[2]).await.unwrap();
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ordinary_operations_cannot_replay_or_recompile_a_private_bundle() {
+    use ever_one_resources_api::slots::PrivateAppBundle;
+    let Some(app) = app().await else { return };
+    let tag = ulid::Ulid::new().to_string().to_lowercase()[20..].to_owned();
+    let (mut alice, _) = owner(&app, &tag).await;
+    let slug = create_app(&mut alice, &tag).await;
+    let (status, target) = alice
+        .call(
+            Method::POST,
+            "/v1/compute/targets",
+            Some(json!({"kind":"fake","name":"private-app"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{target}");
+    let (status, r) = alice
+        .call(
+            Method::POST,
+            "/v1/resources",
+            Some(json!({
+                "project":slug,"environment":"development","kind":"app","name":"web",
+                "spec":{"image":"ghcr.io/acme/app:1.0"},"placement":{"target":target["id"]}
+            })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{r}");
+    let id = r["id"].as_str().unwrap();
+    let releases = app
+        .assembled
+        .composition
+        .host
+        .resources_for(ever_one_plugin_api::PluginId::new("resources"))
+        .get::<ever_one_resources_api::Releases>()
+        .unwrap();
+    let hash = |n: usize| format!("sha256:{n:064x}");
+    let package = format!("ghcr.io/acme/app@{}", hash(1));
+    let signature = format!("ghcr.io/acme/app@{}", hash(2));
+    let bundle = PrivateAppBundle {
+        signature: signature.clone(),
+        attachment: hash(3),
+        publisher: hash(4),
+        document: hash(5),
+    };
+    let image = json!({"registry":"ghcr.io","repository":"acme/web","digest":hash(6)});
+    let cut = |bundle: PrivateAppBundle| NewRelease {
+        target: ReleaseTarget::Resource(id.into()),
+        workload: serde_json::from_value(json!({
+            "processes":[{"name":"web","image":image}]
+        }))
+        .unwrap(),
+        config_hash: hash(7),
+        source: ReleaseSource {
+            package: Some(package.clone()),
+            private_app: Some(bundle),
+            deployment_id: Some("deploy-private".into()),
+            ..ReleaseSource::default()
+        },
+        reason: None,
+        created_by: None,
+    };
+    for bad in [
+        PrivateAppBundle {
+            signature: format!("ghcr.io/other/app@{}", hash(2)),
+            ..bundle.clone()
+        },
+        PrivateAppBundle {
+            signature: package.clone(),
+            ..bundle.clone()
+        },
+        PrivateAppBundle {
+            attachment: "not a digest".into(),
+            ..bundle.clone()
+        },
+    ] {
+        assert!(releases.create(cut(bad)).await.is_err());
+    }
+    let mut missing = cut(bundle.clone());
+    missing.source.package = None;
+    assert!(releases.create(missing).await.is_err());
+    let release = releases.create(cut(bundle)).await.unwrap();
+    let refs = releases
+        .keep_set(KeepScope::Resource(id.into()))
+        .await
+        .unwrap();
+    assert!(refs.contains(&package) && refs.contains(&signature));
+    assert!(
+        releases
+            .create_from_spec(SpecRelease {
+                resource_id: id.into(),
+                deployment_id: Some("deploy-private".into()),
+                source: ReleaseSource {
+                    package: Some(package),
+                    ..ReleaseSource::default()
+                },
+                ..SpecRelease::default()
+            })
+            .await
+            .is_err()
+    );
+
+    let prefix = format!("/v1/deployments/resources/{id}");
+    let rollout = "/v1/deployments/rollouts";
+    for (path, input) in [
+        (
+            rollout.to_owned(),
+            json!({"resource":id,"release":release.id}),
+        ),
+        (
+            format!("{prefix}/promote"),
+            json!({"to_environment":"production","release":release.id}),
+        ),
+        (format!("{prefix}/rollback"), json!({"to":release.id})),
+        (
+            format!("{prefix}/rollback"),
+            json!({"to":release.id,"keep_config":true}),
+        ),
+    ] {
+        let (status, reply) = alice.call(Method::POST, &path, Some(input)).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{path} {reply}");
+        assert!(reply.to_string().contains("private-app"), "{path} {reply}");
+    }
+    // Seed a current release through the owner slot to exercise lifecycle guards.
+    releases.set_current(&release.id).await.unwrap();
+    for (path, body) in [
+        (format!("{prefix}/restart"), None),
+        (format!("{prefix}/start"), None),
+        (format!("{prefix}/stop"), None),
+        (rollout.to_owned(), Some(json!({"resource":id}))),
+        (
+            "/v1/actions/deployments.deploy".to_owned(),
+            Some(json!({"input":{"resource":id}})),
+        ),
+    ] {
+        let (status, reply) = alice.call(Method::POST, &path, body).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{path} {reply}");
+        assert!(reply.to_string().contains("private-app"), "{path} {reply}");
+    }
+    let count: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM p_deployments.deployments WHERE resource_id=$1")
+            .bind(id)
+            .fetch_one(app.inspect())
+            .await
+            .unwrap();
+    assert_eq!(count, 0);
+}

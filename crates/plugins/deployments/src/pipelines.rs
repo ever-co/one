@@ -103,7 +103,10 @@ impl PipelinePorts for Platform {
             .catalog
             .release(workspace, release)
             .await?
-            .is_some_and(|r| r.resource_id == resource))
+            .filter(|r| r.resource_id == resource)
+            .map(crate::private::ordinary)
+            .transpose()?
+            .is_some())
     }
 
     async fn cut(&self, state: &PipelineState) -> Result<String, OneError> {
@@ -116,6 +119,8 @@ impl PipelinePorts for Platform {
                 .catalog
                 .release(state.workspace, id)
                 .await?
+                .map(crate::private::ordinary)
+                .transpose()?
                 .and_then(|r| r.commit),
             (None, _) => None,
         };
@@ -1052,6 +1057,20 @@ async fn prepare(deps: &Deps, order: &mut DeployOrder) -> Result<Prepared, OneEr
         .await?
         .filter(|r| r.workspace == order.workspace && !r.deleted)
         .ok_or_else(|| OneError::not_found("resource"))?;
+    crate::private::ordinary_current(deps, &resource).await?;
+    match &order.source {
+        DeploySource::Release { id } | DeploySource::Promoted { from: id, .. } => {
+            if let Some(release) = deps.catalog.release(order.workspace, id).await? {
+                if matches!(order.source, DeploySource::Release { .. })
+                    && release.resource_id != resource.id
+                {
+                    return Err(OneError::not_found("release"));
+                }
+                crate::private::ordinary(release)?;
+            }
+        }
+        _ => {}
+    }
     let Some(placement) = resource.placement.clone() else {
         return Err(OneError::conflict(format!(
             "not-placed: `{}` has no placement; place it on a target first",

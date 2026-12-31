@@ -75,6 +75,8 @@ impl RolloutPorts for Platform {
             .catalog
             .release(workspace, id)
             .await?
+            .map(crate::private::ordinary)
+            .transpose()?
             .map(|r| ReleaseView {
                 id: r.id,
                 resource: r.resource_id,
@@ -83,7 +85,11 @@ impl RolloutPorts for Platform {
     }
 
     async fn resource(&self, id: &str) -> Result<Option<ResourceView>, OneError> {
-        Ok(self.0.specs.get(id).await?.map(|r| ResourceView {
+        let Some(r) = self.0.specs.get(id).await? else {
+            return Ok(None);
+        };
+        crate::private::ordinary_current(&self.0, &r).await?;
+        Ok(Some(ResourceView {
             id: r.id,
             workspace: r.workspace,
             project: r.project_id,
@@ -274,6 +280,8 @@ async fn release_for(
             .release(actor.workspace, release)
             .await?
             .filter(|r| r.resource_id == resource)
+            .map(crate::private::ordinary)
+            .transpose()?
             .ok_or_else(|| OneError::not_found("release"))?
             .id);
     }
@@ -311,6 +319,7 @@ pub(crate) async fn start(
         .await?
         .filter(|r| r.workspace == actor.workspace && !r.deleted)
         .ok_or_else(|| OneError::not_found("resource"))?;
+    crate::private::ordinary_current(deps, &resource).await?;
     let Some(placement) = resource.placement.clone() else {
         return Err(OneError::conflict(format!(
             "not-placed: `{}` has no placement; place it on a target first",

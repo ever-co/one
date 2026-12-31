@@ -123,6 +123,17 @@ pub(super) fn matches_live(
         && owner.resource == subject.resource
         && placed(resource, row, app)
         && release.id == row.release
+        && release.deployment_id.as_ref() == Some(&row.deployment)
+        && release
+            .package
+            .as_deref()
+            .and_then(|p| p.split_once('@'))
+            .is_some_and(|(_, d)| d == app.package)
+        && release.private_app.as_ref().is_some_and(|b| {
+            b.attachment == app.envelope
+                && b.publisher == app.publisher
+                && b.document == app.document
+        })
         && release.resource_id == subject.resource
         && release.workload_hash == app.workload
         && release.workload.hash() == app.workload

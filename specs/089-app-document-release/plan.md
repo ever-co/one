@@ -10,6 +10,8 @@ For an explicit registry destination, use the existing OCI client with a dedicat
 
 An author can include an optional second layer, `application/vnd.ever.app.records.v1+json`, on the same referrer. Sign a separate, domain-specific message over provenance, manifest parts and notices. This allows time and version information to change without changing the package. Check every received record against the current release and publisher. Keep notice text in the explicitly requested file and summarize with hashes in the report. Raw inputs and the checkout stay outside the record. An image or prebuilt output supplied by an author still needs its own build provenance.
 
+For private Apps store the signature reference and the attachment, publisher and document digests together under `source.private_app`. Retain both the signature and `source.package` during registry cleanup. Require an owning deployment. Read the original pins through the workspace release catalogue when the controller rechecks the workload. Check ordinary commands before allocating a deployment and again when resolving a queued rollout. The marker restricts use of the release. Authenticating the bytes, confirming the operator and checking the live gateway are independent requirements.
+
 ## 1. Data model
 
 Schema `p_app_document`, owned by plugin `app-document`. A document's text is kept only for apps without a repository; for the others One keeps commit, hash, issues and the compiled spec.

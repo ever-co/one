@@ -97,6 +97,22 @@ pub enum ReleaseTarget {
     },
 }
 
+/// A first private container release. The signature is a full reference
+/// alongside the S6 package. The three hashes identify the reviewed bytes.
+/// They carry no approval. Ordinary image rollouts cannot consume this release.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PrivateAppBundle {
+    /// Immutable registry reference to the signature manifest.
+    pub signature: String,
+    /// SHA-256 of the signed attachment.
+    pub attachment: String,
+    /// SHA-256 of the trusted public key.
+    pub publisher: String,
+    /// SHA-256 of the packaged App document.
+    pub document: String,
+}
+
 /// Where a release's content came from (stored as `source`; references and ids, never values).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -105,6 +121,9 @@ pub struct ReleaseSource {
     /// signature approval, permission or authorization to deploy.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub package: Option<String>,
+    /// Requires signed App stage reconciliation and gateway confirmation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub private_app: Option<PrivateAppBundle>,
     /// The commit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub commit: Option<String>,
@@ -1119,6 +1138,12 @@ pub struct EnvironmentInfo {
 /// A release as the catalog reads it (never its workload's secret values: it holds none).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ReleaseInfo {
+    /// Immutable package reference when retained.
+    pub package: Option<String>,
+    /// Only the private App controller may run a release carrying this metadata.
+    pub private_app: Option<PrivateAppBundle>,
+    /// Original deployment that cut this release.
+    pub deployment_id: Option<String>,
     /// `rel_<ULID>`.
     pub id: String,
     /// The resource.

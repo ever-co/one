@@ -99,4 +99,6 @@ This is the public GitHub transport and local authoring profile for [the App doc
 
 56. Allow a publisher to sign packing records for one exact attachment and include them beside its signature. Bind the publisher, source, tag, commit, image, package, packing times, strategy, packer version, inventory and packaged notice files. Reconstruct the inventory and notice text from the authentic bytes on every check. Report the limits of prebuilt evidence. Keep these records outside the package digest. Missing required records, damaged signatures and records for a different attachment must fail.
 
+57. Identify a signed private App on the immutable release itself. Keep the package and its distinct signature artifact in the same repository by digest. Carry the original deployment, attachment digest, publisher fingerprint and document digest through the controller. Fail closed when any pin changes. Ordinary redeploy, promotion, rollback, configuration reuse and lifecycle actions must never treat this release as a standalone workload. Keep ordinary releases with only a package reference compatible.
+
 See the [implementation plan](plan.md), [verification tasks](independent-tasks.md) and [command guide](../../docs/app-releases.md).

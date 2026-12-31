@@ -20,6 +20,38 @@ use serde_json::json;
 
 use crate::{DeploymentsPlugin, store::pg};
 
+/// Ordinary rollouts, release commands and promotions share this boundary.
+/// Never turn a private bundle into an unguarded image-only rollout.
+pub(crate) fn ordinary(
+    release: ever_one_resources_api::slots::ReleaseInfo,
+) -> Result<ever_one_resources_api::slots::ReleaseInfo, OneError> {
+    if release.private_app.is_some() {
+        return Err(OneError::conflict(
+            "private-app: use the reviewed App deployment controller",
+        ));
+    }
+    Ok(release)
+}
+
+/// Check again when a queued rollout resolves its resource.
+pub(crate) async fn ordinary_current(
+    deps: &crate::Deps,
+    r: &ever_one_resources_api::slots::ResourceSnapshot,
+) -> Result<(), OneError> {
+    if r.kind == "app"
+        && let Some(id) = &r.current_release_id
+    {
+        let current = deps
+            .catalog
+            .release(r.workspace, id)
+            .await?
+            .filter(|v| v.resource_id == r.id)
+            .ok_or_else(|| OneError::conflict("the current release is unavailable"))?;
+        ordinary(current)?;
+    }
+    Ok(())
+}
+
 /// Durable identifiers from the pipeline and the generation it reviewed.
 #[derive(Clone)]
 pub struct Reservation {

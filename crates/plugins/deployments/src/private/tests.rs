@@ -433,6 +433,14 @@ fn check_drift(
     let generated = Some(app.route.host.as_str());
     let owners = std::slice::from_ref(&host);
     let release = ReleaseInfo {
+        package: Some(format!("registry.test/owner/package@{}", app.package)),
+        deployment_id: Some(row.deployment.clone()),
+        private_app: Some(ever_one_resources_api::slots::PrivateAppBundle {
+            signature: format!("registry.test/owner/package@{}", sha256("signature")),
+            attachment: app.envelope.clone(),
+            publisher: app.publisher.clone(),
+            document: app.document.clone(),
+        }),
         id: row.release.clone(),
         resource_id: s.resource.clone(),
         workload: workload.clone(),
@@ -503,6 +511,28 @@ fn check_drift(
         generated,
         &[host.clone(), host.clone()]
     ));
+    assert!(super::ordinary(release.clone()).is_err());
+    let mut ordinary = release.clone();
+    ordinary.private_app = None;
+    assert!(super::ordinary(ordinary.clone()).is_ok());
+    let mut altered = release.clone();
+    altered.private_app.as_mut().unwrap().publisher = sha256("other");
+    for changed in [
+        ordinary,
+        altered,
+        ReleaseInfo {
+            deployment_id: None,
+            ..release.clone()
+        },
+        ReleaseInfo {
+            package: None,
+            ..release.clone()
+        },
+    ] {
+        assert!(!state::matches_live(
+            row, app, &resource, &changed, target, generated, owners
+        ));
+    }
     let mut other = release.clone();
     other.workload.routes.clear();
     assert!(!state::matches_live(

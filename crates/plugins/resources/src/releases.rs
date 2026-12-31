@@ -71,6 +71,31 @@ fn validate_package_pin(reference: &str) -> Result<(), OneError> {
     Ok(())
 }
 
+fn validate_private(r: &NewRelease) -> Result<(), OneError> {
+    use ever_one_deploy_api::workload::valid_digest as digest;
+    let Some(app) = r.source.private_app.as_ref() else {
+        return Ok(());
+    };
+    let invalid = || {
+        OneError::invalid(
+            "private App releases require matching package and signature references and original deployment",
+        )
+    };
+    let package = r.source.package.as_deref().ok_or_else(invalid)?;
+    validate_package_pin(&app.signature)?;
+    if !matches!(r.target, ReleaseTarget::Resource(_))
+        || app.signature == package
+        || app.signature.split_once('@').map(|v| v.0) != package.split_once('@').map(|v| v.0)
+        || r.source.deployment_id.as_ref().is_none_or(String::is_empty)
+        || !digest(&app.publisher)
+        || !digest(&app.document)
+        || !digest(&app.attachment)
+    {
+        return Err(invalid());
+    }
+    Ok(())
+}
+
 /// A release as the API shows it.
 #[derive(Debug, Clone, Serialize)]
 pub(crate) struct Release {
@@ -237,6 +262,9 @@ pub(crate) async fn keep_digests(
            CROSS JOIN LATERAL jsonb_array_elements(kept.workload->'processes') p
          UNION
          SELECT source->>'package' FROM kept WHERE source->>'package' IS NOT NULL
+         UNION
+         SELECT source->'private_app'->>'signature' FROM kept
+          WHERE source->'private_app'->>'signature' IS NOT NULL
          ORDER BY 1",
     )
     .bind(workspace)
@@ -637,6 +665,7 @@ impl Store {
         if let Some(package) = r.source.package.as_deref() {
             validate_package_pin(package)?;
         }
+        validate_private(&r)?;
         let problems = r.workload.problems();
         if !problems.is_empty() {
             return Err(OneError::invalid(format!(
@@ -979,6 +1008,11 @@ impl ReleaseStore for Store {
     /// `EVER_ONE_PROCESS`, the release's id), and store names, plain values and pinned secret
     /// references only. Resolved variables override the spec's own `env` of the same name.
     async fn create_from_spec(&self, r: SpecRelease) -> Result<CreatedRelease, OneError> {
+        if r.source.private_app.is_some() {
+            return Err(OneError::conflict(
+                "a signed private App requires the App deployment controller",
+            ));
+        }
         let resource = {
             let mut conn = self.0.pool.acquire().await.map_err(pg)?;
             store::resource_for_release(&mut conn, &r.resource_id).await?
@@ -988,7 +1022,7 @@ impl ReleaseStore for Store {
         if let Some(deployment) = &r.deployment_id {
             let mut conn = self.0.pool.acquire().await.map_err(pg)?;
             let cut = sqlx::query(
-                "SELECT id, resource_id, workload_hash, source->>'package' AS package FROM p_resources.releases
+                "SELECT id, resource_id, workload_hash, source->>'package' AS package, source ? 'private_app' AS private_app FROM p_resources.releases
                   WHERE resource_id = $1 AND source->>'deployment_id' = $2
                   ORDER BY created_at LIMIT 1",
             )
@@ -998,7 +1032,9 @@ impl ReleaseStore for Store {
             .await
             .map_err(pg)?;
             if let Some(row) = cut {
-                if row.try_get::<Option<String>, _>("package").map_err(pg)? != r.source.package {
+                if row.try_get::<bool, _>("private_app").map_err(pg)?
+                    || row.try_get::<Option<String>, _>("package").map_err(pg)? != r.source.package
+                {
                     return Err(OneError::conflict(
                         "the App package changed for this deployment",
                     ));
