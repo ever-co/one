@@ -15,6 +15,10 @@ ever one install https://github.com/ever-co/one-app-example
 
 Open the printed address in a browser on the same machine. The [example App](https://github.com/ever-co/one-app-example) includes a health check. Keep the terminal open while using the app and press Ctrl+C to stop it. The address is private to this run. Treat it as sensitive.
 
+To prepare this command in the One console, open **Apps**, choose **Install from GitHub**, and paste the public repository URL or a `/releases/tag/VERSION` link. Copy the command and run it in your terminal. The dialog works with an empty catalogue. Pasting a link does not contact GitHub, register the repository or start an install.
+
+If your team uses [publisher approval](#use-a-team-approved-publisher-for-one-local-launch), you can turn on **Use workspace approval for this install**. The command includes the current workspace ID. Check that the CLI is connected to that One server. You can also copy the workspace ID under **App publishers**.
+
 ### First use
 
 If the publisher committed `publisher.pem` at the release tag, paste the independently obtained fingerprint when prompted. One fetches the key from that exact tag, checks the fingerprint and verifies the signed content. It asks whether to remember the key for this repository. Leave the prompt blank to cancel. You can also supply the fingerprint with `--publisher-sha256` for automation.

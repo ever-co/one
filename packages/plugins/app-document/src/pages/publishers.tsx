@@ -1,5 +1,14 @@
 import { api, can, me } from "@ever-one/plugin-sdk";
-import { Alert, Button, Dialog, EmptyState, Loaded, PageHeader, StatusChip } from "@ever-one/ui";
+import {
+  Alert,
+  Button,
+  Copyable,
+  Dialog,
+  EmptyState,
+  Loaded,
+  PageHeader,
+  StatusChip,
+} from "@ever-one/ui";
 import KeyRound from "lucide-solid/icons/key-round";
 import { createResource, createSignal, For, Show } from "solid-js";
 import Approve from "./approve";
@@ -76,6 +85,10 @@ function Registry(props: { workspace: string }) {
           </div>
         }
       />
+      <div class="mb-5 flex flex-wrap items-center gap-x-3 gap-y-1">
+        <span class="text-sm text-muted-foreground">Workspace ID</span>
+        <Copyable value={props.workspace} label="workspace ID" />
+      </div>
       <Show when={message()}>
         <Alert tone="success" class="mb-4">
           {message()}

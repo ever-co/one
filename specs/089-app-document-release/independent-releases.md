@@ -83,4 +83,6 @@ This is the public GitHub transport and local authoring profile for [the App doc
 
 48. Let a person explicitly select workspace publisher approval for one local GitHub install. Require a new workspace check on every use. Apply the same local runtime checks, existing key pins, signed tag checks and archive state. Refuse mixed publisher choices and remote placement. Do not select or overwrite a remembered local installation. A local publisher decision remains independent of the workspace.
 
+49. Keep install instructions available on the Apps page with an empty catalogue. Build one copyable command only from supported literal public GitHub URLs and the selected workspace’s canonical ID. Never interpolate unchecked input. Leave workspace approval off by default. Clear the choice on a workspace change or when closing the dialog. Preparing the command must neither open the repository nor change the catalogue.
+
 See the [implementation plan](plan.md), [verification tasks](independent-tasks.md) and [command guide](../../docs/app-releases.md).

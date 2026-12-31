@@ -13,6 +13,7 @@ import {
   sortEntries,
   statusOf,
 } from "../model";
+import FromGitHub from "./from-github";
 
 /** One app's card: its tile, title and status, what it does, how it runs, where to open it. */
 function AppCard(props: { app: CatalogEntry }) {
@@ -77,7 +78,8 @@ export default function CataloguePage() {
     <>
       <PageHeader
         title="Apps"
-        description="The apps this installation runs or announces, each with its status: live, beta or coming soon."
+        description="Browse the apps available here or run a signed release on your computer."
+        actions={<FromGitHub />}
         icon={<AppWindow class="h-4 w-4" />}
       />
       <Loaded resource={apps} subject="apps" onRetry={refetch}>
