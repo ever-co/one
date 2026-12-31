@@ -62,7 +62,7 @@ def start(root, registry, port, zot):
         raise
 
 
-def exercise(root, binary, registry, zot, router, recovery, deployment):
+def exercise(root, binary, registry, zot, router, recovery, deployment, private_cli):
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
@@ -208,6 +208,8 @@ def exercise(root, binary, registry, zot, router, recovery, deployment):
                                EVER_TEST_SIGNATURE=published["signatureDigest"])
                 if deployment:
                     context.update(DATABASE_URL=os.environ["DATABASE_URL"], EVER_TEST_APP_DEPLOYMENT="1")
+                if private_cli:
+                    context.update(EVER_TEST_APP_ROUTER=str(router))
                 completed = subprocess.run(
                     [recovery, "--ignored", "--exact", "--nocapture",
                      "app_release::registry::restore::restore_registered_package"],
@@ -215,6 +217,9 @@ def exercise(root, binary, registry, zot, router, recovery, deployment):
                     timeout=120 if deployment else 40, env=context)
                 assert completed.returncode == 0 and "1 passed" in completed.stdout, (
                     completed.stdout[-1024:], completed.stderr[-3072:])
+                if private_cli:
+                    assert "private App CLI confirmed" in completed.stderr
+                    print("Private App CLI plan, request and post-activation retry passed")
                 if deployment:
                     assert "private App controller confirmed" in completed.stderr
                     print("Private App deployment, browser review and activation passed")
@@ -269,11 +274,14 @@ if __name__ == "__main__":
     parser.add_argument("--router", type=Path)
     parser.add_argument("--recovery", type=Path, help="compiled ever-one server test executable")
     parser.add_argument("--deployment", action="store_true", help="exercise the assembled private App controller")
+    parser.add_argument("--private-cli", action="store_true", help="use the real router for private deployment")
     options = parser.parse_args()
+    if options.private_cli:
+        assert options.router and options.deployment
     if options.deployment:
         assert options.recovery and os.environ.get("DATABASE_URL") == "postgres://onesmoke@127.0.0.1/postgres"
     assert [line.split(":")[0].strip() for line in Path("/proc/net/dev").read_text().splitlines()[2:]] == ["lo"]
     with tempfile.TemporaryDirectory(prefix="oci-app-") as directory:
         exercise(Path(directory), options.binary.resolve(), options.registry.resolve(), options.zot,
                  options.router.resolve() if options.router else None,
-                 options.recovery.resolve() if options.recovery else None, options.deployment)
+                 options.recovery.resolve() if options.recovery else None, options.deployment, options.private_cli)

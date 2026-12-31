@@ -215,7 +215,7 @@ fn read() -> Result<Binding> {
     Ok(binding)
 }
 
-async fn get(id: &str) -> Result<Value> {
+pub(crate) async fn get(id: &str) -> Result<Value> {
     ensure!(
         ids::is_id(id, ids::RESOURCE),
         "expected a One resource id (res_…)"

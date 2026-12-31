@@ -5,6 +5,7 @@ mod envelope;
 mod github;
 pub(crate) mod library;
 mod local;
+mod private;
 mod publisher;
 mod registry;
 mod review;
@@ -79,10 +80,14 @@ pub(crate) struct Install {
     /// Select a healthy node in this server group. Add --target if several match.
     #[arg(long, requires = "project", conflicts_with_all = ["local","resource","remember_publisher","no_run"])]
     server_group: Option<String>,
-    /// Existing non-production static resource for the signed public files.
+    /// Existing non-production static resource, or a development container with --private-workspace.
     #[arg(long, value_name = "ID", conflicts_with_all = ["local", "target", "remember_publisher"])]
     resource: Option<String>,
-    /// Confirm only an exact static resource plan hash from a previous dry run.
+    /// Request a private development container through the workspace's registered registry and gateway.
+    /// Always plans first. A human browser session must confirm the placement.
+    #[arg(long, value_name="WORKSPACE_ID",requires_all=["resource","registry"],conflicts_with_all=["publisher_workspace","target","project","server_group","no_run","local","remember_publisher"])]
+    private_workspace: Option<String>,
+    /// Confirm only an exact resource plan hash from a previous dry run.
     #[arg(long, conflicts_with = "dry_run")]
     approve_plan: Option<String>,
     /// Verify and report a plan. Never install, start a server or create resources.
@@ -377,6 +382,9 @@ async fn download(args: &Install, source: &Source) -> Result<Option<Download>> {
 
 async fn run(args: &Install) -> Result<i32> {
     let source = Source::parse(&args.repository)?;
+    if let Some(workspace) = &args.private_workspace {
+        return private::install(args, &source, workspace).await;
+    }
     let placement = args.placement()?;
     let Some(Download {
         signature,
@@ -513,6 +521,12 @@ pub(crate) fn output(json: bool, value: &Value) -> Result<()> {
             "package",
             "registry",
             "signatureDigest",
+            "signature",
+            "resource",
+            "document",
+            "image",
+            "plan",
+            "deployment",
             "attachment",
             "next",
             "form",

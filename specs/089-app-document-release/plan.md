@@ -22,6 +22,8 @@ For a first private container, the deployments plugin selects one configured ins
 
 Run a `deployments.bundle` child while the pipeline is waiting at rollout. Let it bind its own identifier to that order. Accept the rendered decision only from the requesting account's current browser session. Keep the gateway's rights question separate. Reopen the release and the reviewed placement, then advance one recorded stage at a time under both program leases. Require fresh gateway confirmation for activation. The pipeline requires the matching child's receipt, an observed generation and a running resource on that release before completing.
 
+The private install CLI uses the ordinary registry transport and the existing `resources.get` and `deployments.bundle` actions. The release identifies the source tag. The resource selects the target and generation. Send only these selections and immutable digests to One. Check that the returned selection and image agree with the verified bytes and that the server requires a browser. On confirmation, require an exact plan digest and a deployment ID. The CLI reports a request and leaves activation to the deployment controller.
+
 ## 1. Data model
 
 Schema `p_app_document`, owned by plugin `app-document`. A document's text is kept only for apps without a repository; for the others One keeps commit, hash, issues and the compiled spec.

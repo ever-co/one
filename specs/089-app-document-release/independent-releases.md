@@ -109,4 +109,6 @@ This is the public GitHub transport and local authoring profile for [the App doc
 
 61. For a first private container installation in development, let a human or their API key inspect the plan and enqueue its exact digest. Find a single operator-configured gateway for the workspace, target and registry repository. Require a preassigned exclusive hostname. Keep the standard deployment queue and approval gates. Require a separate browser confirmation of the resulting placement from the requesting account, plus any required gateway rights approval. A queued request, a prior deployment or a completed upload cannot establish readiness.
 
+62. Select private development placement explicitly with `ever one install URL --private-workspace ID --resource ID` and the registry, digest and independent public key. Authenticate locally, read the resource's actual placement and require One to authenticate the exact references independently. Planning is the default. Only a matching `--approve-plan` requests a deployment. Show the original receipt on retry, including after activation. An account key cannot confirm the rendered placement or approve App rights.
+
 See the [implementation plan](plan.md), [verification tasks](independent-tasks.md) and [command guide](../../docs/app-releases.md).

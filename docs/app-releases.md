@@ -703,6 +703,21 @@ This is an opt-in controller API. It requires the App gateway, App document and 
 
 Configure `deployments.private_app_gateways` on the server. Each entry has a `package_repository` such as `registry.example.com/org/notes` and an `installation` with the gateway's enrolled `wish`, pinned `image`, control plane `owner` and target `settings`. For `kind: node`, supply its dedicated home subject. For `kind: kubernetes`, supply the approved bridge, control host, Secret name, ingress controller namespace and labels, proxy networks and listener. Use the existing installation's values. Never take gateway configuration or registry credentials from an App. The default list is empty. Duplicate matches are refused.
 
+For a container already published to the workspace's registry, set `ONE_URL` and `ONE_API_KEY` and use the exact package digest from the publisher. Use an independently verified public key for the CLI. You can paste a repository URL or a tagged release URL, including an App outside the catalogue.
+
+```sh
+ever one install https://github.com/OWNER/REPOSITORY \
+  --registry registry.example.com/org/notes --digest "$PACKAGE_DIGEST" \
+  --publisher-key ../publisher.pem --private-workspace "$WORKSPACE_ID" \
+  --resource "$RESOURCE_ID" --dry-run --json
+```
+
+Check the workspace, resource, target, tag, image and publisher. For a private registry add `--registry-grant-file` with a current pull grant. Select `--signature-digest` if several signatures match. The CLI keeps the grant local and sends the verified references to One. The server verifies the release again with its own registry connection and team-approved key.
+
+Repeat with `--approve-plan "$PLAN"` in place of `--dry-run` to queue the reviewed request. Without either flag this command also just plans. An exact retry returns the original deployment ID, even after activation. A `requested` response is a receipt. Follow the remaining browser and rights checks. No resource is created and no publisher is remembered locally.
+
+For API integrations use these steps.
+
 1. With `deployments:create` on the resource, POST to `/v1/deployments/resources/{id}/bundle`. Supply `workspace_id`, current `generation`, `target`, the full GitHub release URL ending in `/releases/tag/VERSION` as `source`, and the verified `publisher`, `attachment` and `document` SHA-256 digests. Both `package` and `signature` must be full references of the form `registry.example.com/org/notes@sha256:…` in the configured repository. The server verifies both with the workspace connection.
 2. Inspect the returned selection and pinned image. Repeat the request with `approve_plan` equal to the returned `plan` digest. Keep the returned `deployment` ID. The ordinary deployment policy can require approval before placement review.
 3. In the requesting account's browser session, POST `workspace_id`, `deployment` and `decision` set to `review` to `/v1/deployments/resources/{id}/bundle/review`. Wait for the deployment to reach the placement step. Check the returned proposal, including its host, gateway and rights. To confirm, send `decision` set to `confirm`, the proposal's `hash` from the response and the independently verified `publisher` digest. The same session can send `revoke` to stop a pending confirmation. A CLI key cannot confirm.

@@ -230,7 +230,67 @@ async fn drive(app: &App, owner: &mut Client, resource: &str) {
     }
 }
 
-async fn place(api: &mut Client, request: &Value) -> (String, Value) {
+/// Exercise the installed router and One over loopback HTTP. Keep the
+/// registry's test grant and the API key out of the other processes.
+struct Cli<'a> {
+    base: String,
+    key: &'a str,
+    router: std::ffi::OsString,
+}
+
+impl<'a> Cli<'a> {
+    async fn serve(app: &App, key: &'a str) -> Option<Self> {
+        let router = std::env::var_os("EVER_TEST_APP_ROUTER")?;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let router_api = app.assembled.router.clone();
+        tokio::spawn(async move {
+            let _ = axum::serve(listener, router_api).await;
+        });
+        Some(Self { base, key, router })
+    }
+    async fn invoke(&self, input: &Value, plan: Option<&str>, exit: i32) -> Value {
+        let field = |k: &str| input[k].as_str().unwrap();
+        let (repository, digest) = field("package").split_once('@').unwrap();
+        let (_, signature) = field("signature").split_once('@').unwrap();
+        let mut cmd = tokio::process::Command::new(&self.router);
+        cmd.env_clear()
+            .env("HOME", std::env::var_os("HOME").unwrap())
+            .env("PATH", std::env::var_os("PATH").unwrap())
+            .env("ONE_URL", &self.base)
+            .env("ONE_API_KEY", self.key)
+            .args([
+                "one",
+                "install",
+                field("source"),
+                "--resource",
+                field("resource"),
+                "--private-workspace",
+                field("workspace_id"),
+                "--publisher-key",
+                "publisher.pem",
+                "--registry",
+                repository,
+                "--digest",
+                digest,
+                "--signature-digest",
+                signature,
+                "--json",
+            ]);
+        if let Some(hash) = plan {
+            cmd.args(["--approve-plan", hash]);
+        } else {
+            cmd.arg("--dry-run");
+        }
+        let result = cmd.output().await.unwrap();
+        let out = String::from_utf8(result.stdout).unwrap();
+        assert!(!out.contains(self.key));
+        assert_eq!(result.status.code(), Some(exit), "{out}");
+        serde_json::from_str(&out).unwrap()
+    }
+}
+
+async fn place(api: &mut Client, request: &Value, cli: Option<&Cli<'_>>) -> (String, Value) {
     let url = "/v1/actions/deployments.bundle";
     let plan = post(api, url, &json!({"input":request}), StatusCode::OK).await;
     assert_eq!(plan["status"], "planned", "{plan}");
@@ -240,7 +300,18 @@ async fn place(api: &mut Client, request: &Value) -> (String, Value) {
     order["approve_plan"] = json!(sha256("different"));
     post(api, url, &json!({"input":order}), StatusCode::CONFLICT).await;
     order["approve_plan"] = plan["plan"].clone();
-    let placed = post(api, url, &json!({"input":order}), StatusCode::OK).await;
+    let placed = if let Some(cli) = cli {
+        let dry = cli.invoke(request, None, 0).await;
+        assert_eq!(dry["status"], "planned");
+        assert_eq!(dry["plan"], plan["plan"]);
+        assert_eq!(dry["image"], plan["image"]);
+        assert_eq!(dry["signature"], request["signature"]);
+        let refused = cli.invoke(request, Some(&sha256("different")), 2).await;
+        assert_eq!(refused["status"], "refused");
+        cli.invoke(request, plan["plan"].as_str(), 0).await
+    } else {
+        post(api, url, &json!({"input":order}), StatusCode::OK).await
+    };
     assert_eq!(placed["replayed"], false, "{placed}");
     let res = order.as_object_mut().unwrap().remove("resource").unwrap();
     let path = format!("/v1/deployments/resources/{}/bundle", res.as_str().unwrap());
@@ -352,7 +423,8 @@ pub(crate) async fn exercise(
         StatusCode::OK,
     )
     .await;
-    let (id, plan) = place(&mut api, &request).await;
+    let cli = Cli::serve(&app, &key).await;
+    let (id, plan) = place(&mut api, &request, cli.as_ref()).await;
     for _ in 0..3 {
         drive(&app, &mut owner, resource).await;
     }
@@ -367,6 +439,12 @@ pub(crate) async fn exercise(
             .await
             .unwrap();
     assert_eq!(row["releaseId"], current, "{row}");
+    if let Some(cli) = cli {
+        let receipt = cli.invoke(&request, plan.as_str(), 0).await;
+        assert_eq!(receipt["deployment"], id);
+        assert_eq!(receipt["replayed"], true);
+        eprintln!("private App CLI confirmed");
+    }
     let mut again = request;
     again["approve_plan"] = plan;
     let url = "/v1/actions/deployments.bundle";
