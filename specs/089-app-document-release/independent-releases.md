@@ -93,4 +93,6 @@ This is the public GitHub transport and local authoring profile for [the App doc
 
 53. A signed gateway policy awaits confirmation. Store the reviewed route and release fingerprint in the signing transaction and return the original version on an exact retry. Require the current enrolled gateway to confirm a policy with the same active route, verified against the pinned signing key. A withdrawal, a local closure or a changed route stops recovery. A stale report and a missing acknowledgement cannot establish readiness.
 
+54. A resumed private container must match the authenticated package and the complete deployment approval. The first-install profile accepts one process without services or migrations. Reconcile the exact node scope or cluster objects, then recheck readiness, isolation and both gateway probes. Repeat the probes before publishing. Report live only after observing the reviewed policy in effect. Repeating the operation must not upload again or issue a second policy.
+
 See the [implementation plan](plan.md), [verification tasks](independent-tasks.md) and [command guide](../../docs/app-releases.md).

@@ -79,6 +79,7 @@ pub struct PrivateApps {
     pool: PgPool,
     current: Arc<dyn Current>,
     signers: ever_one_deploy_api::pipeline::AppSigners,
+    stages: ever_one_deploy_api::pipeline::stages::AppStages,
 }
 
 impl DeploymentsPlugin {
@@ -92,6 +93,7 @@ impl DeploymentsPlugin {
             pool: deps.pool.clone(),
             current: Arc::new(deps.clone()),
             signers: deps.app_signers.clone(),
+            stages: deps.app_stages.clone(),
         })
     }
 }
@@ -281,6 +283,27 @@ impl PrivateApps {
         } else {
             Principal::Account { account, session }
         })
+    }
+
+    /// Reopen the approval and stage journal for a single scheduled attempt.
+    /// The caller re-authenticates the original bytes and re-renders the plan.
+    /// No durable step holds an open database transaction or a target handle.
+    ///
+    /// # Errors
+    /// Missing journal, invalid live lease or unapproved private deployment.
+    pub async fn advance<T: ever_one_app_release::private::ObservedTarget>(
+        &self,
+        cx: &StepCx<'_>,
+        row: &Reservation,
+        package: &ever_one_app_release::Authenticated,
+        plan: Deployment<T>,
+        apps: &GatewayApps,
+    ) -> Result<ever_one_app_release::stages::Advance, OneError> {
+        let journal = self.stages.journal()?;
+        let pending = self.review(cx, row.clone(), plan, apps).await?;
+        Ok(pending
+            .advance(package, &row.release, &row.deployment, journal.as_ref())
+            .await)
     }
 
     /// Reconstruct the controller's authority for this attempt only, then

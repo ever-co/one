@@ -98,6 +98,16 @@ impl Target for Candidate {
     }
 }
 
+#[async_trait]
+impl ever_one_app_release::private::ObservedTarget for Candidate {
+    async fn uploaded(&self) -> Result<bool, TargetError> {
+        Ok(self.calls.load(Ordering::SeqCst) > 0)
+    }
+    async fn verify(&self, _: &AppRoute, _: &AppProbes) -> Result<(), TargetError> {
+        Ok(())
+    }
+}
+
 struct Pipeline;
 
 #[async_trait]
@@ -211,6 +221,31 @@ impl Program for Rollout {
         check_drift(&row, p, &target, body.workload());
         let wrong = plan("other.example.org");
         self.confirm(&row, &original, &wrong).await;
+        // The real H02 parent and child are current. Gate the bundle on
+        // a separate gateway decision even after operator confirmation.
+        let permit = Permit::new(p, true);
+        let gateways = permit.publishers().unwrap();
+        let attempt = || {
+            self.controller
+                .advance(cx, &row, &signed, plan("notes.example.org"), &gateways)
+        };
+        assert!(attempt().await.is_err());
+        self.controller
+            .stages
+            .install(Arc::new(
+                ever_one_app_release::private::testing::Journal::default(),
+            ))
+            .unwrap();
+        use ever_one_app_release::stages::{Advance, Stage};
+        assert!(matches!(
+            attempt().await.unwrap(),
+            Advance::Stopped(Stage::Approved, _)
+        ));
+        permit.grant();
+        self.directory.trust_paused.store(true, Ordering::SeqCst);
+        assert!(attempt().await.is_err());
+        self.directory.trust_paused.store(false, Ordering::SeqCst);
+        assert_eq!(self.calls.load(Ordering::SeqCst), 0);
         self.stage(cx, &row, original, wrong, plan("notes.example.org"))
             .await;
         Flow::done(&())
@@ -525,6 +560,7 @@ async fn a_private_decision_is_exact_replayable_and_fenced_by_revocation() {
             pool: pool.clone(),
             current: directory.clone(),
             signers: ever_one_deploy_api::pipeline::AppSigners::new(),
+            stages: ever_one_deploy_api::pipeline::stages::AppStages::default(),
         },
         operator: Principal::Account { account, session },
         project: project.clone(),

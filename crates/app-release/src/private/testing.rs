@@ -87,6 +87,45 @@ spec:
     )
 }
 
+/// Small digest journal for adapters tested without the controller database.
+/// The assembled server suite covers the real storage and attempt fences.
+#[derive(Default)]
+pub struct Journal {
+    observed: std::sync::Mutex<std::collections::BTreeMap<String, String>>,
+}
+
+use ever_one_deploy_api::pipeline::stages::{Attempt, Facts, Operation, StageError, StageJournal};
+
+#[async_trait]
+impl StageJournal for Journal {
+    async fn begin(&self, op: &Operation<'_>) -> Result<Attempt, OneError> {
+        let observed = self
+            .observed
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(op.key)
+            .cloned();
+        Ok(Attempt {
+            generation: 1,
+            observed,
+        })
+    }
+    async fn finish(
+        &self,
+        op: &Operation<'_>,
+        _: &Attempt,
+        result: Result<&Facts, &StageError>,
+    ) -> Result<(), OneError> {
+        if let Ok(facts) = result {
+            self.observed
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .insert(op.key.to_owned(), facts.digest.clone());
+        }
+        Ok(())
+    }
+}
+
 /// The authority uses the approved hash, independently of gateway rights.
 #[derive(Clone)]
 pub struct Permit {
@@ -96,6 +135,7 @@ pub struct Permit {
     question: Option<String>,
     approved: Approval,
     gateway: FakeGateway,
+    version: Arc<std::sync::atomic::AtomicU64>,
 }
 
 impl Permit {
@@ -111,6 +151,7 @@ impl Permit {
             rights: Arc::new(AtomicBool::new(false)),
             question: question.then(|| "ask_test".into()),
             gateway,
+            version: Arc::default(),
         }
     }
     /// In-memory gateway for checking results.
@@ -186,7 +227,22 @@ impl AppPublisher for Permit {
         if approval != self.question.as_deref() || route != &self.approved.route {
             return Err(OneError::forbidden("scope mismatch"));
         }
-        self.gateway.publish(route, approval).await
+        let published = self.gateway.publish(route, approval).await?;
+        if let Published::Accepted { version } = published {
+            self.version.store(version, Ordering::SeqCst);
+        }
+        Ok(published)
+    }
+    async fn private_confirmation(&self, wish: &GatewayWish) -> Result<Option<u64>, OneError> {
+        if wish != &self.approved.gateway {
+            return Err(OneError::forbidden("wrong gateway"));
+        }
+        let v = self.version.load(Ordering::SeqCst);
+        match self.gateway.app(&self.approved.route.app) {
+            None if v == 0 => Ok(None),
+            Some(r) if r == self.approved.route && v > 0 => Ok(Some(v)),
+            _ => Err(OneError::conflict("unexpected publication")),
+        }
     }
     async fn withdraw(&self, _: &AppRef, _: u16) -> Result<(), OneError> {
         Err(OneError::forbidden("withdraw"))

@@ -515,6 +515,7 @@ enum Scenario {
     Members,
     AdditionalRights,
     SignedContainer,
+    SignedRecovery,
 }
 
 /// Run explicitly with administrator-pinned development binaries and a
@@ -535,6 +536,12 @@ async fn a_new_private_app_waits_for_a_release_specific_decision() {
 #[ignore = "requires unprivileged Linux, EVER_TEST_GATEWAY, EVER_TEST_CADDY and isolated PostgreSQL"]
 async fn signed_container_first_install_rechecks_the_lease_before_publication() {
     install_and_promote(Scenario::SignedContainer).await;
+}
+
+#[tokio::test]
+#[ignore = "requires unprivileged Linux, EVER_TEST_GATEWAY, EVER_TEST_CADDY and isolated PostgreSQL"]
+async fn signed_container_uses_fresh_gateway_proofs_on_recovery() {
+    install_and_promote(Scenario::SignedRecovery).await;
 }
 
 fn probe_hub() -> ever_one_app_gateway_link::probe::ProbeHub {
@@ -619,8 +626,17 @@ async fn install_and_promote(scenario: Scenario) {
     .await
     .expect("final installer checks");
     match scenario {
-        Scenario::SignedContainer => {
-            staged::signed_container(pool, &installer, &hub, wish, upstream, &entry).await;
+        Scenario::SignedContainer | Scenario::SignedRecovery => {
+            staged::signed_container(
+                pool,
+                &installer,
+                &hub,
+                wish,
+                upstream,
+                &entry,
+                matches!(scenario, Scenario::SignedRecovery),
+            )
+            .await;
         }
         Scenario::Members | Scenario::AdditionalRights => {
             let wider = matches!(scenario, Scenario::AdditionalRights);

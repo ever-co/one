@@ -81,6 +81,27 @@ impl Target for SocketTarget {
         {
             return Err(failed());
         }
+        ever_one_app_release::private::ObservedTarget::verify(self, route, probes).await?;
+        // Lose authority only after both checks passed. The release guard,
+        // not this target, must prevent any policy from being published.
+        if self.interrupt.swap(false, Ordering::SeqCst) {
+            self.lease.store(false, Ordering::SeqCst);
+        }
+        publishers
+            .get()
+            .map_err(|_| failed())?
+            .publish(route, request)
+            .await
+            .map_err(|_| failed())
+    }
+}
+
+#[async_trait::async_trait]
+impl ever_one_app_release::private::ObservedTarget for SocketTarget {
+    async fn uploaded(&self) -> Result<bool, TargetError> {
+        Ok(self.socket.lock().unwrap().is_none())
+    }
+    async fn verify(&self, route: &AppRoute, probes: &AppProbes) -> Result<(), TargetError> {
         let provider = probes.get().map_err(|_| failed())?;
         for signed_in in [true, false] {
             let call = ProbeCall {
@@ -102,17 +123,7 @@ impl Target for SocketTarget {
                 return Err(failed());
             }
         }
-        // Lose authority only after both checks passed. The release guard,
-        // not this target, must prevent any policy from being published.
-        if self.interrupt.swap(false, Ordering::SeqCst) {
-            self.lease.store(false, Ordering::SeqCst);
-        }
-        publishers
-            .get()
-            .map_err(|_| failed())?
-            .publish(route, request)
-            .await
-            .map_err(|_| failed())
+        Ok(())
     }
 }
 
@@ -145,6 +156,7 @@ pub(in super::super) async fn signed_container(
     wish: &GatewayWish,
     upstream: UnixListener,
     entry: &Path,
+    recovery: bool,
 ) {
     let signed = container(&document(8080, CHECK)).unwrap();
     let mut node = TargetRow::new(&wish.target, TargetKind::Node, "test");
@@ -180,7 +192,7 @@ pub(in super::super) async fn signed_container(
         socket: Mutex::new(Some(upstream)),
         service: service.clone(),
         lease: valid.clone(),
-        interrupt: AtomicBool::new(true),
+        interrupt: AtomicBool::new(!recovery),
     };
     let deployment = candidate.bind(target).unwrap();
     let proposal = deployment.proposal();
@@ -214,6 +226,60 @@ pub(in super::super) async fn signed_container(
     assert!(service.lock().unwrap().is_none());
 
     valid.store(true, Ordering::SeqCst);
+    if recovery {
+        use ever_one_app_release::{
+            private::testing::Journal,
+            stages::{Advance, Continue, Stage, StageError},
+        };
+        let journal = Journal::default();
+        let advance = || pending.advance(&signed, "rel_notes", "dpl_notes", &journal);
+        assert!(matches!(
+            advance().await,
+            Advance::Applied(Stage::Uploaded, _)
+        ));
+        let (mut rx, app) = service.lock().unwrap().take().unwrap();
+        still_private(entry, &mut rx).await;
+        unpublished(pool, wish).await;
+        let result = advance().await;
+        assert!(
+            matches!(
+                result,
+                Advance::Stopped(
+                    Stage::Live,
+                    StageError {
+                        go_on: Continue::Retry,
+                        ..
+                    }
+                ) | Advance::Live(_)
+            ),
+            "{result:?}"
+        );
+        let version: i64 = sqlx::query_scalar(
+            "SELECT version FROM p_app_gateway.publications WHERE gateway_id=$1",
+        )
+        .bind(&wish.gateway)
+        .fetch_one(pool)
+        .await
+        .unwrap();
+        let version = u64::try_from(version).unwrap();
+        promoted(pool, wish, version).await;
+        assert_eq!(pending.confirmed().await.unwrap(), Some(version));
+        // Drain the two signed observations (verification and switch)
+        // before asking the two-slot fixture to receive another request.
+        assert_eq!(rx.try_recv(), Ok(true));
+        assert_eq!(rx.try_recv(), Ok(true));
+        assert!(rx.try_recv().is_err());
+        let live = advance().await;
+        assert!(matches!(live, Advance::Live(_)), "{live:?}");
+        assert_eq!(pending.confirmed().await.unwrap(), Some(version));
+        // A fresh signed request when recovering. Anonymous calls never
+        // reach this socket.
+        assert_eq!(rx.try_recv(), Ok(true));
+        committed(pool, wish, &route).await;
+        still_private(entry, &mut rx).await;
+        app.abort();
+        return;
+    }
     let staged = pending.stage().await.unwrap();
     let (mut rx, app) = service.lock().unwrap().take().unwrap();
     still_private(entry, &mut rx).await;

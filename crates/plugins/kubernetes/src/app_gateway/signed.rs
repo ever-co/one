@@ -42,6 +42,43 @@ impl KubernetesTarget {
 }
 
 #[async_trait]
+impl ever_one_app_release::private::ObservedTarget for SignedCluster {
+    async fn uploaded(&self) -> Result<bool, TargetError> {
+        let plan = &self.0;
+        // A missing object can be reconciled by stage's guarded ensure.
+        // Never patch an incompatible object as if it were absent.
+        for object in [
+            &plan.installation.namespace,
+            &plan.candidate.namespace,
+            &plan.installation.isolation,
+            &plan.candidate.isolation,
+        ]
+        .into_iter()
+        .chain(&plan.bindings)
+        .chain(&plan.installation.resources)
+        .chain(&plan.candidate.resources)
+        .chain(&plan.candidate.grant)
+        .chain([&plan.candidate.home_route, &plan.candidate.route])
+        {
+            let Some(live) = plan
+                .client
+                .get(&object.path())
+                .await
+                .map_err(|e| super::admission::api(&e))?
+            else {
+                return Ok(false);
+            };
+            super::admission::verify(object, &live)?;
+        }
+        plan.ready().await?;
+        Ok(true)
+    }
+    async fn verify(&self, route: &AppRoute, probes: &AppProbes) -> Result<(), TargetError> {
+        self.0.verify_reviewed(route, probes).await
+    }
+}
+
+#[async_trait]
 impl Target for SignedCluster {
     fn upstream(&self) -> AppUpstream {
         AppUpstream::Service(self.0.candidate.upstream.clone())

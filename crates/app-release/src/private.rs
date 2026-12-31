@@ -24,7 +24,9 @@ use ever_one_deploy_api::workload::{
 use ever_one_deploy_api::workload_target::{Subject, TargetHealth, TargetKind, TargetRow};
 use serde_json::{Value, json};
 
-pub use target::{Approval, Authority, Deployment, Pending, PublisherProof, Reviewed, Target};
+pub use target::{
+    Approval, Authority, Deployment, ObservedTarget, Pending, PublisherProof, Reviewed, Target,
+};
 
 /// Server-resolved placement of one resource under the release program's leases.
 /// These values must not come from a package, browser or process environment.

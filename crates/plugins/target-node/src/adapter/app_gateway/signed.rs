@@ -44,6 +44,23 @@ impl NodeTarget {
 }
 
 #[async_trait]
+impl ever_one_app_release::private::ObservedTarget for SignedNode {
+    async fn uploaded(&self) -> Result<bool, TargetError> {
+        let plan = &self.0;
+        if plan.existing().await?.desired.is_empty() {
+            return Ok(false);
+        }
+        // Once the agent has this release, a readiness delay is a wait,
+        // never a request to reinstall an occupied scope.
+        plan.ready().await?;
+        Ok(true)
+    }
+    async fn verify(&self, route: &AppRoute, probes: &AppProbes) -> Result<(), TargetError> {
+        self.0.verify_reviewed(route, probes).await
+    }
+}
+
+#[async_trait]
 impl Target for SignedNode {
     fn upstream(&self) -> AppUpstream {
         AppUpstream::Port(self.0.port)

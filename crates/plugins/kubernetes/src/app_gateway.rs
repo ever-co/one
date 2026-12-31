@@ -305,6 +305,21 @@ impl PrivatePlan {
         probes: &AppProbes,
         publishers: &GatewayApps,
     ) -> Result<Published, TargetError> {
+        let publisher = publishers
+            .get()
+            .map_err(|_| TargetError::unsupported("private gateway policies"))?;
+        self.verify_reviewed(route, probes).await?;
+        publisher
+            .publish(route, approval)
+            .await
+            .map_err(|_| waiting("private policy publication failed"))
+    }
+
+    async fn verify_reviewed(
+        &self,
+        route: &AppRoute,
+        probes: &AppProbes,
+    ) -> Result<(), TargetError> {
         if !self.accepts(route) {
             return Err(invalid(
                 "private route is unapproved, public or not bound to the staged release",
@@ -313,9 +328,6 @@ impl PrivatePlan {
         let probe = probes
             .get()
             .map_err(|_| TargetError::unsupported("private app probes"))?;
-        let publisher = publishers
-            .get()
-            .map_err(|_| TargetError::unsupported("private gateway policies"))?;
         let before = self.ready().await?;
         self.direct_reach(&before).await?;
         for signed_in in [true, false] {
@@ -353,9 +365,6 @@ impl PrivatePlan {
                 "the gateway or release changed during verification",
             ));
         }
-        publisher
-            .publish(route, approval)
-            .await
-            .map_err(|_| waiting("private policy publication failed"))
+        Ok(())
     }
 }

@@ -169,6 +169,98 @@ impl RouteNames for Domains {
 }
 
 #[tokio::test]
+async fn signed_container_recovers_the_same_private_release_without_republishing() {
+    use ever_one_app_release::{
+        private::{
+            Destination,
+            testing::{Journal, Permit, container, document},
+        },
+        stages::{Advance, Continue, Stage, StageError},
+    };
+    use ever_one_deploy_api::workload_target::TargetHealth;
+    let mut t = Fixture::new();
+    t.target.health = TargetHealth::Healthy;
+    let app = &t.route.app;
+    let release = container(&document(8080, "/ready")).unwrap();
+    let make = || {
+        release
+            .private_container(Destination {
+                wish: &t.wish,
+                target: &t.target,
+                subject: &t.subject,
+                app,
+                name: "notes",
+                host: "notes.example.com",
+                program: "prg_install",
+            })
+            .unwrap()
+    };
+    let plan = t
+        .adapter
+        .signed_app(make(), &t.gateway, &t.home)
+        .await
+        .unwrap();
+    let permit = Permit::new(plan.proposal(), true);
+    let gateways = permit.publishers().unwrap();
+    let journal = Journal::default();
+    let pending = plan
+        .review(Arc::new(permit.clone()), &gateways)
+        .await
+        .unwrap();
+    let next = || pending.advance(&release, "rel_first", "dpl_test", &journal);
+    assert!(matches!(
+        next().await,
+        Advance::Stopped(
+            Stage::Approved,
+            StageError {
+                go_on: Continue::Person,
+                ..
+            }
+        )
+    ));
+    assert!(permit.gateway().app(app).is_none());
+    permit.grant();
+    let upload = next().await;
+    assert!(
+        matches!(
+            upload,
+            Advance::Applied(Stage::Uploaded, _)
+                | Advance::Stopped(
+                    Stage::Uploaded,
+                    StageError {
+                        go_on: Continue::Retry,
+                        ..
+                    }
+                )
+        ),
+        "{upload:?}"
+    );
+    assert!(permit.gateway().app(app).is_none());
+    t.link.node.refresh_edge().await;
+    let applied = t.link.node.applies();
+    let retry = t
+        .adapter
+        .signed_app(make(), &t.gateway, &t.home)
+        .await
+        .unwrap()
+        .review(Arc::new(permit.clone()), &gateways)
+        .await
+        .unwrap();
+    let again = || retry.advance(&release, "rel_first", "dpl_test", &journal);
+    let live = again().await;
+    assert!(matches!(live, Advance::Live(_)), "{live:?}");
+    assert_eq!(permit.gateway().probes().len(), 4);
+    assert_eq!(retry.confirmed().await.unwrap(), Some(1));
+    assert_eq!(again().await, live);
+    assert_eq!(retry.confirmed().await.unwrap(), Some(1));
+    assert_eq!(permit.gateway().probes().len(), 6);
+    assert_eq!(t.link.node.applies(), applied);
+    permit.expire();
+    assert!(matches!(again().await, Advance::Stopped(Stage::Built, _)));
+    assert_eq!(permit.gateway().probes().len(), 6);
+}
+
+#[tokio::test]
 async fn signed_container_uses_its_reviewed_private_route_only() {
     use ever_one_app_release::private::{
         Destination,

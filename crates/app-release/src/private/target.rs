@@ -1,4 +1,5 @@
 //! Installation authority and gateway rights are independent decisions.
+mod recovery;
 use super::digest;
 use async_trait::async_trait;
 use ever_one_app_gateway_api::{
@@ -8,6 +9,7 @@ use ever_one_app_gateway_api::{
 };
 use ever_one_core::OneError;
 use ever_one_deploy_api::workload_target::{Subject, TargetError, TargetKind};
+pub use recovery::ObservedTarget;
 use serde::Serialize;
 use serde_json::json;
 use std::sync::Arc;

@@ -191,6 +191,7 @@ struct Deps {
     artefacts: ever_one_deploy_api::pipeline::ArtefactChecks,
     /// Current workspace publisher trust for private Apps (H68 decision 41).
     app_signers: ever_one_deploy_api::pipeline::AppSigners,
+    app_stages: ever_one_deploy_api::pipeline::stages::AppStages,
     /// Whether a push releases (spec 089 decision 6): empty, every push does.
     pushes: ever_one_deploy_api::pipeline::PushGates,
     /// Seals a deploy hook's signing secret (decision 7).
@@ -2204,6 +2205,9 @@ impl Plugin for DeploymentsPlugin {
                 .unwrap_or_default(),
             artefacts: r
                 .get::<ever_one_deploy_api::pipeline::ArtefactChecks>()
+                .unwrap_or_default(),
+            app_stages: r
+                .get::<ever_one_deploy_api::pipeline::stages::AppStages>()
                 .unwrap_or_default(),
             app_signers: r
                 .get::<ever_one_deploy_api::pipeline::AppSigners>()
