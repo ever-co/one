@@ -97,7 +97,11 @@ pub(super) use linux::Running;
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 mod linux {
-    use super::super::{literal, mail::Outbox};
+    use super::super::{
+        events::{Definitions, service::Events},
+        literal,
+        mail::Outbox,
+    };
     use super::{Need, Result};
     use crate::app_dev::owner::Owner;
     use std::fmt::Write as _;
@@ -107,6 +111,7 @@ mod linux {
     pub(in crate::app_dev::worker) struct Running {
         pub(in crate::app_dev::worker) path: PathBuf,
         key: String,
+        pub(in crate::app_dev::worker) events: Option<Events>,
         pub(in crate::app_dev::worker) outbox: Option<Outbox>,
         task: JoinHandle<()>,
     }
@@ -118,6 +123,7 @@ mod linux {
             app: &str,
             needs: &[Need],
             capture_mail: bool,
+            definitions: &Definitions,
         ) -> Result<Self> {
             let names = needs
                 .iter()
@@ -157,6 +163,13 @@ mod linux {
             if let Some(mail) = &outbox {
                 router = router.merge(mail.router(&local));
             }
+            let events = if definitions.is_empty() {
+                None
+            } else {
+                let capture = Events::new(definitions)?;
+                router = router.merge(capture.router(&local));
+                Some(capture)
+            };
             let path = dir.join("data.sock");
             let socket = UnixListener::bind(&path)?;
             let task = tokio::spawn(async move {
@@ -168,6 +181,7 @@ mod linux {
             Ok(Self {
                 path,
                 key,
+                events,
                 outbox,
                 task,
             })

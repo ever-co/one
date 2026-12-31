@@ -439,6 +439,52 @@ const response = await env.EVER.fetch(env.EVER_GATEWAY_URL + '/v1/mail', {
 
 A successful capture returns HTTP 202 and `{"status":"captured","delivered":false}`. Use one to twenty test addresses at `example.invalid`. The limit is 16 KiB per JSON request, 256 bytes for the subject and 100 messages per run. Use disposable content. No sender overrides, attachments, HTML, external recipients or real delivery are supported. `dev test` gets its own empty outbox. The capability report still warns that the target has no mail provider. Installation of an App with this requirement stays disabled on this profile.
 
+### Inspect a worker’s events
+
+Declare outgoing events under `spec` in `.works/works.yml`.
+
+```yaml
+  events:
+    emits:
+      - name: note.created
+        schema: ./events/note.created.json
+```
+
+Save the schema at `events/note.created.json` relative to the App root. Only ordinary local files are read.
+
+```json
+{
+  "type": "object",
+  "required": ["title", "revision"],
+  "additionalProperties": false,
+  "properties": {
+    "title": {"type": "string", "minLength": 1},
+    "revision": {"type": "integer", "minimum": 1}
+  }
+}
+```
+
+Run `ever one app check --local` and start `ever one dev`. In the worker, send a JSON request over its private binding.
+
+```js
+const reply = await env.EVER.fetch(env.EVER_GATEWAY_URL + '/v1/events', {
+  method: 'POST',
+  headers: {'Content-Type': 'application/json'},
+  body: JSON.stringify({
+    name: 'note.created',
+    id: crypto.randomUUID(),
+    time: new Date().toISOString(),
+    data: {title: 'Test notebook', revision: 1}
+  })
+})
+```
+
+HTTP 202 with `{"status":"captured","delivered":false}` means the worker submitted a valid event. Open the private test people link from the terminal, then choose **Refresh events**. The newest event appears first. Only the operator page can read that list. Events stay in memory for the preview lifetime. `dev test` starts with a separate empty list. Restart after changing a declaration or schema.
+
+The local profile accepts up to 32 names with one JSON schema per name. Use a single root type. The supported subset includes properties, required fields, a boolean `additionalProperties`, array items, size and numeric bounds, string enums and simple constants. References, patterns, other keywords and duplicate object keys are refused. Each schema may contain up to 16 KiB and 512 JSON values. Requests allow 64 KiB and 1,024 values. Both allow 16 levels of nesting. Use a visible ASCII identifier up to 128 characters and an RFC 3339 timestamp. Invalid events return 400, oversized requests return 413 and further requests after 100 accepted events return 429.
+
+No subscription, delivery, retry or service grant is created. `app pack` refuses event declarations until the release format can bind the schemas.
+
 ### Exercise model calls without a provider
 
 A worker in `ever one dev` can test the chat API offline. Under `spec` in the App document declare only the model classes you need.

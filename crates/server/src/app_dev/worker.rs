@@ -1,5 +1,6 @@
 //! A validated, prebuilt JS worker behind the same local gateway as installed files.
 mod assets;
+pub(crate) mod events;
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 mod linux;
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
@@ -33,6 +34,7 @@ pub(crate) struct Bundle {
     services: String,
     echo: Option<String>,
     capture_mail: bool,
+    events: events::Definitions,
     needs: Vec<needs::Need>,
     settings: settings::Settings,
 }
@@ -60,6 +62,7 @@ pub(crate) fn preview(
     modules: &BTreeMap<String, Bytes>,
     files: &BTreeMap<String, Bytes>,
     schemas: BTreeMap<String, Vec<(String, String)>>,
+    events: events::Definitions,
 ) -> Result<Bundle> {
     let mut base = spec.clone();
     // The local operation list was checked during snapshot construction.
@@ -67,6 +70,11 @@ pub(crate) fn preview(
     base.as_object_mut()
         .context("invalid App spec")?
         .remove("tools");
+    if !events.is_empty() {
+        base.as_object_mut()
+            .context("missing App spec")?
+            .remove("events");
+    }
     let mut roles = Vec::new();
     if let Some(access) = base.get_mut("access").and_then(Value::as_object_mut)
         && let Some(entries) = access.remove("roles")
@@ -127,6 +135,7 @@ pub(crate) fn preview(
     let mut bundle = build(name, &base, modules, files)?;
     bundle.settings = settings;
     bundle.capture_mail = mail.is_some_and(|m| m["sends"] == true);
+    bundle.events = events;
     bundle.needs = needs;
     bundle.echo = models;
     bundle.roles = roles;
@@ -227,6 +236,7 @@ pub(crate) fn build(
         services,
         echo: None,
         capture_mail: false,
+        events: events::Definitions::default(),
         needs: vec![],
         settings: settings::Settings::default(),
         roles: vec![],
@@ -270,11 +280,12 @@ impl Bundle {
             None
         };
         let echo = literal(echo.unwrap_or("[]"));
-        let capture = if self.capture_mail && keys.environment == "local" {
-            r#",(name="CAPTURE",service="local-data")"#
-        } else {
-            ""
-        };
+        let capture =
+            if (self.capture_mail || !self.events.is_empty()) && keys.environment == "local" {
+                r#",(name="CAPTURE",service="local-data")"#
+            } else {
+                ""
+            };
         let settings = if keys.environment == "local" {
             self.settings.bindings()
         } else {
@@ -346,7 +357,7 @@ pub(super) async fn test(
     )
     .await?;
     let (worker, connection) = ever_one_app_gateway_server::serve::LocalWorker::open(None)?;
-    if !bundle.needs.is_empty() || bundle.capture_mail {
+    if !bundle.needs.is_empty() || bundle.capture_mail || !bundle.events.is_empty() {
         runtime.start_data(None, bundle).await?;
     }
     runtime.load(bundle, &keys, &url, &connection).await?;
@@ -433,7 +444,7 @@ pub(crate) async fn serve(
         (None, None)
     };
     let (worker, connection) = ever_one_app_gateway_server::serve::LocalWorker::open(panel)?;
-    if !bundle.needs.is_empty() || bundle.capture_mail {
+    if !bundle.needs.is_empty() || bundle.capture_mail || !bundle.events.is_empty() {
         let owner = owner
             .as_ref()
             .context("local data requires a foreground development preview")?;
@@ -452,6 +463,9 @@ pub(crate) async fn serve(
     report["form"] = json!("worker");
     report["name"] = json!(bundle.name);
     report["outbound"] = json!("disabled");
+    if !bundle.events.is_empty() {
+        report["events"] = json!("captured locally only");
+    }
     if bundle.capture_mail {
         report["mail"] = json!("captured locally only");
     }
@@ -526,7 +540,8 @@ impl Preview<'_> {
                     if !paused {
                         if request.outbox() {
                             if !request.canceled() && selector.matches(root,&bundle.roles) {
-                                request.answer_outbox(&runtime.outbox());
+                                let entries = runtime.outbox(request.events());
+                                request.answer_outbox(&entries);
                             }
                         } else {
                             selector.answer(request,root,&bundle.roles,&bundle.name,&writer);
@@ -538,7 +553,7 @@ impl Preview<'_> {
                         break Err(anyhow::anyhow!("worker stopped unexpectedly"));
                     }
                     let Some(root)=root else {continue};
-                    let next=reload(root).await.filter(|b|b.name==bundle.name && b.roles == bundle.roles && b.needs==bundle.needs && b.capture_mail==bundle.capture_mail);
+                    let next=reload(root).await.filter(|b|b.name==bundle.name && b.roles == bundle.roles && b.needs==bundle.needs && b.capture_mail==bundle.capture_mail && b.events==bundle.events);
                     let valid=selection.as_ref().is_some_and(|s| s.matches(root,&bundle.roles));
                     let next=next.filter(|b|valid && b.settings.complete() && b.settings.same_inputs(&bundle.settings));
                     writer.send_replace(if next.is_some() {

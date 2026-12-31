@@ -5,47 +5,56 @@ const context = document.querySelector("#context");
 const group = document.querySelector("#people");
 const section = document.querySelector("section");
 let busy = false;
-const outbox = document.querySelector("#outbox");
-const letters = document.querySelector("#letters");
-const count = document.querySelector("#count");
-const refresh = document.querySelector("#refresh");
-
-async function mail() {
-  refresh.disabled = true;
-  try {
-    const reply = await fetch(location.pathname, {
-      method: "POST", headers: {"X-Ever-Preview": pin, "X-Ever-Outbox": "list"},
-      mode: "same-origin", credentials: "omit", redirect: "error"
-    });
-    if (!reply.ok) throw new Error();
-    const messages = await reply.json();
-    letters.replaceChildren();
-    outbox.hidden = !Array.isArray(messages);
-    if (outbox.hidden) return;
-    count.textContent = messages.length === 0 ? "No messages yet" :
-      messages.length === 1 ? "One message" : messages.length + " messages, newest first";
-    for (const message of messages) {
-      // Only text nodes for App content, including text that looks like markup.
-      const item = document.createElement("li");
-      const details = document.createElement("details");
-      const subject = document.createElement("summary");
-      const recipients = document.createElement("p");
-      const text = document.createElement("pre");
-      subject.textContent = message.subject;
-      recipients.textContent = "To " + message.to.join(", ");
-      text.textContent = message.text;
-      details.append(subject, recipients, text);
-      item.append(details);
-      letters.append(item);
+function capture(id, kind, singular, plural, describe) {
+  const panel = document.getElementById(id);
+  const refresh = panel.querySelector("button");
+  const count = panel.querySelector("[role=status]");
+  const entries = panel.querySelector("ol");
+  async function update() {
+    if (refresh.disabled) return;
+    refresh.disabled = true;
+    try {
+      const reply = await fetch(location.pathname, {
+        method: "POST", headers: {"X-Ever-Preview": pin, "X-Ever-Outbox": kind},
+        mode: "same-origin", credentials: "omit", redirect: "error"
+      });
+      if (!reply.ok) throw new Error();
+      const items = await reply.json();
+      entries.replaceChildren();
+      panel.hidden = !Array.isArray(items);
+      if (panel.hidden) return;
+      count.textContent = items.length === 0 ? "No " + plural + " yet" :
+        items.length === 1 ? "One " + singular : items.length + " " + plural + ", newest first";
+      for (const entry of items) {
+        const [title, metadata, body] = describe(entry);
+        // Only text nodes for App content, including text that looks like markup.
+        const item = document.createElement("li");
+        const details = document.createElement("details");
+        const summary = document.createElement("summary");
+        const info = document.createElement("p");
+        const text = document.createElement("pre");
+        summary.textContent = title;
+        info.textContent = metadata;
+        text.textContent = body;
+        details.append(summary, info, text);
+        item.append(details);
+        entries.append(item);
+      }
+    } catch {
+      entries.replaceChildren();
+      count.textContent = "Could not load " + plural + ". Check the preview and try again.";
+    } finally {
+      refresh.disabled = false;
     }
-  } catch {
-    letters.replaceChildren();
-    count.textContent = "Messages unavailable. Check the preview and try again.";
-  } finally {
-    refresh.disabled = false;
   }
+  refresh.addEventListener("click", update);
+  return update;
 }
-refresh.addEventListener("click", mail);
+
+const mail = capture("outbox", "list", "message", "messages",
+  message => [message.subject, "To " + message.to.join(", "), message.text]);
+const events = capture("events", "events", "event", "events",
+  event => [event.name, event.time + " · " + event.id, JSON.stringify(event.data, null, 2)]);
 
 async function show(person) {
   if (busy) return;
@@ -81,7 +90,7 @@ async function show(person) {
       button.lastElementChild.textContent = active ? "Current" : "Switch";
     }
     section.hidden = false;
-    if (!person && !refresh.disabled) void mail();
+    if (!person) { void mail(); void events(); }
   } catch {
     section.hidden = true;
     context.textContent = "Preview unavailable. Check the terminal and reopen the current link.";

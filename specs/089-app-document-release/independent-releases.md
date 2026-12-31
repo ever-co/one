@@ -71,4 +71,6 @@ This is the public GitHub transport and local authoring profile for [the App doc
 
 42. A worker that explicitly declares outgoing mail may capture plain-text test messages through the local development binding. Admit only reserved test recipients. Never send, persist, grant delivery rights or advertise a provider. Isolate the list per runtime, show it only on a proved operator request with the current folder policy and render App content as text. Stop on declaration changes and retain no content after restart.
 
+43. In worker development, resolve each emitted event schema inside the App root and compile it through the resource validator with bounded inputs and a strict keyword subset. Accept only declared names with matching data on the private service binding. Keep a separate in-memory event list behind the operator proof, clear it on restart and pause the preview on declaration or schema changes. Never register listeners or send an event. Until the signed format binds event schemas, refuse event declarations during packaging.
+
 See the [implementation plan](plan.md), [verification tasks](independent-tasks.md) and [command guide](../../docs/app-releases.md).

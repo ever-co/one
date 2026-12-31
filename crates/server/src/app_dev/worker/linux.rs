@@ -148,7 +148,13 @@ impl Runtime {
         })
     }
 
-    pub(super) fn outbox(&self) -> serde_json::Value {
+    pub(super) fn outbox(&self, events: bool) -> serde_json::Value {
+        if events {
+            return self.data.as_ref().and_then(|d| d.events.as_ref()).map_or(
+                serde_json::Value::Null,
+                super::events::service::Events::list,
+            );
+        }
         self.data
             .as_ref()
             .and_then(|d| d.outbox.as_ref())
@@ -167,6 +173,7 @@ impl Runtime {
                 &bundle.name,
                 &bundle.needs,
                 bundle.capture_mail,
+                &bundle.events,
             )
             .await?,
         );

@@ -22,9 +22,14 @@ pub struct LocalSwitcher {
     sender: mpsc::Sender<SelectionRequest>,
 }
 
+enum Capture {
+    Mail,
+    Events,
+}
+
 /// A read or a request to choose one of the local test people.
 pub struct SelectionRequest {
-    outbox: bool,
+    capture: Option<Capture>,
     name: Option<String>,
     tx: oneshot::Sender<Vec<u8>>,
 }
@@ -45,12 +50,18 @@ impl SelectionRequest {
     /// Only the separate authenticated outbox request can receive test messages.
     #[must_use]
     pub fn outbox(&self) -> bool {
-        self.outbox
+        self.capture.is_some()
+    }
+
+    /// The operator requested events rather than messages.
+    #[must_use]
+    pub fn events(&self) -> bool {
+        matches!(self.capture, Some(Capture::Events))
     }
 
     /// Respond on the private operator channel, never on a worker request.
     pub fn answer_outbox(self, messages: &serde_json::Value) {
-        if self.outbox {
+        if self.outbox() {
             let _ = self.tx.send(messages.to_string().into_bytes());
         }
     }
@@ -85,7 +96,7 @@ impl LocalSwitcher {
         shell: &crate::shell::Shell,
         h: &Head,
     ) -> Option<Response<Out>> {
-        let (name, outbox) = match shell.preview_action(&self.control, h)? {
+        let (name, capture) = match shell.preview_action(&self.control, h)? {
             PreviewAction::Refuse => {
                 return Some(answer(
                     StatusCode::FORBIDDEN,
@@ -99,13 +110,14 @@ impl LocalSwitcher {
                     .replace("/*script*/", SCRIPT);
                 return Some(answer(StatusCode::OK, html.into_bytes(), true));
             }
-            PreviewAction::Select(name) => (name, false),
-            PreviewAction::Outbox => (None, true),
+            PreviewAction::Select(name) => (name, None),
+            PreviewAction::Outbox => (None, Some(Capture::Mail)),
+            PreviewAction::Events => (None, Some(Capture::Events)),
         };
         let (tx, rx) = oneshot::channel();
         if self
             .sender
-            .try_send(SelectionRequest { outbox, name, tx })
+            .try_send(SelectionRequest { capture, name, tx })
             .is_ok()
             && let Ok(Ok(bytes)) = tokio::time::timeout(Duration::from_secs(3), rx).await
         {

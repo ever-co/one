@@ -78,6 +78,8 @@ pub enum PreviewAction {
     Select(Option<String>),
     /// View captured test mail without changing identity.
     Outbox,
+    /// View captured local events without changing identity.
+    Events,
     /// Reject the request without consulting the test roster.
     Refuse,
 }
@@ -164,12 +166,10 @@ impl Core {
         }
         if head.all("x-ever-outbox").next().is_some() {
             return Some(
-                if head.one("x-ever-outbox") == Some("list")
-                    && head.all("x-ever-person").next().is_none()
-                {
-                    PreviewAction::Outbox
-                } else {
-                    PreviewAction::Refuse
+                match (head.one("x-ever-outbox"), head.all("x-ever-person").next()) {
+                    (Some("list"), None) => PreviewAction::Outbox,
+                    (Some("events"), None) => PreviewAction::Events,
+                    _ => PreviewAction::Refuse,
                 },
             );
         }
@@ -343,6 +343,27 @@ mod tests {
         assert_eq!(
             core.preview_action(&control, &head),
             Some(PreviewAction::Select(None))
+        );
+        let mut events = head.clone();
+        events
+            .fields
+            .push(("x-ever-outbox".into(), "events".into()));
+        assert_eq!(
+            core.preview_action(&control, &events),
+            Some(PreviewAction::Events)
+        );
+        let mut combined = events.clone();
+        combined
+            .fields
+            .push(("x-ever-outbox".into(), "list".into()));
+        assert_eq!(
+            core.preview_action(&control, &combined),
+            Some(PreviewAction::Refuse)
+        );
+        events.fields.push(("x-ever-person".into(), "Ana".into()));
+        assert_eq!(
+            core.preview_action(&control, &events),
+            Some(PreviewAction::Refuse)
         );
         let mut mail = head.clone();
         mail.fields.push(("x-ever-outbox".into(), "list".into()));

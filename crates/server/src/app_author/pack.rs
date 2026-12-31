@@ -1,5 +1,6 @@
 //! Build S6 from the selected output folders. Nothing is evaluated, fetched or executed.
 
+mod events;
 mod migrations;
 mod tools;
 
@@ -105,6 +106,10 @@ fn checked_document(root: &Path, key: Option<&[u8]>) -> anyhow::Result<(Vec<u8>,
         doc["spec"].get("tools").is_none() || doc["spec"]["runtime"]["form"] == "worker",
         "only worker releases can include OpenAPI tools"
     );
+    ensure!(
+        key.is_none() || doc["spec"].get("events").is_none(),
+        "event_source: this release format cannot carry event schemas or listeners"
+    );
     Ok((spec, doc))
 }
 
@@ -148,6 +153,7 @@ pub(crate) fn preview_worker(
         &files,
         &assets,
         schemas,
+        events::read(&mut budget, root, spec)?,
     )
     .map(Some)
 }

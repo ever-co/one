@@ -564,6 +564,117 @@ export default { async fetch(request, env) {
 """
 
 
+EVENT_WORKER = """
+export default { async fetch(r, env) {
+  const part = new URL(r.url).pathname;
+  if (part === '/') return Response.json({ready:true});
+  const data = {title: 'New note <img src=x>', revision: 1};
+  const event = {name: 'note.created', id: 'evt-first', time:'2026-12-29T08:30:01Z', data};
+  if (part === '/foreign') event.name = 'note.updated';
+  if (part === '/id') delete event.id;
+  if (part === '/time') event.time = 'yesterday';
+  if (part === '/missing') delete data.title;
+  if (part === '/none') delete event.data;
+  if (part === '/type') data.title = 5;
+  if (part === '/minimum') data.revision = 0;
+  if (part === '/field') data.author = 'Ana';
+  if (part === '/extra') event.target = 'someone';
+  if (part === '/large') data.title = 'a'.repeat(65536);
+  if (part === '/second') event.id = 'evt-second';
+  const headers = {'content-type': part === '/plain' ? 'text/plain' : 'application/json'};
+  if (part === '/identity') headers['x-ever-identity'] = 'test';
+  if (part === '/auth') headers.authorization = 'test';
+  const route = part === '/read' ? '/preview/events' : part === '/mail' ? '/v1/mail' : '/v1/events';
+  const payload = JSON.stringify(event);
+  const res = await env.EVER.fetch(env.EVER_GATEWAY_URL + route, {
+    method: 'POST', headers, body: part === '/duplicate' ?
+      payload.replace('"revision":1', '"revision":0,"revision":1') : payload
+  });
+  return Response.json({status: res.status, data: res.ok ? await res.json() : null});
+} };
+"""
+
+EVENT_SCHEMA = """{
+  "type":"object", "required":["title","revision"], "additionalProperties":false,
+  "properties":{"title":{"type":"string","minLength":1},"revision":{"type":"integer","minimum":1}}
+}"""
+
+EVENT_DOC = """  events:
+    emits:
+      - name: note.created
+        schema: ./events/note.created.json
+"""
+
+
+def exercise_events(home, invoke, serving, eventually):
+    invoke("app", "new", "notebook", "--template", "worker", "--no-git")
+    root = home / "notebook"
+    (root / "dist/index.js").write_text(EVENT_WORKER)
+    file = root / ".works/works.yml"
+    original = file.read_text()
+    schema = root / "events/note.created.json"
+    schema.parent.mkdir()
+    headers = {"X-Ever-Outbox":"events"}
+    with serving("dev", "--dir", "notebook") as fetch:
+        assert json.loads(fetch("/send")[1])["status"] == 404
+        assert fetch.people(extra=headers) is None
+    doc = original + EVENT_DOC
+    file.write_text(doc)
+    check = ("app", "check", "--local", "--json", "notebook/.works/works.yml")
+    assert not json.loads(invoke(*check, expected=1))["valid"]
+    for bad in ['{"type":"object","$ref":"https://other.invalid"}', '{"type":"object","type":"integer"}',
+                '{"type":"number","minimum":"one"}', '{"type":"bad"}', 'x' * 17000]:
+        schema.write_text(bad)
+        assert not json.loads(invoke(*check, expected=1))["valid"]
+    schema.write_text(EVENT_SCHEMA)
+    (root / "alias").symlink_to(schema.parent, target_is_directory=True)
+    for wrong in ("./alias/note.created.json", "../events/note.created.json", "/events/note.created.json"):
+        file.write_text(doc.replace("./events/note.created.json", wrong))
+        assert not json.loads(invoke(*check, expected=1))["valid"]
+    file.write_text(doc)
+    info = json.loads(invoke(*check))
+    assert info["valid"] and not info["localReport"]["services"]["eventRetries"]
+    test_gateway(invoke, "notebook", script='assert read("/send")["status"] == 202')
+    with serving("dev", "--dir", "notebook") as fetch:
+        assert fetch.people(extra=headers) == []
+        assert fetch.people(extra={"X-Ever-Outbox":"list"}) is None
+        assert fetch("/.ever/local", more=headers)[0] != 200
+        assert json.loads(fetch("/send")[1]) == {"status":202, "data":{"status":"captured","delivered":False}}
+        for path in ("id","time","missing","none","type","minimum","field","extra","duplicate","foreign"):
+            assert json.loads(fetch("/" + path)[1]) == {"status":400,"data":None}, path
+        for path, want in (("plain",415),("large",413),("identity",403),("auth",403),("read",404),("mail",404)):
+            assert json.loads(fetch("/" + path)[1]) == {"status":want,"data":None}, path
+        entries = fetch.people(extra=headers)
+        assert len(entries) == 1 and entries[0]["data"]["title"] == "New note <img src=x>"
+        fetch.people(extra={**headers, "X-Ever-Preview":"untrusted"}, want=403)
+        fetch.people(extra={**headers, "Origin":"https://other.invalid"}, want=403)
+        fetch.people("Ana", extra=headers, want=403)
+        assert "events" not in fetch.people("Ana")
+        assert json.loads(fetch("/second")[1])["status"] == 202
+        assert [x["id"] for x in fetch.people(extra=headers)] == ["evt-second","evt-first"]
+        schema.write_text(EVENT_SCHEMA.replace('"minimum":1','"minimum":2'))
+        eventually(lambda: fetch("/")[0] == 502)
+        fetch.people(extra=headers, want=409)
+        schema.write_text(EVENT_SCHEMA)
+        eventually(lambda: fetch("/")[0] == 200)
+        assert len(fetch.people(extra=headers)) == 2
+        for _ in range(98):
+            assert json.loads(fetch("/send")[1])["status"] == 202
+        assert json.loads(fetch("/send")[1])["status"] == 429
+    file.write_text(doc + "  mail: {sends: true}\n")
+    with serving("dev", "--dir", "notebook") as fetch:
+        assert fetch.people(extra=headers) == [] and fetch.people(extra={"X-Ever-Outbox":"list"}) == []
+        assert json.loads(fetch("/send")[1])["status"] == 202
+        assert fetch.people(extra={"X-Ever-Outbox":"list"}) == []
+    invoke("app", "keygen", "--out", "publisher.der")
+    invoke("app", "pack", "--dir", "notebook", "--repository", "https://github.com/acme/notebook",
+           "--tag", "v1.0.0", "--key", "publisher.der", "--commit", "a" * 40, "--out", "events.json", expected=2)
+    assert not (home / "events.json").exists()
+    file.write_text(doc + "    listens: [{name: note.updated, path: /incoming}]\n")
+    invoke("dev", "--dir", "notebook", expected=2)
+    print("Local events passed. Schema, bounds, private operator display, pause, restart and delivery refusal.")
+
+
 def exercise_mail(home, invoke, serving, eventually):
     invoke("app", "new", "letters", "--template", "worker", "--no-git")
     root = home / "letters"
@@ -743,7 +854,7 @@ export default { async fetch(request, env) {
     print("Local settings OK. Explicit bindings, no host fallback, rotation, paused preview, redaction, signed isolation and Git guard.")
 
 
-def exercise(home, binary, runtime, router, sdk=None, models=False, stores=False, sql=False, tools=False, settings_test=False, mail=False):
+def exercise(home, binary, runtime, router, sdk=None, models=False, stores=False, sql=False, tools=False, settings_test=False, mail=False, events=False):
     repo = "https://github.com/acme/clock"
     env = dict(PATH=str(binary.parent) + os.pathsep + os.environ["PATH"], HOME=str(home))
     if runtime:
@@ -852,6 +963,8 @@ def exercise(home, binary, runtime, router, sdk=None, models=False, stores=False
                 raise RuntimeError("local worker did not reach expected state")
             time.sleep(.2)
 
+    if events:
+        return exercise_events(home, invoke, serving, eventually)
     if mail:
         return exercise_mail(home, invoke, serving, eventually)
     if settings_test:
@@ -1143,6 +1256,7 @@ if __name__ == "__main__":
     parser.add_argument("--router", type=Path)
     parser.add_argument("--sdk", type=Path, help="Run the separate bundled App SDK integration test")
     parser.add_argument("--models", action="store_true", help="Exercise the SDK model client")
+    parser.add_argument("--events", action="store_true", help="Exercise validated local events with no delivery")
     parser.add_argument("--mail", action="store_true", help="Exercise local test mail with no delivery")
     parser.add_argument("--settings", action="store_true", help="Exercise explicit local runtime settings")
     parser.add_argument("--tools", action="store_true", help="Exercise signed OpenAPI metadata")
@@ -1153,4 +1267,4 @@ if __name__ == "__main__":
         parser.error("--models requires --sdk")
     with tempfile.TemporaryDirectory(prefix="one-worker-test-") as directory:
         exercise(Path(directory), args.binary.resolve(), args.workerd and args.workerd.resolve(),
-                 args.router and args.router.resolve(), args.sdk and args.sdk.resolve(), args.models, args.stores, args.sql, args.tools, args.settings, args.mail)
+                 args.router and args.router.resolve(), args.sdk and args.sdk.resolve(), args.models, args.stores, args.sql, args.tools, args.settings, args.mail, args.events)
