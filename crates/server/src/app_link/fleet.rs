@@ -99,7 +99,7 @@ fn candidates(rows: &Value, group: Option<&Group>) -> Result<Vec<Value>> {
     Ok(list)
 }
 
-async fn visible(name: Option<&str>) -> Result<Vec<Value>> {
+pub(super) async fn visible(name: Option<&str>) -> Result<Vec<Value>> {
     platform()?;
     let group = match name {
         Some(g) => Some(Group::read(g).await?),

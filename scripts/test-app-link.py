@@ -100,19 +100,28 @@ def exercise(directory, binary, router):
                 elif self.path == "/v1/actions/sources.upload_get":
                     assert data == {"upload": UPLOAD}
                     result = {"id": UPLOAD, "status": "ready", "resource": RESOURCE, "stripped": None}
+                elif self.path == "/v1/actions/resources.create":
+                    assert data["name"] == "new-paper" and data["project"] == "samples"
+                    assert data["placement"] == {"target": "tgt_fixture", "constraints": {"group": "west"}}
+                    resource.clear()
+                    resource.update(data, id=RESOURCE, project_id="project-fixture", environment_id="env_fixture",
+                                    generation=1, observed_generation=0, status={"phase": "running"})
+                    result = resource
                 elif self.path == "/v1/actions/resources.update":
-                    assert data["resource"] == RESOURCE and data["expected_generation"] == 4
+                    assert data["resource"] == RESOURCE and data["expected_generation"] == resource["generation"]
+                    assert data["expected_generation"] == (1 if resource["name"] == "new-paper" else 4)
                     assert data["spec"]["source"] == {"kind": "upload", "upload_id": UPLOAD}
                     assert data["spec"]["build"] == resource["spec"]["build"]
-                    resource.update(generation=5, spec=data["spec"])
+                    resource.update(generation=resource["generation"] + 1, spec=data["spec"])
                     result = resource
                 elif self.path == "/v1/actions/deployments.deploy":
-                    assert data == {"resource": RESOURCE, "upload_id": UPLOAD, "expected_generation": 5}
+                    expected = 2 if resource["name"] == "new-paper" else 5
+                    assert data == {"resource": RESOURCE, "upload_id": UPLOAD, "expected_generation": expected}
                     result = {"deployment": deployment, "queued": True}
                 elif self.path == "/v1/actions/deployments.get":
                     assert data == {"deployment": deployment}
                     if outcome == "ready":
-                        resource.update(observed_generation=5, current_release_id=release_id)
+                        resource.update(observed_generation=resource["generation"], current_release_id=release_id)
                     result = {"id": deployment, "status": outcome, "resourceId": RESOURCE,
                               "target": "tgt_fixture", "releaseId": release_id}
                 else:
@@ -390,6 +399,35 @@ def exercise(directory, binary, router):
             assert requests.count("/v1/actions/deployments.deploy") == 2
             assert not (root / ".ever/link.json").exists()
             print("Signed release approval, policy checks, exact bytes and repeat installs passed.")
+
+            if os.name == "posix":
+                from app_terminal import deploy
+                author("new", "new-paper", "--public", "--no-git")
+                app = root / "new-paper"
+                target.update(name="primary", kind="node", config={"server_id": "srv_primary", "path": "hidden"})
+                group["servers"] = members
+                extra_targets.extend([dict(extra, health="unknown"), dict(extra, scope="platform")])
+                step = "Enter cancels"
+                start = [(step, "new west"), (step, "1"), (step, "1")]
+                assert "Existing One resource" in deploy(command, app, env, [(step, "")], 6)
+                assert "App project" in deploy(command, app, env, start[:1] + [(step, "")], 6)
+                assert "Deployment target" in deploy(command, app, env, start[:2] + [(step, "")], 6)
+                assert "choose a number" in deploy(command, app, env, start[:2] + [(step, "2")], 2)
+                review = deploy(command, app, env, start + [("[y/N]", "n")], 6)
+                assert all(x in review for x in ["primary", "samples", "development", "public HTTP", "west", "planHash"])
+                assert not any(x in review for x in ["srv_primary", "hidden", "unrelated", "tgt_other"])
+                target.update(kind="kubernetes", config={"provider":"hidden"})
+                cluster_plan = deploy(command, app, env, [(step, "new"), *start[1:], ("[y/N]", "n")], 6)
+                assert "cluster internal" in cluster_plan and "hidden" not in cluster_plan
+                target.update(kind="node", config={"server_id":"srv_primary"})
+                assert not (app / ".ever/link.json").exists()
+                assert "/v1/actions/resources.create" not in requests and len(archives) == 2
+                placed = deploy(command, app, env, start + [("[y/N]", "yes")], 0)
+                assert "ready" in placed and release_id in placed
+                assert invoke("deploy", "--yes")["state"] == "unchanged"
+                assert requests.count("/v1/actions/resources.create") == 1
+                assert requests.count("/v1/actions/deployments.deploy") == 3 and len(archives) == 3
+                print("Interactive folder deployment, cancellation, cluster plan, group selection and reuse passed.")
         finally:
             server.shutdown()
             thread.join(timeout=3)

@@ -1,5 +1,6 @@
 //! Folder commands for existing, explicitly placed static resources.
 //! Only the selected public files and App document ever enter this upload.
+mod choose;
 mod fleet;
 pub(crate) use fleet::targets;
 mod placement;
@@ -557,16 +558,7 @@ async fn apply(plan: bool, yes: bool, json: bool) -> Result<i32> {
             )?;
             return Ok(6);
         }
-        let mut line = String::new();
-        write!(std::io::stderr(), "One resource to link (res_…): ")?;
-        std::io::stderr().flush()?;
-        std::io::stdin().read_line(&mut line)?;
-        let code = connect(&Link {
-            resource: line.trim().to_owned(),
-            json: false,
-        })
-        .await?;
-        if code != 0 {
+        if let Some(code) = choose::first(&app).await? {
             return Ok(code);
         }
     }

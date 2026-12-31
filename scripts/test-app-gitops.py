@@ -34,8 +34,8 @@ def client():
         subprocess.run(command + ["app", *args], env=author_env, capture_output=True,
                        check=True, timeout=30)
 
-    def invoke(*args, expected=0):
-        proc = subprocess.run(command + [*args, "--json"], capture_output=True,
+    def invoke(*args, expected=0, cwd=None):
+        proc = subprocess.run(command + [*args, "--json"], cwd=cwd, capture_output=True,
                               timeout=330, text=True)
         doc = json.loads(proc.stdout or "{}")
         if proc.returncode != expected:
@@ -102,12 +102,33 @@ def client():
     assert resources() == []
     print("Signed release preview and approval refusals passed. No resources created.", flush=True)
 
-    approval = ["--approve-plan", plan["planHash"]]
-    result = invoke(*install, *approval)
-    assert result["status"] == "ready" and result["ready"]
-    assert result["target"] == target and result["environment"] == "development"
-    replay = invoke(*install, *approval)
-    assert replay["status"] == "unchanged" and replay["deployment"] == result["deployment"]
+    if (root / "test-interactive-folder").exists():
+        from app_terminal import deploy
+        # The controller owns one App project in this isolated workspace.
+        targets = invoke("app", "targets", *([] if node != "group" else destination))["targets"]
+        choice, = [i for i, t in enumerate(targets, 1) if t["id"] == target]
+        steps = [("Enter cancels", "new guests" if node == "group" else "new"),
+                 ("Number", "1"), ("Number", str(choice))]
+        folder = root / "paper"
+        declined = deploy(command, folder, os.environ, [*steps, ("[y/N]", "n")], 6)
+        assert "planHash" in declined and project in declined and target in declined
+        assert ("public HTTP" if node else "cluster internal") in declined
+        assert resources() == [] and not (folder / ".ever/link.json").exists()
+        confirmed = deploy(command, folder, os.environ, [*steps, ("[y/N]", "yes")], 0, timeout=330)
+        result = invoke("deploy", "--yes", cwd=folder)
+        assert result["state"] == "unchanged" and result["ready"]
+        assert result["deployment"] in confirmed and result["release"] in confirmed
+        assert result["target"] == target and result["environment"] == "development"
+        if node == "group":
+            assert result["serverGroup"] == "guests"
+        print("Verified terminal selection, declined plan, confirmed first folder deployment and linked replay.", flush=True)
+    else:
+        approval = ["--approve-plan", plan["planHash"]]
+        result = invoke(*install, *approval)
+        assert result["status"] == "ready" and result["ready"]
+        assert result["target"] == target and result["environment"] == "development"
+        replay = invoke(*install, *approval)
+        assert replay["status"] == "unchanged" and replay["deployment"] == result["deployment"]
     rows = resources()
     assert len(rows) == 1 and rows[0]["id"] == result["resource"]
     assert rows[0]["current_release_id"] == result["release"]
@@ -164,6 +185,10 @@ def check_node(directory, report, digest):
 def exercise(root, args):
     env = {k: os.environ[k] for k in ("PATH", "LD_LIBRARY_PATH") if k in os.environ}
     env.update(HOME=str(root), TMPDIR=str(root))
+    # The test client runs with a clean environment. Pass the test mode in
+    # the isolated fixture directory, separate from the App's source.
+    if args.interactive_folder:
+        (root / "test-interactive-folder").touch(exist_ok=False)
     # A concurrent build can replace a CLI during the rollout. Replay must
     # use the same placement rules that produced the approved plan.
     for name, binary in (("ever", args.router), ("ever-one", args.one)):
@@ -250,6 +275,8 @@ if __name__ == "__main__":
         parser.add_argument("--router", type=Path, required=True)
         parser.add_argument("--one", type=Path, required=True)
         parser.add_argument("--exchange", type=Path, help="fresh offline guest exchange directory")
+        parser.add_argument("--interactive-folder", action="store_true",
+                            help="after the signed plan checks, deploy via a real interactive folder prompt")
         parser.add_argument("--build-in-guest", action="store_true",
                             help="send the verified files and generated recipe to the guest executor")
         parser.add_argument("--node", action="store_true",

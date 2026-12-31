@@ -169,6 +169,16 @@ def scenario(root, env, origin, binary, router):
     absent = invoke("deploy", "--app-project", project["slug"], "--server-group", "west", "--plan", expected=2)
     assert "no healthy workspace node" in absent["reason"]
     print("Real workspace server group and empty fleet checks passed.")
+    if os.name == "posix":
+        from app_terminal import deploy
+        replies = [("Enter cancels", "new"), ("Number", "1")]
+        menu = deploy(command, app, env, replies, 2)
+        assert project["slug"] in menu and "no healthy matching workspace targets" in menu
+        assert target["id"] not in menu and not (app / ".ever/link.json").exists()
+        declined = deploy(command, app, env, [("Enter cancels", rid), ("[y/N]", "n")], 6)
+        assert "approval_required" in declined
+        assert not api("/v1/sources/resources/" + rid + "/uploads")["uploads"]
+        print("Real terminal project selection, hidden test target and declined existing link deploy passed.")
     assert invoke("link", rid)["state"] == "linked"
     assert env["ONE_API_KEY"] not in (app / ".ever/link.json").read_text()
     first = invoke("status", expected=1)

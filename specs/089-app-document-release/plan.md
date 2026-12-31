@@ -30,6 +30,8 @@ Make local creation available from the Apps header independently of catalogue co
 
 Route direct local installs and dry runs through the same authenticated comparison as updates. Only authenticated candidates with matching repository, publisher and expected App identity may explain their requests. Report missing host features before saving any new publisher approval or package. Recheck the App name inside the selection lock before pinning a new tag.
 
+On the first interactive folder deployment, keep the existing resource ID option. Let the user request a new resource by selecting a visible App project and a healthy workspace target, optionally scoped to a named server group. Reuse the explicit folder placement and confirmation path. Do not select by list order or interpret non-interactive input as a destination.
+
 ## 1. Data model
 
 Schema `p_app_document`, owned by plugin `app-document`. A document's text is kept only for apps without a repository; for the others One keeps commit, hash, issues and the compiled spec.

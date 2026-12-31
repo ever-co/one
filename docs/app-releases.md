@@ -768,10 +768,18 @@ Create a static App that explicitly allows public access. Use `--public` only fo
 
 ```sh
 ever one app new notebook --public --no-git
-cd notebook
+cd ./notebook
+ever one deploy
+ever one status
+```
+
+In a terminal, enter `new` to choose an existing App project and healthy workspace target. To limit the choices to a server group, enter `new west` with your group's name. Select the numbered project and target. Even a single choice needs your input. A blank answer cancels. Review the project, target, development environment, plan hash and exposure. A node can be public. The default Kubernetes and GitOps Service is internal to the cluster. Answer `yes` to proceed. If you already have a matching resource, give its `res_…` ID at the first prompt to link it instead.
+
+The picker uses the workspace of the current One connection. It never creates a project, buys capacity or changes a private app to public. For terminals without interaction, large lists or scripted deployments, specify the destination directly.
+
+```sh
 ever one deploy --app-project example --target tgt_ID --plan
 ever one deploy --app-project example --target tgt_ID
-ever one status
 ```
 
 Supply the slug of an existing One App project and a target in that workspace. Review the project, development environment, target and network exposure before confirming. For automation, use `--plan --json`, review the result and pass its exact `--approve-plan sha256:…` on the next call. A different file, target or setting requires a new plan. One creates the resource and records a link on this machine. A subsequent `ever one deploy` in the same folder uses that link. If the resource already exists with different settings, inspect it and link it explicitly. The existing `deploy --project` command for Zero keeps its original meaning.

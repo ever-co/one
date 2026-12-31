@@ -117,4 +117,6 @@ This is the public GitHub transport and local authoring profile for [the App doc
 
 65. When an authenticated release needs services outside the local install profile, give the same review on a direct install as on its dry run. Keep saved versions unchanged. Refuse an unexpected change of App name from the selected repository and publisher even when the new version is otherwise usable.
 
+66. An unlinked public static folder can enter deployment with no selector. In a terminal, offer a new development resource or a link to the matching existing one. Require an explicit selection even for a single project or target. Keep server group restrictions through approval and rollout. A declined new resource must leave no upload or local link. JSON and non-interactive calls require the explicit flags.
+
 See the [implementation plan](plan.md), [verification tasks](independent-tasks.md) and [command guide](../../docs/app-releases.md).
