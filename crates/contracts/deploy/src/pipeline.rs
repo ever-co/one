@@ -14,6 +14,7 @@
 //! A caller that needs "exactly once" passes an idempotency key ([`DeployOrder::key`]).
 
 mod signers;
+pub mod stages;
 pub use signers::{AppSigner, AppSigners};
 
 use std::collections::BTreeMap;

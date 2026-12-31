@@ -8,6 +8,7 @@
 //! host, the fake target and the fake builder.
 
 mod signers;
+mod stages;
 
 use axum::http::{Method, StatusCode};
 use ever_one_core::{Event, WorkspaceId};
@@ -638,6 +639,14 @@ async fn switched_off_it_answers_feature_off_and_holds_what_is_in_force() {
         .get::<ever_one_deploy_api::pipeline::AppSigners>()
         .unwrap();
     assert!(issuers.approved(workspace, "missing").await.is_err());
+    let stages = off
+        .assembled
+        .composition
+        .host
+        .resources()
+        .get::<ever_one_deploy_api::pipeline::stages::AppStages>()
+        .unwrap();
+    assert!(stages.journal().is_err());
     let (status, _) = alice
         .call(
             Method::POST,

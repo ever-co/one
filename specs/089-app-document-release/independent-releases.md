@@ -89,4 +89,6 @@ This is the public GitHub transport and local authoring profile for [the App doc
 
 51. Protect the ten most recently activated distinct releases of each App resource alongside ordinary retention. A switch back moves an older release to the front. Retrying an unchanged switch consumes no extra slot. Keep both image references and any pinned package from those releases available to registry retention. A package reference does not grant permission to deploy it.
 
+52. Record each stage through the App document plugin before starting an effect and after observing it. Accept a completion only for the current attempt at the same stage, deployment and immutable release identity. A receipt can require a fresh observation to match. It cannot authorize a write, supply missing approval or prove a service is live. Stop on missing or changed confirmed evidence.
+
 See the [implementation plan](plan.md), [verification tasks](independent-tasks.md) and [command guide](../../docs/app-releases.md).

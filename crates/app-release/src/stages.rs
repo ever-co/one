@@ -11,60 +11,8 @@ use serde::Serialize;
 #[cfg(test)]
 mod tests;
 
-/// The nine stages of an App release, independent of the target adapter.
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Stage {
-    /// Build and retain the signed artifact.
-    Built,
-    /// Check the package and target capabilities.
-    Checked,
-    /// Determine resources, costs, rights and exposure.
-    Planned,
-    /// Confirm the exact plan and rights.
-    Approved,
-    /// Recheck authority and create or recover needs in the ledger.
-    Created,
-    /// Confirm the applied migration prefix and migrate under a lease.
-    Migrated,
-    /// Stage the new version without traffic.
-    Uploaded,
-    /// Prove health, authorized access and the required anonymous denial.
-    Verified,
-    /// Switch traffic and confirm the exact release is serving.
-    Live,
-}
-
-impl Stage {
-    /// Stable spelling used in stage keys and the release history.
-    #[must_use]
-    pub const fn name(self) -> &'static str {
-        match self {
-            Self::Built => "built",
-            Self::Checked => "checked",
-            Self::Planned => "planned",
-            Self::Approved => "approved",
-            Self::Created => "created",
-            Self::Migrated => "migrated",
-            Self::Uploaded => "uploaded",
-            Self::Verified => "verified",
-            Self::Live => "live",
-        }
-    }
-
-    /// The order is shared by all hosts. A no-op needs evidence too.
-    pub const ALL: [Self; 9] = [
-        Self::Built,
-        Self::Checked,
-        Self::Planned,
-        Self::Approved,
-        Self::Created,
-        Self::Migrated,
-        Self::Uploaded,
-        Self::Verified,
-        Self::Live,
-    ];
-}
+pub use ever_one_deploy_api::pipeline::stages::{Continue, Facts, Stage, StageError};
+use ever_one_deploy_api::pipeline::stages::{Operation, StageJournal};
 
 /// Durable identities from the host, never from a publisher's document.
 #[derive(Clone, Copy, Serialize)]
@@ -166,40 +114,6 @@ impl Step<'_> {
     }
 }
 
-/// Target-observed evidence, without customer data or provider credentials.
-#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
-pub struct Facts {
-    /// The key observed at the target, independent of this request.
-    pub key: String,
-    /// Hash of the stable evidence, excluding poll times and attempt IDs.
-    pub digest: String,
-}
-
-/// What is needed before another attempt.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Continue {
-    /// Check again after backoff. Never assume a write failed.
-    Retry,
-    /// An owner must supply missing settings.
-    Settings,
-    /// A human decision is required.
-    Person,
-    /// This release cannot proceed unchanged.
-    Never,
-}
-
-/// A failure or an explicit waiting state. Omit sensitive provider messages.
-#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
-pub struct StageError {
-    /// Stable diagnostic code.
-    pub code: &'static str,
-    /// Known remaining effect, if the host can identify it.
-    pub what_exists: Option<Facts>,
-    /// What should happen next.
-    pub go_on: Continue,
-}
-
 /// An adapter for the existing deployment controller or another S6 host.
 /// The host enforces the resource lease, permission and current signer at
 /// mutation boundaries. A key alone never authorizes a write.
@@ -241,8 +155,28 @@ fn checked(step: &Step<'_>, facts: Facts) -> Result<Facts, StageError> {
     Ok(facts)
 }
 
-async fn reconcile(host: &dyn StageHost, step: &Step<'_>) -> Result<(Facts, bool), StageError> {
-    if let Some(done) = host.done(step).await? {
+fn stop(code: &'static str, go_on: Continue) -> StageError {
+    StageError {
+        code,
+        what_exists: None,
+        go_on,
+    }
+}
+
+async fn reconcile(
+    host: &dyn StageHost,
+    step: &Step<'_>,
+    previous: Option<&str>,
+) -> Result<(Facts, bool), StageError> {
+    let found = host.done(step).await?;
+    if let Some(expected) = previous
+        && found.as_ref().map(|f| f.digest.as_str()) != Some(expected)
+    {
+        // A confirmed effect disappeared or changed. Never recreate it on
+        // the authority of a stale receipt.
+        return Err(stop("stage_observation_changed", Continue::Never));
+    }
+    if let Some(done) = found {
         return Ok((checked(step, done)?, false));
     }
     let written = checked(step, host.run(step).await?)?;
@@ -268,8 +202,64 @@ async fn reconcile(host: &dyn StageHost, step: &Step<'_>) -> Result<(Facts, bool
 /// An acknowledgment from a write without matching readback never advances.
 #[must_use]
 pub async fn advance(host: &dyn StageHost, release: &Release<'_>) -> Advance {
+    run(host, release, None).await
+}
+
+/// Reconcile through the App document journal in the deployment program.
+/// Recover a written effect by observation, including when a previous
+/// attempt failed to record it. A journal row never permits skipping a check.
+#[must_use]
+pub async fn advance_recorded(
+    host: &dyn StageHost,
+    release: &Release<'_>,
+    deployment: &str,
+    journal: &dyn StageJournal,
+) -> Advance {
+    run(host, release, Some((journal, deployment))).await
+}
+
+async fn record(
+    host: &dyn StageHost,
+    step: &Step<'_>,
+    journal: &dyn StageJournal,
+    deployment: &str,
+) -> Result<(Facts, bool), StageError> {
+    let scope = step.release.scope;
+    let op = Operation {
+        workspace: scope.workspace,
+        resource: scope.resource,
+        environment: scope.environment,
+        release: scope.release,
+        identity: &step.release.id,
+        deployment,
+        stage: step.stage,
+        key: step.key(),
+    };
+    let failed = |error| match error {
+        ever_one_core::OneError::Conflict(_) => stop("stage_journal_conflict", Continue::Never),
+        _ => stop("stage_journal_failed", Continue::Retry),
+    };
+    let attempt = journal.begin(&op).await.map_err(failed)?;
+    let result = reconcile(host, step, attempt.observed.as_deref()).await;
+    journal
+        .finish(&op, &attempt, result.as_ref().map(|(facts, _)| facts))
+        .await
+        .map_err(failed)?;
+    result
+}
+
+async fn run(
+    host: &dyn StageHost,
+    release: &Release<'_>,
+    store: Option<(&dyn StageJournal, &str)>,
+) -> Advance {
     for stage in Stage::ALL {
-        match reconcile(host, &release.step(stage)).await {
+        let step = release.step(stage);
+        let result = match store {
+            Some((journal, deployment)) => record(host, &step, journal, deployment).await,
+            None => reconcile(host, &step, None).await,
+        };
+        match result {
             Err(error) => return Advance::Stopped(stage, error),
             Ok((facts, _)) if stage == Stage::Live => return Advance::Live(facts),
             Ok((facts, true)) => return Advance::Applied(stage, facts),

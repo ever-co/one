@@ -936,6 +936,7 @@ const SINGLE_PROVIDERS: &[(&str, &[&str])] = &[
     ("PreviewShares", &["previews"]),
     // Whether a push releases: the App document's version in force (spec 089 / H68).
     ("AppSigners", &["app-document"]),
+    ("AppStages", &["app-document"]),
     ("PushGates", &["app-document"]),
     ("PushTargets", &["registry"]),
     ("RegistryReaders", &["registry"]),
@@ -1086,6 +1087,7 @@ macro_rules! single_provider_slots {
             ever_one_deploy_api::pipeline::Builds,
             ever_one_deploy_api::pipeline::ArtefactChecks,
             ever_one_deploy_api::pipeline::AppSigners,
+            ever_one_deploy_api::pipeline::stages::AppStages,
             ever_one_deploy_api::pipeline::PushGates,
             ever_one_deploy_api::pipeline::Snapshots,
             ever_one_deploy_api::workload_target::TargetDirectory,

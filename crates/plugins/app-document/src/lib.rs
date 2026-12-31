@@ -29,6 +29,7 @@ mod notices;
 mod packages;
 mod settle;
 mod signers;
+mod stages;
 mod store;
 
 use std::sync::{Arc, OnceLock};
@@ -94,6 +95,11 @@ const MIGRATIONS: &[Migration] = &[
         version: 20_261_231_010_000,
         name: "signers",
         sql: include_str!("../migrations/20261231010000_signers.sql"),
+    },
+    Migration {
+        version: 20_261_231_023_000,
+        name: "stages",
+        sql: include_str!("../migrations/20261231023000_stages.sql"),
     },
 ];
 
@@ -181,6 +187,11 @@ impl Plugin for AppDocumentPlugin {
         if on && let Some(signers) = r.get::<ever_one_deploy_api::pipeline::AppSigners>() {
             signers
                 .install(Arc::new(signers::Registry(deps.pool.clone())))
+                .map_err(|e| PluginError::init(MANIFEST.id, e))?;
+        }
+        if on && let Some(journal) = r.get::<ever_one_deploy_api::pipeline::stages::AppStages>() {
+            journal
+                .install(Arc::new(stages::Store(deps.pool.clone())))
                 .map_err(|e| PluginError::init(MANIFEST.id, e))?;
         }
         if let Some(gates) = r.get::<PushGates>() {
