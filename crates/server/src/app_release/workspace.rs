@@ -7,25 +7,37 @@ use ever_one_core::WorkspaceId;
 use serde_json::{Value, json};
 
 pub(super) async fn check(ws: &str, repository: &str, digest: Option<&str>) -> Result<Value> {
+    let source = Source::parse(repository)?;
+    let (_, verified) = download(ws, &source, digest, false).await?;
+    Ok(verified)
+}
+
+/// The caller must separately enforce local runtime support and permissions.
+/// Never save the key selected by this workspace decision.
+pub(super) async fn download(
+    ws: &str,
+    source: &Source,
+    digest: Option<&str>,
+    require_asset_digest: bool,
+) -> Result<(super::Download, Value)> {
     let workspace = ws
         .parse::<WorkspaceId>()
         .ok()
-        .context("expected a workspace ID (wks_…)")?
+        .context("expected a 26-character One workspace ID")?
         .to_string();
     crate::app_link::platform()?;
     ensure!(
         std::env::var("ONE_API_KEY").is_ok_and(|s| !s.trim().is_empty()),
         "provide ONE_API_KEY"
     );
-    let source = Source::parse(repository)?;
-    let (tag, bytes) = source.download(false).await?;
+    let (tag, bytes) = source.download(require_asset_digest).await?;
     ensure!(
         bytes.len() <= INLINE_LIMIT,
         "the inline workspace check accepts up to 1 MiB. Verify larger files offline with --publisher-key"
     );
     // This key is an untrusted hint until One independently approves it.
     let pem = source.public_key(&tag).await?;
-    let identity = checked_identity(&source, &tag, &bytes, &pem)
+    let identity = checked_identity(source, &tag, &bytes, &pem)
         .map_err(|_| anyhow::anyhow!("the signed release and its tagged publisher key disagree"))?;
     ensure!(
         digest.is_none_or(|d| identity["package"] == d),
@@ -43,7 +55,16 @@ pub(super) async fn check(ws: &str, repository: &str, digest: Option<&str>) -> R
         ok,
         "workspace verification refused. Check the workspace, access and publisher approval in One"
     );
-    report(&workspace, identity, &result)
+    let verified = report(&workspace, identity, &result)?;
+    Ok((
+        super::Download {
+            tag: Some(tag),
+            bytes,
+            pem,
+            prompted: false,
+        },
+        verified,
+    ))
 }
 
 fn report(workspace: &str, mut identity: Value, response: &Value) -> Result<Value> {

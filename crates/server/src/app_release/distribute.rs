@@ -20,7 +20,7 @@ pub(crate) struct Verify {
     #[arg(long, required_unless_present = "workspace")]
     publisher_key: Option<PathBuf>,
     /// Check a public GitHub release with this One workspace (sends the signed attachment).
-    #[arg(long, value_name="WKS_ID",conflicts_with_all=["publisher_key","release_file","previous","previous_digest"])]
+    #[arg(long, value_name = "WORKSPACE_ID",conflicts_with_all=["publisher_key","release_file","previous","previous_digest"])]
     workspace: Option<String>,
 }
 

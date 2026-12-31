@@ -81,4 +81,6 @@ This is the public GitHub transport and local authoring profile for [the App doc
 
 47. Bind a verified private container signature to the final placement proposal and reverify the signed message with the current workspace key at confirmation and each subsequent authority check, including immediately before staging. A resumed program must authenticate the entire original package again. Never reconstruct approval from caller-supplied identity fields.
 
+48. Let a person explicitly select workspace publisher approval for one local GitHub install. Require a new workspace check on every use. Apply the same local runtime checks, existing key pins, signed tag checks and archive state. Refuse mixed publisher choices and remote placement. Do not select or overwrite a remembered local installation. A local publisher decision remains independent of the workspace.
+
 See the [implementation plan](plan.md), [verification tasks](independent-tasks.md) and [command guide](../../docs/app-releases.md).

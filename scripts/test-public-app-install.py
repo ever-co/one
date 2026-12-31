@@ -163,6 +163,41 @@ def workspace_check(binary, router, pem):
             report = verify(expected=2)
             assert report["status"] == "refused" and "workspace verification refused" in report["reason"]
 
+        def install(*extra, expected=0):
+            proc = subprocess.run(command + ["install", REPO, "--publisher-workspace", workspace,
+                                             "--json", *extra], cwd=root, env=env, text=True,
+                                  stdin=subprocess.DEVNULL, capture_output=True, timeout=150)
+            assert env["ONE_API_KEY"] not in proc.stdout + proc.stderr
+            assert proc.returncode == expected, (proc.returncode, expected)
+            return json.loads(proc.stdout)
+
+        def run_local():
+            import selectors
+            child = subprocess.Popen(command + ["install", REPO, "--publisher-workspace", workspace,
+                                                "--json"], cwd=root, env=env, text=True,
+                                     stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                     stderr=subprocess.PIPE, start_new_session=True)
+            try:
+                with selectors.DefaultSelector() as selector:
+                    selector.register(child.stdout, selectors.EVENT_READ)
+                    assert selector.select(150), "workspace install did not report readiness"
+                report = json.loads(child.stdout.readline())
+                assert report["status"] == "serving" and report["workspace"] == workspace
+                assert report["package"] == DIGEST and report["remembered"] is False
+                address = urlsplit(report["url"])
+                assert address.hostname.endswith(".localhost")
+                connection = http.client.HTTPConnection("127.0.0.1", address.port, timeout=5)
+                try:
+                    connection.request("GET", "/", headers={"Host": address.netloc})
+                    response = connection.getresponse()
+                    assert response.status == 200 and b"<h1>One App Example</h1>" in response.read()
+                finally:
+                    connection.close()
+            finally:
+                if child.poll() is None:
+                    os.killpg(child.pid, signal.SIGINT)
+                child.communicate(timeout=10)
+
         def signers(action, **fields):
             return api("/v1/actions/app-document.signers." + action, {"input": {
                 "workspace_id": workspace, "fingerprint": KEY_SHA256, **fields}})["changed"]
@@ -178,10 +213,38 @@ def workspace_check(binary, router, pem):
         assert verify("--digest", DIGEST, repo=REPO + "/releases/tag/" + TAG) == latest
         bad = verify("--digest", "sha256:" + "0" * 64, expected=2)
         assert "differs from the requested digest" in bad["reason"]
+        assert install("--dry-run")["status"] == "verified"
+        assert not (root / ".ever" / "apps").exists()
+        saved = install("--no-run", "--digest", DIGEST)
+        assert saved["status"] == "installed" and saved["workspace"] == workspace
+        assert saved["attachment"] == latest["attachment"] and saved["remembered"] is False
+        run_local()
+        library = root / ".ever" / "apps"
+        assert not list(library.rglob("publisher.pem"))
+
+        def independent(*extra):
+            result = subprocess.run(command + ["install", REPO, "--release-file", saved["releaseFile"],
+                                               "--no-run", "--json", *extra], cwd=root, env=env,
+                                    stdin=subprocess.DEVNULL, capture_output=True, timeout=30, check=True)
+            assert json.loads(result.stdout)["remembered"]
+
+        # Give the local library its own approval, then prove a workspace run
+        # neither rewrites the local selection nor falls back to it after withdrawal.
+        independent("--publisher-key", str(pem), "--remember-publisher")
+        def state():
+            return {p: (p.stat().st_mtime_ns, hashlib.sha256(p.read_bytes()).digest())
+                    for p in library.rglob("*") if p.is_file()}
+        before = state()
+        assert install("--no-run")["remembered"] is False
+        assert state() == before
         assert signers("withdraw")
         refused()
-        assert not (root / ".ever" / "apps").exists()
+        denied = install("--no-run", expected=2)
+        assert "workspace verification refused" in denied["reason"]
+        assert state() == before
+        independent()
         print("Public workspace verification refused before approval and after withdrawal. Both approved checks matched.")
+        print("Workspace-selected one-time install, launch, HTTP and refusal after withdrawal passed.")
 
     with tempfile.TemporaryDirectory(prefix="one-publishers-") as home:
         suite["exercise"](home, binary, router, task=scenario)

@@ -618,15 +618,27 @@ Choose **Withdraw** beside an approved or scheduled publisher and confirm the fi
 
 ### Check a public GitHub release against the workspace
 
-Use the workspace ID associated with your One connection (`ONE_URL` and `ONE_API_KEY`). The publisher must have a current approval there and a public `publisher.pem` at the release tag. The repository can be outside the catalogue.
+Replace `WORKSPACE_ID` with the 26-character ID of the workspace associated with your One connection (`ONE_URL` and `ONE_API_KEY`). The publisher must have a current approval there and a public `publisher.pem` at the release tag. The repository can be outside the catalogue.
 
 ```sh
-ever one app verify https://github.com/OWNER/REPOSITORY --workspace wks_ID
+ever one app verify https://github.com/OWNER/REPOSITORY --workspace WORKSPACE_ID
 ```
 
 Append `/releases/tag/v1.0.0` to check a particular release. Add `--digest sha256:…` to require an exact package. The CLI downloads the public attachment and tagged public key, checks that they match, then sends the public attachment and expected identity to your One server. One uses the selected workspace’s approved key to check the original bytes. The result must match the CLI’s repository, tag, document, publisher, commit, attachment and package. A successful check reports the workspace. It does not install the App, remember a key or grant permissions.
 
 This optional check accepts public attachments up to 1 MiB and requires `app-document:read`. For larger attachments, local files or comparisons, use the offline `--publisher-key` form. The workspace command never reads a release file from your computer. An expired or withdrawn publisher fails the next workspace check even when a local install still works.
+
+### Use a team-approved publisher for one local launch
+
+If your team has already checked the publisher, you can explicitly use that workspace’s decision for a single install. Run this with the same One connection and workspace ID as the verification step.
+
+```sh
+ever one install https://github.com/OWNER/REPOSITORY --publisher-workspace WORKSPACE_ID
+```
+
+This checks the exact public attachment with One and then launches a compatible App on your computer. Each call checks the workspace again. A withdrawn approval, a conflicting locally pinned publisher or an unavailable workspace stops the install. One never falls back to another publisher. The usual local restrictions on runtime support and permissions apply.
+
+Use `--dry-run` to review first. With `--no-run`, the CLI saves the signed file and prints the command to check and launch this exact version later. Neither choice changes a remembered key or selects a new version of an existing local App. You cannot combine this mode with target placement, a local release file or a separate publisher choice.
 
 ## Deploy separately
 

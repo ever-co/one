@@ -39,16 +39,25 @@ pub(super) async fn install(
     app: Verified,
     bytes: &[u8],
     mut report: Value,
-    json: bool,
-    no_run: bool,
+    options: &super::Install,
 ) -> Result<()> {
+    let json = options.json;
     report["releaseFile"] = json!(persist(&dir, bytes)?);
-    let remembered = super::library::record(&dir, &report, bytes, &app, None)?;
+    let remembered = options.publisher_workspace.is_none()
+        && super::library::record(&dir, &report, bytes, &app, None)?;
     report["remembered"] = json!(remembered);
-    if no_run {
+    if options.no_run {
         report["status"] = json!("installed");
         report["next"] = if remembered {
             json!(format!("ever one app run {}", app.config.name))
+        } else if let Some(workspace) = &options.publisher_workspace {
+            json!(format!(
+                "ever one install {}/releases/tag/{} --publisher-workspace {} --digest {}",
+                report["repository"].as_str().unwrap_or_default(),
+                app.tag,
+                workspace,
+                app.digest,
+            ))
         } else {
             json!("To reopen, use install with --release-file and your trusted publisher key.")
         };

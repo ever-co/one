@@ -54,6 +54,7 @@ The checks below apply to [this profile](independent-releases.md). A checked tas
 - [x] Show publisher approval and withdrawal in the team console. Check permissions, independent key verification, workspace changes, keyboard navigation and a reload after each change.
 - [x] Recheck the retained private container signature against workspace policy. Refuse altered signature evidence even when the approval digest and key fingerprint are correct.
 - [x] Check a compact public attachment against an active workspace publisher. Refuse changed bytes, another approved key, different workspace, mismatched response and withdrawn trust. Keep local verification offline.
+- [x] Use a workspace-approved publisher on one explicit local install. Check the real public URL, read-only plan, file save, loopback page, unchanged local receipt and refusal after withdrawal even with a separately approved local key.
 - [ ] Integrate the workspace package checks in the assembled release creation and recovery path. Include workspace-generated releases and rotation to a new key.
 - [ ] Attach the authenticated package and operator decision to the assembled rollout, with the existing registry, domain and workspace slots. Prove gateway acknowledgement and recovery before offering the private target flow in the CLI.
 - [x] Compare authoring requests against the defaults and a prior document. Match the corresponding signed review, a wider access request and the target environment. Reject a different App and keep values private.

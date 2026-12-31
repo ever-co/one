@@ -42,6 +42,13 @@ pub(crate) struct Install {
     /// Trusted SHA-256 of the publisher DER public key. Checks publisher.pem at the release tag.
     #[arg(long, group = "publisher_input", conflicts_with = "release_file")]
     publisher_sha256: Option<String>,
+    /// Use this One workspace's current publisher approval for one local install.
+    /// Sends the public attachment to One. Never remembers a publisher or selects a saved version.
+    #[arg(long, value_name = "WORKSPACE_ID", conflicts_with_all = [
+        "publisher_key", "publisher_sha256", "remember_publisher", "release_file",
+        "target", "resource", "project", "server_group", "approve_plan"
+    ])]
+    publisher_workspace: Option<String>,
     /// Trust this explicit publisher for future local installs of just this repository.
     #[arg(long, requires = "publisher_input", conflicts_with_all = ["target", "dry_run"])]
     remember_publisher: bool,
@@ -285,6 +292,22 @@ struct Download {
 }
 
 async fn download(args: &Install, source: &Source) -> Result<Option<Download>> {
+    if let Some(workspace) = &args.publisher_workspace {
+        let (download, _) = workspace::download(
+            workspace,
+            source,
+            args.digest.as_deref(),
+            args.require_asset_digest,
+        )
+        .await?;
+        // Workspace approval must never supersede a publisher pinned locally.
+        let saved = profile(source)?.join("publisher.pem");
+        if saved.try_exists()? {
+            let key = String::from_utf8(read_file(&saved, 4096)?)?;
+            publisher::check(&download.pem, &publisher::fingerprint(&key)?)?;
+        }
+        return Ok(Some(download));
+    }
     let selected = publisher(args, source)?;
     let pin = if selected.is_none() || args.publisher_sha256.is_some() {
         publisher::requested(args, source)?
@@ -371,6 +394,10 @@ async fn run(args: &Install) -> Result<i32> {
         "version": app.config.version, "form": app.config.form.name(), "image": app.image,
         "assets": app.assets.len(), "target": args.target.as_deref().unwrap_or("local"),
     });
+    if let Some(workspace) = &args.publisher_workspace {
+        report["workspace"] = json!(workspace);
+        report["attachment"] = json!(format!("sha256:{}", hex::encode(Sha256::digest(&bytes))));
+    }
     if let Some(info) = review {
         report["review"] = info;
     }
@@ -412,7 +439,7 @@ async fn run(args: &Install) -> Result<i32> {
     if args.remember_publisher || (prompted && publisher::ask_to_save()) {
         remember(&dir, &pem)?;
     }
-    local::install(dir, app, &bytes, report, args.json, args.no_run).await?;
+    local::install(dir, app, &bytes, report, args).await?;
     Ok(0)
 }
 

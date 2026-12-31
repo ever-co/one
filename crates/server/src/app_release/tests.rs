@@ -30,6 +30,39 @@ fn package(spec: &[u8]) -> ever_app_package::WrittenPackage {
 }
 
 #[test]
+fn workspace_trust_is_a_single_explicit_local_choice() {
+    #[derive(clap::Parser)]
+    struct Command {
+        #[command(flatten)]
+        install: Install,
+    }
+    let base = [
+        "install",
+        REPO,
+        "--publisher-workspace",
+        "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+    ];
+    let command = Command::try_parse_from(base).unwrap();
+    assert_eq!(
+        command.install.publisher_workspace.as_deref(),
+        Some("01ARZ3NDEKTSV4RRFFQ69G5FAV")
+    );
+    assert!(!command.install.remember_publisher);
+    for extra in [
+        &["--remember-publisher"][..],
+        &["--release-file", "untrusted.json"],
+        &["--publisher-key", "key.pem"],
+        &["--publisher-sha256", "other"],
+        &["--target", "tgt_test"],
+        &["--resource", "res_test"],
+        &["--server-group", "g1", "--project", "test"],
+        &["--approve-plan", "digest"],
+    ] {
+        assert!(Command::try_parse_from(base.into_iter().chain(extra.iter().copied())).is_err());
+    }
+}
+
+#[test]
 fn repository_links_are_unambiguous() {
     let source = Source::parse("https://github.com/Acme/Notes.git/").unwrap();
     assert_eq!(source.repository(), REPO);
