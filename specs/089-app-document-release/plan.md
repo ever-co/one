@@ -103,6 +103,10 @@ pub async fn advance(host: &dyn StageHost, r: &Release) -> Advance;          // 
 
 The archive form, the configuration, the digest and the marks come from `ever-app-package` (spec decision 35). `PackageConfig` has no packer name; it stands in the provenance.
 
+The independent release implementation lives in `ever_one_app_release::stages`. `Release::new` takes the authenticated distribution and host scope. `advance` rechecks earlier evidence and applies at most one stage, then the scheduler can persist the outcome. A host returns `None` only for confirmed absence. An inconclusive read must stop that attempt. On recovery, recreate the release from the same signed bytes and durable identity. Each host checks its current lease and authority before any effect.
+
+For the process test, build `ever-one` and run `cargo test -p ever-one-app-release --lib --no-run`. Supply that test executable as the second argument to `python3 scripts/test-app-stage-recovery.py /path/to/ever-one /path/to/ever_one_app_release-TEST`. The test signs a temporary App. Each target has 126 interruption points. The fake persists one file per observed effect and rejects a duplicate, even if its key matches. The test stops at call boundaries and makes no claim about a provider’s internal transactions.
+
 ### 2.4 Additive changes in existing contracts
 
 - `ManifestFormat::declare_for(&self, doc: &Value, cx: &DeclareCx) -> Result<Declaration, Vec<Problem>>`, default `self.declare(doc)`; `DeclareCx { target_kind, report: Option<CapabilityReport>,

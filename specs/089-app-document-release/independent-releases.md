@@ -85,4 +85,6 @@ This is the public GitHub transport and local authoring profile for [the App doc
 
 49. Keep install instructions available on the Apps page with an empty catalogue. Build one copyable command only from supported literal public GitHub URLs and the selected workspace’s canonical ID. Never interpolate unchecked input. Leave workspace approval off by default. Clear the choice on a workspace change or when closing the dialog. Preparing the command must neither open the repository nor change the catalogue.
 
+50. Use the shared S6 stage order and one immutable operation key per release, placement and stage. Reopen the signed bytes on restart. Reconcile from target observations before attempting at most one effect. Require independent readback before progress. An uncertain result requires a new observation, and a mismatched identity or evidence stops the attempt. The host retains responsibility for the lease, current signer, permissions, gateway proofs and the single traffic switch.
+
 See the [implementation plan](plan.md), [verification tasks](independent-tasks.md) and [command guide](../../docs/app-releases.md).

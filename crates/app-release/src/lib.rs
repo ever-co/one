@@ -14,6 +14,7 @@ use sha2::{Digest as _, Sha256};
 
 pub mod private;
 mod review;
+pub mod stages;
 pub use review::{LocalReview, review_documents, review_local};
 pub mod tools;
 mod upgrade;
