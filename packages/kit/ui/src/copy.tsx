@@ -98,10 +98,10 @@ export function CopyAsCli(props: { command: string; class?: string; label?: stri
         props.class,
       )}
     >
-      <span class="shrink-0 text-[11px] font-medium uppercase tracking-wide text-subtle-foreground">
+      <span class="shrink-0 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
         {props.label ?? "CLI"}
       </span>
-      <code class="min-w-0 flex-1 break-all text-left font-mono text-xs text-foreground">
+      <code class="min-w-0 flex-1 text-left font-mono text-xs text-foreground [overflow-wrap:anywhere]">
         {props.command}
       </code>
       <CopyButton value={props.command} label="command" />

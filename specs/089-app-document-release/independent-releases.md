@@ -113,4 +113,6 @@ This is the public GitHub transport and local authoring profile for [the App doc
 
 63. Offer the requesting account a placement review on the private deployment page. Show the signed image, gateway, exact host and access request. Bind confirmation to the proposal and an independently supplied publisher fingerprint. Discard open reviews on a team change. Offer withdrawal only for the confirming browser session while the deployment is pending. In Approvals, show additional access in the gateway's own terms and bind each decision to its version, payload hash and signed release. Keep all permission and freshness checks on the server.
 
+64. Offer local creation from an empty Apps page. Show the exact terminal command for each offline starter and a copyable prompt for the developer's own agent. Require an explicit choice for public static access. Hide commands and prompts when input is invalid. Never send the idea to a service, create a hosted session or execute the command from this dialog.
+
 See the [implementation plan](plan.md), [verification tasks](independent-tasks.md) and [command guide](../../docs/app-releases.md).

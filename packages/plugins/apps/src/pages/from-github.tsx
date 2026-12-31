@@ -80,7 +80,9 @@ export default function FromGitHub() {
   const [open, setOpen] = createSignal(false);
   return (
     <>
-      <Button onClick={() => setOpen(true)}>Install from GitHub</Button>
+      <Button variant="secondary" onClick={() => setOpen(true)}>
+        Install from GitHub
+      </Button>
       <Show when={open() ? (me()?.workspace.id ?? "local") : undefined} keyed>
         {(id) => <Instructions workspace={id} close={() => setOpen(false)} />}
       </Show>

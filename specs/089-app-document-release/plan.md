@@ -26,6 +26,8 @@ The private install CLI uses the ordinary registry transport and the existing `r
 
 Use the existing Deployment details page for `triggerDetail.private_app` placements and hide ordinary promotion for these releases. Return only the confirmation state to the requesting browser. Keep session IDs private. Re-read App permission requests through the versioned Approvals inbox. The decision carries the version, payload hash and package digest. Close both review contexts on workspace changes.
 
+Make local creation available from the Apps header independently of catalogue contents and live updates. Assemble a shell command from a fixed set of templates, a single validated folder name and two switches. Use an explicit relative path to enter the new folder. Show the CLI's offline build prompt and check the bundled text against the source in package tests. Keep input in the dialog and discard it when the workspace changes or the dialog closes.
+
 ## 1. Data model
 
 Schema `p_app_document`, owned by plugin `app-document`. A document's text is kept only for apps without a repository; for the others One keeps commit, hash, issues and the compiled spec.

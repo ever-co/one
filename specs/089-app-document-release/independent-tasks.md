@@ -2,6 +2,7 @@
 
 The checks below apply to [this profile](independent-releases.md). A checked task describes the tested scope on the feature branch.
 
+- [x] Create from the Apps header without team permissions or a live update stream. Check the three starters and the optional public static command through the router, compare the agent prompt with the CLI, clear inputs on a team switch and test keyboard access and contrast at desktop and 360 px widths.
 - [x] Read the bundled guide, check both starter instruction files, reject a broken local link, preserve edited copies and follow printed build steps through local HTTP without deployment.
 - [x] Exercise local key-value bindings through the worker gateway, including conditional writes, expiry, byte limits, paging, reload, restart, separate Apps and folders and refusal of a signed install requiring unsupported services.
 - [x] Compare a worker against local and saved S1 reports, locate the unavailable need, suggest a viable alternative and reject missing files, unrecognized kinds and stale reports.

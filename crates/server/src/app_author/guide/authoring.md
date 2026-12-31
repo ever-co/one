@@ -11,7 +11,7 @@ Start with the App document in `.works/works.yml`. It declares the runtime and t
 
 ## Verify the change
 
-Run `ever one app check`, then `ever one app guide check` and the project's tests. Start `ever one dev`, open the printed loopback address and check the home page and `/health.json`. Check one invalid input and verify the denied path. Test edits and a full restart. Stop the process with Ctrl+C. Report the exact checks and any failures.
+Run `ever one app check`, then `ever one app guide check` and the project's tests. Start `ever one dev`, open the printed loopback address and check the home page and the project's health route (`/health` for the web starter, `/health.json` for the static and worker starters). Check one invalid input and verify the denied path. Test edits and a full restart. Stop the process with Ctrl+C. Report the exact checks and any failures.
 
 ### Identity and roles
 

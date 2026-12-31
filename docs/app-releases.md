@@ -5,6 +5,30 @@ description: "Create a static App or install a signed public GitHub release with
 
 A public repository can distribute an App directly to users. No catalog registration, account or AI job is needed for a local static app. This preview requires a build of `ever-one` that lists `app` and `install` in its help. Use `ever one` with the Ever router, or run `ever-one` directly.
 
+## Your first app
+
+Start in a directory you can write to. Use a new folder name. The following example skips Git setup so you can try it before configuring a Git identity.
+
+```sh
+ever one app new field-notes --template static --no-git
+cd ./field-notes
+ever one dev
+```
+
+Open the printed address. Edit the heading in `public/index.html`, save and refresh. Check `/health.json` at the same address. You should see a JSON response with status `ok`. Stop with Ctrl+C. From that folder run `ever one app check` and `ever one dev test`. Run `ever one dev` again to continue editing. If the name is taken, choose a fresh name instead of overwriting an existing folder.
+
+In the One console, **Apps → New app → Starter template** prepares this command for your terminal. It works even with an empty catalogue. Turn off **Create a Git repository and first commit** to match the example. Leaving it on requires Git with a configured name and email. Public access is optional for static sites and takes effect only on deployment.
+
+| Starter | First thing to try | Health path |
+| --- | --- | --- |
+| Static website | Edit `public/index.html` | `/health.json` |
+| JavaScript worker | Edit `dist/index.js` and refresh | `/health.json` |
+| Web app with SQLite | Choose Ana from the test people link and edit a note | `/health` |
+
+Both worker starters need Linux x86-64 or WSL with the One worker runtime and Bubblewrap. Run the command in a shell that supports `&&`, such as Bash.
+
+For help from a coding tool, select **My coding agent**, enter an optional short idea and review the prompt before copying it. The idea stays in the dialog. Only include information you want to share with the tool you paste it into. Closing the dialog or changing teams discards the draft. The prompt asks the agent to stop before requesting new permissions, signing or deploying. Review the agent's actions yourself.
+
 ## Install from a GitHub URL
 
 Run one command. On first use One asks for the publisher's full public key fingerprint. Get it independently from someone you trust.

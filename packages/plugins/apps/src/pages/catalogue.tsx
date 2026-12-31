@@ -14,6 +14,7 @@ import {
   statusOf,
 } from "../model";
 import FromGitHub from "./from-github";
+import NewApp from "./new-app";
 
 /** One app's card: its tile, title and status, what it does, how it runs, where to open it. */
 function AppCard(props: { app: CatalogEntry }) {
@@ -78,8 +79,13 @@ export default function CataloguePage() {
     <>
       <PageHeader
         title="Apps"
-        description="Browse the apps available here or run a signed release on your computer."
-        actions={<FromGitHub />}
+        description="Start a project on your computer, install a release or open an available app."
+        actions={
+          <>
+            <FromGitHub />
+            <NewApp />
+          </>
+        }
         icon={<AppWindow class="h-4 w-4" />}
       />
       <Loaded resource={apps} subject="apps" onRetry={refetch}>
