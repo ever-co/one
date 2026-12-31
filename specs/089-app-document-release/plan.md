@@ -49,7 +49,9 @@ CREATE TABLE p_app_document.moves (
 
 `resources`, kind `app`: optional block `document { path, hash, form?, package?, needs[], settings[], features[], access, tools, smoke[] }`, filled only by the format `works-app`. No other table
 changes. `ReleaseSource` gets `package: Option<String>` (serde default). `keep_digests` in `resources` today collects the images of `workload.processes` from the newest 50 releases of any result; it
-also collects `workload.bundle.package` and `source.package`, and always adds the last 10 releases that were live, so a run of failed releases cannot push them out.
+also collects `source.package` and always adds the last 10 distinct live App releases. The package pin is a full registry reference with a SHA-256 digest. The current workload contract has no bundle field. When that field lands, include its package in the same query.
+
+The resources plugin owns `p_resources.live_apps`. The current release, bounded activation history and release event change in the same transaction. On upgrade seed only a matching current App release. Serialize retention against switches, allow concurrent switches for different resources and keep the API listing and registry keep set consistent before and after pruning.
 
 ## 2. Contracts
 

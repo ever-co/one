@@ -87,4 +87,6 @@ This is the public GitHub transport and local authoring profile for [the App doc
 
 50. Use the shared S6 stage order and one immutable operation key per release, placement and stage. Reopen the signed bytes on restart. Reconcile from target observations before attempting at most one effect. Require independent readback before progress. An uncertain result requires a new observation, and a mismatched identity or evidence stops the attempt. The host retains responsibility for the lease, current signer, permissions, gateway proofs and the single traffic switch.
 
+51. Protect the ten most recently activated distinct releases of each App resource alongside ordinary retention. A switch back moves an older release to the front. Retrying an unchanged switch consumes no extra slot. Keep both image references and any pinned package from those releases available to registry retention. A package reference does not grant permission to deploy it.
+
 See the [implementation plan](plan.md), [verification tasks](independent-tasks.md) and [command guide](../../docs/app-releases.md).

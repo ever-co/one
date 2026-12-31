@@ -726,6 +726,12 @@ Run `ever one status` in the linked folder. Use `ever one status --all` from any
 
 `configuredHosts` comes from explicit resource routes. Check public reachability separately. `ready` requires a current release ID, a running resource and a matching observed generation. `lastDeployment` and `lastState` report the most recent visible deployment, which may have failed while the previous release stayed ready. Inspect the suggested deployment before retrying. Exit 0 means no detected issue, 1 means attention is needed and 2 means the resource check could not complete.
 
+## Workspace rollback history
+
+One keeps the latest 50 releases per resource and the current release. For Apps it also keeps the ten most recent distinct releases that became current in that environment. A failed stage cannot displace a working version from those ten slots. Going back to an older version moves it to the front of the live history. The API at `GET /v1/resources/{id}/releases` lists the combined set in creation order, newest first.
+
+On upgrade, One can establish only which version is current. The history grows with subsequent switches. The registry protects the images and any immutable package reference recorded on each retained release. A reference alone does not establish that the package is signed or that a rollback is compatible with current data. Local `ever one app versions` reads a separate history on this computer.
+
 ## Verify the CLI
 
 From the repository root, `python3 scripts/test-app-draft.py /path/to/ever-one` compares draft results with the existing detector fixtures and expected Dockerfiles. Add `--router /path/to/ever` and put the directory containing the matching One executable on PATH to exercise the router.

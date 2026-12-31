@@ -59,6 +59,8 @@ The checks below apply to [this profile](independent-releases.md). A checked tas
 - [x] Drive all nine stages against node, cluster and edge fakes. Interrupt a separate process before and after each read or write, reopen the signed release, and compare the final effects with an uninterrupted run. Check lost replies, mismatched evidence, decisions and settings waits.
 - [ ] Connect the shared stage reconciler to the durable deployment program. Exercise remote readback, concurrent releases and recovery with real target adapters.
 - [ ] Integrate the workspace package checks in the assembled release creation and recovery path. Include workspace-generated releases and rotation to a new key.
+- [x] Retain the newest 50 releases plus ten distinct live App releases. Check rollback and replay, immutable package pins, the API listing and registry references on both sides of pruning. Verify an upgrade with existing releases.
+- [ ] Retain the matching versioned settings and migration receipts through a real package build, deployment and registry cleanup.
 - [ ] Attach the authenticated package and operator decision to the assembled rollout, with the existing registry, domain and workspace slots. Prove gateway acknowledgement and recovery before offering the private target flow in the CLI.
 - [x] Compare authoring requests against the defaults and a prior document. Match the corresponding signed review, a wider access request and the target environment. Reject a different App and keep values private.
 - [x] Compare signed package upgrades before publication. Test two database histories, changes under the same tool name, service configuration changes, a reused tag, a mismatched baseline digest and an offline publication refusal.

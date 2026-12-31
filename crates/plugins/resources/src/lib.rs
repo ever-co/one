@@ -139,6 +139,11 @@ const MIGRATIONS: &[Migration] = &[
         name: "untrusted_instances",
         sql: include_str!("../migrations/20261122120000_untrusted_instances.sql"),
     },
+    Migration {
+        version: 20_261_231_021_500,
+        name: "live_apps",
+        sql: include_str!("../migrations/20261231021500_live_apps.sql"),
+    },
 ];
 
 const BACKFILL_JOB: &str = "resources.backfill";

@@ -101,6 +101,10 @@ pub enum ReleaseTarget {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ReleaseSource {
+    /// Immutable App package reference for registry retention. It conveys no
+    /// signature approval, permission or authorization to deploy.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub package: Option<String>,
     /// The commit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub commit: Option<String>,
@@ -206,7 +210,7 @@ pub trait ReleaseStore: Send + Sync {
     /// An unknown resource, an invalid workload, storage failures.
     async fn create(&self, release: NewRelease) -> Result<CreatedRelease, OneError>;
 
-    /// The image digests (`registry/repository@digest`) the retention rule keeps (decision 17).
+    /// Image and App package references (`registry/repository@digest`) kept for rollback.
     ///
     /// # Errors
     /// Storage failures.

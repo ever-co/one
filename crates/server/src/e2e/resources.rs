@@ -6,6 +6,8 @@ use sqlx::Row as _;
 
 use super::{app, run_job, unique};
 
+mod live_apps;
+
 /// Rows of the resource model that hold `$1`.
 const IN_RESOURCES: &str =
     "SELECT (SELECT count(*) FROM p_resources.releases r WHERE strpos((r.*)::text, $1) > 0)

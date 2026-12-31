@@ -30,6 +30,47 @@ pub(crate) const KEEP: i64 = 50;
 /// The name of the `zero-site` resource a Zero project's environment gets on its first release.
 pub(crate) const ZERO_SITE_NAME: &str = "site";
 
+/// Accept only immutable OCI references. No embedded user, tag or URL.
+fn validate_package_pin(reference: &str) -> Result<(), OneError> {
+    use ever_one_resources_api::kinds::{NoReferences, Resolver};
+    let invalid = || OneError::invalid("expected an App package registry/repository@sha256 digest");
+    let image = NoReferences.image(reference).ok_or_else(invalid)?;
+    let (host, port) = image
+        .registry
+        .split_once(':')
+        .map_or((image.registry.as_str(), None), |(h, p)| (h, Some(p)));
+    if reference.len() > 512
+        || host.split('.').any(|label| {
+            label.is_empty()
+                || label.len() > 63
+                || label.starts_with('-')
+                || label.ends_with('-')
+                || !label
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        })
+        || port.is_some_and(|p| {
+            !p.bytes().all(|b| b.is_ascii_digit()) || p.parse::<u16>().unwrap_or_default() == 0
+        })
+        || image.repository.split('/').any(|part| {
+            !part
+                .as_bytes()
+                .first()
+                .is_some_and(u8::is_ascii_alphanumeric)
+                || !part
+                    .as_bytes()
+                    .last()
+                    .is_some_and(u8::is_ascii_alphanumeric)
+                || !part
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"._-".contains(&b))
+        })
+    {
+        return Err(invalid());
+    }
+    Ok(())
+}
+
 /// A release as the API shows it.
 #[derive(Debug, Clone, Serialize)]
 pub(crate) struct Release {
@@ -78,7 +119,7 @@ fn release(r: &PgRow) -> Result<Release, OneError> {
     })
 }
 
-/// A resource's releases, newest first.
+/// A resource's latest releases plus retained rollback candidates, newest first.
 pub(crate) async fn list(
     conn: &mut PgConnection,
     workspace: WorkspaceId,
@@ -86,10 +127,16 @@ pub(crate) async fn list(
     limit: i64,
 ) -> Result<Vec<Release>, OneError> {
     let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
-        "SELECT {COLUMNS} FROM p_resources.releases l
+        "WITH latest AS (
+             SELECT id FROM p_resources.releases
+              WHERE workspace_id = $1 AND resource_id = $2
+              ORDER BY created_at DESC, id DESC LIMIT $3)
+         SELECT {COLUMNS} FROM p_resources.releases l
            JOIN p_resources.resources r ON r.id = l.resource_id
+           LEFT JOIN p_resources.live_apps h ON h.resource_id = l.resource_id
           WHERE l.workspace_id = $1 AND l.resource_id = $2
-          ORDER BY l.created_at DESC, l.id DESC LIMIT $3"
+            AND (l.id IN (SELECT id FROM latest) OR l.id = r.current_release_id OR l.id = ANY(h.recent))
+          ORDER BY l.created_at DESC, l.id DESC"
     )))
     .bind(workspace.to_string())
     .bind(resource_id)
@@ -131,8 +178,14 @@ pub(crate) async fn allow_delete(conn: &mut PgConnection) -> Result<(), OneError
 }
 
 /// Deletes releases past retention: all but the newest [`KEEP`] of each resource, never a
-/// resource's current one. How many.
+/// resource's current one or its last ten distinct live App releases. Returns the count removed.
 pub(crate) async fn prune(conn: &mut PgConnection, keep: i64) -> Result<u64, OneError> {
+    // Exclude switches during the prune snapshot. Ordinary switches only
+    // take compatible row-exclusive locks and can proceed concurrently.
+    sqlx::query("LOCK TABLE p_resources.live_apps IN SHARE ROW EXCLUSIVE MODE")
+        .execute(&mut *conn)
+        .await
+        .map_err(pg)?;
     allow_delete(conn).await?;
     let done = sqlx::query(
         "DELETE FROM p_resources.releases l
@@ -141,7 +194,9 @@ pub(crate) async fn prune(conn: &mut PgConnection, keep: i64) -> Result<u64, One
                    FROM p_resources.releases) ranked
           WHERE l.id = ranked.id AND ranked.n > $1
             AND NOT EXISTS (SELECT 1 FROM p_resources.resources s
-                             WHERE s.current_release_id = l.id)",
+                             WHERE s.current_release_id = l.id)
+            AND NOT EXISTS (SELECT 1 FROM p_resources.live_apps h
+                             WHERE h.resource_id = l.resource_id AND l.id = ANY(h.recent))",
     )
     .bind(keep)
     .execute(&mut *conn)
@@ -150,7 +205,7 @@ pub(crate) async fn prune(conn: &mut PgConnection, keep: i64) -> Result<u64, One
     Ok(done.rows_affected())
 }
 
-/// The image references (`registry/repository@digest`) of the releases retention keeps.
+/// The image and package references of current, recent and rollback releases.
 pub(crate) async fn keep_digests(
     conn: &mut PgConnection,
     scope: &KeepScope,
@@ -163,20 +218,26 @@ pub(crate) async fn keep_digests(
     };
     sqlx::query_scalar(
         "WITH ranked AS (
-             SELECT l.id, l.workload, l.resource_id,
+             SELECT l.id, l.workload, l.source, l.resource_id,
                     row_number() OVER (PARTITION BY l.resource_id
                                        ORDER BY l.created_at DESC, l.id DESC) AS n
                FROM p_resources.releases l
               WHERE ($1::text IS NULL OR l.workspace_id = $1)
-                AND ($2::text IS NULL OR l.resource_id = $2))
-         SELECT DISTINCT (p->'image'->>'registry') || '/' || (p->'image'->>'repository')
-                         || '@' || (p->'image'->>'digest')
-           FROM ranked
-           CROSS JOIN LATERAL jsonb_array_elements(ranked.workload->'processes') p
-          WHERE ranked.n <= $3
-             OR EXISTS (SELECT 1 FROM p_resources.resources s
-                         WHERE s.current_release_id = ranked.id)
-          ORDER BY 1",
+                AND ($2::text IS NULL OR l.resource_id = $2)),
+         kept AS (
+             SELECT l.workload, l.source FROM ranked l
+              WHERE l.n <= $3
+                 OR EXISTS (SELECT 1 FROM p_resources.resources s
+                             WHERE s.current_release_id = l.id)
+                 OR EXISTS (SELECT 1 FROM p_resources.live_apps h
+                             WHERE h.resource_id = l.resource_id AND l.id = ANY(h.recent)))
+         SELECT (p->'image'->>'registry') || '/' || (p->'image'->>'repository')
+                || '@' || (p->'image'->>'digest')
+           FROM kept
+           CROSS JOIN LATERAL jsonb_array_elements(kept.workload->'processes') p
+         UNION
+         SELECT source->>'package' FROM kept WHERE source->>'package' IS NOT NULL
+         ORDER BY 1",
     )
     .bind(workspace)
     .bind(resource)
@@ -573,6 +634,9 @@ impl Store {
 impl Store {
     /// Inserts an immutable release row under `id`, with its event and audit entry.
     async fn insert(&self, id: String, r: NewRelease) -> Result<CreatedRelease, OneError> {
+        if let Some(package) = r.source.package.as_deref() {
+            validate_package_pin(package)?;
+        }
         let problems = r.workload.problems();
         if !problems.is_empty() {
             return Err(OneError::invalid(format!(
@@ -597,6 +661,9 @@ impl Store {
         let source = serde_json::to_value(&r.source).map_err(OneError::internal)?;
         let mut tx = self.0.pool.begin().await.map_err(pg)?;
         let resource = store::resource_for_release(&mut tx, &resource_id).await?;
+        if r.source.package.is_some() && resource.kind != "app" {
+            return Err(OneError::invalid("only App releases can retain a package"));
+        }
         no_release_of_managed_elsewhere(&self.0, &resource)?;
         let workspace: WorkspaceId = resource
             .workspace_id
@@ -921,7 +988,7 @@ impl ReleaseStore for Store {
         if let Some(deployment) = &r.deployment_id {
             let mut conn = self.0.pool.acquire().await.map_err(pg)?;
             let cut = sqlx::query(
-                "SELECT id, resource_id, workload_hash FROM p_resources.releases
+                "SELECT id, resource_id, workload_hash, source->>'package' AS package FROM p_resources.releases
                   WHERE resource_id = $1 AND source->>'deployment_id' = $2
                   ORDER BY created_at LIMIT 1",
             )
@@ -931,6 +998,11 @@ impl ReleaseStore for Store {
             .await
             .map_err(pg)?;
             if let Some(row) = cut {
+                if row.try_get::<Option<String>, _>("package").map_err(pg)? != r.source.package {
+                    return Err(OneError::conflict(
+                        "the App package changed for this deployment",
+                    ));
+                }
                 return Ok(CreatedRelease {
                     id: row.try_get("id").map_err(pg)?,
                     resource_id: row.try_get("resource_id").map_err(pg)?,
@@ -1057,6 +1129,10 @@ impl ReleaseStore for Store {
 
     async fn set_current(&self, release_id: &str) -> Result<(), OneError> {
         let mut tx = self.0.pool.begin().await.map_err(pg)?;
+        sqlx::query("LOCK TABLE p_resources.live_apps IN ROW EXCLUSIVE MODE")
+            .execute(&mut *tx)
+            .await
+            .map_err(pg)?;
         let row = sqlx::query(
             "UPDATE p_resources.resources r SET current_release_id = l.id, updated_at = now()
                FROM p_resources.releases l
@@ -1083,7 +1159,31 @@ impl ReleaseStore for Store {
                 "generation": row.try_get::<i64, _>("generation").map_err(pg)?,
                 "observed_generation": row.try_get::<i64, _>("observed_generation").map_err(pg)?,
             });
+            if data["kind"] == "app" {
+                sqlx::query(
+                    "INSERT INTO p_resources.live_apps AS h (resource_id, recent)
+                     VALUES ($1, ARRAY[$2::text])
+                     ON CONFLICT (resource_id) DO UPDATE
+                        SET recent=(array_prepend($2::text, array_remove(h.recent, $2::text)))[1:10]",
+                ).bind(row.try_get::<String,_>("id").map_err(pg)?).bind(release_id)
+                 .execute(&mut *tx).await.map_err(pg)?;
+            }
             ops::publish(&mut tx, workspace, "resource.release_changed", data).await?;
+        } else {
+            // An unchanged release is a safe retry. One already lost to
+            // pruning must never be reported as successfully activated.
+            let current: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM p_resources.resources r
+                   JOIN p_resources.releases l ON l.resource_id = r.id
+                   WHERE l.id = $1 AND r.current_release_id = l.id)",
+            )
+            .bind(release_id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(pg)?;
+            if !current {
+                return Err(OneError::not_found("release"));
+            }
         }
         tx.commit().await.map_err(pg)
     }
@@ -1105,7 +1205,7 @@ pub(crate) async fn list_of(
 ) -> Result<Vec<Release>, OneError> {
     let resource = ops::get_resource(deps, actor, resource_id).await?;
     let mut conn = deps.pool.acquire().await.map_err(pg)?;
-    list(&mut conn, actor.workspace, &resource.id, KEEP + 1).await
+    list(&mut conn, actor.workspace, &resource.id, KEEP).await
 }
 
 /// `resources.releases.get`.
