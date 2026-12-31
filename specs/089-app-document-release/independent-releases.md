@@ -91,4 +91,6 @@ This is the public GitHub transport and local authoring profile for [the App doc
 
 52. Record each stage through the App document plugin before starting an effect and after observing it. Accept a completion only for the current attempt at the same stage, deployment and immutable release identity. A receipt can require a fresh observation to match. It cannot authorize a write, supply missing approval or prove a service is live. Stop on missing or changed confirmed evidence.
 
+53. A signed gateway policy awaits confirmation. Store the reviewed route and release fingerprint in the signing transaction and return the original version on an exact retry. Require the current enrolled gateway to confirm a policy with the same active route, verified against the pinned signing key. A withdrawal, a local closure or a changed route stops recovery. A stale report and a missing acknowledgement cannot establish readiness.
+
 See the [implementation plan](plan.md), [verification tasks](independent-tasks.md) and [command guide](../../docs/app-releases.md).

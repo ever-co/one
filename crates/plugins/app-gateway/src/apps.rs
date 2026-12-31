@@ -231,7 +231,7 @@ async fn keep_row(
              access = EXCLUDED.access, sign_in = EXCLUDED.sign_in,
              closed_paths = EXCLUDED.closed_paths, check_paths = EXCLUDED.check_paths,
              rights = EXCLUDED.rights, rights_hash = EXCLUDED.rights_hash,
-             proposed = EXCLUDED.proposed, closed_at = NULL, keep_until = NULL,
+             proposed = EXCLUDED.proposed, release_pin = NULL, closed_at = NULL, keep_until = NULL,
              updated_at = now()",
     )
     .bind(gateway)
@@ -285,6 +285,9 @@ async fn publish_scoped(
     let before = agreed(conn, &gateway, app).await?;
     if let Some(scope) = scope {
         scope.check(route, &gateway)?;
+        if let Some(version) = scope.published(conn).await? {
+            return Ok(Published::Accepted { version });
+        }
     }
     let (mut in_force, mut waiting) = settle(route, before.clone(), approval)?;
     if let Some((_, proposed)) = &waiting {
@@ -322,6 +325,11 @@ async fn publish_scoped(
     let owner = owner::of(conn).await?;
     let signed = sign_next(conn, signing, &gateway, &owner, now).await?;
     signed_anew(conn, signing, left, now).await?;
+    if let Some(scope) = scope
+        && waiting.is_none()
+    {
+        scope.record(conn, signed.version).await?;
+    }
     Ok(match waiting {
         Some((_, proposed)) => proposed,
         None => Published::Accepted {
@@ -531,6 +539,13 @@ impl AppPublisher for Publisher {
         release: ReleaseReview,
     ) -> Result<ReviewedApp, OneError> {
         review::bind(self, route, release).await
+    }
+
+    async fn private_confirmation(
+        &self,
+        wish: &ever_one_app_gateway_api::GatewayWish,
+    ) -> Result<Option<u64>, OneError> {
+        review::confirmation(self, wish).await
     }
 
     async fn private_probes(

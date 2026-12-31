@@ -1,5 +1,8 @@
 //! Bind an approval to one release program, the exact route, the gateway and
 //! the rights already granted. The caller has verified the signed document.
+mod publication;
+pub(super) use publication::confirmation;
+
 use std::sync::Arc;
 
 use ever_one_app_gateway_api::apps::{ReleaseReview, ReviewedApp};

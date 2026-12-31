@@ -267,6 +267,26 @@ impl<T: Target> Pending<T> {
         self.guard.review.request.as_deref()
     }
 
+    /// Return the original published policy version only once the enrolled
+    /// gateway has confirmed a current policy with this exact reviewed route.
+    /// No publication yet returns `None`. A failed read must never trigger
+    /// another publication.
+    ///
+    /// # Errors
+    /// Stale authority, changed route, unconfirmed policy or missing enrollment.
+    pub async fn confirmed(&self) -> Result<Option<u64>, OneError> {
+        let guard = &self.guard;
+        guard.authority.check(&guard.approval).await?;
+        let version = guard
+            .review
+            .publishers
+            .get()?
+            .private_confirmation(&guard.approval.gateway)
+            .await?;
+        guard.authority.check(&guard.approval).await?;
+        Ok(version)
+    }
+
     /// Recheck authority and the non-consuming gateway decision before any apply.
     ///
     /// # Errors

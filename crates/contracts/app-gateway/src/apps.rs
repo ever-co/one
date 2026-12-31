@@ -162,6 +162,21 @@ pub trait AppPublisher: Send + Sync {
         ))
     }
 
+    /// Observe the exact publication of this reviewed release. Only an
+    /// absent receipt returns `None`. A signed policy alone does not count
+    /// as confirmation by the enrolled gateway.
+    ///
+    /// # Errors
+    /// Unavailable observation, policy still in flight, changed route or stale enrollment.
+    async fn private_confirmation(
+        &self,
+        _wish: &crate::GatewayWish,
+    ) -> Result<Option<u64>, OneError> {
+        Err(OneError::NotConfigured(
+            "private policy confirmation unavailable".into(),
+        ))
+    }
+
     /// Create a provider for health checks on one reviewed private release.
     /// The caller holds the deployment lease and supplies the installed gateway.
     ///

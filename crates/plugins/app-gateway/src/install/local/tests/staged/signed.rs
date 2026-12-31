@@ -206,9 +206,11 @@ pub(in super::super) async fn signed_container(
 
     let pending = deployment.review(lease, &publishers).await.unwrap();
     assert!(pending.question().is_none());
+    assert_eq!(pending.confirmed().await.unwrap(), None);
     unpublished(pool, wish).await;
     valid.store(false, Ordering::SeqCst);
     assert!(pending.stage().await.is_err());
+    assert!(pending.confirmed().await.is_err());
     assert!(service.lock().unwrap().is_none());
 
     valid.store(true, Ordering::SeqCst);
@@ -229,6 +231,11 @@ pub(in super::super) async fn signed_container(
     };
     assert_eq!(rx.try_recv(), Ok(true));
     promoted(pool, wish, version).await;
+    assert_eq!(pending.confirmed().await.unwrap(), Some(version));
+    assert_eq!(pending.confirmed().await.unwrap(), Some(version));
+    valid.store(false, Ordering::SeqCst);
+    assert!(pending.confirmed().await.is_err());
+    valid.store(true, Ordering::SeqCst);
     committed(pool, wish, &route).await;
     still_private(entry, &mut rx).await;
     app.abort();

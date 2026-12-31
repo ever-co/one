@@ -277,12 +277,111 @@ async fn check_private_probes(
     wish.gateway = "gtw_wrong".to_owned();
     assert!(publisher.private_probes(&wish).await.is_err());
     wish.gateway = gateway.to_owned();
+    confirmation(pool, apps.as_ref(), publisher.as_ref(), &route, &wish).await;
     sqlx::query("UPDATE p_app_gateway.gateways SET removed_at=now() WHERE id=$1")
         .bind(gateway)
         .execute(pool)
         .await
         .unwrap();
     assert!(publisher.private_probes(&wish).await.is_err());
+}
+
+async fn confirmation(
+    pool: &sqlx::PgPool,
+    control: &dyn ever_one_app_gateway_api::AppPublisher,
+    publisher: &dyn ever_one_app_gateway_api::AppPublisher,
+    route: &AppRoute,
+    wish: &GatewayWish,
+) {
+    // The operator's approval has already been checked. The empty rights
+    // case here needs no decision. Exercise the gap between signing and
+    // the gateway's actual acknowledgement.
+    assert_eq!(publisher.private_confirmation(wish).await.unwrap(), None);
+    let first = publisher.publish(route, None).await.unwrap();
+    let Published::Accepted { version } = first else {
+        panic!("expected a signed publication")
+    };
+    assert!(publisher.private_confirmation(wish).await.is_err());
+    assert_eq!(publisher.publish(route, None).await.unwrap(), first);
+    let current: i64 = sqlx::query_scalar(
+        "UPDATE p_app_gateway.gateways SET confirmed_version=policy_version, last_seen_at=now(),
+         report=jsonb_set(report,'{policy,stored}',to_jsonb(policy_version))
+         WHERE id=$1 RETURNING policy_version",
+    )
+    .bind(&wish.gateway)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert_eq!(u64::try_from(current).unwrap(), version);
+    assert_eq!(
+        publisher.private_confirmation(wish).await.unwrap(),
+        Some(version)
+    );
+    let mut stale = wish.clone();
+    stale.digest = format!("sha256:{}", "d".repeat(64));
+    assert!(publisher.private_confirmation(&stale).await.is_err());
+    let mut wrong_key = wish.clone();
+    wrong_key.policy_key = json!({});
+    assert!(publisher.private_confirmation(&wrong_key).await.is_err());
+
+    // The policy has disabled this App. Even a stale resource row
+    // claiming it is ready cannot override what the gateway received.
+    control
+        .told(&route.app, ever_one_app_gateway_api::AppState::Off)
+        .await
+        .unwrap();
+    sqlx::query(
+        "UPDATE p_app_gateway.gateways SET confirmed_version=policy_version,
+        report=jsonb_set(report,'{policy,stored}',to_jsonb(policy_version)) WHERE id=$1",
+    )
+    .bind(&wish.gateway)
+    .execute(pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "UPDATE p_app_gateway.apps SET told_state='ready' WHERE gateway_id=$1 AND app_id=$2",
+    )
+    .bind(&wish.gateway)
+    .bind(&route.app.app)
+    .execute(pool)
+    .await
+    .unwrap();
+    assert!(publisher.private_confirmation(wish).await.is_err());
+    control
+        .told(&route.app, ever_one_app_gateway_api::AppState::Deploying)
+        .await
+        .unwrap();
+    control
+        .told(&route.app, ever_one_app_gateway_api::AppState::Ready)
+        .await
+        .unwrap();
+    sqlx::query(
+        "UPDATE p_app_gateway.gateways SET confirmed_version=policy_version,
+        report=jsonb_set(report,'{policy,stored}',to_jsonb(policy_version)) WHERE id=$1",
+    )
+    .bind(&wish.gateway)
+    .execute(pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        publisher.private_confirmation(wish).await.unwrap(),
+        Some(version)
+    );
+    sqlx::query("INSERT INTO p_app_gateway.local_changes
+        (gateway_id,workspace_id,target_id,number,change_id,control_kid,entry)
+        VALUES ($1,$2,$3,1,'hold','fixture',$4)")
+        .bind(&wish.gateway).bind(wish.workspace.to_string()).bind(&wish.target)
+        .bind(json!({"effect":{"action":"close","app":route.app.app,"environment":route.app.environment}}))
+        .execute(pool).await.unwrap();
+    assert!(publisher.private_confirmation(wish).await.is_err());
+    sqlx::query("UPDATE p_app_gateway.apps SET closed_at=now() WHERE gateway_id=$1 AND app_id=$2")
+        .bind(&wish.gateway)
+        .bind(&route.app.app)
+        .execute(pool)
+        .await
+        .unwrap();
+    assert!(publisher.private_confirmation(wish).await.is_err());
+    assert!(publisher.publish(route, None).await.is_err());
 }
 
 /// Use a real signed release and the server's scoped provider. The target records

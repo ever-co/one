@@ -177,7 +177,7 @@ async fn keep(
 }
 
 /// The digests a kept head names.
-fn parts_named(head: &[u8]) -> Result<Vec<String>, OneError> {
+pub(crate) fn parts_named(head: &[u8]) -> Result<Vec<String>, OneError> {
     let unreadable = || OneError::internal("app-gateway: a kept head cannot be read");
     let head: Value = serde_json::from_slice(head).map_err(|_| unreadable())?;
     let parts = head
