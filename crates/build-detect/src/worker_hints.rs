@@ -1,5 +1,6 @@
 //! Local hints for an App draft. Never pass the provider configuration itself
 //! to a caller. The only paths returned here describe conventional build output.
+mod json;
 use serde_json::Value;
 
 /// Build information only. No account IDs, script text, endpoint, credential,
@@ -56,11 +57,55 @@ fn date(value: &str) -> bool {
 /// stays unknown. The caller must validate any draft against the App document.
 #[must_use]
 pub fn read(file: &str, bytes: &[u8]) -> Option<WorkerHints> {
-    let value: Value = match file {
-        "wrangler.toml" => toml::from_str(std::str::from_utf8(bytes).ok()?).ok()?,
-        "wrangler.json" | "wrangler.jsonc" => serde_json::from_slice(bytes).ok()?,
+    inspect(file, bytes).map(|(hints, _)| hints)
+}
+
+/// Line numbers for the three output hints. A repeated key in different
+/// objects is ambiguous for the evidence view. Omit its location.
+#[derive(Default)]
+pub struct Lines(std::collections::BTreeMap<&'static str, Option<usize>>);
+
+impl Lines {
+    fn observe(&mut self, name: &str, line: usize) {
+        if let Some(key) = ["main", "compatibility_date", "directory"]
+            .into_iter()
+            .find(|k| *k == name)
+        {
+            self.0
+                .entry(key)
+                .and_modify(|v| *v = None)
+                .or_insert(Some(line));
+        }
+    }
+
+    /// The one-based line number of a unique output hint.
+    #[must_use]
+    pub fn get(&self, name: &str) -> Option<usize> {
+        self.0.get(name).copied().flatten()
+    }
+}
+
+/// Read worker metadata, retaining locations without returning source text.
+#[must_use]
+pub fn inspect(file: &str, bytes: &[u8]) -> Option<(WorkerHints, Lines)> {
+    if bytes.len() > 256 * 1024 {
+        return None;
+    }
+    let (value, lines) = match file {
+        "wrangler.toml" => {
+            let src = std::str::from_utf8(bytes).ok()?;
+            let mut lines = Lines::default();
+            for (i, line) in src.lines().enumerate() {
+                if let Some((key, _)) = line.split_once('=') {
+                    lines.observe(key.trim(), i + 1);
+                }
+            }
+            (toml::from_str::<Value>(src).ok()?, lines)
+        }
+        "wrangler.json" | "wrangler.jsonc" => json::read(bytes, file == "wrangler.jsonc")?,
         _ => return None,
     };
+
     let map = value.as_object()?;
     let entry = value["main"].as_str().and_then(|s| location(s, true));
     let assets = value["assets"]["directory"]
@@ -86,12 +131,15 @@ pub fn read(file: &str, bytes: &[u8]) -> Option<WorkerHints> {
     .filter(|(k, _)| map.contains_key(*k))
     .map(|(_, n)| n)
     .collect();
-    Some(WorkerHints {
-        entry,
-        date,
-        assets,
-        needs,
-    })
+    Some((
+        WorkerHints {
+            entry,
+            date,
+            assets,
+            needs,
+        },
+        lines,
+    ))
 }
 
 #[cfg(test)]

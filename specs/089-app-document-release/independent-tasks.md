@@ -39,7 +39,8 @@ The checks below apply to [this profile](independent-releases.md). A checked tas
 - [x] Package a pinned Linux x64 worker binary, run with no override, require a trusted checksum and refuse an executable replaced during reload.
 - [ ] Add the remaining local service fixtures.
 - [x] Compare framework, start and port with 33 existing build and deploy fixtures. Refuse an ambiguous stack, monorepo or unknown layout. Verify a Zero static output and require explicit acceptance of a private proposal.
-- [ ] Extend the detector to multi-component drafts, build-adapter compatibility, commented provider JSON, managed catalog suggestions and complete target capability comparison.
+- [x] Read commented worker JSON, preserving token boundaries and source locations. Verify escaped names, ambiguous fields, invalid syntax, private settings and digest-bound adoption.
+- [ ] Extend the detector to multi-component drafts, build-adapter compatibility, managed catalog suggestions and complete target capability comparison.
 - [x] Check server group selection, ambiguity and changed membership before provisioning or uploading in the CLI fixture. Verify that changing the group selector changes the plan.
 - [x] Exercise group-only and explicit selection on a real agent in an isolated guest. Verify approval, image pull, Caddy responses and unchanged replay.
 - [ ] Install on an independently operated node and verify the external response. Exercise multiple replicas separately under the pool scheduler.

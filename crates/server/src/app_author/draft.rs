@@ -158,8 +158,8 @@ fn worker(
     fields: &mut Value,
     questions: &mut Vec<&'static str>,
 ) -> Result<(String, Vec<&'static str>)> {
-    let info = worker_hints::read(file, bytes)
-        .context("cannot read the worker settings as JSON or TOML")?;
+    let (info, locations) = worker_hints::inspect(file, bytes)
+        .context("cannot read the worker settings as unambiguous JSON, JSONC or TOML")?;
     let entry = info
         .entry
         .as_deref()
@@ -168,18 +168,11 @@ fn worker(
         .date
         .as_deref()
         .context("supply a fixed compatibility_date in the worker settings")?;
-    let text = std::str::from_utf8(bytes)?;
     let source = |key: &str| {
-        let lines: Vec<_> = text
-            .lines()
-            .enumerate()
-            .filter(|(_, l)| l.contains(key))
-            .collect();
-        if let [(line, _)] = lines.as_slice() {
-            found(file, line + 1)
-        } else {
-            guessed("Review the matching worker setting.")
-        }
+        locations.get(key).map_or_else(
+            || guessed("Review the matching worker setting."),
+            |line| found(file, line),
+        )
     };
     fields["runtime.form"] = guessed("Worker settings with a JavaScript entry.");
     fields["runtime.worker.entry"] = source("main");

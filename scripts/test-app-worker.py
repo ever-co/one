@@ -675,6 +675,37 @@ def exercise_events(home, invoke, serving, eventually):
     print("Local events passed. Schema, bounds, private operator display, pause, restart and delivery refusal.")
 
 
+def adopt_prebuilt(home, invoke, serving):
+    """Start from an existing provider project and reopen the same signed worker offline."""
+    root = home / "adopted"
+    (root / "dist").mkdir(parents=True)
+    (root / "wrangler.jsonc").write_text("""{
+      // main, account_id, deployment secrets and commands stay in this project.
+      "account_id": "PRIVATE_VALUE",
+      "build": {"command":"touch unexpected"},
+      "main": "./dist/index.js",
+      "compatibility_date": "2026-01-01",
+      "vars": {"ENDPOINT":"https://example.invalid/PRIVATE_VALUE"},
+    }""")
+    entry = root / "dist/index.js"
+    entry.write_text("export default {fetch(r, env){return Response.json({from:'worker', private:!!env.ENDPOINT})}};")
+    plan = json.loads(invoke("app", "draft", "--dir", "adopted", "--name", "adopted", "--json"))
+    assert plan["providerNeeds"] == ["settings"] and "PRIVATE_VALUE" not in str(plan)
+    invoke("app", "init", "--dir", "adopted", "--name", "adopted", "--from-draft", plan["digest"])
+    assert "PRIVATE_VALUE" not in (root / ".works/works.yml").read_text()
+    test_gateway(invoke, "adopted", script='assert read("/") == {"from":"worker","private":False}')
+    url = "https://github.com/acme/adopted"
+    invoke("app", "pack", "--dir", "adopted", "--repository", url, "--tag", "v1.0.0",
+           "--key", "publisher.der", "--commit", "7" * 40, "--out", "adopted.json")
+    entry.write_text("throw new Error('later edit');")
+    invoke("install", url, "--publisher-key", "publisher.pem", "--release-file", "adopted.json",
+           "--remember-publisher", "--no-run")
+    with serving("app", "run", url) as fetch:
+        assert json.loads(fetch("/")[1]) == {"from":"worker","private":False}
+    assert not (root / "unexpected").exists() and not (home / "unexpected").exists()
+    print("Prebuilt worker adoption, isolated test, signed installation and offline launch passed.")
+
+
 def exercise_mail(home, invoke, serving, eventually):
     invoke("app", "new", "letters", "--template", "worker", "--no-git")
     root = home / "letters"
@@ -1193,6 +1224,7 @@ export default {
     with serving("app", "run", "hybrid") as fetch:
         assert fetch("/") == (200, b"new")
         assert fetch("/api/item") == (200, b"worker")
+    adopt_prebuilt(home, invoke, serving)
     # Only the development binding may answer declared chat classes, without a provider.
     invoke("app", "new", "assistant", "--template", "worker", "--no-git")
     ai = home / "assistant/.works/works.yml"

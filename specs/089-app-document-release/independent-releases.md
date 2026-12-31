@@ -73,4 +73,6 @@ This is the public GitHub transport and local authoring profile for [the App doc
 
 43. In worker development, resolve each emitted event schema inside the App root and compile it through the resource validator with bounded inputs and a strict keyword subset. Accept only declared names with matching data on the private service binding. Keep a separate in-memory event list behind the operator proof, clear it on restart and pause the preview on declaration or schema changes. Never register listeners or send an event. Until the signed format binds event schemas, refuse event declarations during packaging.
 
+44. The shared worker detector reads JSONC comments and trailing commas only in `wrangler.jsonc`. Keep quoted text and source lines intact. A comment cannot join tokens, supply a field or change a location. Refuse ambiguous keys at any depth and withhold source locations where the name occurs in several objects. Never copy a provider identifier, setting value or comment to a draft.
+
 See the [implementation plan](plan.md), [verification tasks](independent-tasks.md) and [command guide](../../docs/app-releases.md).

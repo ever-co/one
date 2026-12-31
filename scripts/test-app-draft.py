@@ -102,6 +102,46 @@ def exercise(args, env):
         assert json.loads(run("check", str(path), "--json"))["valid"]
     print("Stack, monorepo, unknown folder, Zero output and exclusive digest-bound acceptance passed.")
 
+    with tempfile.TemporaryDirectory() as temporary:
+        root = Path(temporary)
+        settings = root / "wrangler.jsonc"
+        settings.write_text("""{
+  // "main": "worker/old.js", PRIVATE_VALUE
+  "main": "dist/entry.mjs",
+  /* abandoned directory
+     "directory": "PRIVATE_VALUE" */
+  "compatibility_date": "2026-01-01",
+  "assets": {"directory": "public",},
+  "account_id": "PRIVATE_VALUE",
+  "vars": {"ENDPOINT": "https://example.invalid/PRIVATE_VALUE/*example*/"},
+  "d1_databases": [{"database_id": "PRIVATE_VALUE"},],
+}""")
+        (root / "dist").mkdir()
+        (root / "dist/entry.mjs").write_text("export default {fetch(){return new Response('ready')}};")
+        (root / "public").mkdir()
+        (root / "public/index.html").write_text("<p>Test</p>")
+        good = settings.read_text()
+        data = inspect(root)
+        assert data["form"] == "worker" and data["providerNeeds"] == ["sql", "settings"]
+        assert "entry: 'dist/entry.mjs'" in data["document"] and "dir: 'public'" in data["document"]
+        for key, line in (("entry", 3), ("compatibilityDate", 6), ("assets.dir", 7)):
+            field = data["fields"]["runtime.worker." + key]
+            assert field == {"source":"found", "file":"wrangler.jsonc", "line":line}
+        for invalid in [good + " /* unclosed", good.replace('"main": "dist', r'"ma\u0069n":"dist/b.js","main":"dist'),
+                        good.replace("dist/entry.mjs", "../entry.mjs"), good.replace("},]", "},,]")]:
+            settings.write_text(invalid)
+            inspect(root, ok=False)
+        settings.write_text(good.replace("dist/entry.mjs", "dist/changed.mjs"))
+        options = ["init", "--dir", str(root), "--name", "sample", "--from-draft"]
+        run(*options, data["digest"], ok=False)
+        assert not (root / ".works").exists()
+        settings.write_text(good)
+        run(*options, data["digest"])
+        path = root / ".works/works.yml"
+        assert path.read_text() == data["document"] and settings.read_text() == good
+        assert json.loads(run("check", str(path), "--json"))["valid"]
+    print("JSONC worker hints, line numbers, redaction, invalid inputs and reviewed acceptance passed.")
+
 
 if __name__ == "__main__":
     main()

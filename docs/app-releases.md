@@ -158,7 +158,7 @@ Use the same `--dir` and `--name` options on both calls. The digest covers the p
 
 - For an existing static site, designate a folder such as `public/` or `dist/` containing the final files. A root HTML file is a hint to prepare a dedicated output folder. One never proposes packaging the entire source tree.
 - For a Zero project using the core and HTML kit, render the reviewed site into a dedicated folder first. The static package includes the final files. Dynamic routes, model access and data services require their own configuration.
-- For a worker, the detector can read a prebuilt JavaScript entry, fixed compatibility date and optional assets from `wrangler.toml`, `wrangler.json` or JSON-compatible `wrangler.jsonc`. Convert commented JSON to strict JSON for this profile. Provider resource identifiers and secrets stay out of the document. Check the reported binding categories before packaging.
+- For a worker, the detector can read a prebuilt JavaScript entry, fixed compatibility date and optional assets from `wrangler.toml`, `wrangler.json` or `wrangler.jsonc`. In JSONC you can keep line comments, block comments and a trailing comma after the last member or array element. JSON stays strict. Duplicate JSON keys, ambiguous configuration files and unfinished comments stop the draft. Provider resource identifiers and secrets stay out of the document. Check the reported binding categories before packaging.
 - For a container, the proposal requires you to supply the separately built image by digest at packaging time. Run `ever one dev` only for supported local forms. For a stack or monorepo, choose one component directory with `--dir`.
 
 ### Review permissions before building
