@@ -2700,6 +2700,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "ever-one-plugin-app-studio"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "axum",
+ "ever-one-audit",
+ "ever-one-core",
+ "ever-one-db",
+ "ever-one-http-api",
+ "ever-one-plugin-api",
+ "ever-one-starters",
+ "ever-one-tenancy",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "ulid",
+]
+
+[[package]]
 name = "ever-one-plugin-approvals"
 version = "0.1.0"
 dependencies = [
@@ -5682,6 +5701,7 @@ dependencies = [
  "ever-one-plugin-api",
  "ever-one-plugin-app-document",
  "ever-one-plugin-app-gateway",
+ "ever-one-plugin-app-studio",
  "ever-one-plugin-approvals",
  "ever-one-plugin-apps",
  "ever-one-plugin-assistant",

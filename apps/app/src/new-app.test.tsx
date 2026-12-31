@@ -118,3 +118,131 @@ it("forgets the proposed name and access when switching teams", async () => {
   ).toBeTruthy();
   expect(screen.queryByText(/--public/)).toBeNull();
 }, 30000);
+
+const permissions = ["app-studio:read", "app-studio:create"];
+const sessionId = "crs_01ARZ3NDEKTSV4RRFFQ69G5FAW";
+const saveButton = { name: "Save starter to workspace" };
+const settings = "/v1/app-studio/settings";
+const preview = {
+  template_id: "builtin:web",
+  name: "paper",
+  digest: `sha256:${"a".repeat(64)}`,
+  public: false,
+};
+const session = {
+  workspace_id: workspace,
+  kind: "template",
+  step: "starter_ready",
+  status: "waiting",
+  template_id: preview.template_id,
+  id: sessionId,
+  source: preview,
+};
+
+function serveStudio(
+  save: (body: Record<string, string>) => Response,
+  describe = async () => Response.json(preview),
+) {
+  const fetch = globalThis.fetch;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = new URL(String(input), "http://localhost").pathname;
+      if (path === settings) return Response.json({ kinds: ["template"] });
+      if (path === "/v1/actions/app-studio.templates.get") return describe();
+      if (path === "/v1/app-studio/sessions") return save(JSON.parse(String(init?.body)));
+      return fetch(input, init);
+    }),
+  );
+}
+
+it("saves a private starter on request and reuses the retry key after a lost reply", async () => {
+  const save = vi.fn((_body: Record<string, string>) => Response.json(session));
+  save.mockReturnValueOnce(Response.json({ status: 503 }, { status: 503 }));
+  serveStudio(save);
+  const box = await show(permissions);
+  const copy = clipboard();
+  await box.findByRole("button", saveButton);
+  expect(save).not.toHaveBeenCalled();
+  fireEvent.click(box.getByRole("switch", { name: /Allow public/ }));
+  expect(box.queryByRole("button", saveButton)).toBeNull();
+  fireEvent.input(box.getByLabelText("Folder name"), { target: { value: "paper" } });
+  fireEvent.change(box.getByLabelText("Starter"), { target: { value: "web" } });
+  fireEvent.click(box.getByRole("switch", { name: /Git repository/ }));
+  fireEvent.click(box.getByRole("button", saveButton));
+  await box.findByRole("alert");
+  fireEvent.click(box.getByRole("button", saveButton));
+  await box.findByText("Starter saved to this workspace");
+  expect(save).toHaveBeenCalledTimes(2);
+  const request = save.mock.calls[0]?.[0];
+  expect(request).toEqual({
+    workspace_id: workspace,
+    kind: "template",
+    request_key: expect.stringMatching(/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/),
+    template_id: preview.template_id,
+    name: preview.name,
+    digest: preview.digest,
+  });
+  expect(save.mock.calls[1]?.[0]).toEqual(request);
+  fireEvent.click(box.getByRole("button", { name: "Copy command" }));
+  expect(copy).toHaveBeenLastCalledWith(
+    `ever one app sessions open ${sessionId} --workspace ${workspace} --no-git && cd ./paper && ever one dev`,
+  );
+  fireEvent.click(box.getByRole("switch", { name: /Git repository/ }));
+  expect(
+    box.getByText(
+      `ever one app sessions open ${sessionId} --workspace ${workspace} && cd ./paper && ever one dev`,
+    ),
+  ).toBeTruthy();
+  expect(save).toHaveBeenCalledTimes(2);
+  fireEvent.input(box.getByLabelText("Folder name"), { target: { value: "another" } });
+  expect(box.queryByText(/sessions open/)).toBeNull();
+}, 30000);
+
+it("does not copy an unsafe ID or save a different selection", async () => {
+  const save = vi.fn(() => Response.json({ ...session, id: `${sessionId}; run` }));
+  serveStudio(save);
+  const box = await show(permissions);
+  fireEvent.click(await box.findByRole("button", saveButton));
+  await box.findByRole("alert");
+  expect(save).not.toHaveBeenCalled();
+  fireEvent.input(box.getByLabelText("Folder name"), { target: { value: "paper" } });
+  fireEvent.change(box.getByLabelText("Starter"), { target: { value: "web" } });
+  fireEvent.click(box.getByRole("button", saveButton));
+  await box.findByRole("alert");
+  expect(save).toHaveBeenCalledTimes(1);
+  expect(box.queryByText(/sessions open/)).toBeNull();
+  expect(box.getByText(/app new paper/)).toBeTruthy();
+}, 30000);
+
+it.each(["close", "switch"])(
+  "stops a pending preview on %s",
+  async (mode) => {
+    const save = vi.fn(() => Response.json(session));
+    let finish: () => void = () => {};
+    const describe = vi.fn(
+      () =>
+        new Promise<Response>((resolve) => {
+          finish = () => resolve(Response.json(preview));
+        }),
+    );
+    serveStudio(save, describe);
+    const box = await show(permissions);
+    fireEvent.input(box.getByLabelText("Folder name"), { target: { value: "paper" } });
+    fireEvent.change(box.getByLabelText("Starter"), { target: { value: "web" } });
+    fireEvent.click(await box.findByRole("button", saveButton));
+    await vi.waitFor(() => expect(describe).toHaveBeenCalledTimes(1));
+    if (mode === "close") fireEvent.click(box.getByRole("button", { name: "Done" }));
+    else {
+      stub.fixtures["/v1/auth/me"] = {
+        ...stub.me,
+        workspace: { ...stub.me.workspace, id: sessionId.slice(4), permissions },
+      };
+      await refreshSession();
+    }
+    finish();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(save).not.toHaveBeenCalled();
+  },
+  30000,
+);

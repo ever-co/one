@@ -211,6 +211,7 @@ members = [
   "crates/plugins/inference-gateway", # the Inference API
   # Ever One Apps (spec 021): external products hosted as apps (the example: Acme Shop).
   "crates/plugins/apps",            # app manifests (ever-app.json), the catalogue, the render into GitOps
+  "crates/plugins/app-studio",      # template creation sessions and local handoff (spec 092)
   "crates/plugins/app-document",    # the App document of each push (spec 089 / H68): read, kept, the version in force
   # The hosting program (specs 022–058): the resource model first (H01).
   "crates/plugins/resources",       # environments as rows, resources, releases, labels (spec 022 / H01)
@@ -474,6 +475,7 @@ ever-one-tenancy = { path = "crates/tenancy" }
 ever-one-plugin-host = { path = "crates/plugin-host" }
 ever-one-plugin-hello = { path = "crates/plugins/hello" }
 ever-one-plugin-apps = { path = "crates/plugins/apps" }
+ever-one-plugin-app-studio = { path = "crates/plugins/app-studio" }
 ever-one-plugin-app-document = { path = "crates/plugins/app-document" }
 ever-one-plugin-resources = { path = "crates/plugins/resources" }
 ever-one-plugin-sources = { path = "crates/plugins/sources" }

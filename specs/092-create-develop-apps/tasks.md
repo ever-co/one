@@ -4,8 +4,9 @@
 - [x] Compare console and CLI build prompts and verify the setup stops. Exercise both creation choices with keyboard navigation, the stream down and an empty catalogue.
 - [x] Exercise interactive folder deployment, resource linking, approval refusal, server group selection and linked replay. Use `scripts/test-app-gitops.py --interactive-folder` with the isolated guest harness. Keep signed release installation as its separate default case.
 - [x] Compare the shared library with all five previously tested starter variants and three prompt outputs. Check guided creation and deriving the name of an empty directory.
-- [ ] Expose Studio prompts and starter descriptions through the authorized actions. Test the disabled plugin and absent feature.
-- [ ] Test template session isolation, creation limits, retry, cancellation, expiry, audit and role changes.
+- [x] Expose Studio prompts and starter descriptions through the authorized actions. Test the disabled plugin and absent feature with `scripts/test-app-studio.py --absent` and a default server build.
+- [x] Test template session isolation, creation limits, retry, cancellation, expiry, audit and role changes. Repeat with isolated database roles.
+- [x] Save a private starter from the console at desktop and mobile widths, open the exact choice in the CLI and run its local test. Check the three templates against offline creation with `scripts/test-app-studio.py`.
 - [ ] Connect repository import and forks, preview sessions, revision checks and attribution.
 - [ ] Enforce delegated agent scopes, run limits, spending controls, interruption and clean rebuilds.
 - [ ] Bind preview checks, reviews and the rights comparison to an approved deployment. Verify denial and withdrawal.

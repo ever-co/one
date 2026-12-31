@@ -52,6 +52,8 @@ mod app_document;
     feature = "plugin-resources"
 ))]
 mod app_review;
+#[cfg(feature = "plugin-app-studio")]
+mod app_studio;
 #[cfg(feature = "plugin-approvals")]
 mod approvals;
 #[cfg(all(

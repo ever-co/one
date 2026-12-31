@@ -1,7 +1,6 @@
 import { me } from "@ever-one/plugin-sdk";
 import {
   Button,
-  CopyAsCli,
   CopyButton,
   Dialog,
   Field,
@@ -11,10 +10,12 @@ import {
   TabPanel,
   Tabs,
 } from "@ever-one/ui";
-import { createSignal, Show } from "solid-js";
+import { createResource, createSignal, Show } from "solid-js";
 import { buildRequest, starterCommand } from "../creation";
+import StarterHandoff, { maySave, offersTemplates } from "./starter-handoff";
 
 function Template() {
+  const [offers] = createResource(maySave, offersTemplates);
   const [name, setName] = createSignal("field-notes");
   const [template, setTemplate] = createSignal("static");
   const [git, setGit] = createSignal(true);
@@ -85,15 +86,16 @@ function Template() {
           </p>
         </Show>
       </Show>
-      <Show keyed when={command()}>
-        {(line) => (
-          <div class="space-y-2">
-            <h3 class="text-sm font-semibold">Run in your terminal</h3>
-            <CopyAsCli command={line} />
-            <p class="text-sm text-muted-foreground">
-              Open the address One prints. Stop the preview with Ctrl+C.
-            </p>
-          </div>
+      {/* Git is a local choice and does not change a saved selection. */}
+      <Show keyed when={command() && `${name()}:${template()}:${allowPublic()}`}>
+        {(_selection) => (
+          <StarterHandoff
+            line={command() ?? ""}
+            name={name()}
+            template={template()}
+            git={git()}
+            enabled={!allowPublic() && !!offers()}
+          />
         )}
       </Show>
     </div>

@@ -6,6 +6,7 @@ mod guide;
 pub(crate) use guide::Prompt;
 mod pack;
 pub(crate) use pack::{check_upload, preview, preview_worker};
+mod sessions;
 mod starter;
 mod target;
 #[cfg(test)]
@@ -24,6 +25,11 @@ const SPEC_LIMIT: u64 = 256 * 1024;
 
 #[derive(Debug, Subcommand)]
 pub(crate) enum Action {
+    /// Save a private starter choice or open it locally (App Studio workspace).
+    Sessions {
+        #[command(subcommand)]
+        action: sessions::Command,
+    },
     /// Read, save or verify offline project guidance.
     Guide {
         #[command(subcommand)]
@@ -131,6 +137,7 @@ pub(crate) enum Action {
 
 pub(crate) async fn command(action: Action) -> i32 {
     match &action {
+        Action::Sessions { action } => return action.command().await,
         Action::Draft { dir, name, json } => {
             return draft::command(dir, name.as_deref(), *json, None).await;
         }
@@ -185,6 +192,7 @@ fn run(action: Action) -> anyhow::Result<i32> {
             from_draft: Some(_),
             ..
         }
+        | Action::Sessions { .. }
         | Action::Targets { .. }
         | Action::Run(_)
         | Action::CheckUpdate(_)

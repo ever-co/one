@@ -587,6 +587,11 @@ pub(crate) fn plugins() -> Vec<Assembled> {
 
     // Ever One Apps (spec 021).
     with_surface!(out, "plugin-apps", ever_one_plugin_apps::AppsPlugin::new());
+    with_surface!(
+        out,
+        "plugin-app-studio",
+        ever_one_plugin_app_studio::AppStudioPlugin::new()
+    );
     // The App document of each push (spec 089 / H68): its actions run through `/v1/actions`.
     headless!(
         out,

@@ -31,6 +31,29 @@ Both worker starters need Linux x86-64 or WSL with the One worker runtime and Bu
 
 For help from a coding tool, select **My coding agent**, enter an optional short idea and review the prompt before copying it. The idea stays in the dialog. Only include information you want to share with the tool you paste it into. Closing the dialog or changing teams discards the draft. The prompt asks the agent to stop before requesting new permissions, signing or deploying. Review the agent's actions yourself.
 
+## Pick a starter on one computer and open it on another
+
+To make a folder immediately, use `ever one app new`. To save a private choice in your team first, use a One server built with `plugin-app-studio`. Configure `ONE_URL` and `ONE_API_KEY` for the same workspace on both computers. Use the 26-character workspace ID. Choose `static`, `worker` or `web`.
+
+```sh
+ever one app sessions start field-notes --template web --workspace "$WORKSPACE_ID"
+ever one app sessions list
+```
+
+In **Apps → New app**, choose a private template and select **Save starter to workspace**. The button appears when the server offers Studio and your role permits it. The dialog shows the open command when the choice is saved. The folder name and starter are visible to workspace managers. The Git option only affects the local command.
+
+On the other computer, use the session ID starting with `crs_` from the output. Run this in the parent folder where you want your new project.
+
+```sh
+ever one app sessions open "$SESSION_ID" --workspace "$WORKSPACE_ID"
+cd ./field-notes
+ever one dev
+```
+
+The CLI checks its own bundled starter against the saved digest before writing. If the versions differ, use a matching CLI or choose a new session. Open requires a new directory. Add `--no-git` to skip Git initialization and the first commit. A session remembers the original starter choice only. Share your subsequent edits through Git.
+
+Use `--json` on start, list or cancel for automation. If a start loses its reply, retry the same selection with the same `--request-key` (a ULID). Scripts can supply the key on the first attempt. Sessions expire after 30 days. Close one sooner with `ever one app sessions cancel "$SESSION_ID" --workspace "$WORKSPACE_ID"`. Your local files remain in place. Saving a template starts no agent, creates no hosting resources and carries no charge.
+
 ## Install from a GitHub URL
 
 Run one command. On first use One asks for the publisher's full public key fingerprint. Get it independently from someone you trust.

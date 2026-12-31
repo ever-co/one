@@ -66,6 +66,51 @@ impl Template {
     }
 }
 
+/// Portable description of a private built-in starter. Keep both ends of a
+/// workspace handoff on the same wire format and compare all six fields.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Selection {
+    /// App slug, never an arbitrary path.
+    pub name: String,
+    /// Identity of every path and file in order.
+    pub digest: String,
+    /// A built-in starter ID.
+    pub template_id: String,
+    /// Explicitly false for a private template.
+    pub public: bool,
+    /// Number of files in the rendered tree.
+    pub files: usize,
+    /// Total size of the rendered file bodies.
+    pub bytes: usize,
+}
+
+impl Selection {
+    /// Render once, before the workspace decision or any local writes.
+    ///
+    /// # Errors
+    /// Invalid names, damaged bundles and oversized projects are refused.
+    pub fn private(template: Template, name: &str) -> Result<(Self, Files)> {
+        let files = render(template, name, false)?;
+        let bytes = files.values().map(Vec::len).sum::<usize>();
+        ensure!(
+            files.len() <= 2000 && bytes <= 50_000_000,
+            "starter exceeds workspace limits"
+        );
+        Ok((
+            Self {
+                name: name.to_owned(),
+                digest: fingerprint(&files),
+                template_id: template.id().to_owned(),
+                public: false,
+                files: files.len(),
+                bytes,
+            },
+            files,
+        ))
+    }
+}
+
 /// The exact paths and bytes to put in an empty project.
 pub type Files = BTreeMap<String, Vec<u8>>;
 

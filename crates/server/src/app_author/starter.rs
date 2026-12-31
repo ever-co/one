@@ -15,6 +15,16 @@ pub(crate) enum Template {
     Web,
 }
 
+impl Template {
+    pub(super) const fn recipe(self) -> Recipe {
+        match self {
+            Self::Static => Recipe::Static,
+            Self::Web => Recipe::Web,
+            Self::Worker => Recipe::Worker,
+        }
+    }
+}
+
 /// Named scripts stay non-interactive. An empty folder can supply its own name.
 pub(super) fn choose(
     name: Option<String>,
@@ -103,12 +113,16 @@ pub(super) fn create(
     public: bool,
     template: Template,
 ) -> anyhow::Result<()> {
-    let recipe = match template {
-        Template::Static => Recipe::Static,
-        Template::Web => Recipe::Web,
-        Template::Worker => Recipe::Worker,
-    };
-    let files = render(recipe, name, public)?;
+    let files = render(template.recipe(), name, public)?;
+    write(dir, here, git, files)
+}
+
+pub(super) fn write(
+    dir: &Path,
+    here: bool,
+    git: bool,
+    files: ever_one_starters::Files,
+) -> anyhow::Result<()> {
     if here {
         ensure!(
             fs::read_dir(dir)?.next().is_none(),
