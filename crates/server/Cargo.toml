@@ -345,6 +345,7 @@ otlp = [
 ever-one-app-release = { workspace = true }
 ever-app-package = { workspace = true }
 ever-one-app-document = { workspace = true }
+ever-one-starters = { workspace = true }
 ever-one-yaml = { workspace = true }
 ever-one-app-gateway-api = { workspace = true }
 ever-one-app-target-api = { workspace = true }

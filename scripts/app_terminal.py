@@ -1,4 +1,4 @@
-"""Run a real interactive App deploy on a disposable POSIX terminal."""
+"""Exercise interactive App commands on a disposable POSIX terminal."""
 import os
 import pty
 import select
@@ -7,11 +7,15 @@ import time
 
 
 def deploy(command, app, env, replies, expected, timeout=50):
+    return interact(command + ["deploy"], app, env, replies, expected, timeout)
+
+
+def interact(command, app, env, replies, expected, timeout=50):
     master, terminal = pty.openpty()
     try:
         # Keep the slave open while collecting the output. Do not copy raw
         # terminal or platform text into test logs, even on failure.
-        with subprocess.Popen(command + ["deploy"], cwd=app, env=env, stdin=terminal,
+        with subprocess.Popen(command, cwd=app, env=env, stdin=terminal,
                               stdout=terminal, stderr=terminal) as child:
             try:
                 output = bytearray()
@@ -32,7 +36,8 @@ def deploy(command, app, env, replies, expected, timeout=50):
                 assert child.poll() == expected, (child.poll(), expected, len(output))
                 assert question is None
                 text = output.decode()
-                assert env["ONE_API_KEY"] not in text
+                if "ONE_API_KEY" in env:
+                    assert env["ONE_API_KEY"] not in text
                 return text
             finally:
                 if child.poll() is None:

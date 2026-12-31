@@ -5,7 +5,7 @@ import { buildRequest, starterCommand } from "./creation.ts";
 
 test("the browser uses exactly the CLI build request", () => {
   const text = readFileSync(
-    new URL("../../../../crates/server/src/app_author/guide/build.md", import.meta.url),
+    new URL("../../../../crates/starters/src/guide/build.md", import.meta.url),
     "utf8",
   ).replaceAll("\r\n", "\n");
   assert.equal(buildRequest(""), text);

@@ -103,6 +103,7 @@ members = [
   "crates/formats",                 # ever-one-formats        files from elsewhere read with every key accounted for: Compose (spec 026 / H05 decision 17); H37 adds more
   "crates/local-needs",             # ever-one-local-needs isolated local data bindings for development and desktop (H70, H71)
   "crates/app-release",             # ever-one-app-release verifies a signed release and its immutable package (spec 089 / H68)
+  "crates/starters",                # offline App templates and prompts (spec 092)
   "crates/app-document",            # ever-one-app-document  the App document (spec 089 / H68): its text read with places, the shared rules joined to lines, fixes as text changes
   # The Ever One platform API's consumer side (spec 014): what Ever Ops (and any caller) builds against.
   "crates/platform-client",         # ever-one-platform-client     typed client, mTLS identity per consumer
@@ -573,6 +574,7 @@ ever-one-formats = { path = "crates/formats" }
 ever-one-local-needs = { path = "crates/local-needs" }
 ever-one-app-release = { path = "crates/app-release" }
 ever-one-app-document = { path = "crates/app-document" }
+ever-one-starters = { path = "crates/starters" }
 ever-one-logs-api = { path = "crates/contracts/logs" }
 ever-one-metrics-api = { path = "crates/contracts/metrics" }
 ever-one-payments-api = { path = "crates/contracts/payments" }

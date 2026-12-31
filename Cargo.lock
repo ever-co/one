@@ -5813,6 +5813,7 @@ dependencies = [
  "ever-one-schedule-api",
  "ever-one-secrets-api",
  "ever-one-staff-api",
+ "ever-one-starters",
  "ever-one-storage-api",
  "ever-one-tenancy",
  "ever-one-vcs-api",
@@ -5865,6 +5866,20 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "ever-one-core",
+]
+
+[[package]]
+name = "ever-one-starters"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "ever-one-app-document",
+ "hex",
+ "ruzstd",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tar",
 ]
 
 [[package]]

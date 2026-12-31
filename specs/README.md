@@ -92,6 +92,7 @@ the spec before its build begins. The constitution is
 | [088-app-gateway](088-app-gateway/spec.md) | H67: App gateway — one front door in front of a workspace's apps, in the customer's own place, that signs people in and lets nobody else reach an app |
 | [089-app-document-release](089-app-document-release/spec.md) | H68: App document and release — one file describes an app, one package runs for everybody, one order of steps brings it live |
 | [090-app-services](090-app-services/spec.md) | H69 app services and the shared approval record |
+| [092-create-develop-apps](092-create-develop-apps/spec.md) | H71 local creation, editing and workspace sessions |
 
 Each feature folder holds `spec.md` (what and why) and, for most features, `plan.md` (how, in phases).
 Some add files where a spec needs them: `rules.md`, `design.md` and `residency.txt` (spec 001), `security.md` and

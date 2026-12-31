@@ -1,6 +1,6 @@
 //! Copy only the reviewed starter files. No package manager, remote lookups
 //! or template code run during creation, including in an empty existing folder.
-use super::{DOCUMENT, Path, create_file, fs, read_bytes};
+use super::{DOCUMENT, Files, read_bytes};
 use anyhow::{Context as _, Result, ensure};
 use serde::Deserialize;
 use sha2::{Digest as _, Sha256};
@@ -71,7 +71,7 @@ fn replace(files: &mut BTreeMap<String, Vec<u8>>, path: &str, old: &str, new: &s
     Ok(())
 }
 
-pub(super) fn write(dir: &Path, name: &str, title: &str) -> Result<Vec<String>> {
+pub(super) fn render(name: &str, title: &str) -> Result<Files> {
     let mut files = unpack(PAYLOAD)?;
     replace(
         &mut files,
@@ -111,17 +111,7 @@ pub(super) fn write(dir: &Path, name: &str, title: &str) -> Result<Vec<String>> 
             .is_some_and(|doc| read_bytes(doc).is_clean()),
         "invalid web starter document"
     );
-    let mut folders = std::collections::BTreeSet::new();
-    for (path, data) in &files {
-        if let Some((folder, _)) = path.split_once('/')
-            && folder != ".works"
-            && folders.insert(folder)
-        {
-            fs::create_dir(dir.join(folder))?;
-        }
-        create_file(&dir.join(path), data, false)?;
-    }
-    Ok(files.into_keys().collect())
+    Ok(files)
 }
 
 #[cfg(test)]

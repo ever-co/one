@@ -1,9 +1,8 @@
 //! Offline starters and the App document for adopting an existing folder.
 
-mod web;
-
-use super::{DOCUMENT, create_file, read_bytes};
+use super::{DOCUMENT, create_file};
 use anyhow::{Context as _, ensure};
+use ever_one_starters::{Template as Recipe, render, static_document};
 use std::fs;
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -16,36 +15,60 @@ pub(crate) enum Template {
     Web,
 }
 
-fn document(name: &str, public: bool, template: Template) -> anyhow::Result<String> {
-    ensure!(
-        name.len() <= 32
-            && name.as_bytes().first().is_some_and(u8::is_ascii_lowercase)
-            && name
-                .bytes()
-                .all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == b'-')
-            && !name.ends_with('-'),
-        "use 1–32 lowercase letters, digits or hyphens, beginning with a letter and ending with a letter or digit"
-    );
-    ensure!(
-        !(template == Template::Web && public),
-        "the web starter uses signed people and cannot be made public with this flag"
-    );
-    let mut text = format!(
-        "version: 2\nkind: app\nname: '{name}'\nspec:\n  appSpecVersion: 2\n  runtime:\n    form: static\n    static:\n      dir: public\n      notFound: 404\n"
-    );
-    if template == Template::Worker {
-        text = format!(
-            "version: 2\nkind: app\nname: '{name}'\nspec:\n  appSpecVersion: 2\n  runtime:\n    form: worker\n    worker:\n      entry: dist/index.js\n      compatibilityDate: '2026-01-01'\n      nodeCompatibility: false\n"
-        );
+/// Named scripts stay non-interactive. An empty folder can supply its own name.
+pub(super) fn choose(
+    name: Option<String>,
+    template: Option<Template>,
+    here: bool,
+    public: bool,
+) -> anyhow::Result<(String, Template)> {
+    use std::io::{BufRead as _, IsTerminal as _, Read as _, Write as _};
+    if let Some(name) = name {
+        return Ok((name, template.unwrap_or(Template::Static)));
     }
-    if public {
-        text.push_str("  access:\n    default: public\n");
+    if here {
+        let path = std::env::current_dir()?;
+        let slug = path
+            .file_name()
+            .and_then(|s| s.to_str())
+            .context("give the App a name")?;
+        return Ok((slug.to_owned(), template.unwrap_or(Template::Static)));
     }
     ensure!(
-        read_bytes(text.as_bytes()).is_clean(),
-        "the name does not pass the app specification"
+        std::io::stdin().is_terminal() && std::io::stderr().is_terminal(),
+        "supply an App name, for example ever one app new notes --template static"
     );
-    Ok(text)
+    let ask = |prompt: &str| -> anyhow::Result<String> {
+        write!(std::io::stderr(), "{prompt}")?;
+        std::io::stderr().flush()?;
+        let mut line = String::new();
+        std::io::stdin().lock().take(128).read_line(&mut line)?;
+        ensure!(line.ends_with('\n'), "creation cancelled");
+        Ok(line.trim().to_owned())
+    };
+    let name = ask("App name (new folder, Enter cancels): ")?;
+    ensure!(!name.is_empty(), "creation cancelled");
+    static_document(&name, public)?;
+    let template = if let Some(value) = template {
+        value
+    } else {
+        let web = !public && crate::app_dev::worker::available().is_ok();
+        let prompt = if public {
+            "Starter: static or worker [static]: "
+        } else if web {
+            "Starter: web (notes with SQLite), static or worker [web]: "
+        } else {
+            "Starter: static, web or worker (worker runtime required for web and worker) [static]: "
+        };
+        match ask(prompt)?.as_str() {
+            "" if web => Template::Web,
+            "" | "static" => Template::Static,
+            "worker" => Template::Worker,
+            "web" if !public => Template::Web,
+            _ => anyhow::bail!("choose a listed starter"),
+        }
+    };
+    Ok((name, template))
 }
 
 pub(super) fn init(dir: &Path, name: Option<&str>, public: bool) -> anyhow::Result<()> {
@@ -55,7 +78,7 @@ pub(super) fn init(dir: &Path, name: Option<&str>, public: bool) -> anyhow::Resu
     let name = name
         .or_else(|| dir.file_name()?.to_str())
         .context("give the app a name with --name")?;
-    let text = document(name, public, Template::Static)?;
+    let text = static_document(name, public)?;
     write_document(&dir, &text)
 }
 
@@ -80,7 +103,12 @@ pub(super) fn create(
     public: bool,
     template: Template,
 ) -> anyhow::Result<()> {
-    let text = document(name, public, template)?;
+    let recipe = match template {
+        Template::Static => Recipe::Static,
+        Template::Web => Recipe::Web,
+        Template::Worker => Recipe::Worker,
+    };
+    let files = render(recipe, name, public)?;
     if here {
         ensure!(
             fs::read_dir(dir)?.next().is_none(),
@@ -89,96 +117,17 @@ pub(super) fn create(
     } else {
         fs::create_dir(dir).context("choose a new directory name")?;
     }
-    fs::create_dir(dir.join(".works"))?;
-    let base = |output: &str| {
-        [DOCUMENT, ".gitignore", "AGENTS.md", "README.md", output]
-            .map(str::to_owned)
-            .to_vec()
-    };
-    let files = match template {
-        Template::Static => {
-            create_static(dir, name, &text)?;
-            base("public")
+    let mut folders = std::collections::BTreeSet::new();
+    for (path, data) in &files {
+        if let Some((parent, _)) = path.split_once('/')
+            && folders.insert(parent)
+        {
+            fs::create_dir(dir.join(parent))?;
         }
-        Template::Worker => {
-            create_worker(dir, &text)?;
-            base("dist")
-        }
-        Template::Web => web::write(dir, name, &app_title(name))?,
-    };
+        create_file(&dir.join(path), data, false)?;
+    }
     if git {
-        initialize(dir, &files)?;
-    }
-    Ok(())
-}
-
-fn create_worker(dir: &Path, text: &str) -> anyhow::Result<()> {
-    fs::create_dir(dir.join("dist"))?;
-    for (path, body) in [
-        (DOCUMENT, text),
-        (
-            "dist/index.js",
-            r#"export default {
-  async fetch(request) {
-    const { pathname } = new URL(request.url);
-    if (pathname === "/health.json") return Response.json({ status: "ok" });
-    if (pathname === "/") return Response.json({ message: "Hello from your App" });
-    return new Response("Not found", { status: 404 });
-  },
-};
-"#,
-        ),
-        (
-            "README.md",
-            "# Worker App\n\nEdit `dist/index.js` and run `ever one dev`. Use a trusted workerd executable in ONE_APP_WORKERD with Bubblewrap on Linux x86-64 or WSL. The local worker has no outbound network. Run `ever one app check` before signing. Keep your private key outside this directory.\n",
-        ),
-        ("AGENTS.md", super::guide::STARTER),
-        (
-            ".gitignore",
-            ".ever/\n.env*\n*.der\n*.pem\n*.key\never-app-release.json\n",
-        ),
-    ] {
-        create_file(&dir.join(path), body.as_bytes(), false)?;
-    }
-    Ok(())
-}
-
-fn app_title(name: &str) -> String {
-    name.split('-')
-        .filter(|word| !word.is_empty())
-        .map(|word| {
-            let mut word = word.to_owned();
-            word[0..1].make_ascii_uppercase();
-            word
-        })
-        .collect::<Vec<_>>()
-        .join(" ")
-}
-
-fn create_static(dir: &Path, name: &str, text: &str) -> anyhow::Result<()> {
-    fs::create_dir(dir.join("public"))?;
-    let title = app_title(name);
-    for (path, body) in [
-        (DOCUMENT, text),
-        (
-            "public/index.html",
-            &include_str!("static/index.html").replace("{{title}}", &title),
-        ),
-        ("public/ever-app.css", include_str!("static/ever-app.css")),
-        ("public/health.json", "{\"status\":\"ok\"}\n"),
-        (
-            "README.md",
-            &format!(
-                "# {title}\n\nEdit public/index.html and open it locally. Run ever-one app check to validate .works/works.yml. Publish only public files under public/. Keep your signing key outside this project. See ever-one app pack --help to sign the release attachment.\n"
-            ),
-        ),
-        ("AGENTS.md", super::guide::STARTER),
-        (
-            ".gitignore",
-            ".ever/\n.env*\n*.der\n*.pem\n*.key\never-app-release.json\n",
-        ),
-    ] {
-        create_file(&dir.join(path), body.as_bytes(), false)?;
+        initialize(dir, &files.into_keys().collect::<Vec<_>>())?;
     }
     Ok(())
 }

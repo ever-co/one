@@ -8,8 +8,6 @@ use std::path::{Component, Path, PathBuf};
 mod sdk;
 use sdk::Installed;
 const BODY: &str = include_str!("guide/authoring.md");
-const PROMPT: &str = include_str!("guide/build.md");
-pub(super) const STARTER: &str = include_str!("guide/starter.md");
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 const FILE: &str = ".ever/agents/authoring.md";
 
@@ -56,32 +54,10 @@ pub(crate) enum Prompt {
 
 impl Prompt {
     pub(crate) fn print(self) -> Result<()> {
-        let Self::Build { idea } = self else {
-            write!(
-                std::io::stdout().lock(),
-                "{}",
-                include_str!("guide/setup.md")
-            )?;
-            return Ok(());
+        let message = match self {
+            Self::Build { idea } => ever_one_starters::build_prompt(idea.as_deref())?,
+            Self::Setup => ever_one_starters::SETUP.to_owned(),
         };
-        let mut message = PROMPT.to_owned();
-        if let Some(idea) = idea {
-            let idea = idea.trim();
-            ensure!(
-                !idea.is_empty()
-                    && idea.len() <= 300
-                    && idea
-                        .chars()
-                        .all(|c| c.is_alphanumeric() || " ,-".contains(c))
-                    && idea
-                        .split_whitespace()
-                        .all(|word| word.chars().count() <= 32),
-                "provide a short, non-confidential idea in words, without addresses or credentials"
-            );
-            message.push_str("\nRequested idea\n\n");
-            message.push_str(idea);
-            message.push('\n');
-        }
         write!(std::io::stdout().lock(), "{message}")?;
         Ok(())
     }

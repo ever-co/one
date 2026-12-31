@@ -7,6 +7,8 @@ A public repository can distribute an App directly to users. No catalog registra
 
 ## Your first app
 
+In a terminal, run `ever one app new` for a guided start. Enter a new folder name and choose a starter. The prompt suggests the web starter when it finds the worker runtime, otherwise a static site. Press Enter at the name prompt to cancel. A named command like `ever one app new notes` always starts with the static site unless you pass `--template`. In an empty directory, `ever one app new --here` uses the directory name.
+
 Start in a directory you can write to. Use a new folder name. The following example skips Git setup so you can try it before configuring a Git identity.
 
 ```sh
@@ -873,6 +875,6 @@ For an SDK build that includes `app.ai(request)`, run the same integration comma
 
 Run `python3 scripts/test-web-starter.py /path/to/ever-one --router /path/to/ever` with Node on PATH and a packaged worker runtime for the editable example. It exercises both creation modes and the three roles without a package install.
 
-To reproduce the web bundle as a maintainer, check out the [pinned modules source](https://github.com/ever-co/modules/tree/27825f606a1deb9befce056e19f4f44af971b39a/starters) and follow its build instructions outside the monorepo. With Python 3.14 or newer run `python scripts/package-app-web.py MODULES_REPO BUILT_APP NEW_DIRECTORY`. Compare the generated manifest and archive against `crates/server/src/app_author/starter/web/`. The builder reads only the listed files and verifies every source against its commit. Inspect the built outputs and notices before accepting a new pin.
+To reproduce the web bundle as a maintainer, check out the [pinned modules source](https://github.com/ever-co/modules/tree/27825f606a1deb9befce056e19f4f44af971b39a/starters) and follow its build instructions outside the monorepo. With Python 3.14 or newer run `python scripts/package-app-web.py MODULES_REPO BUILT_APP NEW_DIRECTORY`. Compare the generated manifest and archive against `crates/starters/src/web/`. The builder reads only the listed files and verifies every source against its commit. Inspect the built outputs and notices before accepting a new pin.
 
 For the opt-in public GitHub test, run `python3 scripts/test-public-app-install.py /path/to/ever-one /path/to/publisher.pem --router /path/to/ever`. The test checks the example key fingerprint before use. On Linux with Bubblewrap, add `--prove-offline` to reopen the saved App by name and URL with only the loopback interface available. The first install still needs GitHub. Add `--workspace` to this test with PostgreSQL tools on PATH to check denial before approval, verification of latest and pinned releases and denial after withdrawal in a temporary One workspace.

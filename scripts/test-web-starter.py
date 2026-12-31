@@ -141,7 +141,34 @@ def exercise(home, binary, router, worker):
     invalid = home / "invalid.yml"
     invalid.write_text("invalid document")
     assert "review" not in json.loads(cli("app", "check", str(invalid), "--rights", "--json", expected=1))
-    print("Web starter passed offline creation, guided checks, three identities, clean Git, signing and permission refusal.")
+    # The named form stays deterministic. Without a name, only an empty
+    # --here folder or an explicit terminal answer may supply the slug.
+    cli("app", "new", "--no-git", expected=2)
+    here = home / "my-project"
+    here.mkdir()
+    cli("app", "new", "--here", "--no-git", cwd=here)
+    assert "name: 'my-project'" in (here / ".works/works.yml").read_text()
+    assert (here / "public/index.html").exists()
+    cli("app", "new", "--here", "--no-git", cwd=here, expected=2)
+    if os.name == "posix":
+        from app_terminal import interact
+        new = [*command, "app", "new", "--no-git"]
+        name = "App name"
+        interact(new, home, env, [(name, "")], 2)
+        interact(new, home, env, [(name, "bad/name")], 2)
+        interact(new, home, env, [(name, "declined"), ("Starter", "unknown")], 2)
+        assert not (home / "declined").exists() and not (home / "bad").exists()
+        text = interact(new, home, env, [(name, "quick-note"), ("Starter", "")], 0)
+        assert "cd ./quick-note" in text and "[web]" in text
+        guided = home / "quick-note"
+        assert (guided / "migrations/0001_notes.sql").is_file()
+        assert "default: public" not in (guided / ".works/works.yml").read_text()
+        assert json.loads(cli("dev", "test", "--json", cwd=guided))["status"] == "passed"
+        interact([*new, "--public"], home, env, [(name, "site"), ("Starter", "")], 0)
+        assert "default: public" in (home / "site/.works/works.yml").read_text()
+        interact([*new, "--template", "worker"], home, env, [(name, "handler")], 0)
+        assert (home / "handler/dist/index.js").is_file()
+    print("Web starter passed guided and named creation, checks, three identities, clean Git, signing and permission refusal.")
 
 
 if __name__ == "__main__":

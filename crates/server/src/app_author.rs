@@ -65,11 +65,11 @@ pub(crate) enum Action {
     CheckUpdate(crate::app_release::library::Select),
     /// Create an offline static, worker or full web project.
     New {
-        /// Lowercase project slug, for example notes.
-        name: String,
-        /// The built-in, offline starter.
-        #[arg(long, value_enum, default_value = "static")]
-        template: starter::Template,
+        /// Lowercase slug. Omit for a guided start, or use the empty folder's name with --here.
+        name: Option<String>,
+        /// Offline starter. Named projects use static unless specified.
+        #[arg(long, value_enum)]
+        template: Option<starter::Template>,
         /// Create in the current directory. It must be empty.
         #[arg(long)]
         here: bool,
@@ -198,6 +198,7 @@ fn run(action: Action) -> anyhow::Result<i32> {
             public,
             template,
         } => {
+            let (name, template) = starter::choose(name, template, here, public)?;
             let target = if here {
                 Path::new(".")
             } else {
@@ -207,7 +208,7 @@ fn run(action: Action) -> anyhow::Result<i32> {
             let prefix = if here {
                 String::new()
             } else {
-                format!("cd {name} && ")
+                format!("cd ./{name} && ")
             };
             match template {
                 starter::Template::Web => format!(
