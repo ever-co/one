@@ -307,7 +307,7 @@ fn read_file(path: &Path, limit: u64) -> anyhow::Result<Vec<u8>> {
     Ok(bytes)
 }
 
-fn create_file(path: &Path, bytes: &[u8], private: bool) -> anyhow::Result<()> {
+pub(crate) fn create_file(path: &Path, bytes: &[u8], private: bool) -> anyhow::Result<()> {
     let mut options = OpenOptions::new();
     options.create_new(true).write(true);
     #[cfg(unix)]

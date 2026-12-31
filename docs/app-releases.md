@@ -604,6 +604,31 @@ Access defaults to anonymous. For private access supply `--registry-grant-file /
 
 One stores the original S6 manifest and each part by digest and attaches a small signature referring to that manifest. Registries with the referrers API need no tags. On other registries One appends the signature descriptor to the standard `sha256-HEX` discovery index. It refuses to overwrite an unrelated object there. Serialize publishers for the same package if the registry ignores conditional writes. Keep the two digests and any discovery index in the registry's retention policy. A failed upload may leave untagged content. Retry with the same original attachment. Success requires signature discovery, verification of all parts and byte-for-byte reconstruction. Publication does not supply runtime services, push a referenced container image or grant deployment rights.
 
+### Include signed packing records
+
+If you want a reviewable inventory, ask the packer for a second file. Keep both output files outside your build output. Using the source, registry and public key from the previous section, pack into fresh files and check them offline.
+
+```sh
+ever one app pack --repository "$SOURCE" --commit "$(git rev-parse HEAD)" --tag v1.0.0 \
+  --key ../paper-publisher.der --out ../paper.json --records-out ../paper-records.json
+ever one app verify "$SOURCE" --publisher-key "$KEY" --release-file ../paper.json \
+  --records-file ../paper-records.json --json
+ever one app publish "$SOURCE" --registry "$REGISTRY" --publisher-key "$KEY" \
+  --release-file ../paper.json --records-file ../paper-records.json --dry-run --json
+```
+
+Review the destination and file contents, then replace `--dry-run` with `--yes` to publish them together. To retrieve a verified copy, set `PACKAGE` and `SIGNATURE` from that publication.
+
+```sh
+ever one app verify "$SOURCE" --publisher-key "$KEY" --registry "$REGISTRY" \
+  --digest "$PACKAGE" --signature-digest "$SIGNATURE" --require-records \
+  --records-out received-records.json --json
+```
+
+One checks the publisher signature and rebuilds the parts and notice inventory from the package. The report lists each part's size and digest, notice count and hashes, source commit, attachment digest, publisher, packaging strategy, packer version and packing times. The downloaded file includes the actual notice text. One refuses to replace an existing file.
+
+Include UTF-8 notice files in the packaged assets or worker files. Supported names include `LICENSE`, `NOTICE`, `licenses.md`, `worker-licenses.md` and `third-party-notices.txt`. A record holds up to 256 notices and 4 MiB of JSON. The web starter generates separate client and worker notices. Review coverage before distributing any App. The records describe prebuilt files and the publisher's stated source. They cannot establish which compiler or dependencies produced those files, inspect an external container image or prove that every dependency's licence is included.
+
 ### Check an upgrade before publishing
 
 Save the previously approved signed attachment as `previous.json`. Set `OLD_PACKAGE` to its

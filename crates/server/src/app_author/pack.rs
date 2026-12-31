@@ -39,12 +39,21 @@ pub(crate) struct Options {
     /// Digest-pinned image for a container app, registry/repository@sha256:…
     #[arg(long)]
     image: Option<String>,
+    /// Write signed packing records including the parts and bundled licence notices.
+    #[arg(long, value_name = "FILE")]
+    records_out: Option<PathBuf>,
     /// Print package and attachment digests as JSON.
     #[arg(long)]
     json: bool,
 }
 
 pub(super) fn publish(options: &Options) -> anyhow::Result<String> {
+    let now = || {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+    };
+    let started = now()?;
     let key = read_file(&options.key, 4096)?;
     ever_one_crypto::ecdsa::public_pem_of(&key).context("expected a P-256 PKCS#8 key")?;
     let package = assemble(options, &key)?;
@@ -59,15 +68,38 @@ pub(super) fn publish(options: &Options) -> anyhow::Result<String> {
         bytes.len() <= 96 * 1024 * 1024,
         "release exceeds the 96 MiB attachment limit"
     );
+    let records = if let Some(path) = &options.records_out {
+        ensure!(
+            path != &options.out && !path.try_exists()?,
+            "choose a new, separate file for the packing records"
+        );
+        let source = ever_one_app_release::Source::parse(&options.repository)?;
+        Some((
+            path,
+            ever_one_app_release::records::sign(&source, &bytes, &key, started, now()?)?,
+        ))
+    } else {
+        None
+    };
     create_file(&options.out, &bytes, false)?;
+    if let Some((path, body)) = &records {
+        create_file(path, body, false)?;
+    }
     if options.json {
         use sha2::Digest as _;
-        return Ok(serde_json::json!({
+        let mut result = serde_json::json!({
             "status":"packed", "package":package.head.digest, "tag":options.tag,
             "attachment": format!("sha256:{}", hex::encode(sha2::Sha256::digest(&bytes))),
             "file":options.out, "size": bytes.len()
-        })
-        .to_string());
+        });
+        if let Some((path, body)) = records {
+            result["recordsFile"] = serde_json::json!(path);
+            result["recordsDigest"] = serde_json::json!(format!(
+                "sha256:{}",
+                hex::encode(sha2::Sha256::digest(body))
+            ));
+        }
+        return Ok(result.to_string());
     }
     Ok(format!(
         "Signed {} ({})\nAttach this file to the GitHub release for {}.",

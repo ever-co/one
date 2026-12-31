@@ -112,6 +112,7 @@ def exercise(root, binary, registry, zot, router):
         assert request(port, "/v2/acme/paper/manifests/" + packed["package"]) == (200, manifest)
         report = invoke("app", "verify", repo, *pull, *key, home=consumer)
         assert report["signatureDigest"] == pin[1]
+        invoke("app", "verify", repo, *pull, *key, "--require-records", home=consumer, refused=True)
         assert report["attachment"] == packed["attachment"] and report["package"] == packed["package"]
         grant = root / "grant.json"
         grant.touch(mode=0o600)
@@ -179,17 +180,46 @@ def exercise(root, binary, registry, zot, router):
                 invoke("app", "new", template, "--no-git", "--template", template)
             filename = template + ".json"
             source = repo + "-" + template
+            records = template + "-records.json"
             packed_other = invoke("app", "pack", "--dir", template, "--repository", source,
                                   "--tag", "v1.0.0", "--key", "publisher.der", "--out", filename,
-                                  "--commit", "b"*40, *args, "--json")
+                                  "--records-out", records, "--commit", "b"*40, *args, "--json")
+            original_records = (author / records).read_bytes()
+            assert "sha256:" + hashlib.sha256(original_records).hexdigest() == packed_other["recordsDigest"]
+            offline = invoke("app", "verify", source, *key, "--json", "--release-file", filename,
+                             "--records-file", records)
+            assert offline["records"]["digest"] == packed_other["recordsDigest"]
+            assert offline["records"]["provenance"]["commit"] == "b"*40
+            assert offline["records"]["provenance"]["attachment"] == packed_other["attachment"]
+            assert offline["records"]["provenance"]["package"] == packed_other["package"]
+            assert [p["name"] for p in offline["records"]["parts"]][:2] == ["config", "spec"]
             options = [source, *key, "--registry", dest + "-" + template, "--json"]
-            published = invoke("app", "publish", *options, "--yes", "--release-file", filename)
+            damaged = author / ("damaged-" + records)
+            damaged.write_bytes(original_records.replace(b'"ever-one"', b'"altered"', 1))
+            assert damaged.read_bytes() != original_records
+            invoke("app", "publish", *options, "--yes", "--release-file", filename,
+                   "--records-file", damaged, refused=True)
+            published = invoke("app", "publish", *options, "--yes", "--release-file", filename,
+                               "--records-file", records)
             assert published["attachment"] == packed_other["attachment"]
+            assert published["records"] == offline["records"]
             options.extend(["--digest", packed_other["package"]])
-            fetched = invoke("app", "verify", *options, home=consumer)
+            fetched = invoke("app", "verify", *options, "--require-records",
+                             "--records-out", records, home=consumer)
             assert fetched["attachment"] == published["attachment"]
+            assert fetched["records"] == offline["records"]
+            assert (consumer / records).read_bytes() == original_records
+            invoke("app", "verify", *options, "--records-out", records, home=consumer, refused=True)
+            assert (consumer / records).read_bytes() == original_records
             if template == "web":
                 assert fetched["tools"] and fetched["migrations"]
+                assert fetched["records"]["noticeCount"] == 2
+                notices = json.loads(original_records)["notices"]
+                assert {n["path"] for n in notices} == {"licenses.md", "worker-licenses.md"}
+                for entry in notices:
+                    text = (author / "web/public" / entry["path"]).read_text()
+                    assert entry["text"] == text and "text" not in fetched["records"]
+                    assert json.dumps(text) not in json.dumps(fetched)
                 invoke("install", *options, "--dry-run", home=consumer, refused=True)
             if template == "container":
                 assert fetched["image"] == image

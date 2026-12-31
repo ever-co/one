@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{Context as _, Result, ensure};
 use ever_one_app_release::detached::{MEDIA_TYPE, Parts, STATEMENT_LIMIT, Signature};
+use ever_one_app_release::records;
 use ever_one_image_registry_api::{
     Artifact, Blob, Descriptor, Digest, Reference, artifact::MANIFEST_MEDIA_TYPE,
 };
@@ -27,24 +28,29 @@ fn subject(digest: &Digest, size: usize) -> Descriptor {
     }
 }
 
-pub(super) fn artifact(descriptor: &Descriptor, statement: &[u8]) -> Vec<u8> {
+fn artifact(descriptor: &Descriptor, statement: &[u8], records: Option<&[u8]>) -> Vec<u8> {
+    let layers = std::iter::once((MEDIA_TYPE, statement))
+        .chain(records.map(|b| (records::MEDIA_TYPE, b)))
+        .map(|(kind, data)| Blob {
+            media_type: kind.into(),
+            data: data.to_vec(),
+            annotations: BTreeMap::new(),
+        })
+        .collect();
     Artifact {
         artifact_type: MEDIA_TYPE.into(),
         subject: Some(descriptor.digest.clone()),
-        layers: vec![Blob {
-            media_type: MEDIA_TYPE.into(),
-            data: statement.to_vec(),
-            annotations: BTreeMap::new(),
-        }],
+        layers,
         annotations: BTreeMap::new(),
     }
     .manifest(Some(descriptor))
 }
 
-pub(super) fn signature(parts: &Parts) -> Vec<u8> {
+pub(super) fn signature(parts: &Parts, records: Option<&[u8]>) -> Vec<u8> {
     artifact(
         &subject(&Digest::sha256_of(&parts.manifest), parts.manifest.len()),
         &parts.statement,
+        records,
     )
 }
 
@@ -98,7 +104,7 @@ async fn statement(
     repo: &str,
     descriptor: &Descriptor,
     id: &str,
-) -> Result<Vec<u8>> {
+) -> Result<(Vec<u8>, Option<Vec<u8>>)> {
     let m = session
         .manifest(repo, id)
         .await
@@ -126,11 +132,29 @@ async fn statement(
         .blob(repo, &digest, STATEMENT_LIMIT)
         .await
         .map_err(|_| anyhow::anyhow!("could not read the App signature"))?;
+    let records = if let Some(layer) = doc["layers"].get(1) {
+        ensure!(
+            layer["mediaType"] == records::MEDIA_TYPE
+                && layer["size"]
+                    .as_u64()
+                    .is_some_and(|n| n > 0 && n <= records::LIMIT as u64),
+            "invalid packing records layer"
+        );
+        let digest = sha256(layer["digest"].as_str().context("missing records digest")?)?;
+        Some(
+            session
+                .blob(repo, &digest, records::LIMIT)
+                .await
+                .map_err(|_| anyhow::anyhow!("could not read packing records"))?,
+        )
+    } else {
+        None
+    };
     ensure!(
-        m.bytes == artifact(descriptor, &bytes),
+        m.bytes == artifact(descriptor, &bytes, records.as_deref()),
         "signature manifest or subject mismatch"
     );
-    Ok(bytes)
+    Ok((bytes, records))
 }
 
 impl Stored<'_> {
@@ -139,6 +163,7 @@ impl Stored<'_> {
         session: &mut Session<'_>,
         parts: &Parts,
         signed: &[u8],
+        records: Option<&[u8]>,
     ) -> Result<()> {
         let repo = self.reference.repository();
         let package = self.reference.digest().context("missing package pin")?;
@@ -170,7 +195,10 @@ impl Stored<'_> {
             .await?
             .contains(&pin.to_string())
         {
-            for blob in [b"{}".as_slice(), parts.statement.as_slice()] {
+            for blob in [b"{}".as_slice(), parts.statement.as_slice()]
+                .into_iter()
+                .chain(records)
+            {
                 session
                     .push_blob(repo, blob)
                     .await
@@ -190,7 +218,7 @@ impl Stored<'_> {
         &self,
         session: &mut Session<'_>,
         pin: Option<&Digest>,
-    ) -> Result<(Vec<u8>, String)> {
+    ) -> Result<super::Fetched> {
         let repo = self.reference.repository();
         let package = self.reference.digest().context("missing package pin")?;
         let m = session
@@ -204,16 +232,16 @@ impl Stored<'_> {
         let descriptor = subject(package, m.bytes.len());
         let mut selected = None;
         for id in listed(session, repo, package, pin).await? {
-            let bytes = statement(session, repo, &descriptor, &id).await?;
+            let (bytes, records) = statement(session, repo, &descriptor, &id).await?;
             if let Ok(sig) = Signature::check(self.source, &package.to_string(), &bytes, self.pem) {
                 ensure!(
                     selected.is_none(),
                     "several signatures match, select --signature-digest"
                 );
-                selected = Some((sig, id));
+                selected = Some((sig, id, records));
             }
         }
-        let (sig, id) = selected
+        let (sig, id, records) = selected
             .context("no registry signature matched this package, repository, tag and publisher")?;
         let mut blobs = BTreeMap::new();
         for (digest, size) in sig.required(&m.bytes)? {
@@ -224,6 +252,16 @@ impl Stored<'_> {
             ensure!(data.len() == size, "incorrect package layer length");
             blobs.insert(digest, data);
         }
-        Ok((sig.attach(&m.bytes, &blobs)?, id))
+        let bytes = sig.attach(&m.bytes, &blobs)?;
+        let summary = records
+            .as_deref()
+            .map(|body| records::check(self.source, &bytes, self.pem, body))
+            .transpose()?;
+        Ok(super::Fetched {
+            bytes,
+            signature: id,
+            records,
+            summary,
+        })
     }
 }

@@ -54,14 +54,21 @@ def main():
         digest = None
         for copy in ("first", "second"):
             output = root / (copy + ".json")
+            records = root / (copy + "-records.json")
             packed = cli("app", "pack", "--repository", args.repository, "--key", private,
-                         "--tag", "v0.0.0", "--commit", head, "--out", output)
+                         "--tag", "v0.0.0", "--commit", head, "--out", output,
+                         "--records-out", records)
             if digest is not None and digest != packed["package"]:
                 raise RuntimeError("The same inputs produced different package digests")
             digest = packed["package"]
             pins = [args.repository, "--publisher-key", public, "--release-file", output,
                     "--digest", digest]
-            verified = cli("app", "verify", *pins)
+            verified = cli("app", "verify", *pins, "--records-file", records)
+            packing = verified["records"]
+            if (packing["digest"] != packed["recordsDigest"]
+                    or packing["provenance"]["attachment"] != packed["attachment"]
+                    or packing["provenance"]["commit"] != head):
+                raise RuntimeError("The signed packing records do not match this checkout")
             if verified["attachment"] != packed["attachment"] or verified["commit"] != head:
                 raise RuntimeError("The release attachment changed")
             plan = cli("install", *pins, "--dry-run")

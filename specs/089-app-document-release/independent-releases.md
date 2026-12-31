@@ -97,4 +97,6 @@ This is the public GitHub transport and local authoring profile for [the App doc
 
 55. Authenticate and publish the exact S6 manifest, configuration and layers by digest. Store the signed release identity as an OCI 1.1 referrer. Confirm the subject through the native API or the standard digest-derived referrers index. Discover the signature again before declaring success. Reassemble the original attachment without changing its digest. Require explicit package pins, trusted public keys and an unambiguous publisher signature on reads. A registry grant cannot sign an App or satisfy a deployment decision.
 
+56. Allow a publisher to sign packing records for one exact attachment and include them beside its signature. Bind the publisher, source, tag, commit, image, package, packing times, strategy, packer version, inventory and packaged notice files. Reconstruct the inventory and notice text from the authentic bytes on every check. Report the limits of prebuilt evidence. Keep these records outside the package digest. Missing required records, damaged signatures and records for a different attachment must fail.
+
 See the [implementation plan](plan.md), [verification tasks](independent-tasks.md) and [command guide](../../docs/app-releases.md).

@@ -18,6 +18,15 @@ pub(crate) struct Verify {
     artifact: Artifact,
     #[command(flatten)]
     oci: super::registry::Pull,
+    /// Check a local packing record against this attachment and key.
+    #[arg(long, conflicts_with_all=["registry","workspace"],value_name="FILE")]
+    records_file: Option<PathBuf>,
+    /// Require verified packing records from the registry.
+    #[arg(long, requires = "registry")]
+    require_records: bool,
+    /// Save the verified registry records to a new file.
+    #[arg(long, requires = "registry", value_name = "FILE")]
+    records_out: Option<PathBuf>,
     /// Verify with an independently trusted P-256 public key.
     #[arg(long, required_unless_present = "workspace")]
     publisher_key: Option<PathBuf>,
@@ -138,16 +147,42 @@ impl Verify {
                 .block_on(async {
                     let source = Source::parse(&input.repository)?;
                     let pem = String::from_utf8(read_file(&key, 4096)?)?;
-                    let (bytes, signature) = self
+                    let fetched = self
                         .oci
                         .fetch(&source, &pem, input.digest.as_deref())
                         .await?;
-                    let mut report = input.check_bytes(source, pem, bytes)?.report;
+                    let mut report = input.check_bytes(source, pem, fetched.bytes)?.report;
                     report["registry"] = json!(self.oci.registry);
-                    report["signatureDigest"] = json!(signature);
+                    report["signatureDigest"] = json!(fetched.signature);
+                    if let Some(records) = fetched.summary {
+                        report["records"] = records;
+                    } else {
+                        ensure!(
+                            !self.require_records && self.records_out.is_none(),
+                            "no signed packing records in this publication"
+                        );
+                    }
+                    if let Some(file) = &self.records_out {
+                        crate::app_author::create_file(
+                            file,
+                            &fetched.records.context("missing packing records")?,
+                            false,
+                        )?;
+                    }
                     Ok(report)
                 }),
-            (Some(pem), None) => input.check(&pem).map(|checked| checked.report),
+            (Some(pem), None) => input.check(&pem).and_then(|mut checked| {
+                if let Some(file) = self.records_file.as_deref() {
+                    let body = read_file(file, ever_one_app_release::records::LIMIT)?;
+                    checked.report["records"] = ever_one_app_release::records::check(
+                        &checked.source,
+                        &checked.bytes,
+                        &checked.pem,
+                        &body,
+                    )?;
+                }
+                Ok(checked.report)
+            }),
             (None, Some(workspace)) => tokio::runtime::Handle::current().block_on(
                 super::workspace::check(&workspace, &input.repository, input.digest.as_deref()),
             ),

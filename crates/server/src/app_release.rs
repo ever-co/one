@@ -327,7 +327,9 @@ async fn download(args: &Install, source: &Source) -> Result<Option<Download>> {
     let selected = publisher(args, source)?;
     if args.oci.registry.is_some() {
         let pem = selected.context("a trusted public key is required for a registry install")?;
-        let (bytes, signature) = args.oci.fetch(source, &pem, args.digest.as_deref()).await?;
+        let registry::Fetched {
+            bytes, signature, ..
+        } = args.oci.fetch(source, &pem, args.digest.as_deref()).await?;
         return Ok(Some(Download {
             signature: Some(signature),
             tag: source.tag().map(str::to_owned),
@@ -487,6 +489,17 @@ pub(crate) fn output(json: bool, value: &Value) -> Result<()> {
                 stdout,
                 "Local development stores  {names} (private SQLite files, unencrypted)"
             )?;
+        }
+        if let Some(records) = value.get("records") {
+            writeln!(
+                stdout,
+                "Records      {} ({} notice files)",
+                records["digest"].as_str().unwrap_or_default(),
+                records["noticeCount"]
+            )?;
+            if let Some(warning) = records["warning"].as_str() {
+                writeln!(stdout, "{warning}")?;
+            }
         }
         for field in [
             "status",

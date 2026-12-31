@@ -72,6 +72,44 @@ fn detached_registry_signature_only_reassembles_the_original_release() -> Result
 }
 
 #[test]
+fn signed_records_follow_the_exact_attachment() -> Result<()> {
+    let source = Source::parse(REPO)?;
+    let (key, pem) = ecdsa::generate_p256()?;
+    let package = package()?;
+    let mut bytes = seal(&package, REPO, "v1.0.0", None, &key)?;
+    let report = records::sign(&source, &bytes, &key, 123, 456)?;
+    let checked = records::check(&source, &bytes, &pem, &report)?;
+    assert_eq!(checked["provenance"]["package"], package.head.digest);
+    assert_eq!(
+        checked["provenance"]["commit"],
+        package.head.config.commit.as_deref().context("commit")?
+    );
+    assert_eq!(checked["provenance"]["attachment"], hash(&bytes));
+    assert_eq!(
+        checked["parts"].as_array().map(Vec::len),
+        Some(package.blobs.len())
+    );
+    assert_eq!(checked["noticeCoverage"], "none");
+    assert!(records::sign(&source, &bytes, &key, 456, 123).is_err());
+    let (other, public) = ecdsa::generate_p256()?;
+    assert!(records::sign(&source, &bytes, &other, 1, 1).is_err());
+    assert!(records::check(&source, &bytes, &public, &report).is_err());
+    let encoded = std::str::from_utf8(&report)?;
+    for (field, replacement) in [
+        (r#""finishedAt":456"#, r#""finishedAt":556"#),
+        (r#""commit":"0123"#, r#""commit":"9123"#),
+    ] {
+        let changed = encoded.replacen(field, replacement, 1);
+        assert_ne!(changed, encoded);
+        assert!(records::check(&source, &bytes, &pem, changed.as_bytes()).is_err());
+    }
+    bytes.push(b'\n');
+    assert!(inspect(&source, None, &bytes, &pem).is_ok());
+    assert!(records::check(&source, &bytes, &pem, &report).is_err());
+    Ok(())
+}
+
+#[test]
 fn retain_the_exact_approved_bytes_for_a_provider() -> Result<()> {
     let source = Source::parse(REPO)?;
     let (key, pem) = ecdsa::generate_p256()?;

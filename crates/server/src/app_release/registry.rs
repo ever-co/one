@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, ensure};
-use ever_one_app_release::detached;
+use ever_one_app_release::{detached, records};
 use ever_one_image_registry_api::{Digest, MAX_GRANT_TTL, Reference, RegistryGrant, RepoScope};
 use ever_one_oci::{Client, UrlCheck};
 use serde_json::{Value, json};
@@ -20,6 +20,9 @@ pub(super) struct Access {
     /// OCI repository HOST/PATH. Older registries use the standard digest-derived discovery tag.
     #[arg(long, value_name = "HOST/PATH")]
     pub registry: Option<String>,
+    /// Include these signed packing records in this publication.
+    #[arg(long, requires = "registry", value_name = "FILE")]
+    records_file: Option<PathBuf>,
     /// Private file containing a short-lived One registry grant for this exact repository.
     #[arg(long, requires = "registry", value_name = "FILE")]
     registry_grant_file: Option<PathBuf>,
@@ -104,13 +107,20 @@ fn client(reference: &Reference) -> Result<Client> {
         .with_check(UrlCheck::new(|_| Err("registry origin only".into()))))
 }
 
+pub(super) struct Fetched {
+    pub bytes: Vec<u8>,
+    pub signature: String,
+    pub records: Option<Vec<u8>>,
+    pub summary: Option<Value>,
+}
+
 impl Pull {
     pub(super) async fn fetch(
         &self,
         source: &Source,
         pem: &str,
         pin: Option<&str>,
-    ) -> Result<(Vec<u8>, String)> {
+    ) -> Result<Fetched> {
         let reference = reference(
             self.registry.as_deref().context("missing registry")?,
             pin.context("missing package digest")?,
@@ -148,7 +158,15 @@ impl Access {
                 .as_str()
                 .context("missing package digest")?,
         )?;
-        let manifest = transport::signature(&parts);
+        let records = self
+            .records_file
+            .as_deref()
+            .map(|path| read_file(path, records::LIMIT))
+            .transpose()?;
+        if let Some(body) = &records {
+            report["records"] = records::check(source, bytes, pem, body)?;
+        }
+        let manifest = transport::signature(&parts, records.as_deref());
         let pin = Digest::sha256_of(&manifest);
         report["registry"] = json!(reference.name());
         report["signatureDigest"] = json!(pin.to_string());
@@ -169,11 +187,13 @@ impl Access {
             source,
             pem,
         };
-        stored.publish(&mut session, &parts, &manifest).await?;
+        stored
+            .publish(&mut session, &parts, &manifest, records.as_deref())
+            .await?;
         drop(parts);
-        let (fetched, _) = stored.pull(&mut session, Some(&pin)).await?;
+        let fetched = stored.pull(&mut session, Some(&pin)).await?;
         ensure!(
-            bytes == fetched,
+            bytes == fetched.bytes && records == fetched.records,
             "registry publication did not reproduce the original attachment"
         );
         report["status"] = json!("published");

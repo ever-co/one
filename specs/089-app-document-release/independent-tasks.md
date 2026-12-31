@@ -17,7 +17,8 @@ The checks below apply to [this profile](independent-releases.md). A checked tas
 - [x] Install an unlisted public GitHub release from a clean profile. Check the first-use prompt, remembered key, exact package digest, browser response and shutdown.
 - [x] Exercise the GitHub Actions and GitLab CI job commands on clean static and worker repositories. Check repeat digests, offline plans and a mismatched commit. Hosted runners remain a separate check.
 - [x] Use the CLI in a network namespace with only a local OCI registry. Generate keys, pack, publish twice, verify from an empty profile, refuse the wrong identity and grant, pin a signature, export the identical attachment and serve it offline. Run against Distribution and Zot.
-- [ ] Publish and retrieve the parts list, third-party notices and build provenance by digest.
+- [x] Sign and check packing records offline and by registry digest. Retrieve the exact notice text from a web starter. Reject changed times, changed packer, wrong key and different attachments. Keep ordinary signed releases usable without records.
+- [ ] Verify a complete dependency inventory and independent build provenance from the workspace builder, including external images.
 - [x] Check GitHub release upload against a local provider fixture and verify an existing asset on GitHub in read-only mode.
 - [x] Exercise folder and signed attachment uploads against a disposable server, worker and PostgreSQL instance. Recheck approval, generation and reruns.
 - [x] Build the uploaded static files into a fresh OCI image in an isolated guest, push both requested tags and require the Kubernetes runtime to pull the matching digest. Check all signed bytes through Pod and Service addresses.
