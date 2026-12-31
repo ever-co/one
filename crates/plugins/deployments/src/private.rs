@@ -76,6 +76,7 @@ trait Current: Send + Sync {
 pub struct PrivateApps {
     pool: PgPool,
     current: Arc<dyn Current>,
+    signers: ever_one_deploy_api::pipeline::AppSigners,
 }
 
 impl DeploymentsPlugin {
@@ -88,11 +89,31 @@ impl DeploymentsPlugin {
         Ok(PrivateApps {
             pool: deps.pool.clone(),
             current: Arc::new(deps.clone()),
+            signers: deps.app_signers.clone(),
         })
     }
 }
 
 impl PrivateApps {
+    async fn authorize(
+        &self,
+        operator: &Principal,
+        row: &Reservation,
+        app: &Approval,
+    ) -> Result<(), OneError> {
+        self.current.check(operator, row, app).await?;
+        // Independent issuer policy is read after the other live checks.
+        // Never reuse a local CLI selection or a previous rollout's answer.
+        let key = self
+            .signers
+            .approved(app.subject.workspace, &app.publisher)
+            .await?;
+        if ever_one_app_release::publisher_digest(&key).map_err(|_| denied())? != app.publisher {
+            return Err(denied());
+        }
+        Ok(())
+    }
+
     /// Bind one decision to an authentic, fully rendered proposal. Replaying
     /// the identical decision is safe. Revocation is permanent for this deploy.
     ///
@@ -116,7 +137,7 @@ impl PrivateApps {
         {
             return Err(denied());
         }
-        self.current.check(operator, row, app).await?;
+        self.authorize(operator, row, app).await?;
         let mut tx = self.pool.begin().await.map_err(pg)?;
         // Serialize against status changes on the deployment row. No I/O
         // through a provider or another plugin while this lock is held.
@@ -322,10 +343,7 @@ impl Authority for Guard {
     async fn check(&self, app: &Approval) -> Result<(), OneError> {
         self.live(app).await?;
         let operator = self.operator(app).await?;
-        self.controller
-            .current
-            .check(&operator, &self.row, app)
-            .await?;
+        self.controller.authorize(&operator, &self.row, app).await?;
         if self.operator(app).await? != operator {
             return Err(denied());
         }

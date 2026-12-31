@@ -7,7 +7,7 @@ use ever_one_app_gateway_api::{
 };
 use ever_one_app_release::private::{
     Destination,
-    testing::{Permit, container, document},
+    testing::{Permit, document, signed_container},
 };
 use ever_one_core::{AccountId, ProjectId, SessionId, WorkspaceId};
 use ever_one_deploy_api::{
@@ -23,6 +23,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 #[derive(Default)]
 struct Directory {
     denied: AtomicBool,
+    trust_paused: AtomicBool,
 }
 
 #[async_trait]
@@ -32,6 +33,29 @@ impl Current for Directory {
             return Err(denied());
         }
         Ok(())
+    }
+}
+
+struct Issuer {
+    directory: Arc<Directory>,
+    key: String,
+    workspace: WorkspaceId,
+}
+
+#[async_trait]
+impl ever_one_deploy_api::pipeline::AppSigner for Issuer {
+    async fn approved(
+        &self,
+        workspace: WorkspaceId,
+        fingerprint: &str,
+    ) -> Result<String, OneError> {
+        if self.workspace != workspace
+            || self.directory.trust_paused.load(Ordering::SeqCst)
+            || ever_one_app_release::publisher_digest(&self.key).unwrap() != fingerprint
+        {
+            return Err(denied());
+        }
+        Ok(self.key.clone())
     }
 }
 
@@ -145,7 +169,7 @@ impl Program for Rollout {
             environment: "development".into(),
         };
         let subject = Subject::new(workspace, &self.project, "env_test", "res_main");
-        let signed = container(&document(8080, "/ready")).unwrap();
+        let signed = self.release(workspace);
         let plan = |host: &str| {
             signed
                 .private_container(Destination {
@@ -194,6 +218,22 @@ impl Program for Rollout {
 }
 
 impl Rollout {
+    fn release(&self, workspace: WorkspaceId) -> ever_one_app_release::Authenticated {
+        let (key, pem) = ever_one_crypto::ecdsa::generate_p256().unwrap();
+        let package = signed_container(&document(8080, "/ready"), &key).unwrap();
+        let repo = ever_one_app_release::Source::parse("https://github.com/acme/notes").unwrap();
+        let signed = ever_one_app_release::verify(&repo, None, &package, &pem).unwrap();
+        self.controller
+            .signers
+            .install(Arc::new(Issuer {
+                directory: self.directory.clone(),
+                key: pem,
+                workspace,
+            }))
+            .unwrap();
+        signed
+    }
+
     async fn stage(
         &self,
         cx: &StepCx<'_>,
@@ -222,6 +262,9 @@ impl Rollout {
         self.directory.denied.store(true, Ordering::SeqCst);
         assert!(pending.stage().await.is_err());
         self.directory.denied.store(false, Ordering::SeqCst);
+        self.directory.trust_paused.store(true, Ordering::SeqCst);
+        assert!(pending.stage().await.is_err());
+        self.directory.trust_paused.store(false, Ordering::SeqCst);
         assert_eq!(self.calls.load(Ordering::SeqCst), 0);
         let staged = pending.stage().await.unwrap();
         assert!(staged.promote().await.is_err());
@@ -285,6 +328,9 @@ impl Rollout {
             publisher: &p.publisher,
             hash: &hash,
         };
+        self.directory.trust_paused.store(true, Ordering::SeqCst);
+        assert!(controller.confirm(row, original, decision()).await.is_err());
+        self.directory.trust_paused.store(false, Ordering::SeqCst);
         assert!(controller.confirm(row, wrong, decision()).await.is_err());
         assert!(
             controller
@@ -478,6 +524,7 @@ async fn a_private_decision_is_exact_replayable_and_fenced_by_revocation() {
         controller: PrivateApps {
             pool: pool.clone(),
             current: directory.clone(),
+            signers: ever_one_deploy_api::pipeline::AppSigners::new(),
         },
         operator: Principal::Account { account, session },
         project: project.clone(),

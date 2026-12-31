@@ -27,6 +27,7 @@
 mod actions;
 mod notices;
 mod settle;
+mod signers;
 mod store;
 
 use std::sync::{Arc, OnceLock};
@@ -49,6 +50,8 @@ use crate::store::State;
 pub const READ: &str = "app-document:read";
 /// Changing which document is in force.
 pub const WRITE: &str = "app-document:write";
+/// Workspace administrators control publisher trust.
+pub const SIGN_TRUST: &str = "app-document:sign_trust";
 
 /// What the plugin answers while it is switched off (decision 59).
 pub const FEATURE_OFF: &str = "feature_off";
@@ -64,7 +67,7 @@ pub static MANIFEST: PluginManifest = PluginManifest {
         Capability::NotifySend,
         Capability::Gate,
     ],
-    permissions: &[READ, WRITE],
+    permissions: &[READ, WRITE, SIGN_TRUST],
     outbound_hosts: &[],
     env: &[],
     storage: &[],
@@ -85,6 +88,11 @@ const MIGRATIONS: &[Migration] = &[
         version: 20_261_220_130_000,
         name: "accepted",
         sql: include_str!("../migrations/20261220130000_accepted.sql"),
+    },
+    Migration {
+        version: 20_261_231_010_000,
+        name: "signers",
+        sql: include_str!("../migrations/20261231010000_signers.sql"),
     },
 ];
 
@@ -168,6 +176,11 @@ impl Plugin for AppDocumentPlugin {
         };
         if on && let Some(events) = r.get::<ever_one_notify_api::NotifyEvents>() {
             notices::declare(&events).map_err(|e| PluginError::init(MANIFEST.id, e))?;
+        }
+        if on && let Some(signers) = r.get::<ever_one_deploy_api::pipeline::AppSigners>() {
+            signers
+                .install(Arc::new(signers::Registry(deps.pool.clone())))
+                .map_err(|e| PluginError::init(MANIFEST.id, e))?;
         }
         if let Some(gates) = r.get::<PushGates>() {
             gates

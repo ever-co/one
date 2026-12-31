@@ -343,6 +343,7 @@ pub(crate) fn shared_slots(staff: &ever_one_staff_api::Staff) -> Resources {
         .with(ever_one_deploy_api::pipeline::Builds::new())
         .with(ever_one_deploy_api::pipeline::Snapshots::new())
         .with(ever_one_deploy_api::pipeline::ArtefactChecks::new())
+        .with(ever_one_deploy_api::pipeline::AppSigners::new())
         .with(ever_one_deploy_api::pipeline::PushGates::new())
         // The node command channel (spec 025 / H04): `compute` fills the dispatcher; the node
         // runtime, logs and metrics register sinks for what nodes push.

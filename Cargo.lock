@@ -2635,7 +2635,9 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "ever-one-app-document",
+ "ever-one-app-release",
  "ever-one-core",
+ "ever-one-crypto",
  "ever-one-db",
  "ever-one-deploy-api",
  "ever-one-notify-api",
@@ -2644,6 +2646,7 @@ dependencies = [
  "ever-one-yaml",
  "serde_json",
  "sqlx",
+ "time",
  "tracing",
 ]
 

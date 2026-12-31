@@ -7,6 +7,8 @@
 //! answers `feature_off`, runs nothing and holds what is in force (A-H68-32). On the assembled app, real Postgres, the fake
 //! host, the fake target and the fake builder.
 
+mod signers;
+
 use axum::http::{Method, StatusCode};
 use ever_one_core::{Event, WorkspaceId};
 use ever_one_deploy_api::pipeline::{PushGates, PushQuery, PushVerdict};
@@ -628,6 +630,22 @@ async fn switched_off_it_answers_feature_off_and_holds_what_is_in_force() {
     );
 
     let workspace = WorkspaceId::new();
+    let issuers = off
+        .assembled
+        .composition
+        .host
+        .resources()
+        .get::<ever_one_deploy_api::pipeline::AppSigners>()
+        .unwrap();
+    assert!(issuers.approved(workspace, "missing").await.is_err());
+    let (status, _) = alice
+        .call(
+            Method::POST,
+            "/v1/actions/app-document.signers.list",
+            Some(json!({"input":{}})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
     let kept = format!("res_{}", tag());
     sqlx::query(
         "INSERT INTO p_app_document.documents

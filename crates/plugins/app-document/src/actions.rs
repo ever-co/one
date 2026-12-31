@@ -18,10 +18,12 @@ use crate::{Deps, READ, WRITE, feature_off, store};
 const SHOWN: i64 = 20;
 
 pub(crate) fn all(deps: &Deps) -> Vec<Arc<dyn Action>> {
-    vec![
+    let mut out: Vec<Arc<dyn Action>> = vec![
         Arc::new(ReadDocuments(deps.clone())),
         Arc::new(Accept(deps.clone())),
-    ]
+    ];
+    out.extend(crate::signers::register(deps));
+    out
 }
 
 /// `app-document.read` — the documents of a resource's last pushes, the one in force first.

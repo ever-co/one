@@ -13,6 +13,9 @@
 //! write `p_deployments`, so the provider writes in its own transaction and answers with the ids.
 //! A caller that needs "exactly once" passes an idempotency key ([`DeployOrder::key`]).
 
+mod signers;
+pub use signers::{AppSigner, AppSigners};
+
 use std::collections::BTreeMap;
 use std::sync::{Arc, PoisonError};
 use std::time::Duration;

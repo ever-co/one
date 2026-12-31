@@ -18,6 +18,9 @@ ever-one-plugin-api = { workspace = true }
 ever-one-db = { workspace = true }
 ever-one-yaml = { workspace = true }
 ever-one-app-document = { workspace = true }
+ever-one-app-release = { workspace = true }
+ever-one-crypto = { workspace = true }
+time = { workspace = true }
 ever-one-vcs-api = { workspace = true }
 ever-one-deploy-api = { workspace = true }
 ever-one-notify-api = { workspace = true }
