@@ -14,6 +14,8 @@ For private Apps store the signature reference and the attachment, publisher and
 
 Register primary node and attached cluster adapters in the keyed `PrivateAppHosts` contract. The deployments plugin joins the authenticated candidate to an independent installation. That installation supplies the home resource on a node, or the pre-provisioned gateway and ingress settings on a cluster. Check identity before asking the adapter to plan. Keep the concrete target inside the returned deployment. Recovery reopens the plan through the same plugin binding and repeats the existing readiness and approval checks. No generic GitOps or pool adapter qualifies for this interface.
 
+For recovery, `WorkspaceRelease::restore` takes the owner's retained references and an exact tagged source. Resolve the host through `RegistryReaders` and borrow the provider's `PinnedReader` with its existing connection and URL checks. Read only by digest. Use the same verifier for CLI downloads and recovery. The CLI discovers candidate signatures. The controller checks only the retained signature, even if a different signer or a new referrers list is available. The restored distribution still needs a current placement and authority.
+
 ## 1. Data model
 
 Schema `p_app_document`, owned by plugin `app-document`. A document's text is kept only for apps without a repository; for the others One keeps commit, hash, issues and the compiled spec.

@@ -62,7 +62,7 @@ def start(root, registry, port, zot):
         raise
 
 
-def exercise(root, binary, registry, zot, router):
+def exercise(root, binary, registry, zot, router, recovery):
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
@@ -203,6 +203,15 @@ def exercise(root, binary, registry, zot, router):
                                "--records-file", records)
             assert published["attachment"] == packed_other["attachment"]
             assert published["records"] == offline["records"]
+            if recovery and template == "container":
+                completed = subprocess.run(
+                    [recovery, "--ignored", "--exact", "app_release::registry::restore::restore_registered_package"],
+                    cwd=author, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=40,
+                    env=dict(PATH=env["PATH"], HOME=str(consumer), EVER_TEST_REGISTRY=host,
+                             EVER_TEST_SIGNATURE=published["signatureDigest"]))
+                assert completed.returncode == 0 and "1 passed" in completed.stdout, (
+                    completed.stdout[-1024:], completed.stderr[-512:])
+                print("Workspace recovery and publisher withdrawal passed")
             options.extend(["--digest", packed_other["package"]])
             fetched = invoke("app", "verify", *options, "--require-records",
                              "--records-out", records, home=consumer)
@@ -251,8 +260,10 @@ if __name__ == "__main__":
     parser.add_argument("registry", type=Path)
     parser.add_argument("--zot", action="store_true")
     parser.add_argument("--router", type=Path)
+    parser.add_argument("--recovery", type=Path, help="compiled ever-one server test executable")
     options = parser.parse_args()
     assert [line.split(":")[0].strip() for line in Path("/proc/net/dev").read_text().splitlines()[2:]] == ["lo"]
     with tempfile.TemporaryDirectory(prefix="oci-app-") as directory:
         exercise(Path(directory), options.binary.resolve(), options.registry.resolve(), options.zot,
-                 options.router.resolve() if options.router else None)
+                 options.router.resolve() if options.router else None,
+                 options.recovery.resolve() if options.recovery else None)

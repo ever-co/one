@@ -103,4 +103,6 @@ This is the public GitHub transport and local authoring profile for [the App doc
 
 58. Resolve private plans only for the deployments plugin and only through the registered adapter for that target kind. A managed node and an attached cluster each use their existing connection and isolation checks. Bind the release to the preinstalled gateway, including its workspace, target, owner, image digest and policy key. On restart derive the same plan from these inputs. Never select a different kind or fall back to a public workload.
 
+59. Restore a retained workspace App through a registry connection visible to that workspace. Require the exact signed package, signature artifact, document, release tag, origin, attachment and independently approved publisher. Request a pull grant limited to this repository and at most five minutes. Check the publisher before opening the connection and after verification. Never repeat discovery or fall back to a public pull when the registry or approval is unavailable.
+
 See the [implementation plan](plan.md), [verification tasks](independent-tasks.md) and [command guide](../../docs/app-releases.md).

@@ -1,11 +1,15 @@
 //! Explicit OCI destinations for signed Apps. Keep grants and errors local
 //! to this transport. Never consult a login store or repository settings.
+#[cfg(test)]
+mod restore;
 mod transport;
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, ensure};
+pub(super) use ever_one_app_release::registry::Fetched;
+use ever_one_app_release::registry::{sha256, signature};
 use ever_one_app_release::{detached, records};
 use ever_one_image_registry_api::{Digest, MAX_GRANT_TTL, Reference, RegistryGrant, RepoScope};
 use ever_one_oci::{Client, UrlCheck};
@@ -39,17 +43,6 @@ pub(super) struct Pull {
     /// Select this exact OCI signature manifest if several match.
     #[arg(long, requires = "registry", value_name = "SHA256")]
     signature_digest: Option<String>,
-}
-
-fn sha256(raw: &str) -> Result<Digest> {
-    let d = raw
-        .parse::<Digest>()
-        .map_err(|_| anyhow::anyhow!("expected a sha256 digest"))?;
-    ensure!(
-        d.algorithm() == "sha256" && d.to_string() == raw,
-        "expected a canonical sha256 digest"
-    );
-    Ok(d)
 }
 
 fn reference(name: &str, pin: &str) -> Result<Reference> {
@@ -107,13 +100,6 @@ fn client(reference: &Reference) -> Result<Client> {
         .with_check(UrlCheck::new(|_| Err("registry origin only".into()))))
 }
 
-pub(super) struct Fetched {
-    pub bytes: Vec<u8>,
-    pub signature: String,
-    pub records: Option<Vec<u8>>,
-    pub summary: Option<Value>,
-}
-
 impl Pull {
     pub(super) async fn fetch(
         &self,
@@ -166,7 +152,7 @@ impl Access {
         if let Some(body) = &records {
             report["records"] = records::check(source, bytes, pem, body)?;
         }
-        let manifest = transport::signature(&parts, records.as_deref());
+        let manifest = signature(&parts, records.as_deref());
         let pin = Digest::sha256_of(&manifest);
         report["registry"] = json!(reference.name());
         report["signatureDigest"] = json!(pin.to_string());

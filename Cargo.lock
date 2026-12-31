@@ -1635,10 +1635,12 @@ dependencies = [
  "ever-one-crypto",
  "ever-one-deploy-api",
  "ever-one-edge-cloud-api",
+ "ever-one-image-registry-api",
  "hex",
  "serde",
  "serde_json",
  "sha2",
+ "time",
  "tokio",
 ]
 

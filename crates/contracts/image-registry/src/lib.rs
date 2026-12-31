@@ -176,11 +176,45 @@ impl From<RegistryError> for OneError {
     }
 }
 
+/// A read-only session for immutable OCI manifests and their blobs. The
+/// provider retains ownership of the transport, credentials and URL policy.
+#[async_trait]
+pub trait PinnedReader: Send {
+    /// Read one OCI manifest using a fully qualified SHA-256 reference.
+    ///
+    /// # Errors
+    /// Unsupported media type, wrong origin, tag, digest or permission.
+    async fn pinned_manifest(&mut self, reference: &Reference) -> Result<Vec<u8>, RegistryError>;
+
+    /// Read at most `max` bytes of a blob, verifying its SHA-256.
+    ///
+    /// # Errors
+    /// Wrong origin, tag, digest, length or permission.
+    async fn pinned_blob(
+        &mut self,
+        reference: &Reference,
+        max: usize,
+    ) -> Result<Vec<u8>, RegistryError>;
+}
+
 /// One registry, as a provider opened it.
 #[async_trait]
 pub trait ImageRegistry: Send + Sync {
     /// The registry's host (references into it name this host).
     fn endpoint(&self) -> &str;
+
+    /// Borrow the provider's transport for a pinned, read-only operation.
+    /// This does not select or open a new registry.
+    ///
+    /// # Errors
+    /// Missing provider support, wrong registry or expired grant.
+    fn pinned_reader<'a>(
+        &'a self,
+        grant: &'a RegistryGrant,
+    ) -> Result<Box<dyn PinnedReader + 'a>, RegistryError> {
+        let _ = grant;
+        Err(RegistryError::Unsupported("pinned registry reads".into()))
+    }
 
     /// What it can do beyond push and pull.
     fn capabilities(&self) -> Capabilities;

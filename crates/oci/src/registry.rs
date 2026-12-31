@@ -286,6 +286,16 @@ impl ImageRegistry for Distribution {
         self.client.endpoint()
     }
 
+    fn pinned_reader<'a>(
+        &'a self,
+        grant: &'a RegistryGrant,
+    ) -> Result<Box<dyn ever_one_image_registry_api::PinnedReader + 'a>, RegistryError> {
+        if grant.registry != self.endpoint() {
+            return Err(RegistryError::Denied("wrong registry".into()));
+        }
+        Ok(Box::new(self.client.session(Some(grant))?))
+    }
+
     fn capabilities(&self) -> Capabilities {
         self.capabilities
     }

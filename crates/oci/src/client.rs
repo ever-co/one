@@ -220,6 +220,58 @@ pub struct Session<'a> {
     tokens: BTreeMap<String, String>,
 }
 
+impl Session<'_> {
+    fn pin<'r>(
+        &self,
+        reference: &'r ever_one_image_registry_api::Reference,
+    ) -> Result<&'r Digest, RegistryError> {
+        let wrong = || RegistryError::Invalid("expected a SHA-256 pin on this registry".into());
+        if reference.registry() != self.client.endpoint() || reference.tag().is_some() {
+            return Err(wrong());
+        }
+        if let Some(grant) = self.grant {
+            if grant.expired(OffsetDateTime::now_utc()) {
+                return Err(RegistryError::Expired);
+            }
+            if grant.registry != reference.registry()
+                || !grant.allows(reference.repository(), ScopeAction::Pull)
+            {
+                return Err(RegistryError::Denied("wrong registry or scope".into()));
+            }
+        }
+        reference
+            .digest()
+            .filter(|d| d.algorithm() == "sha256")
+            .ok_or_else(wrong)
+    }
+}
+
+#[async_trait::async_trait]
+impl ever_one_image_registry_api::PinnedReader for Session<'_> {
+    async fn pinned_manifest(
+        &mut self,
+        reference: &ever_one_image_registry_api::Reference,
+    ) -> Result<Vec<u8>, RegistryError> {
+        let digest = self.pin(reference)?;
+        let manifest = self
+            .manifest(reference.repository(), &digest.to_string())
+            .await?;
+        if manifest.media_type != ever_one_image_registry_api::artifact::MANIFEST_MEDIA_TYPE {
+            return Err(RegistryError::Invalid("expected an OCI manifest".into()));
+        }
+        Ok(manifest.bytes)
+    }
+
+    async fn pinned_blob(
+        &mut self,
+        reference: &ever_one_image_registry_api::Reference,
+        max: usize,
+    ) -> Result<Vec<u8>, RegistryError> {
+        let digest = self.pin(reference)?;
+        self.blob(reference.repository(), digest, max).await
+    }
+}
+
 impl std::fmt::Debug for Session<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Session")
