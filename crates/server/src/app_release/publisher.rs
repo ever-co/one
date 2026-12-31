@@ -3,13 +3,12 @@
 use std::io::{IsTerminal as _, Write as _};
 
 use anyhow::{Context as _, Result, ensure};
-use sha2::{Digest as _, Sha256};
 
 use super::{Install, Source};
 
 pub(super) fn fingerprint(pem: &str) -> Result<String> {
-    let (_, der) = ever_one_crypto::pem_to_der(pem)?;
-    Ok(hex::encode(Sha256::digest(der)))
+    let digest = ever_one_app_release::publisher_digest(pem)?;
+    Ok(digest.trim_start_matches("sha256:").to_owned())
 }
 
 fn validate(value: &str) -> Result<String> {

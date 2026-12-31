@@ -132,15 +132,19 @@ impl Es256PublicKey {
     /// form is not.
     #[must_use]
     pub fn verifies(&self, message: &[u8], signature: &[u8]) -> bool {
-        let mut point = vec![UNCOMPRESSED];
-        point.extend_from_slice(&self.x);
-        point.extend_from_slice(&self.y);
-        UnparsedPublicKey::new(&ECDSA_P256_SHA256_FIXED, point)
+        UnparsedPublicKey::new(&ECDSA_P256_SHA256_FIXED, self.point())
             .verify(message, signature)
             .is_ok()
     }
 
-    fn from_point(point: &[u8]) -> Option<Self> {
+    pub(super) fn point(&self) -> Vec<u8> {
+        let mut point = vec![UNCOMPRESSED];
+        point.extend_from_slice(&self.x);
+        point.extend_from_slice(&self.y);
+        point
+    }
+
+    pub(super) fn from_point(point: &[u8]) -> Option<Self> {
         let (x, y) = point
             .strip_prefix(&[UNCOMPRESSED])?
             .split_at_checked(COORDINATE)?;

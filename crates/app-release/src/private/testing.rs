@@ -22,9 +22,19 @@ use std::sync::{
 /// A bad document, packaging or signing failure.
 pub fn container(document: &str) -> Result<Authenticated> {
     let repo = "https://github.com/acme/notes";
+    let (key, pem) = ever_one_crypto::ecdsa::generate_p256()?;
+    let bytes = signed_container(document, &key)?;
+    verify(&Source::parse(repo)?, None, &bytes, &pem)
+}
+
+/// Build the signed bytes for a publisher selected by an integration test.
+///
+/// # Errors
+/// A bad document, packaging or signing failure.
+pub fn signed_container(document: &str, key: &[u8]) -> Result<Vec<u8>> {
+    let repo = "https://github.com/acme/notes";
     let digest = sha256("notes");
     let image = format!("registry.example.com/notes@{digest}");
-    let (key, pem) = ever_one_crypto::ecdsa::generate_p256()?;
     let package = write_package(PackageInput {
         name: "notes",
         version: "1.0.0",
@@ -45,8 +55,7 @@ pub fn container(document: &str) -> Result<Authenticated> {
         image: Some(&digest),
     })
     .map_err(|_| anyhow::anyhow!("could not write test container"))?;
-    let bytes = seal(&package, repo, "v1.0.0", Some(&image), &key)?;
-    verify(&Source::parse(repo)?, None, &bytes, &pem)
+    seal(&package, repo, "v1.0.0", Some(&image), key)
 }
 
 /// Fixture with a signed role and readiness path.

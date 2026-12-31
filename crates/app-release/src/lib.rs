@@ -298,6 +298,18 @@ impl Authenticated {
     }
 }
 
+/// Full SHA-256 of the publisher's DER public key, with the digest prefix.
+/// Used by the CLI and the workspace signer registry before signature checks.
+///
+/// # Errors
+/// A malformed public key or an unsupported key type.
+pub fn publisher_digest(pem: &str) -> Result<String> {
+    ecdsa::kid_of(pem).context("invalid publisher key")?;
+    let (label, der) = ever_one_crypto::pem_to_der(pem)?;
+    ensure!(label == "PUBLIC KEY", "invalid publisher public key");
+    Ok(hash(&der))
+}
+
 fn hash(bytes: &[u8]) -> String {
     format!("sha256:{}", hex::encode(Sha256::digest(bytes)))
 }
@@ -552,7 +564,7 @@ fn authenticate(
         .into_iter()
         .map(|f| (f.path.into_owned(), Bytes::copy_from_slice(f.bytes)))
         .collect();
-    let (_, der) = ever_one_crypto::pem_to_der(pem)?;
+    let signer = publisher_digest(pem)?;
     let document = hash(content.spec);
     let details = Details {
         config,
@@ -570,7 +582,7 @@ fn authenticate(
             details,
             repository: env.repository,
             envelope: hash(bytes),
-            publisher: hash(&der),
+            publisher: signer,
             document,
             manifest,
             blobs,

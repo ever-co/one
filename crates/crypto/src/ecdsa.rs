@@ -79,6 +79,27 @@ pub fn kid_of(public_pem: &str) -> Option<String> {
     Some(hex::encode(&digest.as_ref()[..8]))
 }
 
+/// Represent a publisher PEM as a public P-256 JWK with its usual key id.
+/// No signature conversion is performed.
+#[must_use]
+pub fn public_jwk(public_pem: &str) -> Option<serde_json::Value> {
+    let point = point_of(public_pem)?;
+    let public = crate::es256::Es256PublicKey::from_point(&point)?;
+    Some(public.jwk(&kid_of(public_pem)?))
+}
+
+/// Read back only the public JWK profile emitted by [`public_jwk`].
+/// Recompute the key id and refuse extra fields or a different algorithm.
+/// A caller must still check the full trusted digest and package signature.
+#[must_use]
+pub fn public_pem_from_jwk(jwk: &serde_json::Value) -> Option<String> {
+    let public = crate::es256::Es256PublicKey::from_jwk(jwk)?;
+    let mut der = SPKI_PREFIX.to_vec();
+    der.extend_from_slice(&public.point());
+    let text = pem(&der);
+    (public.jwk(&kid_of(&text)?) == *jwk).then_some(text)
+}
+
 fn pair(pkcs8: &[u8]) -> Result<EcdsaKeyPair, CryptoError> {
     EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_ASN1_SIGNING, pkcs8, &SystemRandom::new())
         .map_err(|_| CryptoError::Config("not a P-256 PKCS#8 key".into()))
@@ -114,6 +135,23 @@ fn point_of(public_pem: &str) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn publisher_pem_round_trip_preserves_key_id_and_signature() {
+        let (key, public) = generate_p256().unwrap();
+        let signature = sign_p256(&key, b"fixture").unwrap();
+        let jwk = public_jwk(&public).unwrap();
+        assert_eq!(jwk["kid"], kid_of(&public).unwrap());
+        assert!(jwk.get("d").is_none());
+        let again = public_pem_from_jwk(&jwk).unwrap();
+        assert_eq!(again, public);
+        assert!(verify_p256(&again, b"fixture", &signature));
+        for field in ["kid", "alg", "d", "use", "crv", "x"] {
+            let mut changed = jwk.clone();
+            changed[field] = serde_json::json!("different");
+            assert!(public_pem_from_jwk(&changed).is_none());
+        }
+    }
 
     #[test]
     fn a_signature_verifies_with_the_published_key_only() {
