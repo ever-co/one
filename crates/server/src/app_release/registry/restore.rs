@@ -101,7 +101,7 @@ impl AppSigner for Fixture {
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "scripts/test-app-registry.py supplies a loopback registry and pinned test release"]
 async fn restore_registered_package() {
     let host = std::env::var("EVER_TEST_REGISTRY").unwrap();
@@ -212,4 +212,30 @@ async fn restore_registered_package() {
     assert_eq!(fixture.grants.load(Ordering::SeqCst), 6);
     assert!(release.restore(&registries, &signers).await.is_err());
     assert_eq!(fixture.grants.load(Ordering::SeqCst), 6);
+    #[cfg(all(
+        feature = "plugin-app-gateway",
+        feature = "plugin-target-node",
+        feature = "plugin-app-document",
+        feature = "plugin-resources",
+        feature = "plugin-deployments",
+        feature = "plugin-compute",
+        feature = "plugin-deploy-fake",
+        feature = "plugin-hello",
+        feature = "plugin-approvals"
+    ))]
+    if std::env::var("EVER_TEST_APP_DEPLOYMENT").as_deref() == Ok("1") {
+        crate::e2e::app_bundle::exercise(&fixture.pem, release, |ws| {
+            Arc::new(Fixture {
+                workspace: ws,
+                host,
+                repository: repository.into(),
+                pem: fixture.pem.clone(),
+                checks: AtomicUsize::new(0),
+                withdraw_at: AtomicUsize::new(usize::MAX),
+                grants: Arc::default(),
+            })
+        })
+        .await;
+        eprintln!("private App controller confirmed");
+    }
 }

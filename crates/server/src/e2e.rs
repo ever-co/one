@@ -28,6 +28,18 @@ use ever_one_db::roles::{DomainMap, RoleKey, RoleMode};
 
 mod access;
 #[cfg(all(
+    feature = "plugin-app-gateway",
+    feature = "plugin-target-node",
+    feature = "plugin-app-document",
+    feature = "plugin-resources",
+    feature = "plugin-deployments",
+    feature = "plugin-compute",
+    feature = "plugin-deploy-fake",
+    feature = "plugin-hello",
+    feature = "plugin-approvals"
+))]
+pub(crate) mod app_bundle;
+#[cfg(all(
     feature = "plugin-app-document",
     feature = "plugin-deploy-fake",
     feature = "plugin-resources",

@@ -62,7 +62,7 @@ def start(root, registry, port, zot):
         raise
 
 
-def exercise(root, binary, registry, zot, router, recovery):
+def exercise(root, binary, registry, zot, router, recovery, deployment):
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
@@ -204,13 +204,20 @@ def exercise(root, binary, registry, zot, router, recovery):
             assert published["attachment"] == packed_other["attachment"]
             assert published["records"] == offline["records"]
             if recovery and template == "container":
+                context = dict(PATH=env["PATH"], HOME=str(consumer), EVER_TEST_REGISTRY=host,
+                               EVER_TEST_SIGNATURE=published["signatureDigest"])
+                if deployment:
+                    context.update(DATABASE_URL=os.environ["DATABASE_URL"], EVER_TEST_APP_DEPLOYMENT="1")
                 completed = subprocess.run(
-                    [recovery, "--ignored", "--exact", "app_release::registry::restore::restore_registered_package"],
-                    cwd=author, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=40,
-                    env=dict(PATH=env["PATH"], HOME=str(consumer), EVER_TEST_REGISTRY=host,
-                             EVER_TEST_SIGNATURE=published["signatureDigest"]))
+                    [recovery, "--ignored", "--exact", "--nocapture",
+                     "app_release::registry::restore::restore_registered_package"],
+                    cwd=author, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                    timeout=120 if deployment else 40, env=context)
                 assert completed.returncode == 0 and "1 passed" in completed.stdout, (
-                    completed.stdout[-1024:], completed.stderr[-512:])
+                    completed.stdout[-1024:], completed.stderr[-3072:])
+                if deployment:
+                    assert "private App controller confirmed" in completed.stderr
+                    print("Private App deployment, browser review and activation passed")
                 print("Workspace recovery and publisher withdrawal passed")
             options.extend(["--digest", packed_other["package"]])
             fetched = invoke("app", "verify", *options, "--require-records",
@@ -261,9 +268,12 @@ if __name__ == "__main__":
     parser.add_argument("--zot", action="store_true")
     parser.add_argument("--router", type=Path)
     parser.add_argument("--recovery", type=Path, help="compiled ever-one server test executable")
+    parser.add_argument("--deployment", action="store_true", help="exercise the assembled private App controller")
     options = parser.parse_args()
+    if options.deployment:
+        assert options.recovery and os.environ.get("DATABASE_URL") == "postgres://onesmoke@127.0.0.1/postgres"
     assert [line.split(":")[0].strip() for line in Path("/proc/net/dev").read_text().splitlines()[2:]] == ["lo"]
     with tempfile.TemporaryDirectory(prefix="oci-app-") as directory:
         exercise(Path(directory), options.binary.resolve(), options.registry.resolve(), options.zot,
                  options.router.resolve() if options.router else None,
-                 options.recovery.resolve() if options.recovery else None)
+                 options.recovery.resolve() if options.recovery else None, options.deployment)
