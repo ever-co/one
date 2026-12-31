@@ -167,3 +167,94 @@ async fn workspace_signer_window_and_stored_key_must_both_match() {
         .bind(ws.to_string()).bind(jwk).execute(app.inspect()).await.unwrap();
     assert!(issuers.approved(ws, &digest).await.is_err());
 }
+
+async fn check_public_release(client: &mut Client, input: &Value, expected: StatusCode) -> Value {
+    let (status, data) = client
+        .call(
+            Method::POST,
+            "/v1/actions/app-document.packages.verify",
+            Some(json!({"input":input})),
+        )
+        .await;
+    assert_eq!(status, expected);
+    assert!(!data.to_string().contains("PUBLIC KEY"));
+    assert!(!data.to_string().contains("signature"));
+    data
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn workspace_package_checks_reopen_every_byte_without_granting_rights() {
+    let Some(app) = app().await else { return };
+    let mut owner = app.sign_in(&unique("pkg-owner")).await;
+    let mut other = app.sign_in(&unique("pkg-other")).await;
+    let ws = workspace(&mut owner).await;
+    let foreign = workspace(&mut other).await;
+    let mut cli = keyed(&app, &full_key(&mut owner).await);
+    let (key, pem) = generate_p256().unwrap();
+    let digest = publisher_digest(&pem).unwrap();
+    let source = Source::parse("https://github.com/acme/notes").unwrap();
+    let mut bytes = signed_container(&document(8080, "/ready"), &key).unwrap();
+    bytes.push(b'\n');
+    let signed = verify(&source, None, &bytes, &pem).unwrap();
+    let input = json!({"workspace_id":ws.to_string(),
+        "repository":source.repository(),"tag":signed.details().tag,"publisher":digest,
+        "package":signed.details().digest, "attachment":signed.envelope_digest(),
+        "release":std::str::from_utf8(&bytes).unwrap()});
+    check_public_release(&mut cli, &input, StatusCode::FORBIDDEN).await;
+    call(&mut owner, "add", &registration(ws, &pem), StatusCode::OK).await;
+    let report = check_public_release(&mut cli, &input, StatusCode::OK).await;
+    assert_eq!(report["workspace"], ws.to_string());
+    assert_eq!(report["status"], "verified");
+    for field in ["repository", "tag", "publisher", "package", "attachment"] {
+        assert_eq!(report["identity"][field], input[field]);
+    }
+    assert_eq!(report["identity"]["document"], signed.document_digest());
+    assert_eq!(report["identity"]["form"], "container");
+    assert!(report["identity"].get("release").is_none());
+    check_public_release(&mut other, &input, StatusCode::FORBIDDEN).await;
+    let mut swapped = input.clone();
+    swapped["workspace_id"] = json!(foreign.to_string());
+    check_public_release(&mut other, &swapped, StatusCode::FORBIDDEN).await;
+    for (field, replacement) in [
+        ("repository", json!("https://github.com/acme/other")),
+        ("tag", json!("v2.0.0")),
+        ("attachment", input["package"].clone()),
+        ("package", input["attachment"].clone()),
+        (
+            "release",
+            json!(input["release"].as_str().unwrap().trim_end()),
+        ),
+        (
+            "release",
+            json!(
+                input["release"]
+                    .as_str()
+                    .unwrap()
+                    .replace("v1.0.0", "v1.0.1")
+            ),
+        ),
+    ] {
+        let mut wrong = input.clone();
+        wrong[field] = replacement;
+        check_public_release(&mut cli, &wrong, StatusCode::BAD_REQUEST).await;
+    }
+    let (_, other_key) = generate_p256().unwrap();
+    call(
+        &mut owner,
+        "add",
+        &registration(ws, &other_key),
+        StatusCode::OK,
+    )
+    .await;
+    let mut wrong = input.clone();
+    wrong["publisher"] = json!(publisher_digest(&other_key).unwrap());
+    check_public_release(&mut cli, &wrong, StatusCode::BAD_REQUEST).await;
+    call(
+        &mut owner,
+        "withdraw",
+        &json!({"workspace_id":ws.to_string(),"fingerprint":digest}),
+        StatusCode::OK,
+    )
+    .await;
+    check_public_release(&mut cli, &input, StatusCode::FORBIDDEN).await;
+}

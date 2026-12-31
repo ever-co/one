@@ -558,7 +558,7 @@ ever one app pack --repository https://github.com/OWNER/REPOSITORY \
   --tag v1.0.0 --commit "$(git rev-parse HEAD)" --key ../paper-publisher.der
 ```
 
-Check the package before sharing it. `app verify` validates the signature and package entirely offline. You can use `--json` on pack, verify and publish.
+Check the package before sharing it. `app verify --publisher-key` validates the signature and package entirely offline. You can use `--json` on pack, verify and publish.
 
 ```sh
 ever one app verify https://github.com/OWNER/REPOSITORY \
@@ -615,6 +615,18 @@ A URL install on your computer needs no workspace or catalogue entry. Rememberin
 Approval and withdrawal require a human browser session with `app-document:sign_trust`. A CLI key cannot make this decision. The controller checks the publisher again when confirming, staging and publishing a private release. App permissions and the deployment decision still require their own checks. The public deployment commands below do not offer a private rollout yet.
 
 Choose **Withdraw** beside an approved or scheduled publisher and confirm the fingerprint to stop future use of that key in this workspace. Running Apps continue. Expired and withdrawn keys stay in the history. To approve the publisher again, use a new key and verify its fingerprint independently.
+
+### Check a public GitHub release against the workspace
+
+Use the workspace ID associated with your One connection (`ONE_URL` and `ONE_API_KEY`). The publisher must have a current approval there and a public `publisher.pem` at the release tag. The repository can be outside the catalogue.
+
+```sh
+ever one app verify https://github.com/OWNER/REPOSITORY --workspace wks_ID
+```
+
+Append `/releases/tag/v1.0.0` to check a particular release. Add `--digest sha256:…` to require an exact package. The CLI downloads the public attachment and tagged public key, checks that they match, then sends the public attachment and expected identity to your One server. One uses the selected workspace’s approved key to check the original bytes. The result must match the CLI’s repository, tag, document, publisher, commit, attachment and package. A successful check reports the workspace. It does not install the App, remember a key or grant permissions.
+
+This optional check accepts public attachments up to 1 MiB and requires `app-document:read`. For larger attachments, local files or comparisons, use the offline `--publisher-key` form. The workspace command never reads a release file from your computer. An expired or withdrawn publisher fails the next workspace check even when a local install still works.
 
 ## Deploy separately
 
@@ -721,4 +733,4 @@ Run `python3 scripts/test-web-starter.py /path/to/ever-one --router /path/to/eve
 
 To reproduce the web bundle as a maintainer, check out the [pinned modules source](https://github.com/ever-co/modules/tree/27825f606a1deb9befce056e19f4f44af971b39a/starters) and follow its build instructions outside the monorepo. With Python 3.14 or newer run `python scripts/package-app-web.py MODULES_REPO BUILT_APP NEW_DIRECTORY`. Compare the generated manifest and archive against `crates/server/src/app_author/starter/web/`. The builder reads only the listed files and verifies every source against its commit. Inspect the built outputs and notices before accepting a new pin.
 
-For the opt-in public GitHub test, run `python3 scripts/test-public-app-install.py /path/to/ever-one /path/to/publisher.pem --router /path/to/ever`. The test checks the example key fingerprint before use. On Linux with Bubblewrap, add `--prove-offline` to reopen the saved App by name and URL with only the loopback interface available. The first install still needs GitHub.
+For the opt-in public GitHub test, run `python3 scripts/test-public-app-install.py /path/to/ever-one /path/to/publisher.pem --router /path/to/ever`. The test checks the example key fingerprint before use. On Linux with Bubblewrap, add `--prove-offline` to reopen the saved App by name and URL with only the loopback interface available. The first install still needs GitHub. Add `--workspace` to this test with PostgreSQL tools on PATH to check denial before approval, verification of latest and pinned releases and denial after withdrawal in a temporary One workspace.

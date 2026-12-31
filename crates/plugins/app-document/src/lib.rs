@@ -26,6 +26,7 @@
 
 mod actions;
 mod notices;
+mod packages;
 mod settle;
 mod signers;
 mod store;

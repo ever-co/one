@@ -7,6 +7,7 @@ pub(crate) mod library;
 mod local;
 mod publisher;
 mod review;
+mod workspace;
 
 #[cfg(test)]
 mod tests;
@@ -436,6 +437,7 @@ pub(crate) fn output(json: bool, value: &Value) -> Result<()> {
         }
         for field in [
             "status",
+            "workspace",
             "name",
             "version",
             "repository",

@@ -5,6 +5,7 @@ import http.client
 import json
 import os
 from pathlib import Path
+import runpy
 import signal
 import subprocess
 import sys
@@ -138,15 +139,66 @@ runpy.run_path(script)['exercise'](directory, Path(binary), Path(router) if rout
     print("GitHub download, URL install, trust, pinning, verified version selection and repeat passed.")
 
 
+def workspace_check(binary, router, pem):
+    """Only public example bytes go to the test workspace. No user login or credentials."""
+    suite = runpy.run_path(str(Path(__file__).with_name("test-app-link-server.py")))
+    assert hashlib.sha256(pem.read_bytes().replace(b"\r\n", b"\n")).hexdigest() == PEM_SHA256
+
+    def scenario(root, env, origin, binary, router):
+        api = suite["browser_owner"](origin)
+        api("/v1/teams", {"name": "Publisher review"})
+        workspace = api("/v1/auth/me")["workspace"]["id"]
+        env.update(ONE_URL=origin, ONE_API_KEY=api("/v1/account/api-keys", {"name": "Verifier"})["key"])
+        command = [str(router), "one"] if router else [str(binary)]
+
+        def verify(*extra, expected=0, repo=REPO):
+            proc = subprocess.run(command + ["app", "verify", repo, "--workspace", workspace,
+                                             "--json", *extra], cwd=root, env=env, text=True,
+                                  stdin=subprocess.DEVNULL, capture_output=True, timeout=150)
+            assert env["ONE_API_KEY"] not in proc.stdout + proc.stderr
+            assert proc.returncode == expected, (proc.returncode, expected)
+            return json.loads(proc.stdout)
+
+        def refused():
+            report = verify(expected=2)
+            assert report["status"] == "refused" and "workspace verification refused" in report["reason"]
+
+        def signers(action, **fields):
+            return api("/v1/actions/app-document.signers." + action, {"input": {
+                "workspace_id": workspace, "fingerprint": KEY_SHA256, **fields}})["changed"]
+
+        refused()
+        assert signers("add", public_key=pem.read_text("ascii"), name="Example publisher",
+                       valid_from="2025-01-01T00:00:00Z", valid_until="2099-01-01T00:00:00Z")
+        latest = verify()
+        assert latest["status"] == "verified" and latest["workspace"] == workspace
+        assert latest["publisherFingerprint"] == KEY_SHA256 and latest["package"] == DIGEST
+        assert latest["tag"] == TAG and latest["repository"] == REPO
+        assert latest["attachment"] == "sha256:433cc4636a193dd8d365760864e2171230ea2cf241e746539cedb5f4678f0d09"
+        assert verify("--digest", DIGEST, repo=REPO + "/releases/tag/" + TAG) == latest
+        bad = verify("--digest", "sha256:" + "0" * 64, expected=2)
+        assert "differs from the requested digest" in bad["reason"]
+        assert signers("withdraw")
+        refused()
+        assert not (root / ".ever" / "apps").exists()
+        print("Public workspace verification refused before approval and after withdrawal. Both approved checks matched.")
+
+    with tempfile.TemporaryDirectory(prefix="one-publishers-") as home:
+        suite["exercise"](home, binary, router, task=scenario)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
     parser.add_argument("publisher_key", type=Path, help="Public PEM for the v1.0.0 example")
     parser.add_argument("--router", type=Path)
     parser.add_argument("--prove-offline", action="store_true", help="Reopen the saved example with only loopback (Linux and Bubblewrap)")
+    parser.add_argument("--workspace", action="store_true", help="Also check the public release against an isolated One and PostgreSQL")
     args = parser.parse_args()
     if args.prove_offline and not sys.platform.startswith("linux"):
         parser.error("--prove-offline requires Linux and Bubblewrap")
     with tempfile.TemporaryDirectory(prefix="one-live-example-") as home:
         exercise(home, args.binary.resolve(), args.router and args.router.resolve(), args.publisher_key.resolve(),
                  offline=args.prove_offline)
+    if args.workspace:
+        workspace_check(args.binary.resolve(), args.router and args.router.resolve(), args.publisher_key.resolve())

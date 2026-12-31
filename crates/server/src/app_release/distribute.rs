@@ -1,7 +1,8 @@
 //! CI distribution of the same signed attachment the independent installer consumes.
-//! Verification is offline. Publication targets one existing public release and never replaces an asset.
+//! Author verification is offline. The optional workspace check only uses public releases.
+//! Publication targets one existing public release and never replaces an asset.
 use std::io::Write as _;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail, ensure};
 use reqwest::{Client, StatusCode};
@@ -13,14 +14,23 @@ use super::{LIMIT, Source, github, publisher, read_file};
 
 #[derive(Debug, clap::Args)]
 pub(crate) struct Verify {
+    #[command(flatten)]
+    artifact: Artifact,
+    /// Verify offline with an independently trusted P-256 public key.
+    #[arg(long, required_unless_present = "workspace")]
+    publisher_key: Option<PathBuf>,
+    /// Check a public GitHub release with this One workspace (sends the signed attachment).
+    #[arg(long, value_name="WKS_ID",conflicts_with_all=["publisher_key","release_file","previous","previous_digest"])]
+    workspace: Option<String>,
+}
+
+#[derive(Debug, clap::Args)]
+struct Artifact {
     /// Public repository URL, optionally with the exact /releases/tag/VERSION.
     repository: String,
-    /// Trusted P-256 public key.
+    /// Signed file produced by app pack. Defaults to ever-app-release.json for offline checks.
     #[arg(long)]
-    publisher_key: PathBuf,
-    /// Signed file produced by app pack.
-    #[arg(long, default_value = "ever-app-release.json")]
-    release_file: PathBuf,
+    release_file: Option<PathBuf>,
     /// Require the exact S6 sha256:… package digest.
     #[arg(long)]
     digest: Option<String>,
@@ -38,7 +48,10 @@ pub(crate) struct Verify {
 #[derive(Debug, clap::Args)]
 pub(crate) struct Publish {
     #[command(flatten)]
-    verify: Verify,
+    artifact: Artifact,
+    /// Trusted P-256 public key.
+    #[arg(long)]
+    publisher_key: PathBuf,
     /// Review the public tag, source commit, release and attachment. Upload nothing.
     #[arg(long, conflicts_with = "yes")]
     dry_run: bool,
@@ -56,11 +69,16 @@ struct Checked {
     report: Value,
 }
 
-impl Verify {
-    fn check(&self) -> Result<Checked> {
+impl Artifact {
+    fn check(&self, publisher_key: &Path) -> Result<Checked> {
         let source = Source::parse(&self.repository)?;
-        let bytes = read_file(&self.release_file, LIMIT)?;
-        let pem = String::from_utf8(read_file(&self.publisher_key, 4096)?)?;
+        let bytes = read_file(
+            self.release_file
+                .as_deref()
+                .unwrap_or_else(|| Path::new(github::ASSET)),
+            LIMIT,
+        )?;
+        let pem = String::from_utf8(read_file(publisher_key, 4096)?)?;
         let (verified, review) = match (&self.previous, &self.previous_digest) {
             (Some(path), Some(pin)) => {
                 let prior = read_file(path, LIMIT)?;
@@ -101,9 +119,21 @@ impl Verify {
             report,
         })
     }
+}
 
+impl Verify {
     pub(crate) fn run(self) -> Result<i32> {
-        finish(self.json, self.check().map(|checked| checked.report))
+        let input = self.artifact;
+        let result = match (self.publisher_key, self.workspace) {
+            (Some(pem), None) => input.check(&pem).map(|checked| checked.report),
+            (None, Some(workspace)) => tokio::runtime::Handle::current().block_on(
+                super::workspace::check(&workspace, &input.repository, input.digest.as_deref()),
+            ),
+            _ => bail!(
+                "choose --publisher-key for an offline check or --workspace for a public release"
+            ),
+        };
+        finish(input.json, result)
     }
 }
 
@@ -128,10 +158,13 @@ fn finish(json: bool, result: Result<Value>) -> Result<i32> {
 impl Publish {
     pub(crate) fn run(self) -> Result<i32> {
         // The author CLI dispatches on a blocking worker, including file checks.
-        let result = self.verify.check().and_then(|checked| {
-            tokio::runtime::Handle::current().block_on(checked.publish(self.yes))
-        });
-        finish(self.verify.json, result)
+        let result = self
+            .artifact
+            .check(&self.publisher_key)
+            .and_then(|checked| {
+                tokio::runtime::Handle::current().block_on(checked.publish(self.yes))
+            });
+        finish(self.artifact.json, result)
     }
 }
 

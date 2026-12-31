@@ -52,7 +52,9 @@ The checks below apply to [this profile](independent-releases.md). A checked tas
 - [x] Bind the private proposal to the deployment and both program claims. Confirm a repeat and a withdrawal during a deferred publish against PostgreSQL. Recheck generated host ownership and placement drift.
 - [x] Register a publisher from a workspace browser session. Test digest mismatch, schedule, expiry, withdrawal, repeated requests, foreign workspace, key-only attempts and damaged key records. Require a live signer at each private deployment check.
 - [x] Show publisher approval and withdrawal in the team console. Check permissions, independent key verification, workspace changes, keyboard navigation and a reload after each change.
-- [ ] Verify packages against the current workspace public key at intake and on creation of the immutable release. Include workspace-generated releases and rotation to a new key.
+- [x] Recheck the retained private container signature against workspace policy. Refuse altered signature evidence even when the approval digest and key fingerprint are correct.
+- [x] Check a compact public attachment against an active workspace publisher. Refuse changed bytes, another approved key, different workspace, mismatched response and withdrawn trust. Keep local verification offline.
+- [ ] Integrate the workspace package checks in the assembled release creation and recovery path. Include workspace-generated releases and rotation to a new key.
 - [ ] Attach the authenticated package and operator decision to the assembled rollout, with the existing registry, domain and workspace slots. Prove gateway acknowledgement and recovery before offering the private target flow in the CLI.
 - [x] Compare authoring requests against the defaults and a prior document. Match the corresponding signed review, a wider access request and the target environment. Reject a different App and keep values private.
 - [x] Compare signed package upgrades before publication. Test two database histories, changes under the same tool name, service configuration changes, a reused tag, a mismatched baseline digest and an offline publication refusal.

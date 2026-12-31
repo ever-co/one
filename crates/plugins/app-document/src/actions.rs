@@ -21,6 +21,7 @@ pub(crate) fn all(deps: &Deps) -> Vec<Arc<dyn Action>> {
     let mut out: Vec<Arc<dyn Action>> = vec![
         Arc::new(ReadDocuments(deps.clone())),
         Arc::new(Accept(deps.clone())),
+        Arc::new(crate::packages::Verify(deps.clone())),
     ];
     out.extend(crate::signers::register(deps));
     out

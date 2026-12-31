@@ -29,7 +29,7 @@ def wait_for(fn, timeout=30):
     raise RuntimeError("Timed out waiting for " + fn.__name__)
 
 
-def exercise(directory, binary, router):
+def exercise(directory, binary, router, *, task=None):
     root = Path(directory)
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
@@ -81,7 +81,7 @@ def exercise(directory, binary, router):
                     except HTTPError as exc:
                         assert exc.code == 401, ("Unsigned policy request", exc.code)
                     print("Gateway control route rejected unsigned policy request.")
-                scenario(root, env, origin, binary, router)
+                (task or scenario)(root, env, origin, binary, router)
             finally:
                 server.terminate()
                 try:
@@ -93,7 +93,8 @@ def exercise(directory, binary, router):
         run("pg_ctl", "-D", db, "-m", "fast", "-w", "stop")
 
 
-def scenario(root, env, origin, binary, router):
+def browser_owner(origin):
+    """Sign in through the isolated test mailbox on this server."""
     cookies = http.cookiejar.CookieJar()
     browser = build_opener(ProxyHandler({}), HTTPCookieProcessor(cookies))
 
@@ -118,6 +119,11 @@ def scenario(root, env, origin, binary, router):
 
     link = wait_for(test_mail)[0]["link"]
     api("/v1/auth/verify", {"token": parse_qs(urlsplit(link).query)["token"][0]})
+    return api
+
+
+def scenario(root, env, origin, binary, router):
+    api = browser_owner(origin)
     api("/v1/teams", {"name": "Link Test"})
     project = api("/v1/projects", {"name": "link-test", "kind": "app"})
     env.update(ONE_URL=origin, ONE_API_KEY=api("/v1/account/api-keys", {"name": "link CLI"})["key"])

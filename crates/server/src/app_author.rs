@@ -123,7 +123,7 @@ pub(crate) enum Action {
     },
     /// Package prebuilt files and sign the release attachment. No project code runs.
     Pack(pack::Options),
-    /// Verify a signed release and its provenance entirely offline.
+    /// Verify a signed release offline or check a public release against a workspace.
     Verify(crate::app_release::Verify),
     /// Attach an authenticated package to an existing public GitHub release. Plans by default.
     Publish(crate::app_release::Publish),

@@ -21,6 +21,7 @@ ever-one-app-document = { workspace = true }
 ever-one-app-release = { workspace = true }
 ever-one-crypto = { workspace = true }
 time = { workspace = true }
+tokio = { workspace = true }
 ever-one-vcs-api = { workspace = true }
 ever-one-deploy-api = { workspace = true }
 ever-one-notify-api = { workspace = true }

@@ -77,4 +77,8 @@ This is the public GitHub transport and local authoring profile for [the App doc
 
 45. Keep workspace publisher decisions independent from local installs. Require the current workspace, a human browser session with signing trust permission, a matching full public key fingerprint and a bounded validity period. Store only public key material. Emit a single event per change and keep the history after expiry or withdrawal. Recheck the workspace signer when confirming a private deployment and before each stage or publication. Reject an absent registry, a mismatched key and a stale decision. An approved publisher alone confers no runtime rights.
 
+46. In the optional workspace check, accept only public GitHub release bytes downloaded by the CLI. Keep local verification and publishing separate. Send the exact public attachment and pins to the configured One server. Resolve the key by current workspace and full approved fingerprint, verify the signature and S6 content independently, recheck approval after verification and return only immutable identity. A mismatched reply fails the CLI check. Keep the ordinary action size limits and bound concurrent validation. No account is necessary for the independent local workflow.
+
+47. Bind a verified private container signature to the final placement proposal and reverify the signed message with the current workspace key at confirmation and each subsequent authority check, including immediately before staging. A resumed program must authenticate the entire original package again. Never reconstruct approval from caller-supplied identity fields.
+
 See the [implementation plan](plan.md), [verification tasks](independent-tasks.md) and [command guide](../../docs/app-releases.md).

@@ -57,7 +57,7 @@ struct Binding {
     destination: placement::Target,
 }
 
-fn platform() -> Result<String> {
+pub(crate) fn platform() -> Result<String> {
     let value = std::env::var("ONE_URL").context("provide ONE_URL and ONE_API_KEY")?;
     let parsed = url::Url::parse(&value).ok().context("invalid ONE_URL")?;
     ensure!(

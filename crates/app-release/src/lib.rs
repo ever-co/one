@@ -440,6 +440,28 @@ fn supported(verified: Authenticated, tools: &[Value]) -> Result<Authenticated> 
     Ok(verified)
 }
 
+/// A compact inline release must fit the normal JSON action body limit after
+/// quoting. Larger distributions keep using the offline and registry paths.
+pub const INLINE_LIMIT: usize = 1024 * 1024;
+
+/// Authenticate the complete attachment and return only the immutable identity
+/// needed to compare a CLI download with an independent workspace check.
+/// This conveys no authority to deploy or run the package.
+///
+/// # Errors
+/// A bad signature, unsafe package, or disagreement with the source or tag.
+pub fn checked_identity(source: &Source, tag: &str, bytes: &[u8], pem: &str) -> Result<Value> {
+    let (release, _) = authenticate(source, Some(tag), bytes, pem)?;
+    let app = release.details();
+    Ok(serde_json::json!({
+        "repository":release.repository(), "tag":app.tag,
+        "package":app.digest, "attachment":release.envelope_digest(),
+        "document":release.document_digest(), "publisher":release.publisher_digest(),
+        "name":app.config.name, "version":app.config.version,
+        "form":app.config.form.name(), "commit":app.config.commit,
+    }))
+}
+
 /// Publisher metadata only. Deliberately carries neither an executable package
 /// nor a capability that a deployment adapter can accept.
 pub struct Inspection {
