@@ -39,6 +39,8 @@ import {
 import ShieldCheck from "lucide-solid/icons/shield-check";
 import { createEffect, createResource, createSignal, For, type JSX, Show } from "solid-js";
 
+import { AppRights } from "../app-rights";
+
 interface Request {
   id: string;
   environment_id: string;
@@ -156,10 +158,20 @@ export default function ApprovalsInbox() {
         }
       />
       <Show
+        when={
+          (state() === "pending" || state() === "") && can("approvals:read") && me()?.workspace.id
+        }
+        keyed
+      >
+        {(workspace) => <AppRights workspace={workspace} />}
+      </Show>
+      <Show
         when={(requests() ?? []).length > 0}
         fallback={
           <EmptyState
-            title={state() === "pending" ? "Nothing waits on approval" : "No requests"}
+            title={
+              state() === "pending" ? "No environment requests waiting" : "No environment requests"
+            }
             description="An environment with an approval rule holds its deployments and deletes here until enough people approve."
           />
         }

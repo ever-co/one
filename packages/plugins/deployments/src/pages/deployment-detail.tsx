@@ -1,8 +1,18 @@
 import { A, api, can, useLiveQuery, useParams } from "@ever-one/plugin-sdk";
-import { Alert, Badge, Button, formatDateTime, Loaded, PageHeader, Section } from "@ever-one/ui";
+import {
+  Alert,
+  Badge,
+  Button,
+  CopyAsCli,
+  formatDateTime,
+  Loaded,
+  PageHeader,
+  Section,
+} from "@ever-one/ui";
 import ArrowLeft from "lucide-solid/icons/arrow-left";
 import Rocket from "lucide-solid/icons/rocket";
 import { createSignal, For, type JSX, Show } from "solid-js";
+import { BundleReview } from "../bundle-review";
 import { PromoteDialog } from "../dialogs";
 import { Approval, Notes, Phases, WhatChanged } from "../pipeline";
 import {
@@ -44,7 +54,8 @@ function DeploymentView(props: { slug: string; id: string }) {
   const [promoting, setPromoting] = createSignal(false);
   const serving = () =>
     pointers.error ? [] : (pointers() ?? []).filter((p) => p.current?.id === props.id);
-  const ready = (d: Deployment) => d.status === "ready" && Boolean(d.renderId);
+  const privateApp = (d: Deployment) => d.triggerDetail?.private_app === true;
+  const ready = (d: Deployment) => !privateApp(d) && d.status === "ready" && Boolean(d.renderId);
   const servesProduction = () => serving().some((p) => p.env === "production");
   /** Older than what its environment serves now: rolling back to it makes sense. */
   const behindCurrent = (d: Deployment) => {
@@ -76,9 +87,9 @@ function DeploymentView(props: { slug: string; id: string }) {
           <>
             <PageHeader
               docs="platform/deployments"
-              local="0 inspect <deployment>"
+              local={privateApp(d()) ? undefined : "0 inspect <deployment>"}
               title={d().commit ? `Deploy of ${shortSha(d().commit)}` : "Deployment"}
-              description={`${d().env} · ${d().gitRef ?? "the project's branch"} · ${d().id}`}
+              description={`${d().env} · ${privateApp(d()) ? "Private App" : (d().gitRef ?? "the project's branch")} · ${d().id}`}
               icon={<Rocket class="h-4 w-4" />}
               actions={
                 <Show when={can("deployments:write")}>
@@ -123,7 +134,11 @@ function DeploymentView(props: { slug: string; id: string }) {
                       Roll back to this
                     </Button>
                   </Show>
-                  <Show when={d().resourceId && d().releaseId && d().status === "ready"}>
+                  <Show
+                    when={
+                      !privateApp(d()) && d().resourceId && d().releaseId && d().status === "ready"
+                    }
+                  >
                     <Button variant="secondary" onClick={() => setPromoting(true)}>
                       Promote…
                     </Button>
@@ -152,7 +167,13 @@ function DeploymentView(props: { slug: string; id: string }) {
                 </Show>
               }
             />
+            <Show when={privateApp(d()) && /^dpl_[a-z0-9_]+$/i.test(d().id)}>
+              <CopyAsCli class="mb-4" command={`ever one deployments get ${d().id}`} />
+            </Show>
             <Approval deployment={d()} onDone={refetch} />
+            <Show when={privateApp(d()) && d().status === "deploying" && can("deployments:create")}>
+              <BundleReview deployment={d()} />
+            </Show>
             <For each={serving()}>
               {(p) => (
                 <Alert tone="success" class="mb-6" title={`Currently serving ${p.env}`}>
@@ -214,7 +235,7 @@ function DeploymentView(props: { slug: string; id: string }) {
             <Phases deployment={d()} />
             <Notes deployment={d()} />
             <WhatChanged deployment={d()} />
-            <Show when={d().resourceId}>
+            <Show when={!privateApp(d()) && d().resourceId}>
               {(resource) => (
                 <PromoteDialog
                   open={promoting()}

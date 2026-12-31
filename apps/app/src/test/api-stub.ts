@@ -598,6 +598,7 @@ const fixtures: Record<string, unknown> = {
     recovery_codes_left: 10,
   },
   // Approvals (spec 044): a delete waiting, and production's rule.
+  "/v1/approvals/inbox": { items: [], next: null },
   "/v1/approvals/requests?state=pending": [
     {
       id: "apr_1",

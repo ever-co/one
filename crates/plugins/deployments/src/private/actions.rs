@@ -93,6 +93,29 @@ pub(crate) fn review_schema() -> Value {
     },"required":["workspace_id","resource","deployment","decision"],"additionalProperties":false})
 }
 
+async fn decision_state(
+    deps: &Deps,
+    deployment: &str,
+    session: &str,
+    hash: &str,
+) -> Result<String, OneError> {
+    // Only the confirming session can withdraw. Expose no session identifiers.
+    let state: Option<String> = sqlx::query_scalar(
+        "SELECT CASE WHEN revoked_at IS NOT NULL THEN 'revoked'
+                 WHEN session_id<>$2 THEN 'another_session'
+                 WHEN decision_hash<>$3 THEN 'changed'
+                 ELSE 'confirmed' END
+         FROM p_deployments.private_app_claims WHERE deployment_id=$1",
+    )
+    .bind(deployment)
+    .bind(session)
+    .bind(hash)
+    .fetch_optional(&deps.pool)
+    .await
+    .map_err(pg)?;
+    Ok(state.unwrap_or_else(|| "pending".to_owned()))
+}
+
 pub(crate) async fn review(
     deps: &Deps,
     cx: &crate::Actor,
@@ -145,9 +168,14 @@ pub(crate) async fn review(
         controller
             .authorize(principal, &row, proposal, plan.publisher_proof())
             .await?;
+        let hash = row.hash(proposal);
+        let session = principal.session().ok_or_else(denied)?.to_string();
+        let confirmation = decision_state(deps, id, &session, &hash).await?;
+        let rights =
+            ever_one_app_gateway_api::AccessSummary::of(&proposal.route.rights, &[]).rights;
         return Ok(
             json!({"status":"review","deployment":id,"selection":request.input,
-            "proposal":proposal,"hash":row.hash(proposal),"question":question}),
+            "proposal":proposal,"hash":hash,"question":question,"confirmation":confirmation,"rights":rights}),
         );
     }
     controller

@@ -16,12 +16,13 @@ import {
 /** The releases a rollback can go back to: each one that went ready, but the one serving now. */
 export function rollbackChoices(items: Deployment[]): ReleaseChoice[] {
   const ready = items.filter((d) => d.status === "ready" && d.releaseId);
+  if (ready[0]?.triggerDetail?.private_app === true) return [];
   const current = ready[0]?.releaseId;
   const seen = new Set<string>(current ? [current] : []);
   const out: ReleaseChoice[] = [];
   for (const d of ready) {
     const id = d.releaseId as string;
-    if (seen.has(id)) continue;
+    if (seen.has(id) || d.triggerDetail?.private_app === true) continue;
     seen.add(id);
     out.push({
       id,
@@ -44,7 +45,10 @@ export default function ResourceDeploymentsTab(props: ResourceTabProps) {
   const [promoting, setPromoting] = createSignal(false);
   const items = () => (page.error ? [] : (page()?.items ?? []));
   const choices = () => rollbackChoices(items());
-  const live = () => items().some((d) => d.status === "ready" && d.releaseId);
+  const live = () => {
+    const current = items().find((d) => d.status === "ready" && d.releaseId);
+    return current && current.triggerDetail?.private_app !== true;
+  };
 
   return (
     <>
@@ -121,14 +125,16 @@ export default function ResourceDeploymentsTab(props: ResourceTabProps) {
         resource={props.resource.id}
         releases={choices()}
       />
-      <PromoteDialog
-        open={promoting()}
-        onClose={() => setPromoting(false)}
-        onDone={refetch}
-        resource={props.resource.id}
-        project={props.project}
-        from={props.resource.environment}
-      />
+      <Show when={live()}>
+        <PromoteDialog
+          open={promoting()}
+          onClose={() => setPromoting(false)}
+          onDone={refetch}
+          resource={props.resource.id}
+          project={props.project}
+          from={props.resource.environment}
+        />
+      </Show>
     </>
   );
 }

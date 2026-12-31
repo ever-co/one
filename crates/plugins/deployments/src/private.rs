@@ -251,7 +251,7 @@ impl PrivateApps {
         let changed = sqlx::query(
             "UPDATE p_deployments.private_app_claims c SET revoked_at=now()
                FROM p_deployments.deployments d
-              WHERE d.id=$1 AND d.workspace_id=$2 AND c.deployment_id=d.id
+              WHERE d.id=$1 AND d.workspace_id=$2 AND c.deployment_id=d.id AND d.status='deploying'
                 AND c.account_id=$3 AND c.session_id=$4 AND c.revoked_at IS NULL",
         )
         .bind(deployment)

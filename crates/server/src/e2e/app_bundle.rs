@@ -332,6 +332,13 @@ async fn approve(owner: &mut Client, api: &mut Client, request: &Value, id: &str
     post(api, &path, &decision, StatusCode::FORBIDDEN).await;
     let review = post(owner, &path, &decision, StatusCode::OK).await;
     assert_eq!(review["selection"], *request);
+    assert_eq!(review["confirmation"], "pending");
+    assert!(
+        review["rights"]
+            .as_array()
+            .is_some_and(|lines| !lines.is_empty() && lines.iter().all(Value::is_string))
+    );
+    let original = decision.clone();
     decision["decision"] = json!("confirm");
     decision["hash"] = review["hash"].clone();
     decision["publisher"] = json!(sha256("wrong publisher"));
@@ -345,6 +352,9 @@ async fn approve(owner: &mut Client, api: &mut Client, request: &Value, id: &str
         post(owner, url, &input, StatusCode::OK).await["status"],
         "confirmed"
     );
+    let confirmed = post(owner, &path, &original, StatusCode::OK).await;
+    assert_eq!(confirmed["confirmation"], "confirmed");
+    assert_eq!(confirmed["hash"], review["hash"]);
 }
 
 pub(crate) async fn exercise(
@@ -439,6 +449,15 @@ pub(crate) async fn exercise(
             .await
             .unwrap();
     assert_eq!(row["releaseId"], current, "{row}");
+    assert_eq!(row["triggerDetail"]["private_app"], true);
+    let path = format!("/v1/deployments/resources/{resource}/bundle/review");
+    post(
+        &mut owner,
+        &path,
+        &json!({"workspace_id":ws,"deployment":id,"decision":"revoke"}),
+        StatusCode::FORBIDDEN,
+    )
+    .await;
     if let Some(cli) = cli {
         let receipt = cli.invoke(&request, plan.as_str(), 0).await;
         assert_eq!(receipt["deployment"], id);

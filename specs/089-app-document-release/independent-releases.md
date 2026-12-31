@@ -111,4 +111,6 @@ This is the public GitHub transport and local authoring profile for [the App doc
 
 62. Select private development placement explicitly with `ever one install URL --private-workspace ID --resource ID` and the registry, digest and independent public key. Authenticate locally, read the resource's actual placement and require One to authenticate the exact references independently. Planning is the default. Only a matching `--approve-plan` requests a deployment. Show the original receipt on retry, including after activation. An account key cannot confirm the rendered placement or approve App rights.
 
+63. Offer the requesting account a placement review on the private deployment page. Show the signed image, gateway, exact host and access request. Bind confirmation to the proposal and an independently supplied publisher fingerprint. Discard open reviews on a team change. Offer withdrawal only for the confirming browser session while the deployment is pending. In Approvals, show additional access in the gateway's own terms and bind each decision to its version, payload hash and signed release. Keep all permission and freshness checks on the server.
+
 See the [implementation plan](plan.md), [verification tasks](independent-tasks.md) and [command guide](../../docs/app-releases.md).

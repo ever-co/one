@@ -716,7 +716,14 @@ Check the workspace, resource, target, tag, image and publisher. For a private r
 
 Repeat with `--approve-plan "$PLAN"` in place of `--dry-run` to queue the reviewed request. Without either flag this command also just plans. An exact retry returns the original deployment ID, even after activation. A `requested` response is a receipt. Follow the remaining browser and rights checks. No resource is created and no publisher is remembered locally.
 
-For API integrations use these steps.
+#### Confirm in the console
+
+1. Sign in with the requesting account and select the same workspace. In **Deployments**, open the deployment ID from the receipt. An environment rule can require approval before the placement is available.
+2. During deployment choose **Review placement**. Check the host, tagged source, target, gateway and image. Expand the details to inspect the requested access and package. Paste the publisher fingerprint from your verified plan and choose **Confirm placement**. Keep the session active. Reopening this review in the same session offers **Withdraw confirmation** while the deployment is pending. Withdrawing stops subsequent checks. It does not undo an action that has completed.
+3. In **Approvals**, a gateway manager can open **Review permissions** for an App requesting additional access. Check the resource, gateway, package, signed release and each new permission. Choose **Grant permissions** or **Reject**. Viewing requests needs `approvals:read` and deciding requires `app-gateway:manage` on the environment. The browser decision applies only to the reviewed version and release.
+4. Return to the deployment or run `ever one deployments get DEPLOYMENT_ID` to check the outcome. A signed release must pass the gateway and workload checks before it becomes ready.
+
+#### Use the controller API
 
 1. With `deployments:create` on the resource, POST to `/v1/deployments/resources/{id}/bundle`. Supply `workspace_id`, current `generation`, `target`, the full GitHub release URL ending in `/releases/tag/VERSION` as `source`, and the verified `publisher`, `attachment` and `document` SHA-256 digests. Both `package` and `signature` must be full references of the form `registry.example.com/org/notes@sha256:…` in the configured repository. The server verifies both with the workspace connection.
 2. Inspect the returned selection and pinned image. Repeat the request with `approve_plan` equal to the returned `plan` digest. Keep the returned `deployment` ID. The ordinary deployment policy can require approval before placement review.

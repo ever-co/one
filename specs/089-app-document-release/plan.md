@@ -24,6 +24,8 @@ Run a `deployments.bundle` child while the pipeline is waiting at rollout. Let i
 
 The private install CLI uses the ordinary registry transport and the existing `resources.get` and `deployments.bundle` actions. The release identifies the source tag. The resource selects the target and generation. Send only these selections and immutable digests to One. Check that the returned selection and image agree with the verified bytes and that the server requires a browser. On confirmation, require an exact plan digest and a deployment ID. The CLI reports a request and leaves activation to the deployment controller.
 
+Use the existing Deployment details page for `triggerDetail.private_app` placements and hide ordinary promotion for these releases. Return only the confirmation state to the requesting browser. Keep session IDs private. Re-read App permission requests through the versioned Approvals inbox. The decision carries the version, payload hash and package digest. Close both review contexts on workspace changes.
+
 ## 1. Data model
 
 Schema `p_app_document`, owned by plugin `app-document`. A document's text is kept only for apps without a repository; for the others One keeps commit, hash, issues and the compiled spec.
