@@ -2705,6 +2705,8 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "axum",
+ "ever-app-spec",
+ "ever-one-app-gateway-api",
  "ever-one-audit",
  "ever-one-core",
  "ever-one-db",
@@ -2715,6 +2717,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sqlx",
+ "time",
  "ulid",
 ]
 

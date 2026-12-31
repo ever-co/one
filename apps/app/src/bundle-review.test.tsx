@@ -76,6 +76,18 @@ const rights = {
   facts: { environment: "development", resource: "res_service" },
 };
 const slow = { timeout: 15000 };
+const subject = {
+  workspace_id: workspace,
+  deployment: deployment.id,
+  resource: deployment.resourceId,
+};
+const record = {
+  subject,
+  package: review.proposal.package,
+  placement_hash: review.hash,
+  rights_hash: digest("7"),
+};
+const purpose = "<strong>Read notes</strong>";
 const grants = ["deployments:read", "deployments:create", "approvals:read", "app-gateway:manage"];
 
 afterEach(() => {
@@ -95,7 +107,14 @@ async function session(permissions = grants, id = workspace) {
 
 async function show(
   path: string,
-  data: { stage?: string; changed?: boolean; permissions?: string[]; stale?: boolean } = {},
+  data: {
+    stage?: string;
+    changed?: boolean;
+    permissions?: string[];
+    stale?: boolean;
+    otherPage?: boolean;
+    otherReceipt?: boolean;
+  } = {},
 ) {
   const original = globalThis.fetch;
   const sent: Record<string, unknown>[] = [];
@@ -103,6 +122,23 @@ async function show(
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input), "http://localhost");
     if (url.pathname === "/v1/deployments/dpl_bundle") return ok(deployment);
+    if (url.pathname === "/v1/app-studio/rights") {
+      sent.push(JSON.parse(String(init?.body)));
+      return ok({
+        ...record,
+        placement_hash: data.otherPage ? digest("1") : record.placement_hash,
+        seen: false,
+        lines: [{ sentence: review.rights[0], purposes: [purpose] }],
+      });
+    }
+    if (url.pathname === "/v1/app-studio/rights/seen") {
+      sent.push(JSON.parse(String(init?.body)));
+      return ok({
+        ...record,
+        seen: true,
+        rights_hash: data.otherReceipt ? digest("2") : record.rights_hash,
+      });
+    }
     if (url.pathname === placement) {
       const body = JSON.parse(String(init?.body));
       sent.push(body);
@@ -167,6 +203,40 @@ it("confirms only the rendered proposal after matching the CLI fingerprint", asy
     publisher: review.proposal.publisher,
   });
 }, 30000);
+
+it("records the displayed access list only and shows the author's words as text", async () => {
+  const sent = await show(detail, { permissions: [...grants, "app-studio:read"] });
+  const box = within(await screen.findByRole("dialog"));
+  fireEvent.click(box.getByRole("button", { name: "Check access record" }));
+  expect(await box.findByText(purpose)).toBeTruthy();
+  expect(box.getByText("In the App author's words")).toBeTruthy();
+  expect(box.queryByText("Read notes")).toBeNull();
+  expect(sent[1]).toEqual(subject);
+  fireEvent.click(box.getByRole("button", { name: "Mark as read" }));
+  await box.findByText("You marked this access list as read.");
+  expect(sent[2]).toEqual(record);
+  expect(sent).toHaveLength(3);
+  expect(
+    (box.getByRole("button", { name: "Confirm placement" }) as HTMLButtonElement).disabled,
+  ).toBe(true);
+  expect(box.queryByRole("button", { name: "Mark as read" })).toBeNull();
+}, 30000);
+
+it.each(["otherPage", "otherReceipt"])(
+  "refuses a stale access response at %s",
+  async (mode) => {
+    const sent = await show(detail, { permissions: [...grants, "app-studio:read"], [mode]: true });
+    const box = within(await screen.findByRole("dialog"));
+    fireEvent.click(box.getByRole("button", { name: "Check access record" }));
+    if (mode === "otherReceipt")
+      fireEvent.click(await box.findByRole("button", { name: "Mark as read" }));
+    await box.findByText(/Could not verify/);
+    expect(box.queryByRole("button", { name: "Mark as read" })).toBeNull();
+    expect(box.queryByText("You marked this access list as read.")).toBeNull();
+    expect(sent).toHaveLength(mode === "otherReceipt" ? 3 : 2);
+  },
+  30000,
+);
 
 it("withdraws an existing confirmation without sending new pins", async () => {
   const sent = await show(detail, { stage: "confirmed" });

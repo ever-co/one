@@ -772,6 +772,10 @@ Repeat with `--approve-plan "$PLAN"` in place of `--dry-run` to queue the review
 3. In **Approvals**, a gateway manager can open **Review permissions** for an App requesting additional access. Check the resource, gateway, package, signed release and each new permission. Choose **Grant permissions** or **Reject**. Viewing requests needs `approvals:read` and deciding requires `app-gateway:manage` on the environment. The browser decision applies only to the reviewed version and release.
 4. Return to the deployment or run `ever one deployments get DEPLOYMENT_ID` to check the outcome. A signed release must pass the gateway and workload checks before it becomes ready.
 
+#### Record which permissions you read
+
+With Studio enabled, the requester can choose **Check access record** in **Review placement**. Review the platform descriptions and any reasons supplied by the App author. Use **Mark as read** to keep a personal record against this App, signed package and placement. If the last sign-in was 15 minutes ago or longer, sign in again and reopen the review. A changed package, deployment, access list or placement needs a new review. This record never gives the App a permission or confirms placement.
+
 #### Use the controller API
 
 1. With `deployments:create` on the resource, POST to `/v1/deployments/resources/{id}/bundle`. Supply `workspace_id`, current `generation`, `target`, the full GitHub release URL ending in `/releases/tag/VERSION` as `source`, and the verified `publisher`, `attachment` and `document` SHA-256 digests. Both `package` and `signature` must be full references of the form `registry.example.com/org/notes@sha256:…` in the configured repository. The server verifies both with the workspace connection.

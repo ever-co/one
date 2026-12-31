@@ -23,6 +23,8 @@ impl HttpSurface for AppStudioPlugin {
         };
         Router::new()
             .route("/settings", get(settings))
+            .route("/rights", post(rights))
+            .route("/rights/seen", post(seen))
             .route("/templates", get(templates))
             .route("/templates/{template}", get(template))
             .route("/prompts/{name}", get(prompt))
@@ -34,6 +36,28 @@ impl HttpSurface for AppStudioPlugin {
 }
 
 type Response = ApiResult<Json<Value>>;
+
+async fn rights(
+    State(deps): State<Deps>,
+    p: CurrentPrincipal,
+    Json(input): Json<Value>,
+) -> Response {
+    call(deps, p, Op::Rights, input).await
+}
+
+// Never register a receipt as a tool. Only a fresh browser session can write it.
+async fn seen(
+    State(deps): State<Deps>,
+    CurrentPrincipal(principal): CurrentPrincipal,
+    Json(input): Json<crate::rights::Read>,
+) -> Response {
+    let a = Access::require(&deps.pool, &deps.tenancy, &principal, crate::READ).await?;
+    let cx = ActionContext {
+        workspace: a.workspace,
+        principal,
+    };
+    Ok(Json(crate::rights::seen(&deps, &cx, input).await?))
+}
 
 async fn call(
     deps: Deps,

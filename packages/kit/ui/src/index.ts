@@ -70,6 +70,7 @@ export {
   Spinner,
   Textarea,
 } from "./primitives";
+export { type RightLine, RightsList } from "./rights-list";
 export { Sheet } from "./sheet";
 export { Loaded, Loading, LoadMore, ProblemState, Section } from "./states";
 export { StatusChip } from "./status";

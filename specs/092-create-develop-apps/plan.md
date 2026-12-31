@@ -25,6 +25,12 @@ Creation serializes the per-author and workspace checks in PostgreSQL. Replaying
 
 The registered actions have no ability to change settings, run models, accept findings, grant rights or approve a release. The prompts contain bundled text only. Spending and managed previews need separate controls and a durable program.
 
+## Reading a private deployment's access list
+
+`app-studio.rights.get` and POST `/v1/app-studio/rights` take a subject with `workspace_id`, `resource` and `deployment`. For this private installation the signed-in requester needs `app-studio:read` and the existing deployment permission on the resource. The action registry invokes `deployments.bundle_review` as that same person with a fixed read decision. The owner reopens the signed release, checks the current placement and supplies the App route. Hash its complete S1 rights with `hash_rights`. A purpose supplied by the author is displayed separately from the platform sentence.
+
+POST `/v1/app-studio/rights/seen` takes the subject plus `package`, `rights_hash` and `placement_hash`. It is only available to a human in a browser with a proof less than 15 minutes old, checked again after the release read. Recompute the page before recording. Use the database clock, the authenticated account and the App ID of the reviewed route. A repeated request creates no additional record or audit event. Store neither purposes nor sentences in the journal. This receipt confers no authority to deploy, trust a publisher or approve an access request.
+
 ## Later delivery
 
 Use the existing source, preview, approval and deployment owners. Store the grant review against the immutable package and access comparison. Neither a prompt nor a session is an approval. Delivery of a signed GitHub release stays independent of Studio and catalogue membership.

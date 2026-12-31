@@ -14,6 +14,7 @@ use crate::{CREATE, Deps, READ, sessions};
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Op {
     Settings,
+    Rights,
     Prompt,
     Templates,
     Template,
@@ -29,6 +30,10 @@ impl Op {
             Self::Settings => (
                 "app-studio.settings.get",
                 "Show available App creation modes and session limits.",
+            ),
+            Self::Rights => (
+                "app-studio.rights.get",
+                "Show the complete access request for a signed private App placement in your browser.",
             ),
             Self::Prompt => (
                 "app-studio.prompts.get",
@@ -96,6 +101,10 @@ impl Op {
                     "digest",
                 ],
             ),
+            Self::Rights => (
+                json!({"workspace_id":ws,"resource":{"type":"string"},"deployment":{"type":"string"}}),
+                vec!["workspace_id", "resource", "deployment"],
+            ),
             Self::Get => (json!({"id":id}), vec!["id"]),
             Self::List => (json!({"before":id}), vec![]),
             Self::Cancel => (
@@ -138,6 +147,7 @@ impl Op {
                 let Selection { template_id, name } = parse(input)?;
                 preview(&template_id, &name)
             }
+            Self::Rights => crate::rights::get(deps, cx, parse(input)?).await,
             Self::Create => sessions::create(deps, cx, parse(input)?).await,
             Self::Get => sessions::get(deps, cx, parse(input)?).await,
             Self::List => sessions::list(deps, cx, parse(input)?).await,
@@ -212,6 +222,7 @@ impl Action for Operation {
 pub(super) fn all(deps: &Deps) -> Vec<Arc<dyn Action>> {
     [
         Op::Settings,
+        Op::Rights,
         Op::Prompt,
         Op::Templates,
         Op::Template,

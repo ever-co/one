@@ -1,6 +1,7 @@
 import { A, api, can, me } from "@ever-one/plugin-sdk";
 import { Alert, Button, Dialog, Field, Input, Section } from "@ever-one/ui";
-import { createSignal, For, Show } from "solid-js";
+import { createSignal, Show } from "solid-js";
+import { ReadAccess } from "./read-access";
 import type { Deployment } from "./shared";
 
 interface Review {
@@ -205,12 +206,17 @@ function Placement(props: { deployment: Deployment }) {
                 </div>
               </dl>
               <Show when={v.rights.length}>
-                <div>
-                  <p class="font-medium">Requested access</p>
-                  <ul class="mt-1 list-disc space-y-1 pl-5">
-                    <For each={v.rights}>{(line) => <li>{line}</li>}</For>
-                  </ul>
-                </div>
+                <ReadAccess
+                  subject={{
+                    workspace_id: v.selection.workspace_id,
+                    resource: v.selection.resource,
+                    deployment: v.deployment,
+                  }}
+                  placement={v.hash}
+                  digest={v.proposal.package}
+                  sentences={v.rights}
+                  current={v.confirmation === "pending" || v.confirmation === "confirmed"}
+                />
               </Show>
               <details>
                 <summary class="cursor-pointer">Package and access details</summary>

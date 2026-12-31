@@ -1,5 +1,5 @@
 import { api, can, me, useLiveQuery } from "@ever-one/plugin-sdk";
-import { Alert, Button, Dialog, formatDateTime, Section } from "@ever-one/ui";
+import { Alert, Button, Dialog, formatDateTime, RightsList, Section } from "@ever-one/ui";
 import { createSignal, For, Show } from "solid-js";
 
 interface Item {
@@ -194,12 +194,10 @@ export function AppRights(props: { workspace: string }) {
               }
             >
               <div class="space-y-4 text-sm [overflow-wrap:anywhere]">
-                <div>
-                  <p class="font-medium">New or expanded access</p>
-                  <ul class="mt-2 list-disc space-y-2 pl-5">
-                    <For each={r.payload.wider}>{(line) => <li>{line}</li>}</For>
-                  </ul>
-                </div>
+                <RightsList
+                  title="New or expanded access"
+                  lines={r.payload.wider.map((sentence) => ({ sentence }))}
+                />
                 <dl class="space-y-3">
                   <div>
                     <dt class="text-muted-foreground">Resource and target</dt>

@@ -2,6 +2,7 @@
 //! a person chose. Only their local CLI writes it, using its own bundled files.
 mod actions;
 mod rest;
+mod rights;
 mod sessions;
 
 use std::sync::{Arc, OnceLock};
@@ -53,6 +54,7 @@ impl Default for Settings {
 #[derive(Clone)]
 struct Deps {
     pool: PgPool,
+    actions: ever_one_plugin_api::ActionRegistry,
     tenancy: TenancyAuthorizer,
     settings: Settings,
 }
@@ -87,11 +89,18 @@ impl Plugin for AppStudioPlugin {
     fn migrations(&self) -> Option<MigrationSet> {
         Some(MigrationSet {
             schema: "p_app_studio",
-            migrations: &[Migration {
-                version: 20_261_231_044_500,
-                name: "sessions",
-                sql: include_str!("../migrations/20261231044500_sessions.sql"),
-            }],
+            migrations: &[
+                Migration {
+                    version: 20_261_231_044_500,
+                    name: "sessions",
+                    sql: include_str!("../migrations/20261231044500_sessions.sql"),
+                },
+                Migration {
+                    version: 20_261_231_051_000,
+                    name: "rights",
+                    sql: include_str!("../migrations/20261231051000_rights.sql"),
+                },
+            ],
         })
     }
 
@@ -122,6 +131,7 @@ impl Plugin for AppStudioPlugin {
             let r = cx.resources();
             let _ = self.deps.set(Deps {
                 pool: r.require::<PgPool>(MANIFEST.id)?,
+                actions: r.require::<ever_one_plugin_api::ActionRegistry>(MANIFEST.id)?,
                 tenancy: r.require::<TenancyAuthorizer>(MANIFEST.id)?,
                 settings,
             });

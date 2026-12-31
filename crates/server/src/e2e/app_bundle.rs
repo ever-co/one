@@ -324,6 +324,73 @@ async fn place(api: &mut Client, request: &Value, cli: Option<&Cli<'_>>) -> (Str
     )
 }
 
+#[cfg(feature = "plugin-app-studio")]
+async fn read_access(app: &App, owner: &mut Client, api: &mut Client, request: &Value, id: &str) {
+    let subject = json!({"workspace_id":request["workspace_id"],"resource":request["resource"],"deployment":id});
+    let read = "/v1/app-studio/rights";
+    let write = "/v1/app-studio/rights/seen";
+    post(api, read, &subject, StatusCode::FORBIDDEN).await;
+    let page = post(owner, read, &subject, StatusCode::OK).await;
+    assert_eq!(page["seen"], false);
+    assert_eq!(page["subject"], subject);
+    assert!(page["app_id"].as_str().unwrap().starts_with("app_"));
+    assert!(page["lines"].as_array().is_some_and(|lines| {
+        !lines.is_empty()
+            && lines
+                .iter()
+                .all(|r| r["sentence"].is_string() && r["purposes"].is_array())
+    }));
+    let receipt = json!({"subject":subject,"rights_hash":page["rights_hash"],
+        "package":page["package"],"placement_hash":page["placement_hash"]});
+    post(api, write, &receipt, StatusCode::FORBIDDEN).await;
+    owner.csrf = false;
+    post(owner, write, &receipt, StatusCode::FORBIDDEN).await;
+    owner.csrf = true;
+    let (status, me) = owner.call(Method::GET, "/v1/auth/me", None).await;
+    assert_eq!(status, StatusCode::OK);
+    let account = me["account"]["id"].as_str().unwrap();
+    sqlx::query("UPDATE one_sessions SET created_at=now()-INTERVAL '1 hour' WHERE account_id=$1")
+        .bind(account)
+        .execute(app.inspect())
+        .await
+        .unwrap();
+    post(owner, write, &receipt, StatusCode::FORBIDDEN).await;
+    sqlx::query("UPDATE one_sessions SET created_at=now() WHERE account_id=$1")
+        .bind(account)
+        .execute(app.inspect())
+        .await
+        .unwrap();
+    for field in ["rights_hash", "placement_hash", "package"] {
+        let mut changed = receipt.clone();
+        changed[field] = json!(sha256("changed"));
+        post(owner, write, &changed, StatusCode::CONFLICT).await;
+    }
+    assert_eq!(
+        post(owner, read, &subject, StatusCode::OK).await["seen"],
+        false
+    );
+    for first in [true, false] {
+        let recorded = post(owner, write, &receipt, StatusCode::OK).await;
+        assert_eq!(recorded["recorded"], first);
+        assert_eq!(recorded["seen"], true);
+        assert_eq!(recorded["subject"], subject);
+    }
+    let current = post(
+        owner,
+        "/v1/actions/app-studio.rights.get",
+        &json!({"input":subject}),
+        StatusCode::OK,
+    )
+    .await;
+    assert_eq!(current["seen"], true);
+    assert_eq!(current["rights_hash"], page["rights_hash"]);
+    let audit:Vec<Value>=sqlx::query_scalar("SELECT data FROM one_audit WHERE action='app-studio.rights_seen' AND data->>'deployment'=$1")
+        .bind(id).fetch_all(app.inspect()).await.unwrap();
+    assert_eq!(audit.len(), 1);
+    assert_eq!(audit[0]["rights_hash"], page["rights_hash"]);
+    assert!(audit[0].get("lines").is_none());
+}
+
 async fn approve(owner: &mut Client, api: &mut Client, request: &Value, id: &str) {
     let res = request["resource"].as_str().unwrap();
     let path = format!("/v1/deployments/resources/{res}/bundle/review");
@@ -439,6 +506,11 @@ pub(crate) async fn exercise(
         drive(&app, &mut owner, resource).await;
     }
     assert_eq!(effects.staged.load(Ordering::SeqCst), 0);
+    #[cfg(feature = "plugin-app-studio")]
+    {
+        read_access(&app, &mut owner, &mut api, &request, &id).await;
+        assert_eq!(effects.staged.load(Ordering::SeqCst), 0);
+    }
     approve(&mut owner, &mut api, &request, &id).await;
     let row = pipeline::settle(&app, &mut owner, resource, &id).await;
     assert_eq!(row["status"], "ready", "{row}");
