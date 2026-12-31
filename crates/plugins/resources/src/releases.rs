@@ -11,7 +11,8 @@ use ever_one_resources_api::ids;
 use ever_one_resources_api::labels::Labels;
 use ever_one_resources_api::model::{EnvironmentKind, Status};
 use ever_one_resources_api::slots::{
-    CreatedRelease, KeepScope, NewRelease, ReleaseStore, ReleaseTarget, SpecRelease, StatusReport,
+    CreatedRelease, KeepScope, NewRelease, PrivateActivation, ReleaseStore, ReleaseTarget,
+    SpecRelease, StatusReport,
 };
 use ever_one_resources_api::{ResourcePlace, out_of_reach};
 use serde::Serialize;
@@ -659,6 +660,105 @@ impl Store {
     }
 }
 
+/// Reuse the exact immutable release on an interrupted private cut. A
+/// generic cut sharing that deployment id cannot discard the marker.
+async fn private_retry(
+    conn: &mut PgConnection,
+    resource: &store::Resource,
+    r: &NewRelease,
+    workload_hash: &str,
+    source: &Value,
+) -> Result<Option<String>, OneError> {
+    let Some(deployment) = &r.source.deployment_id else {
+        return Ok(None);
+    };
+    let previous = sqlx::query(
+        "SELECT id, (source=$3 AND workload_hash=$4 AND config_hash=$5 AND spec_hash=$6
+           AND created_by IS NOT DISTINCT FROM $7 AND reason IS NOT DISTINCT FROM $8) AS same
+         FROM p_resources.releases
+         WHERE resource_id=$1 AND source->>'deployment_id'=$2
+           AND ($9 OR source ? 'private_app')
+         LIMIT 2",
+    )
+    .bind(&resource.id)
+    .bind(deployment)
+    .bind(source)
+    .bind(workload_hash)
+    .bind(&r.config_hash)
+    .bind(spec_hash(&resource.spec))
+    .bind(r.created_by.map(|a| a.to_string()))
+    .bind(&r.reason)
+    .bind(r.source.private_app.is_some())
+    .fetch_all(conn)
+    .await
+    .map_err(pg)?;
+    let Some(first) = previous.first() else {
+        return Ok(None);
+    };
+    if previous.len() != 1
+        || r.source.private_app.is_none()
+        || first.try_get::<Option<bool>, _>("same").map_err(pg)? != Some(true)
+    {
+        return Err(OneError::conflict(
+            "the private App deployment already names a different release",
+        ));
+    }
+    Ok(Some(first.try_get("id").map_err(pg)?))
+}
+
+async fn check_activation(
+    conn: &mut PgConnection,
+    release_id: &str,
+    private: Option<PrivateActivation<'_>>,
+) -> Result<(), OneError> {
+    // Lock the pointer before checking both sides of the transition.
+    let candidate = sqlx::query(
+        "SELECT r.workspace_id, r.id, r.generation, r.current_release_id, r.deleted_at,
+                    l.source ? 'private_app' AS private, l.source->>'deployment_id' AS deployment
+             FROM p_resources.releases l JOIN p_resources.resources r ON r.id=l.resource_id
+             WHERE l.id=$1 FOR UPDATE OF r",
+    )
+    .bind(release_id)
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(pg)?
+    .ok_or_else(|| OneError::not_found("release"))?;
+    let current: Option<String> = candidate.try_get("current_release_id").map_err(pg)?;
+    let marked: bool = candidate.try_get("private").map_err(pg)?;
+    let changed = || OneError::conflict("private-app: wrong controller, release or placement");
+    if let Some(a) = private {
+        if !marked
+            || current.as_deref().is_some_and(|id| id != release_id)
+            || candidate
+                .try_get::<Option<OffsetDateTime>, _>("deleted_at")
+                .map_err(pg)?
+                .is_some()
+            || candidate.try_get::<&str, _>("workspace_id").map_err(pg)? != a.workspace.to_string()
+            || candidate.try_get::<&str, _>("id").map_err(pg)? != a.resource
+            || candidate.try_get::<i64, _>("generation").map_err(pg)? != a.generation
+            || candidate
+                .try_get::<Option<&str>, _>("deployment")
+                .map_err(pg)?
+                != Some(a.deployment)
+        {
+            return Err(changed());
+        }
+    } else if marked
+        || (current.is_some()
+            && sqlx::query_scalar::<_, bool>(
+                "SELECT source ? 'private_app' FROM p_resources.releases WHERE id=$1",
+            )
+            .bind(&current)
+            .fetch_optional(&mut *conn)
+            .await
+            .map_err(pg)?
+            .unwrap_or(false))
+    {
+        return Err(changed());
+    }
+    Ok(())
+}
+
 impl Store {
     /// Inserts an immutable release row under `id`, with its event and audit entry.
     async fn insert(&self, id: String, r: NewRelease) -> Result<CreatedRelease, OneError> {
@@ -689,11 +789,28 @@ impl Store {
         let workload_hash = r.workload.hash();
         let source = serde_json::to_value(&r.source).map_err(OneError::internal)?;
         let mut tx = self.0.pool.begin().await.map_err(pg)?;
+        if r.source.deployment_id.is_some() {
+            // Serialize release cuts for this deployment before taking the
+            // shared resource lock. A generic retry cannot race a private cut.
+            sqlx::query("SELECT id FROM p_resources.resources WHERE id=$1 FOR UPDATE")
+                .bind(&resource_id)
+                .execute(&mut *tx)
+                .await
+                .map_err(pg)?;
+        }
         let resource = store::resource_for_release(&mut tx, &resource_id).await?;
         if r.source.package.is_some() && resource.kind != "app" {
             return Err(OneError::invalid("only App releases can retain a package"));
         }
         no_release_of_managed_elsewhere(&self.0, &resource)?;
+        if let Some(id) = private_retry(&mut tx, &resource, &r, &workload_hash, &source).await? {
+            tx.commit().await.map_err(pg)?;
+            return Ok(CreatedRelease {
+                id,
+                resource_id,
+                workload_hash,
+            });
+        }
         let workspace: WorkspaceId = resource
             .workspace_id
             .parse()
@@ -1164,11 +1281,26 @@ impl ReleaseStore for Store {
     }
 
     async fn set_current(&self, release_id: &str) -> Result<(), OneError> {
+        self.activate(release_id, None).await
+    }
+
+    async fn activate_private(&self, activation: PrivateActivation<'_>) -> Result<(), OneError> {
+        self.activate(activation.release, Some(activation)).await
+    }
+}
+
+impl Store {
+    async fn activate(
+        &self,
+        release_id: &str,
+        private: Option<PrivateActivation<'_>>,
+    ) -> Result<(), OneError> {
         let mut tx = self.0.pool.begin().await.map_err(pg)?;
         sqlx::query("LOCK TABLE p_resources.live_apps IN ROW EXCLUSIVE MODE")
             .execute(&mut *tx)
             .await
             .map_err(pg)?;
+        check_activation(&mut tx, release_id, private).await?;
         let row = sqlx::query(
             "UPDATE p_resources.resources r SET current_release_id = l.id, updated_at = now()
                FROM p_resources.releases l

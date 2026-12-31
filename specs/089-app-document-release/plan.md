@@ -16,6 +16,8 @@ Register primary node and attached cluster adapters in the keyed `PrivateAppHost
 
 For recovery, `WorkspaceRelease::restore` takes the owner's retained references and an exact tagged source. Resolve the host through `RegistryReaders` and borrow the provider's `PinnedReader` with its existing connection and URL checks. Read only by digest. Use the same verifier for CLI downloads and recovery. The CLI discovers candidate signatures. The controller checks only the retained signature, even if a different signer or a new referrers list is available. The restored distribution still needs a current placement and authority.
 
+Serialize release creation for a deployment under the resource lock. Reuse an existing private release only for equal source, workload, configuration, spec, actor and reason. Route private activation through `Releases::activate_private`, bound to deployments. Check and update the pointer in the same transaction. An interrupted controller can report the same release again. Generic activation refuses a private candidate or a current private release.
+
 ## 1. Data model
 
 Schema `p_app_document`, owned by plugin `app-document`. A document's text is kept only for apps without a repository; for the others One keeps commit, hash, issues and the compiled spec.

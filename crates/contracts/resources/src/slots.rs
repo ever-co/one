@@ -220,6 +220,22 @@ pub struct StatusReport {
     pub condition: Option<Condition>,
 }
 
+/// Identity the deployments controller reopens after live confirmation.
+/// A matching replay can finish recording the original publication.
+#[derive(Clone, Copy)]
+pub struct PrivateActivation<'a> {
+    /// Owning workspace.
+    pub workspace: WorkspaceId,
+    /// Original resource and reviewed generation.
+    pub resource: &'a str,
+    /// Generation the operator authorized.
+    pub generation: i64,
+    /// Controller deployment.
+    pub deployment: &'a str,
+    /// Immutable private release.
+    pub release: &'a str,
+}
+
 /// What the `resources` plugin provides behind [`Releases`].
 #[async_trait]
 pub trait ReleaseStore: Send + Sync {
@@ -242,6 +258,16 @@ pub trait ReleaseStore: Send + Sync {
     /// # Errors
     /// An unknown release, storage failures.
     async fn set_current(&self, release_id: &str) -> Result<(), OneError>;
+
+    /// Record the first confirmed private App on this exact generation.
+    ///
+    /// # Errors
+    /// Unsupported, different current release, changed generation or ownership.
+    async fn activate_private(&self, _: PrivateActivation<'_>) -> Result<(), OneError> {
+        Err(OneError::NotConfigured(
+            "private App activation is unavailable".into(),
+        ))
+    }
 
     /// Creates a release from a resource's current spec and resolved configuration (spec H09). Not
     /// provided by default.
@@ -323,6 +349,11 @@ impl Releases {
     /// # Errors
     /// [`OneError::NotConfigured`] without a provider; the provider's.
     pub async fn create(&self, release: NewRelease) -> Result<CreatedRelease, OneError> {
+        if release.source.private_app.is_some() && self.binding.caller() != Some("deployments") {
+            return Err(OneError::forbidden(
+                "private releases require the deployments controller",
+            ));
+        }
         self.store()?.create(release).await
     }
 
@@ -341,6 +372,23 @@ impl Releases {
     /// [`OneError::NotConfigured`] without a provider; the provider's.
     pub async fn set_current(&self, release_id: &str) -> Result<(), OneError> {
         self.store()?.set_current(release_id).await
+    }
+
+    /// See [`ReleaseStore::activate_private`]. Only deployments can
+    /// report the live receipt of a private App.
+    ///
+    /// # Errors
+    /// Wrong caller or a mismatch reported by the store.
+    pub async fn activate_private(
+        &self,
+        activation: PrivateActivation<'_>,
+    ) -> Result<(), OneError> {
+        if self.binding.caller() != Some("deployments") {
+            return Err(OneError::forbidden(
+                "private activation requires the deployments controller",
+            ));
+        }
+        self.store()?.activate_private(activation).await
     }
 
     /// See [`ReleaseStore::create_from_spec`].

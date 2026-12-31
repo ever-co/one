@@ -162,10 +162,10 @@ async fn retention_keeps_live_apps_and_their_packages_after_failed_stages() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn ordinary_operations_cannot_replay_or_recompile_a_private_bundle() {
-    use ever_one_resources_api::slots::PrivateAppBundle;
+    use ever_one_resources_api::slots::{PrivateActivation, PrivateAppBundle};
     let Some(app) = app().await else { return };
     let tag = ulid::Ulid::new().to_string().to_lowercase()[20..].to_owned();
-    let (mut alice, _) = owner(&app, &tag).await;
+    let (mut alice, workspace) = owner(&app, &tag).await;
     let slug = create_app(&mut alice, &tag).await;
     let (status, target) = alice
         .call(
@@ -220,6 +220,15 @@ async fn ordinary_operations_cannot_replay_or_recompile_a_private_bundle() {
         reason: None,
         created_by: None,
     };
+    assert!(releases.create(cut(bundle.clone())).await.is_err());
+    let owner_slot = releases;
+    let releases = app
+        .assembled
+        .composition
+        .host
+        .resources_for(ever_one_plugin_api::PluginId::new("deployments"))
+        .get::<ever_one_resources_api::Releases>()
+        .unwrap();
     for bad in [
         PrivateAppBundle {
             signature: format!("ghcr.io/other/app@{}", hash(2)),
@@ -239,7 +248,25 @@ async fn ordinary_operations_cannot_replay_or_recompile_a_private_bundle() {
     let mut missing = cut(bundle.clone());
     missing.source.package = None;
     assert!(releases.create(missing).await.is_err());
-    let release = releases.create(cut(bundle)).await.unwrap();
+    let mut ordinary = cut(bundle.clone());
+    ordinary.source.private_app = None;
+    ordinary.source.deployment_id = Some("deploy-other".into());
+    let old = releases.create(ordinary).await.unwrap();
+    let (left, right) = tokio::join!(
+        releases.create(cut(bundle.clone())),
+        releases.create(cut(bundle.clone()))
+    );
+    let release = left.unwrap();
+    assert_eq!(release.id, right.unwrap().id);
+    let mut changed = cut(bundle.clone());
+    changed.config_hash = hash(8);
+    assert!(releases.create(changed).await.is_err());
+    let mut generic = cut(bundle.clone());
+    generic.source.private_app = None;
+    assert!(releases.create(generic).await.is_err());
+    let mut replacement = bundle;
+    replacement.signature = format!("ghcr.io/acme/app@{}", hash(9));
+    assert!(releases.create(cut(replacement)).await.is_err());
     let refs = releases
         .keep_set(KeepScope::Resource(id.into()))
         .await
@@ -281,8 +308,42 @@ async fn ordinary_operations_cannot_replay_or_recompile_a_private_bundle() {
         assert_eq!(status, StatusCode::CONFLICT, "{path} {reply}");
         assert!(reply.to_string().contains("private-app"), "{path} {reply}");
     }
-    // Seed a current release through the owner slot to exercise lifecycle guards.
-    releases.set_current(&release.id).await.unwrap();
+    let activation = PrivateActivation {
+        workspace: workspace.parse().unwrap(),
+        generation: r["generation"].as_i64().unwrap(),
+        resource: id,
+        deployment: "deploy-private",
+        release: &release.id,
+    };
+    assert!(owner_slot.activate_private(activation).await.is_err());
+    for stale in [
+        PrivateActivation {
+            release: &old.id,
+            ..activation
+        },
+        PrivateActivation {
+            resource: "res_other",
+            ..activation
+        },
+        PrivateActivation {
+            workspace: ever_one_core::WorkspaceId::new(),
+            ..activation
+        },
+        PrivateActivation {
+            generation: activation.generation + 1,
+            ..activation
+        },
+        PrivateActivation {
+            deployment: "deploy-other",
+            ..activation
+        },
+    ] {
+        assert!(releases.activate_private(stale).await.is_err());
+    }
+    assert!(releases.set_current(&release.id).await.is_err());
+    releases.activate_private(activation).await.unwrap();
+    releases.activate_private(activation).await.unwrap();
+    assert!(releases.set_current(&old.id).await.is_err());
     for (path, body) in [
         (format!("{prefix}/restart"), None),
         (format!("{prefix}/start"), None),

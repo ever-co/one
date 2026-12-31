@@ -105,4 +105,6 @@ This is the public GitHub transport and local authoring profile for [the App doc
 
 59. Restore a retained workspace App through a registry connection visible to that workspace. Require the exact signed package, signature artifact, document, release tag, origin, attachment and independently approved publisher. Request a pull grant limited to this repository and at most five minutes. Check the publisher before opening the connection and after verification. Never repeat discovery or fall back to a public pull when the registry or approval is unavailable.
 
+60. Concurrent retries of a private deployment must resolve to one release. Reject altered inputs and mixed private and ordinary requests for that deployment. Only the deployments controller can record a private activation. Compare the workspace, resource, generation, deployment, release and previous pointer under a lock. For this first-install profile allow an empty pointer or the same private release. An ordinary pointer change cannot replace it.
+
 See the [implementation plan](plan.md), [verification tasks](independent-tasks.md) and [command guide](../../docs/app-releases.md).
