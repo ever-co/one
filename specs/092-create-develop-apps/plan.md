@@ -4,6 +4,10 @@ Keep template expansion, content identities and prompt text in `crates/starters`
 
 Use the existing plugin action registry for `app-studio` and the plugin's own `p_app_studio` schema. Store the workspace, author, session kind, starter identity, state, limits and expiry. Enforce quotas under a workspace lock. Pin templates to the specific content selected by the author. A request to start a software agent is a separate action from a template selection. Permission to create templates must never imply permission to spend money.
 
+## Local worker settings
+
+`dev settings` uses the worker's existing validated runtime declarations and private input reader. A write accepts one prompted name and, for set, one line of redirected input. Check that the input and staging file are ignored by Git. Hold a lock on the owned `.ever` directory, validate the original file and worker again, write and sync a private sibling, then replace the file atomically. Keep unrelated lines intact. Report presence only. No management command starts a worker. The running preview already watches for valid changes.
+
 ## Private template selection
 
 Compile the server with `plugin-app-studio` to add these routes. The optional `app-studio` configuration accepts `enabled`, `person_limit` (1–20) and `workspace_limit` (1–200). With `enabled: false`, there are no Studio actions or routes. Offline authoring and installs are independent of this plugin.

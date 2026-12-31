@@ -41,6 +41,11 @@ pub(crate) struct Dev {
 enum DevAction {
     /// Check a fresh gateway and empty data stores, optionally with a local test command.
     Test(test_run::TestRun),
+    /// List, supply or clear local worker settings. Never prints their values.
+    Settings {
+        #[command(subcommand)]
+        action: worker::settings::Command,
+    },
     /// Select a local test person by name, or Visitor to sign out.
     As { name: String },
     /// List the available local test people.
@@ -225,6 +230,7 @@ async fn run(args: &Dev) -> Result<i32> {
         };
         return match action {
             DevAction::Test(test) => return test.run(&root, args.json).await,
+            DevAction::Settings { action } => action.run(&root, args.json),
             DevAction::As { name } => {
                 let (people, app) = selection()?;
                 people.select(&root, &app, name, args.json).await

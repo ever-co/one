@@ -424,11 +424,10 @@ fn local_status(machine: bool) -> Result<i32> {
             true,
         )
     };
-    let next = if complete {
-        "ever one dev"
-    } else {
-        "Supply required values in .ever/secrets.env"
-    };
+    let next = worker
+        .as_ref()
+        .and_then(crate::app_dev::worker::Bundle::next_setting)
+        .unwrap_or_else(|| "ever one dev".to_owned());
     if machine {
         output(
             true,

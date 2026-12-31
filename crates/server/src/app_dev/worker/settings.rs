@@ -1,9 +1,67 @@
 //! Runtime text bindings for an explicitly started development worker.
 //! The private map is never formatted, serialized or passed to a child as its environment.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+mod local;
+
 use std::{collections::BTreeMap, path::Path};
 
 use anyhow::{Context as _, Result, ensure};
 use serde_json::Value;
+
+#[derive(Debug, clap::Subcommand)]
+pub(crate) enum Command {
+    /// List declarations and which inputs are missing, with no values.
+    List,
+    /// Set a prompted runtime value from one line of redirected standard input.
+    Set {
+        name: String,
+        #[arg(long, required = true)]
+        stdin: bool,
+    },
+    /// Remove one local input. A required input pauses the running preview.
+    Clear { name: String },
+}
+
+impl Command {
+    pub(in crate::app_dev) fn run(&self, root: &Path, machine: bool) -> Result<()> {
+        use std::io::Write as _;
+        let bundle = crate::app_author::preview_worker(root)?
+            .context("local settings require a worker App")?;
+        let mut out = std::io::stdout().lock();
+        if matches!(self, Self::List) {
+            let entries:Vec<_>=bundle.settings.0.iter().map(|(name,b)|{
+                serde_json::json!({"name":name,"input":b.input,"required":b.required,"set":b.value.is_some()})
+            }).collect();
+            if machine {
+                let report = serde_json::json!({"settings":entries,"next":bundle.next_setting()});
+                writeln!(out, "{report}")?;
+            } else {
+                if entries.is_empty() {
+                    writeln!(out, "No runtime settings declared.")?;
+                }
+                for (name, b) in &bundle.settings.0 {
+                    let source = if !b.input {
+                        "fixed"
+                    } else if b.required {
+                        "required"
+                    } else {
+                        "optional"
+                    };
+                    let state = if b.value.is_some() { "set" } else { "missing" };
+                    writeln!(out, "{name}  {source}  {state}")?;
+                }
+                if let Some(next) = bundle.next_setting() {
+                    writeln!(out, "Next  {next}")?;
+                }
+            }
+            return Ok(());
+        }
+        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        return local::change(root, self, &bundle, machine, &mut out);
+        #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+        anyhow::bail!("local worker settings require Linux x86-64 or WSL")
+    }
+}
 
 #[derive(Default, Eq, PartialEq)]
 pub(super) struct Settings(BTreeMap<String, Binding>);
@@ -85,6 +143,13 @@ impl Settings {
             binding.value = Some(value.to_owned());
         }
         Ok(())
+    }
+
+    pub(super) fn next(&self) -> Option<String> {
+        self.0
+            .iter()
+            .find(|(_, b)| b.input && b.required && b.value.is_none())
+            .map(|(name, _)| format!("ever one dev settings set {name} --stdin"))
     }
 
     pub(super) fn complete(&self) -> bool {

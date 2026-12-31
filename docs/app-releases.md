@@ -357,7 +357,17 @@ For a worker you trust, add `env` under `spec` in `.works/works.yml`. Use a fixe
 
 From the App folder, run `ever one status --local`. This offline check reports `GREETING  set` and `SAMPLE_TOKEN  missing` until you supply the input. Required values must be present for `app check --local`, `dev` and `dev test`. An optional input with `required: false` can stay missing. Use `--json` for `settings` and `settingsComplete`. Neither output includes values.
 
-Use a Git checkout on the Linux filesystem, including a WSL home directory. If you chose `--no-git`, run `git init` first. The starter ignores `.ever/`. For an existing project, add that line to `.gitignore` and check `git check-ignore .ever/secrets.env`. Create a private file without overwriting an existing one.
+Use a Git checkout on the Linux filesystem, including a WSL home directory. If you chose `--no-git`, run `git init` first. The starter ignores `.ever/`. For an existing project, add that line to `.gitignore` and check `git check-ignore .ever/secrets.env`. To supply a disposable value from a private file outside your project, run these commands from the App folder.
+
+```sh
+ever one dev settings list
+ever one dev settings set SAMPLE_TOKEN --stdin < "$HOME/.config/notes-demo-token"
+ever one status --local
+```
+
+The example assumes you already have the test value in that private file. The command reads one line of redirected input. It refuses to echo an interactive terminal entry. To remove an input, use `ever one dev settings clear SAMPLE_TOKEN`. This pauses the preview when the value is required. Supplying it again resumes the preview. Only prompted settings are editable here. Fixed values belong in the document. Use `--json` on any of the three settings commands for automation.
+
+You can also edit the file directly. Create a private file without overwriting an existing one.
 
 ```sh
 mkdir -p .ever

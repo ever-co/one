@@ -1,6 +1,7 @@
 """Exercise signed worker releases on Linux x86-64. Requires workerd and Bubblewrap."""
 import argparse
 import contextlib
+import fcntl
 import hashlib
 import http.client
 import json
@@ -786,9 +787,10 @@ def exercise_settings(home, invoke, serving, eventually, command, env):
     env["SAMPLE_TOKEN"] = "unused-parent-fixture"
     env["EXTRA"] = "unused-parent-fixture"
     (root / ".env").write_text("EXTRA=unused-from-dotenv\n")
-    def local(*args, expected=0):
+    def local(*args, expected=0, data=None):
         proc = subprocess.run(command + list(args), env=env, cwd=root, capture_output=True,
-                              stdin=subprocess.DEVNULL, text=True, timeout=30)
+                              input=data, stdin=subprocess.DEVNULL if data is None else None,
+                              text=True, timeout=30)
         assert not any(w in proc.stdout + proc.stderr for w in ("fake-", "unused-", "sample greeting"))
         assert proc.returncode == expected, (args[0], proc.returncode, expected)
         return proc.stdout + proc.stderr
@@ -798,7 +800,54 @@ def exercise_settings(home, invoke, serving, eventually, command, env):
     assert "grouped features" in local("status", "--local", expected=2)
     manifest.write_text(doc)
     assert status(1)["settings"] == {"SAMPLE_TOKEN":"missing", "EXTRA":"missing", "GREETING":"set"}
+    assert status(1)["next"] == "ever one dev settings set SAMPLE_TOKEN --stdin"
     assert "status --local" in local("dev", expected=2)
+    def set_input(name, text, expected=0):
+        return local("dev", "settings", "set", name, "--stdin", "--json", data=text, expected=expected)
+    def clear(name):
+        return json.loads(local("dev", "settings", "clear", name, "--json"))
+    def settings():
+        return json.loads(local("dev", "settings", "list", "--json"))
+    listed = settings()
+    assert listed["settings"] == [
+        {"name": "EXTRA", "required": False, "input": True, "set": False},
+        {"name": "GREETING", "required": True, "input": False, "set": True},
+        {"name": "SAMPLE_TOKEN", "required": True, "input": True, "set": False}]
+    assert listed["next"] == status(1)["next"]
+    for bad in ["", "fake-one\nfake-two", "fake-bad\x00", "x"*8193]:
+        set_input("SAMPLE_TOKEN", bad, 2)
+    set_input("GREETING", "fake-constant", 2)
+    set_input("UNKNOWN", "fake-unknown", 2)
+    ignored = root / ".gitignore"
+    original_ignore = ignored.read_bytes()
+    ignored.write_text("public/\n")
+    set_input("SAMPLE_TOKEN", "fake-unignored", 2)
+    ignored.write_text(".ever/secrets.env\n")
+    set_input("SAMPLE_TOKEN", "fake-unsafe-temp", 2)
+    ignored.write_bytes(original_ignore)
+    assert not file.exists() and not list(private.glob(".inputs-*"))
+    assert json.loads(set_input("SAMPLE_TOKEN", value+"\n"))["changed"]
+    assert file.stat().st_mode & 0o777 == 0o600
+    assert file.read_text() == "SAMPLE_TOKEN=" + value + "\n"
+    assert not json.loads(set_input("SAMPLE_TOKEN", value))["changed"]
+    lock = os.open(private, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        assert "busy" in set_input("SAMPLE_TOKEN", "fake-locked", 2)
+    finally:
+        os.close(lock)
+    assert file.read_text() == "SAMPLE_TOKEN=" + value + "\n"
+    assert json.loads(set_input("EXTRA", "fake-extra"))["set"]
+    assert clear("EXTRA") == {"name": "EXTRA", "changed": True, "set": False}
+    assert not clear("EXTRA")["changed"]
+    assert file.read_text() == "SAMPLE_TOKEN=" + value + "\n"
+    file.chmod(0o400)
+    set_input("SAMPLE_TOKEN", "fake-other", 2)
+    file.chmod(0o600)
+    assert file.read_text() == "SAMPLE_TOKEN=" + value + "\n"
+    local("app", "check", "--local", "--json")
+    assert clear("SAMPLE_TOKEN")["changed"]
+    assert status(1)["next"] == listed["next"]
     assert "local_preview_unavailable" in local("app", "check", "--local", "--json", expected=1)
     def write(text):
         file.write_text("# dev only\r\nSAMPLE_TOKEN=" + text + "\r\n", encoding="utf-8")
@@ -843,8 +892,13 @@ export default { async fetch(request, env) {
     test_gateway(invoke, "gauge", script='assert "SAMPLE_TOKEN" not in os.environ and read("/") == 1')
     with serving("dev", "--dir", "gauge") as fetch:
         assert fetch("/") == (200, b"1")
-        write("fake-rotated")
+        set_input("SAMPLE_TOKEN", "fake-rotated")
+        assert file.read_bytes() == b"# dev only\r\nSAMPLE_TOKEN=fake-rotated\r\n"
         eventually(lambda: fetch("/") == (200, b"2"))
+        assert clear("SAMPLE_TOKEN")["changed"]
+        eventually(lambda: fetch("/")[0] == 502)
+        set_input("SAMPLE_TOKEN", value)
+        eventually(lambda: fetch("/") == (200, b"1"))
         write(value + "\nEXTRA_2=fake-unknown")
         eventually(lambda: fetch("/")[0] == 502)
         write(value)
@@ -865,9 +919,11 @@ export default { async fetch(request, env) {
     file.rename(private / "original")
     file.symlink_to("original")
     status(2)
+    set_input("SAMPLE_TOKEN", "fake-symlink", 2)
     file.rename(private / "reference")
     file.hardlink_to(private / "original")
     status(2)
+    set_input("SAMPLE_TOKEN", "fake-hardlink", 2)
     asset = root / "dist/alias.txt"
     asset.hardlink_to(file)
     invoke("app", "pack", "--dir", "gauge", "--repository", repo, "--tag", "v1.0.0",
@@ -882,6 +938,7 @@ export default { async fetch(request, env) {
     assert "git rm --cached" in local("dev", expected=2)
     assert "git rm --cached" in local("deploy", "--plan", expected=2)
     assert "git rm --cached" in local("status", "--local", expected=2)
+    assert "git rm --cached" in set_input("SAMPLE_TOKEN", "fake-tracked", 2)
     print("Local settings OK. Explicit bindings, no host fallback, rotation, paused preview, redaction, signed isolation and Git guard.")
 
 

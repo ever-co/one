@@ -6,7 +6,7 @@ mod linux;
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 mod mail;
 mod needs;
-mod settings;
+pub(super) mod settings;
 
 use anyhow::{Context as _, Result, ensure};
 use axum::body::Bytes;
@@ -143,6 +143,10 @@ pub(crate) fn preview(
 }
 
 impl Bundle {
+    pub(crate) fn next_setting(&self) -> Option<String> {
+        self.settings.next()
+    }
+
     pub(crate) fn check_settings(&self) -> Result<()> {
         ensure!(
             self.settings.complete(),

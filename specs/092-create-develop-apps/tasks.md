@@ -7,6 +7,7 @@
 - [x] Expose Studio prompts and starter descriptions through the authorized actions. Test the disabled plugin and absent feature with `scripts/test-app-studio.py --absent` and a default server build.
 - [x] Test template session isolation, creation limits, retry, cancellation, expiry, audit and role changes. Repeat with isolated database roles.
 - [x] Save a private starter from the console at desktop and mobile widths, open the exact choice in the CLI and run its local test. Check the three templates against offline creation with `scripts/test-app-studio.py`.
+- [x] List, set and clear local worker inputs. Verify redaction, file permissions, tracked paths, concurrent changes, worker reload and identical package bytes.
 - [ ] Connect repository import and forks, preview sessions, revision checks and attribution.
 - [ ] Enforce delegated agent scopes, run limits, spending controls, interruption and clean rebuilds.
 - [x] Record a read receipt for the exact signed private placement. Check API key, browser request token, recent sign-in, mismatched pins, replay, audit and zero staged writes before placement confirmation.
