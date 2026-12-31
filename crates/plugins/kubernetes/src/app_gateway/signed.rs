@@ -7,6 +7,65 @@ use async_trait::async_trait;
 use ever_one_app_release::private::{Candidate, Deployment, Target, digest};
 use serde_json::json;
 
+use ever_one_app_target_api::{Bound, PrivateAppHost, Request, Settings};
+use ever_one_deploy_api::workload_target::TargetKind;
+
+#[async_trait]
+impl PrivateAppHost for KubernetesTarget {
+    fn kind(&self) -> TargetKind {
+        TargetKind::Kubernetes
+    }
+    async fn plan(&self, request: Request<'_>) -> Result<Bound, TargetError> {
+        let installation = request.installation;
+        let wish = &installation.wish;
+        let Settings::Kubernetes {
+            bridge,
+            control_host,
+            secret,
+            controller,
+            controller_labels,
+            entry_ranges,
+            listener,
+        } = &installation.settings
+        else {
+            return Err(super::invalid(
+                "expected an attached cluster gateway installation",
+            ));
+        };
+        let gateway = Gateway {
+            id: wish.gateway.clone(),
+            workspace: format!("wks_{}", wish.workspace),
+            target: wish.target.clone(),
+            home: wish.home_host.clone(),
+            owner: installation.owner.clone(),
+            policy_key: wish.policy_key.clone(),
+            image: installation.image.clone(),
+            bridge: bridge.clone(),
+            control_host: control_host.clone(),
+            secret: secret.clone(),
+            controller: controller.clone(),
+            controller_labels: controller_labels.clone(),
+            entry_ranges: entry_ranges.clone(),
+            listener: listener.clone(),
+        };
+        let plan = self
+            .private_app(
+                request.target,
+                PrivateRelease {
+                    wish,
+                    gateway: &gateway,
+
+                    subject: request.subject,
+                    app: request.app,
+                    workload: request.workload,
+                    version: request.version,
+                },
+            )
+            .await?;
+        Ok(Box::new(SignedCluster(plan)))
+    }
+}
+
 /// A private cluster plan reachable only through its signed deployment.
 pub struct SignedCluster(PrivatePlan);
 

@@ -7,6 +7,55 @@ use async_trait::async_trait;
 use ever_one_app_release::private::{Candidate, Deployment, Target, digest};
 use serde_json::json;
 
+use ever_one_app_target_api::{Bound, PrivateAppHost, Request, Settings};
+use ever_one_deploy_api::workload_target::TargetKind;
+
+#[async_trait]
+impl PrivateAppHost for NodeTarget {
+    fn kind(&self) -> TargetKind {
+        TargetKind::Node
+    }
+    async fn plan(&self, request: Request<'_>) -> Result<Bound, TargetError> {
+        use ever_one_node_proto::gateway::{GatewayConfig, GatewayPin};
+        let installation = request.installation;
+        let wish = &installation.wish;
+        let Settings::Node { home } = &installation.settings else {
+            return Err(super::invalid("expected a node gateway installation"));
+        };
+        let gateway = GatewayApply {
+            digest: installation.image.reference(),
+            config: GatewayConfig {
+                gateway: wish.gateway.clone(),
+                workspace: format!("wks_{}", wish.workspace),
+                home: wish.home_host.clone(),
+                pin: GatewayPin {
+                    owner: installation.owner.clone(),
+                    key: wish
+                        .policy_key
+                        .as_object()
+                        .cloned()
+                        .ok_or_else(|| super::invalid("missing gateway public key"))?,
+                },
+            },
+        };
+        let plan = self
+            .private_app(
+                request.target,
+                PrivateRelease {
+                    wish,
+                    gateway: &gateway,
+                    home,
+                    subject: request.subject,
+                    app: request.app,
+                    workload: request.workload,
+                    version: request.version,
+                },
+            )
+            .await?;
+        Ok(Box::new(SignedNode(plan)))
+    }
+}
+
 /// A private node plan reachable only through its signed deployment.
 pub struct SignedNode(PrivatePlan);
 

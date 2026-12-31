@@ -62,6 +62,7 @@ members = [
   "crates/contracts/image-registry", # ever-one-image-registry-api image registries (spec 032 / H11): references, grants, the ImageRegistry seam, providers, conformance
   "crates/contracts/edge",          # ever-one-edge-api     the edge (spec 027 / H06): per-node proxy state, routes, certificates, the EdgeProvider seam, a fake, conformance
   "crates/contracts/edge-cloud",    # edge-cloud provider sessions and private version uploads (spec 087)
+  "crates/contracts/app-target",    # ever-one-app-target-api private App deployment adapters (spec 089 / H68)
   "crates/contracts/app-gateway",   # ever-one-app-gateway-api the app gateway (spec 088 / H67): the policy document, the slots to publish apps and to install, tell and test a gateway, a fake
   "crates/contracts/build",         # ever-one-build-api    builds (spec 032 / H11): jobs, events, the BuildExecutor seam, fingerprints, image verification, conformance
   "crates/contracts/backup",        # ever-one-backup-api   backups (spec 036 / H15): the BackupDestination seam, sources, the BackupProofs gate, the signed manifest, events, a fake, conformance
@@ -545,6 +546,7 @@ ever-one-secrets-api = { path = "crates/contracts/secrets" }
 ever-one-dns-api = { path = "crates/contracts/dns" }
 ever-one-edge-api = { path = "crates/contracts/edge" }
 ever-one-app-gateway-api = { path = "crates/contracts/app-gateway" }
+ever-one-app-target-api = { path = "crates/contracts/app-target" }
 ever-one-approvals-api = { path = "crates/contracts/approvals" }
 ever-one-deploy-api = { path = "crates/contracts/deploy" }
 ever-one-resources-api = { path = "crates/contracts/resources" }

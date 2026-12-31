@@ -273,6 +273,39 @@ impl<'a> Candidate<'a> {
         self.release.envelope_digest()
     }
 
+    /// Resolve and bind a private adapter using the trusted installation
+    /// that was matched to this candidate. This operation is read-only.
+    ///
+    /// # Errors
+    /// A missing host, changed installation or invalid private rendering.
+    pub async fn plan(
+        self,
+        hosts: &ever_one_app_target_api::PrivateAppHosts,
+        installation: &ever_one_app_target_api::Installation,
+    ) -> Result<
+        Deployment<ever_one_app_target_api::Bound>,
+        ever_one_deploy_api::workload_target::TargetError,
+    > {
+        use ever_one_deploy_api::workload_target::TargetError;
+        let d = self.destination();
+        if &installation.wish != d.wish {
+            return Err(TargetError::Invalid("gateway installation changed".into()));
+        }
+        let target = hosts
+            .plan(ever_one_app_target_api::Request {
+                installation,
+                target: d.target,
+                subject: d.subject,
+                app: d.app,
+                workload: self.workload(),
+                version: self.version(),
+            })
+            .await?;
+        self.bind(target).map_err(|_| {
+            TargetError::Invalid("private adapter did not bind to the signed release".into())
+        })
+    }
+
     /// Bind an adapter's validated plan and its version-specific endpoint.
     /// The adapter owns the rendered configuration and supplies its fingerprint.
     ///

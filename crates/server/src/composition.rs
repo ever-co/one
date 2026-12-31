@@ -1034,6 +1034,12 @@ fn bind_shared_slots(
         };
         own = own.with_same_record(slot.bound(plugin, kinds)?);
     }
+    let private_hosts: Option<&'static [&'static str]> = match plugin {
+        "target-node" => Some(&["node"]),
+        "kubernetes" => Some(&["kubernetes"]),
+        _ => None,
+    };
+    bind!(ever_one_app_target_api::PrivateAppHosts, ids: private_hosts);
     let model = provides_the_resource_model(id);
     bind!(ResourceSlot, model);
     bind!(Releases, model);

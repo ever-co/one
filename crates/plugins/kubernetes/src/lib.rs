@@ -327,13 +327,19 @@ impl Plugin for KubernetesPlugin {
         };
         // Apply mode: the `kubernetes` workload target (spec 024's seam).
         if let Some(targets) = r.get::<ever_one_deploy_api::workload_target::WorkloadTargets>() {
-            targets.register(Arc::new(
+            let adapter = Arc::new(
                 adapter::KubernetesTarget::new(Arc::new(connection::Attached(self.deps.clone())))
                     .with_config(
                         r.get::<ever_one_secrets_api::config::ConfigResolver>()
                             .unwrap_or_default(),
                     ),
-            ));
+            );
+            if let Some(hosts) = r.get::<ever_one_app_target_api::PrivateAppHosts>() {
+                hosts
+                    .register(adapter.clone())
+                    .map_err(|e| PluginError::init(MANIFEST.id, e))?;
+            }
+            targets.register(adapter);
             // GitOps mode (decisions 27–29): releases proposed to a repository.
             targets.register(Arc::new(gitops_adapter::GitopsAdapter(self.deps.clone())));
         }

@@ -379,6 +379,7 @@ async fn signed_container_recovers_the_same_private_release_without_republishing
         },
         stages::{Advance, Continue, Stage, StageError},
     };
+    use ever_one_app_target_api::{Installation, PrivateAppHosts, Settings};
     use ever_one_deploy_api::workload_target::TargetHealth;
     let mut t = Test::new(false).await;
     t.target.health = TargetHealth::Healthy;
@@ -425,9 +426,36 @@ async fn signed_container_recovers_the_same_private_release_without_republishing
     );
     assert!(permit.gateway().app(app).is_none());
 
-    let retry = t
-        .adapter
-        .signed_app(make(), &t.gateway)
+    // Reconstruct via the deployment controller's slot after an interruption.
+    let root = PrivateAppHosts::default();
+    let plugin = root
+        .bound_as_provider("kubernetes", &["kubernetes"])
+        .unwrap();
+    plugin.register(Arc::new(t.adapter)).unwrap();
+    let hosts = root.bound_to("deployments").unwrap();
+    let installation = Installation {
+        wish: t.wish.clone(),
+        owner: t.gateway.owner.clone(),
+        image: t.gateway.image.clone(),
+        settings: Settings::Kubernetes {
+            bridge: t.gateway.bridge.clone(),
+            control_host: t.gateway.control_host.clone(),
+            secret: t.gateway.secret.clone(),
+            controller: t.gateway.controller.clone(),
+            controller_labels: t.gateway.controller_labels.clone(),
+            entry_ranges: t.gateway.entry_ranges.clone(),
+            listener: t.gateway.listener.clone(),
+        },
+    };
+    assert!(make().plan(&plugin, &installation).await.is_err());
+    let mut changed = installation.clone();
+    changed.wish.home_host = "changed.example.com".into();
+    assert!(make().plan(&hosts, &changed).await.is_err());
+    let mut wrong_image = installation.clone();
+    wrong_image.image.digest = sha256("another gateway");
+    assert!(make().plan(&hosts, &wrong_image).await.is_err());
+    let retry = make()
+        .plan(&hosts, &installation)
         .await
         .unwrap()
         .review(Arc::new(permit.clone()), &gateways)

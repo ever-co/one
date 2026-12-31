@@ -3,13 +3,12 @@ mod recovery;
 use super::digest;
 use async_trait::async_trait;
 use ever_one_app_gateway_api::{
-    AppProbes, AppPublisher, AppRef, AppRoute, AppState, AppUpstream, GatewayApps, GatewayWish,
-    Published,
+    AppProbes, AppPublisher, AppRef, AppRoute, AppState, GatewayApps, GatewayWish, Published,
     apps::{ReleaseReview, ReviewedApp},
 };
+pub use ever_one_app_target_api::{ObservedTarget, Target};
 use ever_one_core::OneError;
 use ever_one_deploy_api::workload_target::{Subject, TargetError, TargetKind};
-pub use recovery::ObservedTarget;
 use serde::Serialize;
 use serde_json::json;
 use std::sync::Arc;
@@ -70,31 +69,6 @@ pub trait Authority: Send + Sync {
     /// # Errors
     /// Any failed, expired, changed or unconfirmed decision.
     async fn check(&self, approval: &Approval) -> Result<(), OneError>;
-}
-
-/// Adapter bound to a single authenticated private candidate.
-#[async_trait]
-pub trait Target: Send + Sync {
-    /// Target-generated private endpoint.
-    fn upstream(&self) -> AppUpstream;
-    /// Hash the rendered configuration, including isolation and gateway inputs.
-    fn fingerprint(&self) -> String;
-    /// Stage without publishing.
-    ///
-    /// # Errors
-    /// The target cannot prove admission or apply the private workload.
-    async fn stage(&self) -> Result<(), TargetError>;
-    /// Check both private probes, revalidate the candidate and call the supplied publisher.
-    ///
-    /// # Errors
-    /// Unsafe reachability, drift, failed probes or failed publication.
-    async fn promote(
-        &self,
-        route: &AppRoute,
-        request: Option<&str>,
-        probes: &AppProbes,
-        publishers: &GatewayApps,
-    ) -> Result<Published, TargetError>;
 }
 
 /// The original signature retained when binding a verified package to its

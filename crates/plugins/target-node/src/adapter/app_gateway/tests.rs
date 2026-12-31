@@ -177,6 +177,7 @@ async fn signed_container_recovers_the_same_private_release_without_republishing
         },
         stages::{Advance, Continue, Stage, StageError},
     };
+    use ever_one_app_target_api::{Installation, PrivateAppHosts, Settings};
     use ever_one_deploy_api::workload_target::TargetHealth;
     let mut t = Fixture::new();
     t.target.health = TargetHealth::Healthy;
@@ -238,9 +239,32 @@ async fn signed_container_recovers_the_same_private_release_without_republishing
     assert!(permit.gateway().app(app).is_none());
     t.link.node.refresh_edge().await;
     let applied = t.link.node.applies();
-    let retry = t
-        .adapter
-        .signed_app(make(), &t.gateway, &t.home)
+    // Reconstruct via the deployment controller's slot after an interruption.
+    let root = PrivateAppHosts::default();
+    let plugin = root.bound_as_provider("target-node", &["node"]).unwrap();
+    plugin.register(Arc::new(t.adapter)).unwrap();
+    let hosts = root.bound_to("deployments").unwrap();
+    let installation = Installation {
+        wish: t.wish.clone(),
+        owner: t.gateway.config.pin.owner.clone(),
+        image: ever_one_deploy_api::workload::ImageRef {
+            registry: "registry.example.com".into(),
+            repository: "gateway".into(),
+            digest: t.wish.digest.clone(),
+        },
+        settings: Settings::Node {
+            home: t.home.clone(),
+        },
+    };
+    assert!(make().plan(&plugin, &installation).await.is_err());
+    let mut changed = installation.clone();
+    changed.wish.home_host = "changed.example.com".into();
+    assert!(make().plan(&hosts, &changed).await.is_err());
+    let mut wrong_image = installation.clone();
+    wrong_image.image.digest = sha256("another gateway");
+    assert!(make().plan(&hosts, &wrong_image).await.is_err());
+    let retry = make()
+        .plan(&hosts, &installation)
         .await
         .unwrap()
         .review(Arc::new(permit.clone()), &gateways)

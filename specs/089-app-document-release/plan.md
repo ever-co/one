@@ -12,6 +12,8 @@ An author can include an optional second layer, `application/vnd.ever.app.record
 
 For private Apps store the signature reference and the attachment, publisher and document digests together under `source.private_app`. Retain both the signature and `source.package` during registry cleanup. Require an owning deployment. Read the original pins through the workspace release catalogue when the controller rechecks the workload. Check ordinary commands before allocating a deployment and again when resolving a queued rollout. The marker restricts use of the release. Authenticating the bytes, confirming the operator and checking the live gateway are independent requirements.
 
+Register primary node and attached cluster adapters in the keyed `PrivateAppHosts` contract. The deployments plugin joins the authenticated candidate to an independent installation. That installation supplies the home resource on a node, or the pre-provisioned gateway and ingress settings on a cluster. Check identity before asking the adapter to plan. Keep the concrete target inside the returned deployment. Recovery reopens the plan through the same plugin binding and repeats the existing readiness and approval checks. No generic GitOps or pool adapter qualifies for this interface.
+
 ## 1. Data model
 
 Schema `p_app_document`, owned by plugin `app-document`. A document's text is kept only for apps without a repository; for the others One keeps commit, hash, issues and the compiled spec.

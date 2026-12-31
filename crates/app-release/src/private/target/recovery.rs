@@ -1,7 +1,7 @@
 //! S6 reconciliation for a first private container. The bound candidate
 //! rejects services and migrations, so those two stages are checked no-ops.
 //! Publication is confirmed independently by the enrolled gateway.
-use super::{AppProbes, AppRoute, Pending, Published, Reviewed, Target, TargetError};
+use super::{ObservedTarget, Pending, Published, Reviewed, TargetError};
 use crate::{
     Authenticated,
     stages::{
@@ -11,24 +11,6 @@ use crate::{
 };
 use async_trait::async_trait;
 use ever_one_deploy_api::{pipeline::stages::StageJournal, workload::sha256};
-
-/// Readback and pre-publication checks on the already bound adapter.
-#[async_trait]
-pub trait ObservedTarget: Target {
-    /// Check the exact release at its private placement. False means the
-    /// target can safely reconcile a partial upload under its own key.
-    ///
-    /// # Errors
-    /// Unavailable observation or conflicting ownership, release or manifest.
-    async fn uploaded(&self) -> Result<bool, TargetError>;
-
-    /// Confirm the fresh candidate and both authenticated and anonymous
-    /// probes. A check at this step cannot publish a route.
-    ///
-    /// # Errors
-    /// Isolation, readiness or gateway checks failed.
-    async fn verify(&self, route: &AppRoute, probes: &AppProbes) -> Result<(), TargetError>;
-}
 
 fn stop(code: &'static str, go_on: Continue) -> StageError {
     StageError {

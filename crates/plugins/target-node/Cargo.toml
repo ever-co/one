@@ -16,6 +16,7 @@ workspace = true
 ever-one-plugin-api = { workspace = true }
 ever-one-deploy-api = { workspace = true }
 ever-one-app-gateway-api = { workspace = true }
+ever-one-app-target-api = { workspace = true }
 ever-one-app-release = { workspace = true }
 ever-one-node-proto = { workspace = true }
 ever-one-schedule-api = { workspace = true }

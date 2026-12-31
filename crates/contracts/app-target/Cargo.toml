@@ -1,0 +1,19 @@
+[package]
+name = "ever-one-app-target-api"
+description = "Private App placement and observed deployment on managed nodes and attached clusters."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+async-trait = { workspace = true }
+ever-one-core = { workspace = true }
+ever-one-deploy-api = { workspace = true }
+ever-one-app-gateway-api = { workspace = true }

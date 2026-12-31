@@ -23,6 +23,37 @@ use std::sync::{
 
 use super::{app, full_key, keyed, unique};
 
+#[cfg(all(
+    feature = "plugin-target-node",
+    feature = "plugin-kubernetes",
+    feature = "plugin-deployments"
+))]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn only_deployments_can_plan_private_target_work() {
+    use ever_one_app_target_api::PrivateAppHosts;
+    use ever_one_deploy_api::workload_target::TargetKind;
+    use ever_one_plugin_api::PluginId;
+    let Some(app) = app().await else { return };
+    let hosts = |id| {
+        app.assembled
+            .composition
+            .host
+            .resources_for(PluginId::new(id))
+            .get::<PrivateAppHosts>()
+            .unwrap()
+    };
+    let deployments = hosts("deployments");
+    for kind in [TargetKind::Node, TargetKind::Kubernetes] {
+        assert!(deployments.supports(kind), "{kind:?}");
+        for plugin in ["app-gateway", "resources", "target-node", "kubernetes"] {
+            assert!(!hosts(plugin).supports(kind), "{kind:?} for {plugin}");
+        }
+    }
+    for kind in [TargetKind::NodePool, TargetKind::Gitops, TargetKind::Fake] {
+        assert!(!deployments.supports(kind));
+    }
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn browser_decision_applies_only_to_the_reviewed_app_route() {
     let Some(app) = app().await else { return };

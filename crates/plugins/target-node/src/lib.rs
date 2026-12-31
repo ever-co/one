@@ -237,7 +237,7 @@ fn register_adapter(
     r: &ever_one_plugin_api::Resources,
     directory: &TargetDirectory,
     relay_name: Option<&str>,
-) {
+) -> PluginResult<()> {
     if let Some(targets) = r.get::<WorkloadTargets>() {
         let mut adapter = NodeTarget::new(directory.clone());
         if let Some(name) = relay_name {
@@ -274,8 +274,15 @@ fn register_adapter(
         if let Some(volumes) = r.get::<ever_one_deploy_api::volume_target::VolumeTargets>() {
             volumes.register(Arc::new(adapter.clone()));
         }
-        targets.register(Arc::new(adapter));
+        let adapter = Arc::new(adapter);
+        if let Some(hosts) = r.get::<ever_one_app_target_api::PrivateAppHosts>() {
+            hosts
+                .register(adapter.clone())
+                .map_err(|e| PluginError::init(MANIFEST.id, e))?;
+        }
+        targets.register(adapter);
     }
+    Ok(())
 }
 
 #[async_trait]
@@ -291,7 +298,7 @@ impl Plugin for NodeTargetPlugin {
             r,
             &directory,
             relay_setting(cx.config(), "name", RELAY_NAME).as_deref(),
-        );
+        )?;
         // Pulls with just-in-time credentials: a node asks for its image's registry.
         if let (Some(asks), Some(specs)) = (
             r.get::<ever_one_node_proto::NodeAsks>(),

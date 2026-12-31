@@ -101,4 +101,6 @@ This is the public GitHub transport and local authoring profile for [the App doc
 
 57. Identify a signed private App on the immutable release itself. Keep the package and its distinct signature artifact in the same repository by digest. Carry the original deployment, attachment digest, publisher fingerprint and document digest through the controller. Fail closed when any pin changes. Ordinary redeploy, promotion, rollback, configuration reuse and lifecycle actions must never treat this release as a standalone workload. Keep ordinary releases with only a package reference compatible.
 
+58. Resolve private plans only for the deployments plugin and only through the registered adapter for that target kind. A managed node and an attached cluster each use their existing connection and isolation checks. Bind the release to the preinstalled gateway, including its workspace, target, owner, image digest and policy key. On restart derive the same plan from these inputs. Never select a different kind or fall back to a public workload.
+
 See the [implementation plan](plan.md), [verification tasks](independent-tasks.md) and [command guide](../../docs/app-releases.md).

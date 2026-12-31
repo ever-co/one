@@ -1630,6 +1630,7 @@ dependencies = [
  "ever-app-spec",
  "ever-one-app-document",
  "ever-one-app-gateway-api",
+ "ever-one-app-target-api",
  "ever-one-core",
  "ever-one-crypto",
  "ever-one-deploy-api",
@@ -1639,6 +1640,16 @@ dependencies = [
  "serde_json",
  "sha2",
  "tokio",
+]
+
+[[package]]
+name = "ever-one-app-target-api"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "ever-one-app-gateway-api",
+ "ever-one-core",
+ "ever-one-deploy-api",
 ]
 
 [[package]]
@@ -3880,6 +3891,7 @@ dependencies = [
  "base64 0.22.1",
  "ever-one-app-gateway-api",
  "ever-one-app-release",
+ "ever-one-app-target-api",
  "ever-one-audit",
  "ever-one-billing-api",
  "ever-one-core",
@@ -5016,6 +5028,7 @@ dependencies = [
  "base64 0.22.1",
  "ever-one-app-gateway-api",
  "ever-one-app-release",
+ "ever-one-app-target-api",
  "ever-one-core",
  "ever-one-db",
  "ever-one-deploy-api",
@@ -5613,6 +5626,7 @@ dependencies = [
  "ever-one-app-gateway-core",
  "ever-one-app-gateway-server",
  "ever-one-app-release",
+ "ever-one-app-target-api",
  "ever-one-approvals-api",
  "ever-one-audit",
  "ever-one-auth",

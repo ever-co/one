@@ -347,6 +347,7 @@ ever-app-package = { workspace = true }
 ever-one-app-document = { workspace = true }
 ever-one-yaml = { workspace = true }
 ever-one-app-gateway-api = { workspace = true }
+ever-one-app-target-api = { workspace = true }
 ever-one-app-gateway-core = { workspace = true }
 ever-one-app-gateway-server = { workspace = true }
 hex = { workspace = true }
