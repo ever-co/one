@@ -10,6 +10,13 @@
 //! as before, and then nothing is in force. The document wins over `ever-app.json` and Compose
 //! beside it (`two_documents`), and a person may accept a newer version (`app-document.accept`).
 //!
+//! A value changed on the screen (`app-document.update`, decisions 27 to 29) is the smallest
+//! change of the text, written as one commit in the person's name through H08 on the branch the
+//! source follows, made again on the new text when the file changed meanwhile, and asked of the
+//! person when the same value changed; a protected branch (or a person who asks) gets a pull
+//! request, and nothing is pushed by force. An app without a repository keeps its document in One,
+//! every version of it, and the same writer changes it.
+//!
 //! Switched off (`{"enabled": false}`, decision 59): no consumer runs and nothing is read, the
 //! actions answer `feature_off`, apps without a document deploy as before, and a push of an app
 //! whose document is in force is held with `feature_off`: it runs on with that version.
@@ -27,10 +34,12 @@
 mod actions;
 mod check;
 mod format;
+mod kept;
 mod needs;
 mod notices;
 mod settle;
 mod store;
+mod write;
 
 use std::sync::{Arc, OnceLock};
 
@@ -42,7 +51,10 @@ use ever_one_plugin_api::{
     Action, Capability, EventConsumer, Migration, MigrationSet, Plugin, PluginContext, PluginError,
     PluginId, PluginManifest, PluginResult, Registrar, Registration,
 };
+use ever_one_resources_api::slots::ResourceSpecs;
+use ever_one_tenancy::TenancyAuthorizer;
 use ever_one_vcs_api::SourceCheckout;
+use ever_one_vcs_api::slots::{RepoReader, RepoWriter};
 use serde_json::Value;
 
 use crate::settle::Push;
@@ -61,11 +73,13 @@ pub static MANIFEST: PluginManifest = PluginManifest {
     id: PluginId::new("app-document"),
     name: "App document",
     version: "0.1.0",
-    description: "Reads the App document of each push; the one of the commit that runs is in force.",
+    description: "Reads the App document of each push; the one of the commit that runs is in force. Writes a value changed on the screen as one commit or a pull request.",
     capabilities: &[
         Capability::DbOwnSchema,
         Capability::NotifySend,
         Capability::Gate,
+        // A value changed on the screen is a commit in the person's repository (decision 29).
+        Capability::VcsWrite,
     ],
     permissions: &[READ, WRITE],
     outbound_hosts: &[],
@@ -89,6 +103,11 @@ const MIGRATIONS: &[Migration] = &[
         name: "accepted",
         sql: include_str!("../migrations/20261220130000_accepted.sql"),
     },
+    Migration {
+        version: 20_261_221_090_000,
+        name: "inline",
+        sql: include_str!("../migrations/20261221090000_inline.sql"),
+    },
 ];
 
 /// What the consumer, the gate and the actions share.
@@ -98,6 +117,15 @@ pub(crate) struct Deps {
     pub(crate) checkout: SourceCheckout,
     /// Releases what a person accepted (H10's pipeline).
     pub(crate) requests: DeployRequests,
+    /// The resources' specs: which source a resource has (decision 29).
+    pub(crate) specs: ResourceSpecs,
+    /// Finds a resource's repository through its binding's connection (H08).
+    pub(crate) reader: RepoReader,
+    /// Commits a change and opens a pull request through that connection (H08).
+    pub(crate) writer: RepoWriter,
+    /// A commit also needs the right to the repository (decision 57); `None` where no
+    /// authorizer is installed, and then no commit is made.
+    pub(crate) tenancy: Option<TenancyAuthorizer>,
     /// Off: nothing is read and the actions answer [`FEATURE_OFF`].
     pub(crate) on: bool,
 }
@@ -167,6 +195,10 @@ impl Plugin for AppDocumentPlugin {
             pool: r.require::<PgPool>(MANIFEST.id)?,
             checkout: r.get::<SourceCheckout>().unwrap_or_default(),
             requests: r.get::<DeployRequests>().unwrap_or_default(),
+            specs: r.get::<ResourceSpecs>().unwrap_or_default(),
+            reader: r.get::<RepoReader>().unwrap_or_default(),
+            writer: r.get::<RepoWriter>().unwrap_or_default(),
+            tenancy: r.get::<TenancyAuthorizer>(),
             on,
         };
         if on && let Some(events) = r.get::<ever_one_notify_api::NotifyEvents>() {

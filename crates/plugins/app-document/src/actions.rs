@@ -4,14 +4,16 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use ever_one_core::{OneError, PendingEvent};
+use ever_one_core::{Authorizer as _, OneError, PendingEvent, Principal, WorkspaceId};
 use ever_one_deploy_api::pipeline::{DeployOptions, DeployOrder, DeploySource, DeployTrigger};
 use ever_one_plugin_api::actions::required_str;
 use ever_one_plugin_api::{Action, ActionContext};
 use ever_one_vcs_api::{CommitState, CommitStatus};
 use serde_json::{Value, json};
 
+use crate::kept::{self, Kept};
 use crate::settle::{CONTEXT, PATH};
+use crate::write::{self, Asked, Bound, Written};
 use crate::{Deps, READ, WRITE, feature_off, store};
 
 /// How many of a resource's documents `app-document.read` shows.
@@ -21,6 +23,7 @@ pub(crate) fn all(deps: &Deps) -> Vec<Arc<dyn Action>> {
     vec![
         Arc::new(ReadDocuments(deps.clone())),
         Arc::new(Accept(deps.clone())),
+        Arc::new(Update(deps.clone())),
     ]
 }
 
@@ -53,7 +56,12 @@ impl Action for ReadDocuments {
         let resource = required_str(&input, "resource")?;
         let documents = store::newest(&self.0.pool, cx.workspace, resource, SHOWN).await?;
         let in_force = documents.iter().find(|d| d["state"] == "in_force").cloned();
-        Ok(json!({ "resource": resource, "in_force": in_force, "documents": documents }))
+        // An app without a repository: the versions of the document kept in One.
+        let kept = kept::history(&self.0.pool, cx.workspace, resource, SHOWN).await?;
+        Ok(
+            json!({ "resource": resource, "in_force": in_force, "documents": documents,
+                    "kept": kept }),
+        )
     }
 }
 
@@ -150,4 +158,195 @@ impl Action for Accept {
                    "deployment": requested.deployment }),
         )
     }
+}
+
+/// `app-document.update` — one value of a resource's App document changed as the smallest change
+/// of its text (decisions 27 to 29): one commit on the branch its source follows, made again on
+/// the new text when the file changed meanwhile; a pull request when the branch is protected, the
+/// person asks for one or an assistant asks (decision 57); for an app without a repository, the
+/// next version of the document kept in One (its first version comes from an accepted draft,
+/// decision 31). When the same value changed since the person read it, they are asked to choose
+/// (`moved`). Nothing is pushed by force.
+struct Update(Deps);
+
+#[async_trait]
+impl Action for Update {
+    fn name(&self) -> &'static str {
+        "app-document.update"
+    }
+    fn description(&self) -> &'static str {
+        "Change one value of a resource's App document (a JSON Pointer and its new value, or remove: true) as the smallest change of its text: one commit on its branch, a pull request when the branch is protected or one is asked for, or the next version of a document kept in One. based_on is the commit (or version) the document was read at."
+    }
+    fn input_schema(&self) -> Value {
+        json!({
+            "type": "object",
+            "properties": {
+                "resource": { "type": "string" },
+                "path": { "type": "string", "description": "A JSON Pointer: /spec/build/command" },
+                "value": { "description": "The new value: any JSON value." },
+                "remove": { "type": "boolean", "description": "Take the value out instead." },
+                "based_on": {
+                    "type": ["string", "integer"],
+                    "description": "The commit the document was read at; for a document kept in One, its version."
+                },
+                "pull_request": { "type": "boolean", "description": "A pull request even when the branch takes the commit." }
+            },
+            "required": ["resource", "path", "based_on"],
+            "additionalProperties": false
+        })
+    }
+    fn permission(&self) -> &'static str {
+        WRITE
+    }
+    async fn run(&self, cx: &ActionContext, input: Value) -> Result<Value, OneError> {
+        let deps = &self.0;
+        if !deps.on {
+            return Err(feature_off());
+        }
+        let resource = required_str(&input, "resource")?;
+        let path = required_str(&input, "path")?;
+        if !path.starts_with('/') {
+            return Err(OneError::invalid(
+                "`path` is a JSON Pointer from the document's root, such as `/spec/build/command`",
+            ));
+        }
+        let based_on = match input.get("based_on") {
+            Some(Value::String(at)) => at.clone(),
+            Some(Value::Number(at)) => at.to_string(),
+            _ => return Err(OneError::invalid("`based_on` is a commit or a version")),
+        };
+        let value = new_value(&input)?;
+        let by = cx.principal.account().map(|a| a.to_string());
+        // Decision 57: an assistant proposes; a person commits.
+        let assistant = matches!(cx.principal, Principal::Assistant { .. });
+        let asked = Asked {
+            path,
+            value,
+            based_on: &based_on,
+            pull_request: assistant
+                || input
+                    .get("pull_request")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false),
+            message: write::message(path, value, by.as_deref()),
+        };
+        let (written, branch) = match write::connection_of(deps, cx.workspace, resource).await? {
+            Some(connection) => {
+                // Decision 57: a commit also needs the right to the repository.
+                let tenancy = deps.tenancy.as_ref().ok_or_else(|| {
+                    OneError::NotConfigured("no authorizer for the repository's right".into())
+                })?;
+                tenancy
+                    .authorize(&cx.principal, cx.workspace, "sources:write")
+                    .await?;
+                let bound =
+                    Bound::of(deps, &cx.principal, cx.workspace, resource, connection).await?;
+                (
+                    write::write(&bound, &asked).await?,
+                    Some(bound.branch().to_owned()),
+                )
+            }
+            None if assistant => {
+                return Err(OneError::forbidden(
+                    "an assistant proposes a change: a document kept in One takes it from a person",
+                ));
+            }
+            None => {
+                let kept = Kept {
+                    pool: &deps.pool,
+                    workspace: cx.workspace,
+                    resource,
+                    author: by.unwrap_or_else(|| "Ever One".into()),
+                };
+                (write::write(&kept, &asked).await?, None)
+            }
+        };
+        let reply = answer(resource, path, branch.as_deref(), &written);
+        if !matches!(written, Written::Unchanged { .. }) {
+            // Decision 58: the value written is audited by its path, never by its value.
+            let mut data = reply.clone();
+            if let Some(data) = data.as_object_mut() {
+                data.remove("resource");
+            }
+            audit(
+                deps,
+                &cx.principal,
+                cx.workspace,
+                resource,
+                "app_document.value_written",
+                data,
+            )
+            .await?;
+        }
+        Ok(reply)
+    }
+}
+
+/// The value `app-document.update` writes; `None` takes it out (`remove: true`).
+fn new_value(input: &Value) -> Result<Option<&Value>, OneError> {
+    let remove = input
+        .get("remove")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    match (input.get("value"), remove) {
+        (Some(_), true) => Err(OneError::invalid(
+            "either `value` or `remove: true`, not both",
+        )),
+        (Some(value), false) => Ok(Some(value)),
+        (None, true) => Ok(None),
+        (None, false) => Err(OneError::invalid(
+            "`value` is required (or `remove: true` to take the value out)",
+        )),
+    }
+}
+
+/// What `app-document.update` answers (and audits, without the resource).
+fn answer(resource: &str, path: &str, branch: Option<&str>, written: &Written) -> Value {
+    match (written, branch) {
+        (Written::Unchanged { at }, _) => {
+            json!({ "resource": resource, "path": path, "state": "unchanged", "at": at })
+        }
+        (Written::Committed { commit, parent }, Some(branch)) => json!({
+            "resource": resource, "path": path, "state": "committed", "branch": branch,
+            "commit": commit, "parent": parent
+        }),
+        // A document kept in One: its versions are numbers.
+        (Written::Committed { commit, parent }, None) => json!({
+            "resource": resource, "path": path, "state": "kept",
+            "version": commit.parse::<i64>().ok(), "based_on": parent.parse::<i64>().ok()
+        }),
+        (
+            Written::Proposed {
+                branch: head,
+                commit,
+                change,
+            },
+            _,
+        ) => json!({
+            "resource": resource, "path": path, "state": "pull_request", "branch": head,
+            "into": branch, "commit": commit,
+            "change_request": { "number": change.number, "url": change.url }
+        }),
+    }
+}
+
+/// Records `action` on `resource` in the audit log.
+async fn audit(
+    deps: &Deps,
+    principal: &Principal,
+    workspace: WorkspaceId,
+    resource: &str,
+    action: &str,
+    data: Value,
+) -> Result<(), OneError> {
+    let mut tx = deps.pool.begin().await.map_err(store::pg)?;
+    let entry = ever_one_audit::Entry::new(principal, action)
+        .target(resource.to_owned())
+        .data(data)
+        .in_workspace(workspace);
+    ever_one_audit::record(&mut tx, &entry)
+        .await
+        .map_err(OneError::from)?;
+    tx.commit().await.map_err(store::pg)?;
+    Ok(())
 }

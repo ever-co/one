@@ -2563,16 +2563,19 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "ever-one-app-document",
+ "ever-one-audit",
  "ever-one-core",
  "ever-one-db",
  "ever-one-deploy-api",
  "ever-one-notify-api",
  "ever-one-plugin-api",
  "ever-one-resources-api",
+ "ever-one-tenancy",
  "ever-one-vcs-api",
  "ever-one-yaml",
  "serde_json",
  "sqlx",
+ "tokio",
  "tracing",
 ]
 
