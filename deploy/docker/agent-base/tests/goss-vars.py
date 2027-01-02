@@ -2,8 +2,9 @@
 """Variables for tests/goss.yaml, derived from versions.lock.toml (provisioning spec §4.5).
 
 stage = "image" (the last Packer step) or "boot" (acceptance.sh on a booted machine). Image-only checks
-(IT-17: an empty machine-id) and boot-only checks (IT-15: Playwright needs the release's network) are
-skipped on the other stage; IT-04 is skipped for an image whose runtime binary is pending.
+(IT-17: an empty machine-id; IT-18: the sealed mount points) and boot-only checks (IT-15: Playwright
+needs the release's network) are skipped on the other stage; IT-04 is skipped for an image whose
+runtime binary is pending.
 """
 
 import argparse

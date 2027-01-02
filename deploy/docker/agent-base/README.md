@@ -23,7 +23,7 @@ Docker and so OpenClaw/OpenHands, the operator users), keeps one uid `ever-agent
 | `hetzner.pkr.hcl`, `proxmox.pkr.hcl` | the `hcloud` and `proxmox-clone` sources |
 | `scripts/00…90` | the build itself (PS §4.3); `scripts/lib.sh` holds the checksum-verifying helpers |
 | `files/` | what the scripts install (units, nftables, unbound, auditd, sysctl, AppArmor, Vector, sudoers, polkit) |
-| `tests/goss.yaml`, `tests/goss-sandbox.yaml`, `tests/goss-vars.py` | the image tests IT-01…IT-17 (PS §4.5), and the sandbox profile's set |
+| `tests/goss.yaml`, `tests/goss-sandbox.yaml`, `tests/goss-vars.py` | the image tests IT-01…IT-18 (PS §4.5), and the sandbox profile's set |
 | `tests/harness-sandbox.sh` | runs a command as a harness runs: as `agent`, with the settings of `ever-harness@.service` (IT-03: the harness's sandbox starts) |
 | `qemu.pkr.hcl`, `containerdisk/Dockerfile`, `oci/Dockerfile` | the qcow2, the containerDisk and the OCI image (spec 020) |
 | `validate.sh` | everything checkable without building (lock, Packer, shellcheck, goss) — CI runs it |
@@ -68,7 +68,7 @@ and probes the runtime binary.
 ## Acceptance (on a booted machine)
 
 ```sh
-sudo /opt/ever/image-tests/acceptance.sh --out /tmp/acceptance.json   # IT-01…IT-17 (boot stage) + AT-04
+sudo /opt/ever/image-tests/acceptance.sh --out /tmp/acceptance.json   # IT-01…IT-18 (boot stage) + AT-04
 sudo AT10_BLOCKED="<pve-host>:8006 <lan-gateway>:80" /opt/ever/image-tests/acceptance.sh --at10   # + AT-10 on a Proxmox agent VM
 ```
 
@@ -83,6 +83,7 @@ sudo AT10_BLOCKED="<pve-host>:8006 <lan-gateway>:80" /opt/ever/image-tests/accep
 | all four runtimes pinned and enabled, OpenHands by digest, `runtimes.json` | `scripts/50-runtimes.sh` |
 | the runtime binary (sha256 + cosign), the units of IA §2.4, polkit, sudoers, `egress-base.txt`, trust anchors, `image-version` | `scripts/60-ever-binaries.sh`, `files/systemd/`, `files/polkit/`, `files/sudoers/` |
 | `/srv` = LUKS volume opened by `ever-srv-unlock` (`nofail`: every unit that uses it has `RequiresMountsFor=/srv`), layout of IA §11.4, bind mounts, `/home/agent` seeded from the image's skeleton | `files/systemd/srv.mount`, `files/sbin/ever-srv-layout`, `files/sbin/ever-srv-binds` |
+| the volume's mount points empty and immutable on the root disk, so nothing is written there while `/srv` is closed | `scripts/seal-mount-points.sh` |
 | Tailscale (never logged in), Vector → Loki, node-exporter (loopback; tailnet added at enrollment) | `scripts/70-observability.sh`, `files/vector/`, `files/default/ever-node-exporter` |
 | unattended-upgrades security-only, no reboot | `files/apt/` |
 | `ufw` deny incoming; nftables `inet ever_egress` (per-uid egress, metadata root-only, DNS local only) | `scripts/80-hardening.sh`, `files/nftables/ever-egress.nft` |
