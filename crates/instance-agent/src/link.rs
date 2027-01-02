@@ -114,6 +114,10 @@ pub struct LinkSettings {
     pub backoff_max: Duration,
 }
 
+/// The oldest controller this runtime works with in full ([`at_least_1_1`]). 1.2.0 adds commands a
+/// controller sends, so an older one needs nothing new.
+pub const MIN_CONTROLLER: &str = "1.1.0";
+
 /// `major.minor` ≥ 1.1.
 #[must_use]
 pub fn at_least_1_1(version: &str) -> bool {

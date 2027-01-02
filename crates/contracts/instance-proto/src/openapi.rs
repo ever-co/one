@@ -8,9 +8,11 @@ use utoipa::OpenApi;
 
 use crate::enroll::{EnrollRequest, EnrollResponse, EnrollmentRefused};
 use crate::link::{
-    Ack, ActionRequest, ActionResult, Alert, ConfigUpdate, DiaryRecord, FRAMES, Health, Hello,
-    InstanceCommand, InstanceReady, Ping, Pong, Question, RuntimeFlags, SessionEvent, TaskAssign,
-    TaskCancel, TaskMessage, TaskProgress, TaskState, Uack, UsageBatch, Welcome,
+    Ack, ActionRequest, ActionResult, Alert, CommandError, CommandResult, ConfigUpdate,
+    DiaryRecord, ExportUpload, ExportWorkspaceArgs, ExportWorkspaceResult, FRAMES, Health, Hello,
+    InstanceCommand, InstanceReady, Ping, Pong, Question, RestorePhase, RestoreWorkspaceArgs,
+    RestoreWorkspaceResult, RuntimeFlags, SessionEvent, TaskAssign, TaskCancel, TaskMessage,
+    TaskProgress, TaskState, Uack, UsageBatch, Welcome, WorkspaceManifest,
 };
 use crate::routes::{
     CertRenewRequest, CertRenewResponse, GithubToken, GithubTokenRequest, ItemNotAllowed, MeterAck,
@@ -59,7 +61,7 @@ fn secrets_lease() {}
 /// The Runtime API v1 document.
 #[derive(OpenApi)]
 #[openapi(
-    info(title = "Ever One Runtime API (instance-proto)", version = "1.1.0",
+    info(title = "Ever One Runtime API (instance-proto)", version = "1.2.0",
         description = "Defined by Ever One, implemented by each instance's controller (Ever Ops first): enrollment at the controller's public base (Ever Ops: https://ops-instance.ever.co), everything else over the tailnet with the instance certificate (URI SAN spiffe://one.ever.co/instance/<id>). A controller may not add or change a field (instance-agent spec §0A; spec 014 §2.4).",
         license(name = "Apache-2.0")),
     paths(enroll, cert_renew, link, meter_events, uploads, github_token, secrets_lease),
@@ -97,7 +99,16 @@ pub fn runtime_v1() -> utoipa::openapi::OpenApi {
     Health,
     SessionEvent,
     InstanceReady,
-    RuntimeFlags
+    RuntimeFlags,
+    CommandResult,
+    CommandError,
+    ExportUpload,
+    ExportWorkspaceArgs,
+    ExportWorkspaceResult,
+    WorkspaceManifest,
+    RestorePhase,
+    RestoreWorkspaceArgs,
+    RestoreWorkspaceResult
 )))]
 struct FrameSchemas;
 

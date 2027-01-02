@@ -26,7 +26,7 @@ impl Supervisor {
                     self.alert(
                         "runtime.protocol_old",
                         None,
-                        json!({ "controller": welcome.instance_proto_version, "required": ever_one_instance_proto::PROTO_VERSION }),
+                        json!({ "controller": welcome.instance_proto_version, "required": crate::link::MIN_CONTROLLER }),
                     )
                     .await;
                 }

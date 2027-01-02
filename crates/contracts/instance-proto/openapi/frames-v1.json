@@ -139,6 +139,12 @@
       "durable": true,
       "payload": "InstanceReady",
       "type": "instance.ready"
+    },
+    {
+      "direction": "up",
+      "durable": true,
+      "payload": "CommandResult",
+      "type": "command.result"
     }
   ],
   "max_frame_bytes": 1048576,
@@ -347,6 +353,61 @@
         "name",
         "url",
         "sha256"
+      ],
+      "type": "object"
+    },
+    "CommandError": {
+      "description": "Why a command failed.",
+      "properties": {
+        "code": {
+          "description": "A stable code: `bad_args`, `busy`, `interrupted`, `no_recipient`, `recipient_mismatch`,\n`upload_expired`, `too_large`, `upload`, `pack`, `no_key`, `download`, `restore`,\n`internal`, or one of the export checks (`decrypt`, `tar`, `file_count`, `target_not_empty`,\n…).",
+          "type": "string"
+        },
+        "detail": {
+          "description": "Detail for a person: never key material, a URL, or the name of a file of the workspace.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "detail"
+      ],
+      "type": "object"
+    },
+    "CommandResult": {
+      "description": "`command.result` (1.2.0; spec 019 decision 19): the outcome of a command that answers\n(`export_workspace`, `restore_workspace`), once per command. Durable: it survives a reconnect and\na restart. `nonce` is the command's.",
+      "properties": {
+        "command": {
+          "description": "The command.",
+          "type": "string"
+        },
+        "error": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/components/schemas/CommandError",
+              "description": "Why not, when not `ok`."
+            }
+          ]
+        },
+        "nonce": {
+          "description": "The command's nonce.",
+          "type": "string"
+        },
+        "ok": {
+          "description": "It succeeded.",
+          "type": "boolean"
+        },
+        "result": {
+          "description": "What it answers when `ok` ([`ExportWorkspaceResult`], [`RestoreWorkspaceResult`])."
+        }
+      },
+      "required": [
+        "nonce",
+        "command",
+        "ok"
       ],
       "type": "object"
     },
@@ -738,6 +799,90 @@
       ],
       "type": "object"
     },
+    "ExportUpload": {
+      "description": "The presigned upload of an export (Ever One's `ExportCreated.upload`). Its `Debug` form counts\nthe URLs: each one is a credential.",
+      "properties": {
+        "expires_at": {
+          "description": "When the URLs expire.",
+          "format": "date-time",
+          "type": "string"
+        },
+        "part_size": {
+          "description": "Every part but the last has exactly this size.",
+          "format": "int64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "urls": {
+          "description": "One URL per part, in order.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "urls",
+        "part_size",
+        "expires_at"
+      ],
+      "type": "object"
+    },
+    "ExportWorkspaceArgs": {
+      "description": "`instance.command export_workspace`'s `args` (1.2.0; spec 019 decision 20).",
+      "properties": {
+        "export_id": {
+          "description": "The export Ever One opened.",
+          "type": "string"
+        },
+        "recipient": {
+          "description": "The instance's archive recipient as the controller has it; the runtime refuses when it\ndiffers from the one it read from the secrets edge.",
+          "type": "string"
+        },
+        "upload": {
+          "$ref": "#/components/schemas/ExportUpload",
+          "description": "Where the ciphertext goes."
+        }
+      },
+      "required": [
+        "export_id",
+        "upload",
+        "recipient"
+      ],
+      "type": "object"
+    },
+    "ExportWorkspaceResult": {
+      "description": "`command.result.result` of `export_workspace`: the controller passes `manifest` to Ever One's\n`POST /v1/exports/{id}:complete`.",
+      "properties": {
+        "ciphertext_bytes": {
+          "description": "Ciphertext bytes uploaded.",
+          "format": "int64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "export_id": {
+          "description": "The export.",
+          "type": "string"
+        },
+        "manifest": {
+          "$ref": "#/components/schemas/WorkspaceManifest",
+          "description": "What was packed."
+        },
+        "parts": {
+          "description": "Parts uploaded.",
+          "format": "int32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "export_id",
+        "manifest",
+        "parts",
+        "ciphertext_bytes"
+      ],
+      "type": "object"
+    },
     "FilesTouched": {
       "description": "Files touched (counts by extension; never paths, IA §9.5).",
       "properties": {
@@ -1059,7 +1204,7 @@
       "type": "object"
     },
     "InstanceCommand": {
-      "description": "`instance.command`.",
+      "description": "`instance.command`. Its `Debug` form names the arguments and leaves their values out: an\n`export_workspace` or `restore_workspace` carries presigned URLs.",
       "properties": {
         "args": {
           "description": "The command's arguments."
@@ -1208,6 +1353,121 @@
       "required": [
         "full_name",
         "default_branch"
+      ],
+      "type": "object"
+    },
+    "RestorePhase": {
+      "description": "The two steps of a restore (spec 019 decision 16).",
+      "enum": [
+        "prepare",
+        "fetch"
+      ],
+      "type": "string"
+    },
+    "RestoreWorkspaceArgs": {
+      "description": "`instance.command restore_workspace`'s `args` (1.2.0; spec 019 decision 16). Its `Debug` form\nsays whether there is a URL, not which.",
+      "properties": {
+        "manifest": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/components/schemas/WorkspaceManifest",
+              "description": "`fetch`: the export's verified manifest (Ever One's `ExportView`); required, and checked."
+            }
+          ]
+        },
+        "overwrite": {
+          "description": "`fetch`: restore into roots that already hold files (their entries are moved aside, kept).",
+          "type": "boolean"
+        },
+        "phase": {
+          "$ref": "#/components/schemas/RestorePhase",
+          "description": "`prepare` or `fetch`."
+        },
+        "restore_id": {
+          "description": "The restore (the controller's id; `fetch` names the `prepare` it follows).",
+          "type": "string"
+        },
+        "url": {
+          "description": "`fetch`: the hand-over's presigned GET (`recipient_kind: restore`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "restore_id",
+        "phase"
+      ],
+      "type": "object"
+    },
+    "RestoreWorkspaceResult": {
+      "description": "`command.result.result` of `restore_workspace`.",
+      "properties": {
+        "bytes": {
+          "description": "`fetch`: their bytes.",
+          "format": "int64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "expires_at": {
+          "description": "`prepare`: when the ephemeral key is dropped.",
+          "format": "date-time",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "file_count": {
+          "description": "`fetch`: regular files restored.",
+          "format": "int64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "links_left_out": {
+          "description": "`fetch`: symbolic links that were not created because they point outside the restored roots\n(every file of the export is restored all the same).",
+          "format": "int64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "phase": {
+          "$ref": "#/components/schemas/RestorePhase",
+          "description": "The phase answered."
+        },
+        "recipient": {
+          "description": "`prepare`: the ephemeral age recipient for `:handover {recipient_kind: restore}`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "restore_id": {
+          "description": "The restore.",
+          "type": "string"
+        },
+        "sha256_tar": {
+          "description": "`fetch`: SHA-256 of the restored tar.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "restore_id",
+        "phase"
       ],
       "type": "object"
     },
@@ -1874,9 +2134,60 @@
         "instance_proto_version"
       ],
       "type": "object"
+    },
+    "WorkspaceManifest": {
+      "description": "The manifest of a packed export (the shared `ever-one-workspace-export` crate's `Manifest`;\nEver One's `ExportManifest`).",
+      "properties": {
+        "bytes": {
+          "description": "Their plaintext bytes.",
+          "format": "int64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "file_count": {
+          "description": "Regular files in the tar.",
+          "format": "int64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "format": {
+          "description": "`tar+zstd+age/v1` (empty: not stated).",
+          "type": "string"
+        },
+        "git_heads": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "`HEAD` per repository, by its path in the tar. An export with very many repositories names\nthe first ones only, so the frame stays under [`MAX_FRAME_BYTES`].",
+          "propertyNames": {
+            "type": "string"
+          },
+          "type": "object"
+        },
+        "sha256_ciphertext": {
+          "description": "SHA-256 of the ciphertext (empty when not computed).",
+          "type": "string"
+        },
+        "sha256_tar": {
+          "description": "SHA-256 of the tar stream.",
+          "type": "string"
+        },
+        "skipped": {
+          "description": "Sockets, FIFOs and devices left out.",
+          "format": "int64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "file_count",
+        "bytes",
+        "sha256_tar"
+      ],
+      "type": "object"
     }
   },
   "subprotocol": "ever-instance.v1",
   "title": "Ever One Runtime API link frames (instance-proto)",
-  "version": "1.1.0"
+  "version": "1.2.0"
 }

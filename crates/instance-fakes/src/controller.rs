@@ -44,7 +44,7 @@ use crate::tls::{PeerInstance, ServerGuard, bind_loopback, serve_tls};
 /// What the fake controller answers with.
 #[derive(Debug, Clone)]
 pub struct ControllerOptions {
-    /// `welcome.instance_proto_version` (default `1.1.0`; `1.0.0` plays an old controller).
+    /// `welcome.instance_proto_version` (default: the contract's; `1.0.0` plays an old controller).
     pub proto_version: String,
     /// The release enrollment pins (default: a placeholder with an empty `bundle_url`).
     pub release: Option<ReleasePin>,
