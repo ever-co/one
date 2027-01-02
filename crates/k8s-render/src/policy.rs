@@ -52,6 +52,10 @@ fn metadata(name: &str, namespace: &str) -> Value {
 /// Default deny, then: ingress from the same namespace and from `ingress_namespaces` (the route
 /// controller's); egress to the cluster's DNS, the same namespace, `egress_allow` (address
 /// ranges a cluster's owner names) and the internet.
+///
+/// It selects every pod but a helper only its app reaches (`one.ever.co/reach`, spec 089 / H68
+/// decision 12), which its workload's own policy holds ([`crate::standard::reach_policy`]): in a
+/// namespace without such a pod it selects exactly the pods it always did.
 #[must_use]
 pub fn network_policy(
     namespace: &str,
@@ -62,6 +66,25 @@ pub fn network_policy(
     for ns in ingress_namespaces {
         from.push(json!({ "namespaceSelector": { "matchLabels": { "kubernetes.io/metadata.name": ns } } }));
     }
+    json!({
+        "apiVersion": "networking.k8s.io/v1",
+        "kind": "NetworkPolicy",
+        "metadata": metadata(NETWORK_POLICY, namespace),
+        "spec": {
+            "podSelector": {
+                "matchExpressions": [{ "key": label::REACH, "operator": "DoesNotExist" }],
+            },
+            "policyTypes": ["Ingress", "Egress"],
+            "ingress": [{ "from": from }],
+            "egress": egress_rules(egress_allow),
+        },
+    })
+}
+
+/// What every managed pod may reach: the cluster's DNS, the same namespace, the internet with
+/// every private range cut out, and `egress_allow`.
+#[must_use]
+pub fn egress_rules(egress_allow: &[String]) -> Vec<Value> {
     let mut egress = vec![
         json!({
             "to": [{ "namespaceSelector": { "matchLabels": { "kubernetes.io/metadata.name": "kube-system" } },
@@ -77,17 +100,7 @@ pub fn network_policy(
     if !egress_allow.is_empty() {
         egress.push(json!({ "to": egress_allow.iter().map(|c| json!({ "ipBlock": { "cidr": c } })).collect::<Vec<_>>() }));
     }
-    json!({
-        "apiVersion": "networking.k8s.io/v1",
-        "kind": "NetworkPolicy",
-        "metadata": metadata(NETWORK_POLICY, namespace),
-        "spec": {
-            "podSelector": {},
-            "policyTypes": ["Ingress", "Egress"],
-            "ingress": [{ "from": from }],
-            "egress": egress,
-        },
-    })
+    egress
 }
 
 /// The policy of an operator's instances (spec 035 / H14, H07), added to the namespace's default
@@ -444,7 +457,13 @@ mod tests {
             &["ingress-nginx".to_owned()],
             &["203.0.113.0/24".to_owned()],
         );
-        assert_eq!(np["spec"]["podSelector"], serde_json::json!({}));
+        // Every pod but a helper only its app reaches (spec 089 / H68 decision 12).
+        assert_eq!(
+            np["spec"]["podSelector"],
+            serde_json::json!({ "matchExpressions": [
+                { "key": "one.ever.co/reach", "operator": "DoesNotExist" }
+            ] })
+        );
         assert_eq!(
             np["spec"]["policyTypes"],
             serde_json::json!(["Ingress", "Egress"])

@@ -69,6 +69,22 @@ pub struct Workload {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[schema(value_type = Vec<Object>)]
     pub cluster_objects: Vec<serde_json::Value>,
+    /// The app (by its resource's name) whose own network the processes join on a server, beside
+    /// their project environment's (spec 089 / H68 decision 12): set on an app with a helper only
+    /// it reaches that answers on a port, and on each resource made for that app (its needs), so
+    /// the helper reaches its app and its app's needs and nothing else of the environment. A
+    /// cluster ignores it. Absent for every other workload, and then not serialized, so no other
+    /// workload's hash changes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app_network: Option<String>,
+    /// The host its processes with a port answer on, on the app's own network
+    /// ([`Self::app_network`]), besides their process names (spec 089 / H68 decision 12): a
+    /// database made for an app sets the host of the URL its driver writes
+    /// (`<resource>.<environment>.internal`), so the app's helpers, on that network alone, reach
+    /// it by the address the app is given. A cluster ignores it. Absent for every other workload,
+    /// and then not serialized.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app_host: Option<String>,
     /// The host the resource's outputs name for it inside its environment, and the process that
     /// answers there (spec 026 / H05 decision 5): an app's `internal_host`, a database's URL
     /// host, `<resource>.<environment>.internal`. A node target makes that process answer by it
@@ -180,6 +196,34 @@ pub struct Process {
     /// it declares none, so a workload without it serialises, and hashes, exactly as before.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub metrics: Option<AppMetrics>,
+    /// Who may reach the process (spec 089 / H68 decision 12): absent, every process of its
+    /// project environment, as before; [`Reach::App`], only its own app (a helper beside an App
+    /// document's app; [`Reach::App`] says how each kind of target keeps it). Absent when absent,
+    /// so a workload without it serialises, and hashes, exactly as before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reach: Option<Reach>,
+}
+
+/// Who may reach a process besides the processes of its own workload (spec 089 / H68 decision
+/// 12).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum Reach {
+    /// Only its own app: on a cluster only the workload's pods are let in; on a server a process
+    /// with a port joins its app's own network alone, which the app's other processes and the
+    /// needs made for it join beside the environment's (one without a port has nothing to reach
+    /// and stays on the environment's network).
+    App,
+}
+
+impl Reach {
+    /// Its name in labels and documents.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::App => "app",
+        }
+    }
 }
 
 /// A process's own metrics (spec 037 / H16 decision 16): Prometheus text format, read from
@@ -2650,6 +2694,8 @@ impl Workload {
             depends_on: Vec::new(),
             render: None,
             cluster_objects: Vec::new(),
+            app_network: None,
+            app_host: None,
             internal_host: None,
         }
     }
@@ -2693,6 +2739,29 @@ impl Workload {
         let mut push = |pointer: String, message: String| {
             out.push(WorkloadProblem { pointer, message });
         };
+        // An app's name is a resource's name, which may end with a hyphen.
+        if let Some(app) = self.app_network.as_deref()
+            && !(app.len() <= 41 && valid_name(app.trim_end_matches('-')))
+        {
+            push(
+                "/app_network".into(),
+                format!("`{app}` is not the name of an app ([a-z][a-z0-9-]{{0,40}})"),
+            );
+        }
+        if let Some(host) = self.app_host.as_deref() {
+            if self.app_network.is_none() {
+                push(
+                    "/app_host".into(),
+                    "a host on an app's network needs the app (`app_network`)".into(),
+                );
+            }
+            if !valid_host_name(host) {
+                push(
+                    "/app_host".into(),
+                    format!("`{host}` is not a host name (lower-case labels joined by dots)"),
+                );
+            }
+        }
         let mut seen = std::collections::BTreeSet::new();
         for (i, p) in self.processes.iter().enumerate() {
             let at = format!("/processes/{i}");
@@ -3021,6 +3090,67 @@ mod tests {
             .into_iter()
             .map(|p| format!("{} {}", p.pointer, p.message))
             .collect()
+    }
+
+    /// Spec 089 / H68 decision 12: a workload's app network is named by its app, so it takes
+    /// every resource name (`[a-z][a-z0-9-]{0,40}`, a trailing hyphen too) and nothing else.
+    #[test]
+    fn an_app_network_is_named_as_a_resource_is() {
+        let with = |app: &str| {
+            let mut workload = sample();
+            workload.app_network = Some(app.to_owned());
+            messages(&workload)
+        };
+        for good in ["shop", "shop-", "a", &format!("a{}", "-".repeat(40))] {
+            assert!(with(good).is_empty(), "{good}: {:?}", with(good));
+        }
+        for bad in [
+            "Shop",
+            "-",
+            "",
+            "shop_db",
+            "1shop",
+            &format!("a{}", "-".repeat(41)),
+        ] {
+            assert!(
+                with(bad).iter().any(|m| m.starts_with("/app_network ")),
+                "{bad}: {:?}",
+                with(bad)
+            );
+        }
+    }
+
+    /// Spec 089 / H68 decision 12: a host on an app's network is a host name, for a workload made
+    /// for an app.
+    #[test]
+    fn an_app_host_is_a_host_name_on_an_apps_network() {
+        let with = |app: Option<&str>, host: &str| {
+            let mut workload = sample();
+            workload.app_network = app.map(str::to_owned);
+            workload.app_host = Some(host.to_owned());
+            messages(&workload)
+        };
+        for good in ["shop-db.production.internal", "db", "a-1.b"] {
+            assert!(
+                with(Some("shop"), good).is_empty(),
+                "{good}: {:?}",
+                with(Some("shop"), good)
+            );
+        }
+        for bad in ["", "Shop.internal", "a..b", ".a", "a_b.internal", "a b"] {
+            assert!(
+                with(Some("shop"), bad)
+                    .iter()
+                    .any(|m| m.starts_with("/app_host ")),
+                "{bad}"
+            );
+        }
+        assert!(
+            with(None, "shop-db.production.internal")
+                .iter()
+                .any(|m| m.starts_with("/app_host ")),
+            "no app, no host on its network"
+        );
     }
 
     /// A volume written before H13 reads as a named one and serialises, and so hashes, exactly as

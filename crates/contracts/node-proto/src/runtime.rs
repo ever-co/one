@@ -42,6 +42,10 @@ pub const LABEL_REPLICA: &str = "ever.replica";
 pub const LABEL_GENERATION: &str = "ever.generation";
 /// The process definition's template hash (without the replica count).
 pub const LABEL_TEMPLATE: &str = "ever.template";
+/// On an app's own network ([`app_network_name`]): its name (spec 089 / H68 decision 12). The
+/// containers on it carry no such label: the agent connects and disconnects a running container,
+/// whose labels cannot change.
+pub const LABEL_APP_NETWORK: &str = "ever.app-network";
 /// Set on a container that runs as root because neither its process nor its image names a
 /// user (decision 11: a warning, not a refusal).
 pub const LABEL_ROOT: &str = "ever.root";
@@ -782,12 +786,36 @@ pub struct ProcessSpec {
     pub user: Option<String>,
     /// How many replicas.
     pub replicas: u32,
-    /// The network it joins ([`network_name`]).
+    /// The network of its project-environment ([`network_name`]), which it joins unless
+    /// [`ProcessSpec::app_only`].
     pub network: String,
-    /// More names it is reached by on [`ProcessSpec::network`] besides its process's name (spec
-    /// 026 / H05 decision 5): the host its resource's outputs name for it,
-    /// `<resource>.<environment>.internal` (a database's URL host, an app's `internal_host`).
-    /// Empty for most processes, and then not serialized.
+    /// The networks it joins besides [`ProcessSpec::network`] (spec 089 / H68 decision 12): its
+    /// app's own network, for every other process of an app with a helper that answers on a port
+    /// and for the resources made for that app. A change connects or disconnects its running
+    /// containers, with no restart. Empty for every other process, so its state serialises
+    /// exactly as before.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub extra_networks: Vec<String>,
+    /// The names it answers on besides its process's name, on its app's own network when it
+    /// joins that beside its environment's (spec 089 / H68 decision 12): for the process that
+    /// answers for its resource ([`ProcessSpec::aliases`]), the same host
+    /// (`<resource>.<environment>.internal`: the URL's host of a database made for the app, or the
+    /// app's own), so the app's helpers, on that network alone, reach it by the address the app is
+    /// given. Empty for every other process, and then not serialised.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub app_aliases: Vec<String>,
+    /// On its app's own network alone (spec 089 / H68 decision 12: a helper only its app reaches
+    /// that answers on a port): the agent joins it to [`ProcessSpec::extra_networks`] and not to
+    /// [`ProcessSpec::network`]. An agent that predates it joins it to its environment's network
+    /// alone, where it is reached as before. False for every other process, and then not
+    /// serialised.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub app_only: bool,
+    /// More names it is reached by on its home network ([`ProcessSpec::home_network`]) besides
+    /// its process's name (spec 026 / H05 decision 5): the host its resource's outputs name for
+    /// it, `<resource>.<environment>.internal` (a database's URL host, an app's `internal_host`).
+    /// Only a process that is not on its app's network alone has them, so its home network is
+    /// [`ProcessSpec::network`]. Empty for most processes, and then not serialized.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub aliases: Vec<String>,
     /// Its readiness check, run by the node (decision 8): a replica serves once it passes.
@@ -935,13 +963,83 @@ fn part(text: &str) -> String {
         .collect()
 }
 
-/// The network of a project-environment.
+/// The network of a project-environment. It never holds a dot (a dot in an id or a name reads
+/// as `-`, and ids hold none), so an app's own network ([`app_network_name`]) is never one.
 #[must_use]
 pub fn network_name(project: &str, environment: &str) -> String {
-    format!("ever-{}-{}", part(project), part(environment))
+    format!(
+        "ever-{}-{}",
+        network_part(project),
+        network_part(environment)
+    )
+}
+
+/// [`part`] for a network's name: without a dot, which only [`app_network_name`] puts there.
+fn network_part(text: &str) -> String {
+    part(text).replace('.', "-")
+}
+
+/// The own network of one app of a project-environment, `<environment's network>.<app>` (spec
+/// 089 / H68 decision 12): a helper of the app that answers on a port joins it alone, and the
+/// app's other processes and the resources made for the app join it beside [`network_name`], so
+/// the helper reaches its app and its app's needs and nothing else of the environment reaches the
+/// helper. Not internal: what may leave the node is as for the environment's. The dot, which no
+/// environment's network holds, tells it from every environment's network ([`app_of_network`]).
+#[must_use]
+pub fn app_network_name(project: &str, environment: &str, app: &str) -> String {
+    format!(
+        "{}.{}",
+        network_name(project, environment),
+        network_part(app)
+    )
+}
+
+/// The app whose own network ([`app_network_name`]) `network` is, for a process of `project`'s
+/// `environment`: none for an environment's network, and none for another environment's app,
+/// whatever the environments are named.
+#[must_use]
+pub fn app_of_network<'a>(network: &'a str, project: &str, environment: &str) -> Option<&'a str> {
+    let app = network
+        .strip_prefix(network_name(project, environment).as_str())?
+        .strip_prefix('.')?;
+    (!app.is_empty() && !app.contains('.')).then_some(app)
 }
 
 impl ProcessSpec {
+    /// The network its containers are created on and found on by their address:
+    /// [`ProcessSpec::network`], or its app's own network when it joins that alone
+    /// ([`ProcessSpec::app_only`]).
+    #[must_use]
+    pub fn home_network(&self) -> &str {
+        match self.extra_networks.first() {
+            Some(app) if self.app_only => app,
+            _ => &self.network,
+        }
+    }
+
+    /// Every network it joins, [`ProcessSpec::home_network`] first.
+    #[must_use]
+    pub fn networks(&self) -> Vec<String> {
+        let home = self.home_network();
+        std::iter::once(home)
+            .chain(
+                self.extra_networks
+                    .iter()
+                    .map(String::as_str)
+                    .filter(|n| *n != home),
+            )
+            .map(str::to_owned)
+            .collect()
+    }
+
+    /// The app's own network it joins ([`app_network_name`]), if it joins one.
+    #[must_use]
+    pub fn app_network(&self) -> Option<String> {
+        self.networks()
+            .into_iter()
+            .find(|n| app_of_network(n, &self.project, &self.environment).is_some())
+    }
+
     /// `resource/process`: how the node and One name it.
     #[must_use]
     pub fn key(&self) -> String {
@@ -998,7 +1096,7 @@ impl ProcessSpec {
                 LABEL_METRICS,
                 self.metrics
                     .as_ref()
-                    .map(|m| m.label(&self.network))
+                    .map(|m| m.label(self.home_network()))
                     .unwrap_or_default(),
             ),
         ]
@@ -1104,8 +1202,13 @@ pub struct ObservedContainer {
     /// Being drained before it stops (out of the edge's upstreams).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub draining: bool,
-    /// The names it is reached by on its process's network, as the engine lists them (spec 026
-    /// / H05 decision 5). Empty from an agent that predates them, and then not serialized.
+    /// The networks it is on now (spec 089 / H68 decision 12: the agent connects a running
+    /// container to its app's network, or disconnects it). Empty when the agent does not say.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub networks: Vec<String>,
+    /// The names it is reached by on its process's home network ([`ProcessSpec::home_network`]),
+    /// as the engine lists them (spec 026 / H05 decision 5). Empty from an agent that predates
+    /// them, and then not serialized.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub aliases: Vec<String>,
 }
@@ -1336,6 +1439,9 @@ mod tests {
             spec_hash: None,
             replicas: 2,
             network: network_name("prj_1", "production"),
+            extra_networks: Vec::new(),
+            app_aliases: Vec::new(),
+            app_only: false,
             aliases: Vec::new(),
             readiness: None,
             liveness: None,
@@ -1359,6 +1465,13 @@ mod tests {
             "ever-res_01jabcdefg-web-1-01jxyz012345"
         );
         assert_eq!(network_name("prj_1", "Prod Env"), "ever-prj_1-prod-env");
+        assert_eq!(
+            super::app_network_name("prj_1", "Prod Env", "shop"),
+            "ever-prj_1-prod-env.shop"
+        );
+        // Spec 089 / H68 decision 12: a process with no network of its app's says nothing more.
+        let text = serde_json::to_string(&p).unwrap();
+        assert!(!text.contains("extra_networks"), "{text}");
         assert_eq!(release_short("rel_01JXYZ0123456789"), "01jxyz012345");
         // A template hash names the definition by its hex alone: the engine refuses a `:` in a
         // container name, and the files directory named after it is a stream path on Windows.
@@ -1373,6 +1486,72 @@ mod tests {
         assert_eq!(labels["ever.replica"], "1");
         assert_eq!(labels["ever.generation"], "7");
         assert_eq!(labels["ever.environment"], "production");
+        // Spec 089 / H68 decision 12: the app's network a process joins, if any; its containers
+        // never carry it as a label (the agent connects a running one, whose labels are fixed).
+        assert_eq!(p.app_network(), None);
+        assert!(!labels.contains_key(super::LABEL_APP_NETWORK));
+        let app = super::app_network_name("prj_1", "production", "shop");
+        let mut beside = web();
+        beside.extra_networks = vec![app.clone()];
+        let mut helper = web();
+        helper.extra_networks = vec![app.clone()];
+        helper.app_only = true;
+        for p in [&beside, &helper] {
+            assert_eq!(p.app_network().as_deref(), Some(app.as_str()));
+            assert!(!p.labels(0, 1).contains_key(super::LABEL_APP_NETWORK));
+        }
+        // A helper joins its app's network alone, and is found there; the processes beside it
+        // join both. Its environment's network stays named, for an agent that predates
+        // `app_only`, which joins it there alone, as before.
+        assert_eq!(helper.home_network(), app);
+        assert_eq!(helper.networks(), std::slice::from_ref(&app));
+        assert_eq!(helper.network, p.network);
+        assert_eq!(beside.home_network(), p.network);
+        assert_eq!(beside.networks(), [p.network.clone(), app.clone()]);
+        assert_eq!(p.networks(), std::slice::from_ref(&p.network));
+        let text = serde_json::to_string(&p).unwrap();
+        assert!(
+            !text.contains("app_only") && !text.contains("app_aliases"),
+            "{text}"
+        );
+    }
+
+    /// Spec 089 / H68 decision 12: an app's own network is never an environment's, nor another
+    /// environment's app's, whatever the environments are named (`<env>-<app>`, `<env>.<app>`).
+    #[test]
+    fn an_app_network_is_told_from_every_other_network() {
+        use super::{app_network_name, app_of_network};
+
+        let own = app_network_name("prj_1", "prod", "shop");
+        assert_eq!(own, "ever-prj_1-prod.shop");
+        assert_eq!(app_of_network(&own, "prj_1", "prod"), Some("shop"));
+        assert_eq!(app_of_network(&own, "prj_1", "prod-shop"), None);
+        assert_eq!(app_of_network(&own, "prj_2", "prod"), None);
+        assert_eq!(network_name("prj_1", "prod.shop"), "ever-prj_1-prod-shop");
+        for other in [
+            network_name("prj_1", "prod"),
+            network_name("prj_1", "prod-shop"),
+            network_name("prj_1", "prod.shop"),
+            app_network_name("prj_1", "prod-shop", "x"),
+            app_network_name("prj_1", "prod.shop", "x"),
+        ] {
+            assert_eq!(app_of_network(&other, "prj_1", "prod"), None, "{other}");
+        }
+        // A process of the environment `prod-shop` is on no app's network.
+        let mut neighbour = web();
+        neighbour.environment = "prod-shop".into();
+        neighbour.network = network_name(&neighbour.project, "prod-shop");
+        let mut beside = web();
+        beside.environment = "prod".into();
+        beside.network = network_name(&beside.project, "prod");
+        assert_eq!(neighbour.app_network(), None);
+        beside.extra_networks = vec![neighbour.network.clone()];
+        assert_eq!(beside.app_network(), None);
+        beside.extra_networks = vec![app_network_name(&beside.project, "prod", "shop")];
+        assert_eq!(
+            beside.app_network(),
+            Some(app_network_name(&beside.project, "prod", "shop"))
+        );
     }
 
     #[test]

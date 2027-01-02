@@ -23,7 +23,7 @@ mod fix;
 mod text;
 
 pub use ever_app_capability::{
-    CapabilityReport, Comparison, ComparisonOptions, ResolvedNeed, compare_with_target,
+    CapabilityReport, Comparison, ComparisonOptions, HowResolved, ResolvedNeed, compare_with_target,
 };
 pub use ever_app_spec::{
     AppDocument, AppFacts, AppFix, AppIssueCode, AppIssueLevel, AppParam, AppPlace,

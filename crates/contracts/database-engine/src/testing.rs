@@ -135,6 +135,7 @@ impl DatabaseEngine for FakeEngine {
             singleton: true,
             depends_on: Vec::new(),
             metrics: None,
+            reach: None,
         };
         Ok(Workload {
             processes: vec![process],

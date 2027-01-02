@@ -124,6 +124,7 @@ fn container(
         labels: BTreeMap::from([("ever.sandbox".into(), sandbox.name.clone())]),
         network: HOST_NETWORK.into(),
         alias: String::new(),
+        extra_networks: Vec::new(),
         aliases: Vec::new(),
         user: Some("postgres".into()),
         limits: Limits::default(),

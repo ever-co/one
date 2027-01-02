@@ -63,7 +63,7 @@ const DATABASE_SCHEMA: &str = include_str!("../schema/database.schema.json");
 
 /// The `app` kind. Its outputs (spec H09 decision 8): `host` and `url` (its first route's first
 /// host), `internal_host` (`<resource>.<environment>.internal`), `internal_url` and `port` (its
-/// first process's first port).
+/// primary process's first port, spec 026 / H05 decision 5a; none of the three without one).
 pub(crate) const APP: KindRegistration = KindRegistration::new("app", APP_SCHEMA, compile_app)
     .with_edges(app_edges)
     .with_outputs(&[
@@ -94,19 +94,39 @@ pub(crate) const APP: KindRegistration = KindRegistration::new("app", APP_SCHEMA
     .with_deploy()
     .with_build();
 
-/// What an `app` resource's outputs stand for (spec H09 decision 8). Nothing secret.
+/// What an `app` resource's outputs stand for (spec H09 decision 8). Nothing secret. The internal
+/// ones name the process the app answers by ([`app_answers`]): with none, they have no value, so
+/// a reference to them fails the release (H09 decision 9).
 fn app_outputs(spec: &Spec, cx: &EnvCtx<'_>) -> BTreeMap<String, OutputValue> {
     let mut out = BTreeMap::new();
-    let internal_host = app_internal_host(cx);
-    let port = spec
+    // The same choice as the workload's, on the spec as written: the first process with a port
+    // that is no helper only the app reaches.
+    let primary = spec
         .get("processes")
         .and_then(Value::as_array)
-        .and_then(|p| p.first())
-        .and_then(|p| p.get("ports"))
-        .and_then(Value::as_array)
-        .and_then(|p| p.first())
-        .and_then(|p| p.get("port"))
-        .and_then(Value::as_u64);
+        .into_iter()
+        .flatten()
+        .find(|p| {
+            p.get("ports")
+                .and_then(Value::as_array)
+                .is_some_and(|ports| !ports.is_empty())
+                && p.get("reach").is_none_or(Value::is_null)
+        });
+    if let Some(primary) = primary {
+        let internal_host = app_internal_host(cx);
+        let port = primary.pointer("/ports/0/port").and_then(Value::as_u64);
+        out.insert(
+            "internal_url".into(),
+            OutputValue::Plain(match port {
+                Some(p) => format!("http://{internal_host}:{p}"),
+                None => format!("http://{internal_host}"),
+            }),
+        );
+        out.insert("internal_host".into(), OutputValue::Plain(internal_host));
+        if let Some(p) = port {
+            out.insert("port".into(), OutputValue::Plain(p.to_string()));
+        }
+    }
     let host = spec
         .get("routes")
         .and_then(Value::as_array)
@@ -115,17 +135,6 @@ fn app_outputs(spec: &Spec, cx: &EnvCtx<'_>) -> BTreeMap<String, OutputValue> {
         .and_then(Value::as_array)
         .and_then(|h| h.first())
         .and_then(Value::as_str);
-    out.insert(
-        "internal_url".into(),
-        OutputValue::Plain(match port {
-            Some(p) => format!("http://{internal_host}:{p}"),
-            None => format!("http://{internal_host}"),
-        }),
-    );
-    out.insert("internal_host".into(), OutputValue::Plain(internal_host));
-    if let Some(p) = port {
-        out.insert("port".into(), OutputValue::Plain(p.to_string()));
-    }
     if let Some(h) = host {
         out.insert("host".into(), OutputValue::Plain(h.to_owned()));
         out.insert("url".into(), OutputValue::Plain(format!("https://{h}")));
@@ -287,6 +296,9 @@ struct AppProcess {
     /// Spec 037 / H16 decision 16: where the node reads the process's own metrics.
     #[serde(default)]
     metrics: Option<ever_one_deploy_api::workload::AppMetrics>,
+    /// Spec 089 / H68 decision 12: `app` for a helper only the app's own processes reach.
+    #[serde(default)]
+    reach: Option<ever_one_deploy_api::workload::Reach>,
 }
 
 /// A job of an `app` or `stack` (spec 040 / H19 decision 3): the deploy contract's [`Job`], its
@@ -687,6 +699,7 @@ fn app_process(
             )
             .collect(),
         metrics: p.metrics.clone(),
+        reach: p.reach,
     })
 }
 
@@ -695,13 +708,15 @@ fn app_internal_host(cx: &EnvCtx<'_>) -> String {
     format!("{}.{}.internal", cx.resource, cx.environment)
 }
 
-/// Where an app answers inside its environment (spec 026 / H05 decision 5): on the host its
-/// outputs name (`internal_host`, and `internal_url` with its first port), by its first
-/// process, when that process has a port.
-fn app_answers(cx: &EnvCtx<'_>, processes: &[Process], first: &str) -> Option<InternalHost> {
+/// Where an app answers inside its environment (spec 026 / H05 decision 5a): on the host its
+/// outputs name, by its primary process, the first with a port that is no helper only the app
+/// reaches (spec 089 / H68 decision 12; an App document's primary component, the one without
+/// `reach`). Its outputs `internal_url` and `port` take that process's first port. With no such
+/// process the app answers on no internal host.
+fn app_answers(cx: &EnvCtx<'_>, processes: &[Process]) -> Option<InternalHost> {
     processes
-        .first()
-        .filter(|p| p.name == first && !p.ports.is_empty())
+        .iter()
+        .find(|p| !p.ports.is_empty() && p.reach.is_none())
         .map(|p| InternalHost {
             host: app_internal_host(cx),
             process: p.name.clone(),
@@ -729,6 +744,12 @@ fn compile_app(
         .enumerate()
         .filter_map(|(i, p)| app_process(&app, p, &format!("/processes/{i}"), refs, &mut problems))
         .collect();
+    // Spec 089 / H68 decision 12: an app with a helper only it reaches that answers on a port has
+    // a network of its own on a server, named by the app.
+    let app_network = processes
+        .iter()
+        .any(|p| p.reach.is_some() && !p.ports.is_empty())
+        .then(|| cx.resource.to_owned());
     let first = declared.first().map_or(cx.resource, |p| p.name.as_str());
     let jobs: Vec<Job> = app
         .jobs
@@ -752,7 +773,7 @@ fn compile_app(
         ));
     }
     // Spec 026 / H05 decision 5: where the app answers inside its environment.
-    let internal_host = app_answers(cx, &processes, first);
+    let internal_host = app_answers(cx, &processes);
     let workload = Workload {
         processes,
         routes: app
@@ -789,6 +810,8 @@ fn compile_app(
         depends_on: app.depends_on,
         render: None,
         cluster_objects: Vec::new(),
+        app_network,
+        app_host: None,
         internal_host,
     };
     // The pull secret is a reference the target uses to pull; it is never part of a process.
@@ -936,6 +959,7 @@ fn compile_job(
         singleton: false,
         depends_on: Vec::new(),
         metrics: None,
+        reach: None,
     });
     let mut lowered = Job::new(cx.resource, cx.resource, job.command);
     lowered.schedule = job.schedule;
@@ -976,11 +1000,13 @@ fn compile_database(
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+
     use ever_one_core::WorkspaceId;
     use ever_one_deploy_api::workload::{ImageRef, SecretRef};
     use ever_one_resources_api::kinds::{EnvCtx, Resolver, ResourceKinds};
     use ever_one_resources_api::model::EnvironmentKind;
-    use serde_json::json;
+    use serde_json::{Value, json};
 
     use super::register_baseline;
 
@@ -1156,53 +1182,163 @@ mod tests {
         assert_eq!(w.processes[0].image.repository, "acme/shop");
     }
 
-    /// Spec 026 / H05 decision 5: an app's first process answers on the host the app's outputs
-    /// name (`internal_host`, and `internal_url` with its first port) when it has a port; an app
-    /// whose first process has none names no host for its workload.
+    /// Spec 026 / H05 decision 5a: an app answers inside its environment by its primary process,
+    /// its first process with a port that is not a helper only the app reaches. Its outputs name
+    /// that process: `internal_host`, and `internal_url` and `port` with its first port. A process
+    /// without a port listed before it does not stand in its way.
     #[test]
-    fn an_apps_first_process_answers_on_its_internal_host() {
+    fn an_app_answers_by_its_primary_process() {
+        let kinds = ResourceKinds::new();
+        register_baseline(&kinds).unwrap();
+        for processes in [
+            json!([
+                { "name": "web", "ports": [{ "name": "http", "port": 8080 }] },
+                { "name": "worker" },
+            ]),
+            json!([
+                { "name": "worker" },
+                { "name": "web", "ports": [{ "name": "http", "port": 8080 }] },
+            ]),
+        ] {
+            let spec = json!({ "image": "ghcr.io/acme/shop:1.4", "processes": processes });
+            assert!(kinds.validate("app", &spec).unwrap().is_empty());
+            let w = kinds.compile("app", &spec, &cx(), &Refs).unwrap().unwrap();
+            let internal = w.internal_host.clone().unwrap();
+            assert_eq!(internal.host, "web.production.internal");
+            assert_eq!(internal.process, "web");
+            assert_eq!(
+                plain_outputs(&spec),
+                internal_outputs("web.production.internal", 8080),
+                "{spec}"
+            );
+            assert!(w.problems().is_empty(), "{:?}", w.problems());
+        }
+    }
+
+    /// The `internal_host`, `internal_url` and `port` outputs of an app spec, as plain text.
+    fn plain_outputs(spec: &Value) -> BTreeMap<String, String> {
         use ever_one_resources_api::kinds::OutputValue;
 
+        super::app_outputs(spec, &cx())
+            .into_iter()
+            .filter(|(name, _)| ["internal_host", "internal_url", "port"].contains(&name.as_str()))
+            .map(|(name, value)| match value {
+                OutputValue::Plain(text) => (name, text),
+                OutputValue::Secret(_) => panic!("`{name}` is a secret"),
+            })
+            .collect()
+    }
+
+    /// The three outputs of an app that answers on `host` at `port`.
+    fn internal_outputs(host: &str, port: u16) -> BTreeMap<String, String> {
+        BTreeMap::from([
+            ("internal_host".to_owned(), host.to_owned()),
+            ("internal_url".to_owned(), format!("http://{host}:{port}")),
+            ("port".to_owned(), port.to_string()),
+        ])
+    }
+
+    /// Spec 089 / H68 decision 12 with spec 026 / H05 decision 5a: an App document whose
+    /// `domains.primaryComponent` names a later component lists a helper only the app reaches
+    /// first. The app answers by its primary process all the same, never by the helper: its
+    /// internal host, `internal_url` and `port` are `web`'s, as its workload says.
+    #[test]
+    fn an_app_whose_first_process_is_an_app_only_helper_answers_by_its_primary_process() {
         let kinds = ResourceKinds::new();
         register_baseline(&kinds).unwrap();
         let spec = json!({
             "image": "ghcr.io/acme/shop:1.4",
             "processes": [
-                { "name": "web", "ports": [{ "name": "http", "port": 8080 }] },
-                { "name": "worker" },
+                { "name": "search", "ports": [{ "name": "http", "port": 7700 }], "reach": "app" },
+                { "name": "web", "ports": [{ "name": "http", "port": 3000 }] },
             ],
+            "routes": [{ "name": "web", "process": "web", "port": "http" }],
         });
         assert!(kinds.validate("app", &spec).unwrap().is_empty());
         let w = kinds.compile("app", &spec, &cx(), &Refs).unwrap().unwrap();
         let internal = w.internal_host.clone().unwrap();
         assert_eq!(internal.host, "web.production.internal");
         assert_eq!(internal.process, "web");
-        let outputs = super::app_outputs(&spec, &cx());
         assert_eq!(
-            outputs["internal_host"],
-            OutputValue::Plain(internal.host.clone())
+            plain_outputs(&spec),
+            internal_outputs("web.production.internal", 3000)
         );
         assert_eq!(
-            outputs["internal_url"],
-            OutputValue::Plain("http://web.production.internal:8080".into())
+            w.app_network.as_deref(),
+            Some("web"),
+            "the helper has a network"
         );
         assert!(w.problems().is_empty(), "{:?}", w.problems());
+    }
 
-        let quiet = json!({
-            "image": "ghcr.io/acme/shop:1.4",
-            "processes": [
-                { "name": "worker" },
-                { "name": "web", "ports": [{ "name": "http", "port": 8080 }] },
-            ],
-        });
-        let w = kinds.compile("app", &quiet, &cx(), &Refs).unwrap().unwrap();
-        assert_eq!(w.internal_host, None);
-        let one = json!({ "image": "ghcr.io/acme/shop:1.4" });
-        let w = kinds.compile("app", &one, &cx(), &Refs).unwrap().unwrap();
-        assert_eq!(
-            w.internal_host, None,
-            "a process without a port answers nowhere"
-        );
+    /// Spec 026 / H05 decision 5a: an app with no process that answers (none has a port, or each
+    /// that has one is a helper only the app reaches) names no internal host, and its outputs
+    /// `internal_host`, `internal_url` and `port` have no value: a reference to them fails the
+    /// release (H09 decision 9) rather than naming a host nothing answers on.
+    #[test]
+    fn an_app_with_no_primary_process_has_no_internal_outputs() {
+        let kinds = ResourceKinds::new();
+        register_baseline(&kinds).unwrap();
+        for spec in [
+            json!({ "image": "ghcr.io/acme/shop:1.4" }),
+            json!({ "image": "ghcr.io/acme/shop:1.4", "processes": [{ "name": "worker" }] }),
+            json!({
+                "image": "ghcr.io/acme/shop:1.4",
+                "processes": [
+                    { "name": "search", "ports": [{ "name": "http", "port": 7700 }], "reach": "app" },
+                    { "name": "worker" },
+                ],
+            }),
+        ] {
+            let w = kinds.compile("app", &spec, &cx(), &Refs).unwrap().unwrap();
+            assert_eq!(w.internal_host, None, "{spec}");
+            assert!(plain_outputs(&spec).is_empty(), "{spec}");
+            assert!(w.problems().is_empty(), "{:?}", w.problems());
+        }
+    }
+
+    /// Spec 026 / H05 decision 5a: in every order of a helper only the app reaches, a process
+    /// without a port and two with ports, the outputs name the process the workload answers by,
+    /// with that process's first port, and it is the first of the order with a port that is no
+    /// helper.
+    #[test]
+    fn an_apps_outputs_name_the_process_its_workload_answers_by() {
+        let kinds = ResourceKinds::new();
+        register_baseline(&kinds).unwrap();
+        let all = [
+            json!({ "name": "search", "ports": [{ "name": "http", "port": 7700 }], "reach": "app" }),
+            json!({ "name": "worker" }),
+            json!({
+                "name": "web",
+                "ports": [{ "name": "http", "port": 3000 }, { "name": "admin", "port": 3001 }],
+            }),
+            json!({ "name": "api", "ports": [{ "name": "http", "port": 4000 }] }),
+        ];
+        let n = all.len();
+        let mut orders = 0;
+        for order in (0..n.pow(4)).map(|k| [k % n, k / n % n, k / (n * n) % n, k / (n * n * n)]) {
+            if (0..n).any(|i| !order.contains(&i)) {
+                continue;
+            }
+            orders += 1;
+            let processes: Vec<Value> = order.iter().map(|&i| all[i].clone()).collect();
+            let expected = processes
+                .iter()
+                .find(|p| p.get("ports").is_some() && p.get("reach").is_none())
+                .and_then(|p| p["name"].as_str())
+                .unwrap();
+            let spec = json!({ "image": "ghcr.io/acme/shop:1.4", "processes": processes });
+            let w = kinds.compile("app", &spec, &cx(), &Refs).unwrap().unwrap();
+            let internal = w.internal_host.clone().unwrap();
+            assert_eq!(internal.process, expected, "{spec}");
+            let answering = w.processes.iter().find(|p| p.name == expected).unwrap();
+            assert_eq!(
+                plain_outputs(&spec),
+                internal_outputs(&internal.host, answering.ports[0].port),
+                "{spec}"
+            );
+        }
+        assert_eq!(orders, 24);
     }
 
     /// Spec 026 / H05 decision 17: a stack is processes deployed together, each waiting for the

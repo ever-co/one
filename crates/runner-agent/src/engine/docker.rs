@@ -407,6 +407,23 @@ impl DockerEngine {
 }
 
 impl DockerEngine {
+    /// Joins the created container `id` to `spec`'s extra networks by its names there, before it
+    /// starts (spec 089 / H68 decision 12: its app's network). One network per create works on
+    /// every engine version; a container that cannot join goes, so the next apply creates it
+    /// again.
+    async fn join_networks(&self, id: &str, spec: &ContainerSpec) -> Result<(), EngineError> {
+        for join in &spec.extra_networks {
+            if let Err(e) = Engine::connect(self, id, &join.network, &join.aliases).await {
+                let _ = self
+                    .docker
+                    .remove_container(id, Some(RemoveContainerOptionsBuilder::new().build()))
+                    .await;
+                return Err(e);
+            }
+        }
+        Ok(())
+    }
+
     /// Starts the created container `id`, hands it `stdin` (then the end of its input), waits for
     /// its end, and reads what it printed. The input goes over an attach, which the engine never
     /// logs.
@@ -632,6 +649,15 @@ impl Engine for DockerEngine {
                 exit_code: c.status.as_deref().and_then(exit_code),
                 state: state(c.state),
                 image: c.image.unwrap_or_default(),
+                networks: {
+                    let mut on: Vec<String> = c
+                        .network_settings
+                        .and_then(|n| n.networks)
+                        .map(|n| n.into_keys().collect())
+                        .unwrap_or_default();
+                    on.sort();
+                    on
+                },
             })
             .collect())
     }
@@ -649,6 +675,7 @@ impl Engine for DockerEngine {
             )
             .await
             .map_err(error)?;
+        self.join_networks(&created.id, spec).await?;
         Ok(created.id)
     }
 
@@ -681,6 +708,7 @@ impl Engine for DockerEngine {
             )
             .await
             .map_err(error)?;
+        self.join_networks(&created.id, spec).await?;
         // Attached before it starts, so nothing it reads is lost.
         let attached = self
             .docker
@@ -792,6 +820,40 @@ impl Engine for DockerEngine {
 
     async fn remove_network(&self, id: &str) -> Result<(), EngineError> {
         self.docker.remove_network(id).await.map_err(error)
+    }
+
+    async fn connect(
+        &self,
+        id: &str,
+        network: &str,
+        aliases: &[String],
+    ) -> Result<(), EngineError> {
+        self.docker
+            .connect_network(
+                network,
+                bollard::models::NetworkConnectRequest {
+                    container: id.to_owned(),
+                    endpoint_config: Some(EndpointSettings {
+                        aliases: Some(aliases.to_vec()),
+                        ..EndpointSettings::default()
+                    }),
+                },
+            )
+            .await
+            .map_err(error)
+    }
+
+    async fn disconnect(&self, id: &str, network: &str) -> Result<(), EngineError> {
+        self.docker
+            .disconnect_network(
+                network,
+                bollard::models::NetworkDisconnectRequest {
+                    container: id.to_owned(),
+                    force: Some(false),
+                },
+            )
+            .await
+            .map_err(error)
     }
 
     async fn rejoin(
@@ -1315,6 +1377,7 @@ mod tests {
             labels: BTreeMap::from([("ever.managed".into(), "true".into())]),
             network: "ever-prj_1-prod".into(),
             alias: "web".into(),
+            extra_networks: Vec::new(),
             aliases: Vec::new(),
             user: Some("10001".into()),
             limits: Limits {
@@ -1360,6 +1423,7 @@ mod tests {
             labels: BTreeMap::new(),
             network: crate::engine::HOST_NETWORK.into(),
             alias: String::new(),
+            extra_networks: Vec::new(),
             aliases: Vec::new(),
             user: None,
             limits: Limits::default(),
@@ -1406,6 +1470,7 @@ mod tests {
             labels: BTreeMap::new(),
             network: crate::engine::NO_NETWORK.into(),
             alias: "web".into(),
+            extra_networks: Vec::new(),
             aliases: Vec::new(),
             user: None,
             limits: Limits::default(),
@@ -1479,6 +1544,9 @@ mod tests {
             user: None,
             replicas: 2,
             network: network_name(&project, "smoke"),
+            extra_networks: Vec::new(),
+            app_aliases: Vec::new(),
+            app_only: false,
             aliases: Vec::new(),
             readiness: None,
             liveness: None,
@@ -1662,6 +1730,9 @@ exec sleep 600"#;
             replicas: 1,
             network: network.clone(),
             aliases: Vec::new(),
+            extra_networks: Vec::new(),
+            app_aliases: Vec::new(),
+            app_only: false,
             readiness: None,
             liveness: None,
             runtime: None,
@@ -1815,6 +1886,7 @@ exec sleep 600"#;
             labels: BTreeMap::new(),
             network: "ever-prj_1-prod".into(),
             alias: "web".into(),
+            extra_networks: Vec::new(),
             aliases: Vec::new(),
             user: None,
             limits: Limits {
@@ -1946,6 +2018,7 @@ exec sleep 600"#;
             labels,
             network: network.clone(),
             alias: "opt".into(),
+            extra_networks: Vec::new(),
             aliases: Vec::new(),
             user: Some("65534".into()),
             limits: Limits {
@@ -2092,6 +2165,7 @@ exec sleep 600"#;
             labels,
             network: network.clone(),
             alias: "log".into(),
+            extra_networks: Vec::new(),
             aliases: Vec::new(),
             user: None,
             limits: Limits::default(),
@@ -2152,5 +2226,254 @@ exec sleep 600"#;
             "kill -s TERM 7",
             "only TERM or KILL"
         );
+    }
+
+    /// Spec 089 / H68 decision 12 and A-H68-6 on a real engine (CI's `node-sandbox` job sets
+    /// `EVER_ONE_IMAGE_IT` to an image with a shell): a helper added to a running app connects
+    /// the app's web process, its portless worker and the database made for it to the app's own
+    /// network where they run, and its removal disconnects them, each time with the same
+    /// containers (nothing restarts). On it, the web process reaches its helper (the closed port
+    /// refuses the connection, so it got there) and finds it by name; the helper and the worker
+    /// reach the database by name; another app's web process in the same environment finds no
+    /// helper by that name, and a connection to the helper's address is never refused by it (it
+    /// never gets there). The app's network goes once nothing joins it, and with the app.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[allow(
+        clippy::too_many_lines,
+        reason = "one story on a real engine: two apps and a database, four calls, the removal"
+    )]
+    async fn a_helper_is_reached_by_its_app_alone_on_a_real_engine() {
+        use std::sync::Arc;
+
+        use ever_one_node_proto::runtime::{
+            NodeState, ProcessSpec, app_network_name, network_name,
+        };
+
+        use crate::engine::Engine as _;
+        use crate::workloads::Workloads;
+
+        let Ok(image) = std::env::var("EVER_ONE_IMAGE_IT") else {
+            return;
+        };
+        let engine =
+            Arc::new(DockerEngine::connect(std::path::Path::new("/var/run/docker.sock")).unwrap());
+        let w = Workloads::new(engine.clone(), None);
+        let run = ulid::Ulid::new().to_string().to_lowercase();
+        let project = format!("prj_{}", &run[14..]);
+        let (shop, shop_db, blog) = (
+            format!("res_shop{}", &run[20..]),
+            format!("res_shopdb{}", &run[20..]),
+            format!("res_blog{}", &run[20..]),
+        );
+        let env = network_name(&project, "it");
+        let app = app_network_name(&project, "it", "shop");
+        let process = |resource: &str, name: &str, network: &str, extra: &[&str]| ProcessSpec {
+            volumes: Vec::new(),
+            workspace: "ws_it".into(),
+            project: project.clone(),
+            environment: "it".into(),
+            resource: resource.to_owned(),
+            process: name.to_owned(),
+            release: String::new(),
+            template: Some("bbbbbbbbbbbb".into()),
+            spec_hash: None,
+            image: image.clone(),
+            command: vec!["sleep".into(), "300".into()],
+            args: vec![],
+            env: BTreeMap::new(),
+            ports: vec![],
+            limits: Limits {
+                cpu_millis: 200,
+                memory_mib: 64,
+                pids: None,
+                gpu: None,
+            },
+            restart: Restart::Always,
+            user: None,
+            replicas: 1,
+            network: network.to_owned(),
+            aliases: Vec::new(),
+            extra_networks: extra.iter().map(|n| (*n).to_owned()).collect(),
+            app_aliases: Vec::new(),
+            app_only: false,
+            readiness: None,
+            liveness: None,
+            runtime: None,
+            rollout: None,
+            stop_grace_s: Some(1),
+            depends_on: Vec::new(),
+            secret_env: Vec::new(),
+            metrics: None,
+            files: Vec::new(),
+        };
+        let shop_web = |extra: &[&str]| process(&shop, "web", &env, extra);
+        let worker = |extra: &[&str]| process(&shop, "worker", &env, extra);
+        let search = ProcessSpec {
+            app_only: true,
+            ..process(&shop, "search", &env, &[&app])
+        };
+        // The database answers on the app's network by the host of its URL too, as the node
+        // compiles a database made for an app (`<resource>.<environment>.internal`).
+        let host = "shop-db.it.internal".to_owned();
+        let db = |extra: &[&str]| {
+            let mut p = process(&shop_db, "db", &env, extra);
+            if !extra.is_empty() {
+                p.app_aliases = vec![host.clone()];
+            }
+            p
+        };
+        let blog_web = process(&blog, "web", &env, &[]);
+        let scope = vec![shop_web(&[]).scope(), db(&[]).scope(), blog_web.scope()];
+        let state = |generation: u64, processes: Vec<ProcessSpec>| NodeState {
+            inline_volumes: Vec::new(),
+            jobs: Vec::new(),
+            volumes: Vec::new(),
+            generation,
+            networks: vec![],
+            processes,
+            keep_images: vec![],
+            scope: Some(scope.clone()),
+        };
+        // Each container by name: its id and the networks it is on.
+        let on = || async {
+            engine
+                .containers()
+                .await
+                .unwrap()
+                .into_iter()
+                .map(|c| (c.name, (c.id, c.networks)))
+                .collect::<BTreeMap<String, (String, Vec<String>)>>()
+        };
+        let has_network = |name: &str| {
+            let engine = engine.clone();
+            let name = name.to_owned();
+            async move {
+                engine
+                    .networks()
+                    .await
+                    .unwrap()
+                    .iter()
+                    .any(|n| n.name == name)
+            }
+        };
+        let plain = || vec![shop_web(&[]), worker(&[]), db(&[]), blog_web.clone()];
+        let with_helper = || {
+            vec![
+                shop_web(&[&app]),
+                worker(&[&app]),
+                search.clone(),
+                db(&[&app]),
+                blog_web.clone(),
+            ]
+        };
+        let moved = [shop_web(&[]), worker(&[]), db(&[])].map(|p| p.container_name(0));
+
+        // The app runs without a helper; then a helper is added.
+        w.apply(&state(1, plain())).await.unwrap();
+        let before = on().await;
+        w.apply(&state(2, with_helper())).await.unwrap();
+        let joined = on().await;
+        let id = |p: &ProcessSpec| joined[&p.container_name(0)].0.clone();
+        let helper = engine
+            .inspect(&id(&search), &app)
+            .await
+            .unwrap()
+            .ip
+            .unwrap();
+        let in_container = |p: &ProcessSpec, script: String| {
+            let (engine, id) = (engine.clone(), id(p));
+            async move {
+                let command = vec!["bash".to_owned(), "-c".to_owned(), script];
+                let exec = engine
+                    .exec_start(&id, &command, &BTreeMap::new())
+                    .await
+                    .unwrap();
+                for _ in 0..100 {
+                    let state = engine.exec_state(&exec).await.unwrap();
+                    if !state.running {
+                        return state.output;
+                    }
+                    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+                }
+                panic!("the command in {id} did not end");
+            }
+        };
+        let call = format!(
+            "getent hosts search >/dev/null && echo named || echo unnamed; \
+             timeout 3 bash -c 'echo > /dev/tcp/{helper}/7700' 2>&1; echo \"rc=$?\""
+        );
+        let from_app = in_container(&shop_web(&[]), call.clone()).await;
+        let from_other = in_container(&blog_web, call).await;
+        // The database by its process's name, and by the host of the URL the app is given.
+        let to_db = format!(
+            "getent hosts db >/dev/null && echo db-named || echo db-unnamed; \
+             getent hosts {host} >/dev/null && echo host-named || echo host-unnamed; \
+             timeout 3 bash -c 'echo > /dev/tcp/{host}/5432' 2>&1; echo \"rc=$?\""
+        );
+        let helper_to_db = in_container(&search, to_db.clone()).await;
+        let worker_to_db = in_container(&worker(&[]), to_db).await;
+
+        // The helper removed: the app's processes leave its network, which stays while the
+        // database joins it and goes when the database leaves it too.
+        w.apply(&state(
+            3,
+            vec![shop_web(&[]), worker(&[]), db(&[&app]), blog_web.clone()],
+        ))
+        .await
+        .unwrap();
+        let left_app = on().await;
+        let kept_for_db = has_network(&app).await;
+        w.apply(&state(4, plain())).await.unwrap();
+        let left = on().await;
+        let gone_with_db = !has_network(&app).await;
+        // Decision 13: the app goes, with the database made for it, and its network with them;
+        // the environment's network stays for the other app until it goes too.
+        w.apply(&state(5, with_helper())).await.unwrap();
+        w.apply(&state(6, vec![db(&[&app]), blog_web.clone()]))
+            .await
+            .unwrap();
+        let after_shop = has_network(&app).await;
+        w.apply(&state(7, vec![blog_web.clone()])).await.unwrap();
+        let (after_db, env_after_db) = (has_network(&app).await, has_network(&env).await);
+        w.apply(&state(8, vec![])).await.unwrap();
+        let after_all = (has_network(&app).await, has_network(&env).await);
+
+        for name in &moved {
+            assert_eq!(joined[name].0, before[name].0, "{name} was replaced");
+            assert_eq!(left[name].0, before[name].0, "{name} was replaced");
+            assert_eq!(before[name].1, std::slice::from_ref(&env), "{name}");
+            assert!(joined[name].1.contains(&app), "{name}: {joined:?}");
+            assert_eq!(left[name].1, std::slice::from_ref(&env), "{name}");
+        }
+        for name in &moved[..2] {
+            assert!(!left_app[name].1.contains(&app), "{name}: {left_app:?}");
+        }
+        assert!(kept_for_db, "the database still joins the app's network");
+        assert!(gone_with_db, "the app's network stays with nothing on it");
+        assert!(
+            from_app.contains("named") && !from_app.contains("unnamed"),
+            "{from_app}"
+        );
+        assert!(
+            from_app.contains("refused"),
+            "the app reaches its helper: {from_app}"
+        );
+        assert!(from_other.contains("unnamed"), "{from_other}");
+        assert!(
+            !from_other.contains("refused") && !from_other.contains("rc=0"),
+            "another app reaches the helper: {from_other}"
+        );
+        for (from, said) in [("the helper", &helper_to_db), ("the worker", &worker_to_db)] {
+            assert!(
+                said.contains("db-named")
+                    && said.contains("host-named")
+                    && !said.contains("unnamed")
+                    && said.contains("refused"),
+                "{from} reaches the database by its URL's host: {said}"
+            );
+        }
+        assert!(after_shop, "the database is still on the app's network");
+        assert!(!after_db && env_after_db);
+        assert_eq!(after_all, (false, false));
     }
 }

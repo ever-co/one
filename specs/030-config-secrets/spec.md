@@ -95,7 +95,8 @@ what must be redeployed". H09 grows the existing `secrets` plugin into the owner
 
 8. **Outputs** are declared by kinds (`KindRegistration.outputs: [{ name, secret }]`, an additive H01 contract field).
    `app`, `static`, `stack` (per routed process): `host`, `url`, `internal_host` (`<resource>.<env>.internal`, H05/H26),
-   `internal_url`, `port`. `database` (H14): `host`, `port`, `database`, `user`, `password`†, `url`†, `url_pooled`†,
+   `internal_url`, `port` (an app's are its primary process's, H05 decision 5a, and it has none of the three without
+   one). `database` (H14): `host`, `port`, `database`, `user`, `password`†, `url`†, `url_pooled`†,
    and one `<role>_url`† per declared role (Ever Ops' `owner`, `app`, `worker`, `ro`).
    † = secret.
 9. **Syntax:** `${{ <scope>.<NAME> }}` with scope `workspace`, `project`, `environment`, `self`; `${{ <resource>.<output> }}`

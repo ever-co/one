@@ -86,7 +86,8 @@ one more way to describe an app, the **package** (S6) as one more thing a releas
     that the target's report names is used, and the release records it. On servers and clusters `worker` is refused until H43 as amended ships it; the issue names the targets that
     fit.
 12. **Helper services**. `components[]` without a route run beside the app, in its own private network, with no address outside and no gateway entry. They share the app's
-    life: release, pause, removal. The target's report lists the forms beside which they can run (S1 §6 `helpers`): here `container` only.
+    life: release, pause, removal. The target's report lists the forms beside which they can run (S1 §6 `helpers`): here `container` only. How each kind keeps them to
+    their app is in §10: on a cluster a policy of the app's own (H07), on a server a network of the app's own, which the app's needs join too (H05).
 13. **Commands**. `build` gives install, build and start commands, or `auto`. `auto` uses `build-detect`, which never runs the project's code to look at it. The dev
     command is for working on the app and never used in a release.
 14. **Settings and secrets**. `env[]` becomes H09 settings of the app: each with its reason, the first link in the description as "where to get it", default, pattern,
@@ -432,10 +433,35 @@ guessed. XIII: the desktop app uses the same libraries.
 ## 10. Amendments to other specs (additive only)
 
 - **H01** decisions 18 and 19: the kind `app` gets the optional block `document`; `works-app` is a third manifest format; export writes `.works/works.yml` when the app came from
-  it.
+  it. Decision 29: a workload's process gets the optional `reach`; `app` marks a helper only its app's own processes reach (decision 12), and a process without it serialises
+  and hashes as before.
+- **H04** (the node's desired state): a process may name `extra_networks`, the networks it joins besides `network`, `app_aliases`, more names it is reached by on its app's own
+  network, and `app_only`, for a helper that joins its app's network alone (its `network` stays its environment's, which an agent that predates it joins it to alone); the agent
+  joins a new container to them by its alias (and those names) before it starts, and on every apply connects each running container of a process to the networks it joins and is
+  not on, and disconnects it from One's networks it no longer joins, without a restart. An app's own network carries `ever.app-network` (its name); the agent removes a network
+  once no process on the node joins it and no container is on it. The node reports the networks each container is on, and states `app-network` on a process whose replicas are on
+  its app's own network.
+- **H05** decision 5: besides the network of its project-environment, an app with a helper only it reaches that answers on a port gets a network of its own,
+  `ever-<project>-<env>.<app>`, named by the app (the workload's `app_network`, which the kind `app` sets); an environment's network never holds a dot (a dot in an id reads as
+  `-`), so the dot tells an app's network from every environment's, whatever the environments are named. A ref's own instance of the app has one of its own,
+  `ever-<project>-<env>.<app>_<ref>`, which the instances made for it for that ref join, so two refs on one node never share one (an app's name holds no `_`). That helper
+  joins it alone. The app's other processes (a helper without a
+  port among them: nobody can reach it, so it stays on the environment's network too) and the resources made for the app (its needs, H14) join it beside the environment's. The
+  network is not internal: what may leave the node is as for the environment's. So on a server such a helper reaches its own app and its app's needs, and no other app of the
+  environment reaches it; unlike on a cluster (H07), where its egress is the namespace's, it does not reach the environment's other resources. Joining or leaving the network is
+  no change of the process's definition: the node connects or disconnects its running containers, without a restart, so a database made for the app is never replaced for it. The
+  plan still says so, on the process's line: "joins `<network>`, no restart" (or "leaves"), a change in place, so a person sees that what reaches the process changes. The network
+  goes once nothing joins it and nothing is on it, the app's processes or its needs'. On it, the process that answers for a resource on the environment's network (H05
+  decision 5a) answers by the same host as well as by its process's name: a database made for the app by the host of the URL its driver writes (`<resource>.<env>.internal`,
+  the workload's `app_host`), the app's primary process by the app's `internal_host`. So a helper reaches either by the address it is given (`EVER_ONE_INTERNAL_HOST` included).
+  No other process answers by them there, and a ref's own instance answers by none, as on the environment's network. Until the node's agent is upgraded, a helper is reachable as before (the agent ignores the app network, and the plan keeps saying "joins"). A
+  workload without an app network runs exactly as before.
 - **H06** decision 5: the host of an app with a document is published through `GatewayApps` (H67); `domains[]` of the document are wishes that a person confirms.
 - **H07** (render of a workload): a resource with a `document` block renders like an `app` today; migrations run as a job before the switch; the test call of decision 48 goes
-  through the cluster's gateway.
+  through the cluster's gateway. Decision 12: the pods of a helper only its app reaches carry `one.ever.co/reach=app`. The namespace's default `NetworkPolicy` selects every
+  pod without that label (in a namespace with no such pod, exactly the pods it selected before), and the workload gets one more `NetworkPolicy` that selects its labelled
+  pods, lets in the workload's own pods alone (no other resource and no route controller) and lets them out exactly as the namespace's policy lets every other pod out. A
+  workload without such a helper renders exactly as before.
 - **H09** decisions 12 and 14: settings may come from a document (reason, link, group, pattern, file); the resolver answers "missing" as a state, not as an error, for decision 49.
 - **H10** decisions 1, 9, 12 to 18: stage names for resources with a document; child program `deployments.bundle`; the state `waiting_settings`; `continue`; the set of digests the
   registry must keep also has the packages and always the last 10 live releases (today: images of the newest 50 releases of any result); rollback asks the check whether it is
@@ -443,6 +469,9 @@ guessed. XIII: the desktop app uses the same libraries.
 - **H11** decisions 8, 18, 25 to 33: strategy `app` (output: package); the document's hash is part of the fingerprint; the registry keeps artifacts that are no images, with their
   attached parts; `ImageSigners` and `ImageVerifiers` also sign and check a package; a verifier may be given a list of outside keys.
 - **H12** decisions 9 to 13 and 15: a preview reads the document of its own branch; from an untrusted branch it gets no production needs, connections or app rights (S1 V2-11).
+- **H14** (database resources): the spec gets the optional `app_network`, the name of the app the database was made for; the import of an App document sets it on each
+  database it makes for an app with a helper that answers on a port, and a server then runs the database on that app's own network too (H05), where it also answers by
+  its URL's host (the workload's `app_host`). A cluster ignores both.
 - **H15** decisions 28 and 32: restore "into another target" as a step of a move; a changed-since copy for files.
 - **H22** decisions 1, 11, 12, 23, 24: a template may be an App document with a package digest; signed bundle and package use the same list of accepted signers; `catalog.draft`
   uses `app-document.draft`; the card shows form, targets and licence class from the package.

@@ -728,7 +728,10 @@ impl NodeTarget {
             networks: if processes.is_empty() {
                 Vec::new()
             } else {
-                vec![compile::network(subject)]
+                // Spec 089 / H68 decision 12: the app's own network beside the environment's.
+                std::iter::once(compile::network(subject))
+                    .chain(compile::app_network(subject, workload))
+                    .collect()
             },
             processes,
             keep_images: Vec::new(),
@@ -784,6 +787,74 @@ fn refine_files(plan: &mut Plan, desired: &Workload, observed: &Observed) {
         plan.warnings
             .insert(0, format!("this will restart {restarts} process(es)"));
     }
+}
+
+/// The condition a node states about a process whose replicas are on its app's own network
+/// (spec 089 / H68 decision 12): the network's name as its reason, holding when every current
+/// replica is on it. Absent when none is, or when the node does not say which networks they are
+/// on.
+pub const APP_NETWORK: &str = "app-network";
+
+/// The lines of the processes that join or leave their app's own network (spec 089 / H68
+/// decision 12). The node connects or disconnects their running replicas, with no restart: a line
+/// with nothing else to do changes in place ("joins `<network>`, no restart"), and a replaced or
+/// updated one says it too, so a person sees that what reaches the process changes.
+fn refine_networks(plan: &mut Plan, desired: &Workload, observed: &Observed) {
+    use ever_one_deploy_api::workload_target::PlanAction;
+    let wanted = compile::app_network(&observed.subject, desired).map(|n| n.name);
+    for line in &mut plan.processes {
+        let Some(now) = observed.process(&line.name) else {
+            continue;
+        };
+        let held = now.condition(APP_NETWORK);
+        let on = held.and_then(|c| c.reason.clone());
+        let all_on = |name: &String| held.is_some_and(|c| c.status) && on.as_ref() == Some(name);
+        let mut moves = Vec::new();
+        if let Some(name) = wanted.as_ref().filter(|&name| !all_on(name)) {
+            moves.push(format!("joins `{name}`"));
+        }
+        if let Some(name) = on.filter(|name| wanted.as_ref() != Some(name)) {
+            moves.push(format!("leaves `{name}`"));
+        }
+        for said in moves {
+            match line.action {
+                PlanAction::Noop | PlanAction::UpdateInPlace => {
+                    line.action = PlanAction::UpdateInPlace;
+                    line.reasons.push(format!("{said}, no restart"));
+                }
+                PlanAction::Replace => line.reasons.push(said),
+                PlanAction::Create | PlanAction::Delete => {}
+            }
+        }
+    }
+}
+
+/// [`APP_NETWORK`] for a process whose current replicas are `current`.
+fn app_network_condition(subject: &Subject, current: &[&ObservedContainer]) -> Option<Condition> {
+    let name = current.iter().find_map(|c| {
+        c.networks
+            .iter()
+            .find(|n| {
+                ever_one_node_proto::runtime::app_of_network(
+                    n,
+                    &subject.project,
+                    &subject.environment,
+                )
+                .is_some()
+            })
+            .cloned()
+    })?;
+    let every = current.iter().all(|c| c.networks.contains(&name));
+    Some(Condition {
+        kind: APP_NETWORK.into(),
+        status: every,
+        message: Some(if every {
+            format!("on its app's network {name}")
+        } else {
+            format!("some replicas on its app's network {name}")
+        }),
+        reason: Some(name),
+    })
 }
 
 /// The condition of a process whose running replicas the node lists names for (spec 026 / H05
@@ -1005,6 +1076,7 @@ pub fn observed(subject: &Subject, node: &NodeObserved) -> Observed {
             state,
             conditions: {
                 let mut c = conditions(state, &current);
+                c.extend(app_network_condition(subject, &current));
                 if let Some(failed) = node.rollouts.iter().find(|r| {
                     r.key == key
                         && Some(&r.template) == spec.template.as_ref()
@@ -1170,6 +1242,7 @@ impl WorkloadTarget for NodeTarget {
         }
         let mut plan = Plan::diff(desired, observed);
         refine_files(&mut plan, desired, observed);
+        refine_networks(&mut plan, desired, observed);
         refine_hosts(&mut plan, desired, observed);
         // H03 decision 2 / H05 decision 16a: a stop-first replace is said before the deploy.
         for p in desired.processes.iter().filter(|p| p.singleton) {

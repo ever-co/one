@@ -29,6 +29,24 @@
     "manifest": {
       "description": "Where the resource came from: an imported App manifest's id, its process group and the parts of the document the resource's own fields do not hold (written by resources import, read by resources export).",
       "type": "object"
+    },
+    "document": {
+      "description": "The App document that declared the resource (spec 089 / H68 decision 10): its path in the repository, the SHA-256 of its text in hex, the form chosen and, as later parts fill them, the package and what the document asks for. Written only by the format works-app; without it nothing changes.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "hash"],
+      "properties": {
+        "path": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "form": { "enum": ["container", "worker", "static"] },
+        "package": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "needs": { "type": "array", "items": { "type": "object" } },
+        "settings": { "type": "array", "items": { "type": "object" } },
+        "features": { "type": "array", "items": { "type": "object" } },
+        "access": { "type": "object" },
+        "tools": { "type": "object" },
+        "smoke": { "type": "array", "items": { "type": "object" } }
+      }
     }
   },
   "$defs": {
@@ -206,6 +224,10 @@
         "singleton": {
           "description": "Never two replicas at once, not even during a release: the target stops the old replica before the new one starts (spec 026 / H05 decision 14).",
           "type": "boolean"
+        },
+        "reach": {
+          "description": "`app`: a helper only the app's own processes reach. On a server it joins the app's own network alone; on a cluster only the app's pods are let in (spec 089 / H68 decision 12). Absent: every process of the environment reaches it, as before.",
+          "enum": ["app"]
         },
         "metrics": {
           "description": "The process's own metrics in Prometheus text format, read from each replica every 30 s; names are prefixed `app_` and a replica keeps at most 200 series (spec 037 / H16 decision 16).",

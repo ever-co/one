@@ -206,6 +206,9 @@ impl KubernetesTarget {
         cx.tolerations.clone_from(&connected.settings.tolerations);
         cx.route_api = connected.settings.route_api.clone();
         cx.tls = connected.settings.tls.clone();
+        // A helper's own policy lets it out as the namespace's lets every pod out (spec 089 /
+        // H68 decision 12).
+        cx.egress_allow.clone_from(&connected.settings.egress_allow);
         Ok(Place {
             client: connected.client,
             settings: connected.settings,
@@ -2681,6 +2684,67 @@ mod tests {
         assert!(!is_paused(
             &json!({ "metadata": { "annotations": { "one.ever.co/paused": "false" } } })
         ));
+    }
+
+    /// Spec 089 / H68 decision 12: a workload's own policy for its helpers is in its inventory
+    /// like every object it renders, so the prune deletes it when the last helper goes (the next
+    /// render holds it no more) and when the workload goes (a destroy keeps nothing); a workload
+    /// that never had a helper never wrote one.
+    #[test]
+    fn a_helpers_policy_goes_with_the_last_helper_and_with_the_app() {
+        use std::collections::BTreeSet;
+
+        use ever_one_k8s_render::standard::{Context, Owner, reach_policy_name, render};
+
+        let cx = Context::new(
+            "ever-prj-1-env-1",
+            Owner {
+                workspace: "ws_1".into(),
+                project: "prj_1".into(),
+                environment: "env_1".into(),
+                resource: "res_shop".into(),
+                instance: None,
+            },
+        );
+        let image = json!({ "registry": "ghcr.io", "repository": "acme/shop",
+                            "digest": format!("sha256:{}", "c".repeat(64)) });
+        let shop = |helper: bool| -> Workload {
+            let mut processes = vec![
+                json!({ "name": "web", "image": image, "ports": [{ "name": "http", "port": 3000 }] }),
+            ];
+            if helper {
+                processes.push(json!({ "name": "search", "image": image, "reach": "app",
+                                       "ports": [{ "name": "http", "port": 7700 }] }));
+            }
+            serde_json::from_value(json!({ "processes": processes })).unwrap()
+        };
+        let inventory = |w: &Workload| -> BTreeSet<Entry> {
+            render(w, &cx)
+                .unwrap()
+                .objects()
+                .iter()
+                .map(Entry::of)
+                .collect()
+        };
+        let policy = Entry {
+            api_version: "networking.k8s.io/v1".into(),
+            kind: "NetworkPolicy".into(),
+            name: reach_policy_name(&cx),
+        };
+        let (with, without) = (inventory(&shop(true)), inventory(&shop(false)));
+        assert!(with.contains(&policy), "{with:?}");
+        assert!(!without.contains(&policy), "{without:?}");
+        // What the prune deletes: the inventory less what the next apply keeps (nothing, for a
+        // destroy).
+        assert!(with.difference(&without).any(|e| *e == policy));
+        assert!(with.difference(&BTreeSet::new()).any(|e| *e == policy));
+        assert_eq!(
+            policy.path("ever-prj-1-env-1").as_deref(),
+            Some(&*format!(
+                "/apis/networking.k8s.io/v1/namespaces/ever-prj-1-env-1/networkpolicies/{}",
+                reach_policy_name(&cx)
+            ))
+        );
     }
 
     /// The inventory survives its journal: one object a line, nothing else read back.
