@@ -1261,7 +1261,7 @@ Ever Zero agents join when they are ready; the slot is reserved now so nothing e
   redelivered after reconnect (`XAUTOCLAIM`, idle 60 s). Consumers must be idempotent by frame
   `id`; the supervisor stores handled ids for 7 days.
 - **Upstream durable frames** (`task.state`, `action.request`, `question`,
-  `diary.upsert`, `usage.batch`, `alert`, `session.event`). Each is written to the local SQLite
+  `diary.upsert`, `usage.batch`, `alert`, `session.event`, `command.result`). Each is written to the local SQLite
   outbox with a monotonic `seq` before it is sent. The server persists it, then replies
   `uack {up_to_seq}`. Non-durable frames: `health`, `task.progress` (coalesced) and `pong`.
 
@@ -1277,7 +1277,7 @@ Frame envelope (JSON text frames, ≤ 1 MiB; anything larger goes through an upl
 | down | `task.message` | `task_id, thread_id, actor {kind: client\|operator, id, display}, text, ts` |
 | down | `task.cancel` | `task_id, reason` |
 | down | `action.result` | `action_id, task_id, status (executed\|approved\|rejected\|edited\|failed), note?, result?` |
-| down | `instance.command` | `command: pause\|resume\|drain\|upgrade_release\|upgrade_agent\|rotate\|restart_task\|resume_task\|complete_task\|fail_task\|log_level\|collect_diagnostics\|screenshot`, `args`, `issued_by`, `nonce` |
+| down | `instance.command` | `command: pause\|resume\|drain\|upgrade_release\|upgrade_agent\|rotate\|restart_task\|resume_task\|complete_task\|fail_task\|log_level\|collect_diagnostics\|screenshot\|export_workspace\|restore_workspace`, `args`, `issued_by`, `nonce` |
 | down | `config.update` | `config_version, egress_allow, budget_overrides, allowed_models, toolchains, managed, gate_mode, gate {trusted_action_kinds, production_deploy_approved, deploy_envs, deploy_consents, waiver_ref}, retention_days` (signed; gate changes apply at the next task boundary, §7.4; a change of `egress_allow` is mirrored by Ever Ops to Ever One's `PUT /v1/machines/{id}/egress`, PS §2A.3) |
 | up | `task.state` | `task_id, from, to, reason, ts, mono_ms, run_id?` |
 | up | `task.progress` | `task_id, text?, files_changed, commits, turn` |
@@ -1289,6 +1289,7 @@ Frame envelope (JSON text frames, ≤ 1 MiB; anything larger goes through an upl
 | up | `alert` | `code, severity, task_id?, detail` (§10.5) |
 | up | `health` | §10.1 |
 | up | `session.event` | §12 |
+| up | `command.result` | `nonce, command, ok, result?, error? {code, detail}`: the answer of `export_workspace` and `restore_workspace` ([spec 019](../../019-export-before-destroy/spec.md)) |
 
 ### 7.2 Task state machine
 
@@ -1774,6 +1775,7 @@ and an e-mail/Slack notification to the operator channel for `high`.
 | `egress.denied` | > 20 denied connections by uid `agent` in 5 min, or any denied connection to a known exfiltration category (paste sites, raw IPs) | high | diary note; the operator decides; repeated within 1 h → pause the instance |
 | `policy.forbidden_attempt` | a forbidden action, git push or blocked tool requested | high | refused; needs-a-look with the transcript excerpt |
 | `policy.git_violation` | server-side detection (§5.3) | critical | instance paused |
+| `workspace.cleanup_failed` | the staging directories of a restore that was cut off could not be removed | high | tried again at the next start or restore (spec 019 decision 47) |
 | `release.smoke_failed` | smoke eval failed after upgrade | high | automatic flip back |
 | `agent.rollback` | self-update rolled back | high | none |
 | `runtime.config_tampered` | rendered config hash mismatch | warning | re-render |

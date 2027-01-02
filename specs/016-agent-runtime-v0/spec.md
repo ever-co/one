@@ -152,7 +152,8 @@
 16. **bao-edge**: certificate login (`POST /v1/auth/cert/login`, name `instance-<id>`) over mTLS with the instance
     certificate; reads `kv-instances/data/<id>/llm` and `…/relay`; renews at 50 % TTL; logs in again on `403`;
     `revoke-self` at shutdown and on `rotate`; after 10 minutes of failures `secrets.lease_failed` and no new task
-    intake. The `volume` and `archive` items are never read by the supervisor.
+    intake. The `volume` item is never read by the supervisor; `archive` (a public
+    recipient) is read for exports ([spec 019](../019-export-before-destroy/spec.md) decision 41).
 17. **The Runtime API lease** (`POST /v1/instance/secrets/lease {item: "mcp/<server>"}`) is asked only for servers
     the release's `tools/mcp.toml` declares; values live in the supervisor's memory. **No rendered file holds them:**
     every MCP server entry in a rendered runtime config (`mcp.json`, Codex `config.toml`, `openclaw.json`, the

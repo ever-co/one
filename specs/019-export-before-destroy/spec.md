@@ -60,8 +60,8 @@ are outside this spec.
    `platform-fake` verifies with it; the conformance suite packs with it.
 2. **Content**: a tar of the export roots `workspace/`, `work/`, `memory/` and `home-agent/` (on a machine:
    `/srv/workspace`, `/srv/work`, `/srv/memory`, `/srv/state/home-agent`; PS §8.1). Excluded at any depth: the
-   directories `.cache/`, `.npm/`, `.cargo/registry/`, `node_modules/`, `target/`, `.next/`, `dist/`, and `*.log`
-   files over 50 MB. `/srv/agent` is never a root. Regular files, directories and symbolic links (as links, never
+   directories `.cache/`, `.npm/`, `.cargo/registry/`, `.local/share/docker/` (decision 45), `node_modules/`,
+   `target/`, `.next/`, `dist/`, and `*.log` files over 50 MB. `/srv/agent` is never a root. Regular files, directories and symbolic links (as links, never
    followed) are archived; sockets, FIFOs and devices are skipped and counted in the manifest's `skipped`. Entries
    are written in sorted order, so the same tree gives the same tar.
 3. **Layers**: tar (GNU long names; regular files, directories and symbolic links only) → zstd (the pure-Rust `ruzstd` encoder at its fastest level; the
@@ -275,6 +275,73 @@ are outside this spec.
     S3 double and `platform-fake` take parts larger than 2 MiB; `platform-fake`'s gate follows the real one (no slack,
     the newest qualifying export when none is named, Hetzner-only hibernation gate). `platform-fake` still verifies
     synchronously and answers `verified` at once (a test double; callers poll either way).
+
+### 2.13 The runtime's export and restore
+
+39. **One workspace command at a time.** `export_workspace` and a restore `fetch` run off the supervisor's loop; a
+    second one while either runs answers `busy`; `prepare` never waits for the slot. The command is marked handled in
+    the same write that records it in flight, and the in-flight record is cleared in the same write as its
+    `command.result`, so a runtime that restarts mid-command answers it `{ok: false, error: {code: interrupted}}`
+    exactly once and Ever Ops issues it again (a fresh export: the old upload expires with its URLs). Refusals that
+    need no I/O (`bad_args`, `no_recipient`, `recipient_mismatch`, `upload_expired`, `no_key`) answer at once and
+    never hold the slot; a `bad_args` detail never echoes an argument's value (a presigned URL is a bearer
+    credential). A task that dies still answers (`internal`). A runtime without export roots answers `unsupported`.
+40. **One part in memory at a time**: the packer waits while a part uploads, and the retries share its buffer, so
+    the memory an export takes does not grow with the workspace. `part_size` is 5 MiB–256 MiB (`bad_args` otherwise),
+    and Ever One's `archive.part_size_mb` is 5–256 the same way (default 128, under the supervisor unit's
+    `MemoryMax`). A `PUT` is tried three times (pauses 2 s, 4 s), each attempt with a 30-minute deadline; a `4xx`
+    other than `408`/`429` is final (`upload`), a `403` after the URLs' expiry is `upload_expired`. The archive client
+    has a 30 s connect timeout and no read timeout (a part's own deadline governs it); a download fails after 120 s
+    without a byte. More ciphertext than `urls × part_size` is `too_large`, found when the next part would need a URL
+    (the size is not known before the pack ends).
+41. **The `archive` item is read with the others** on every renewal, best effort: a failure to read it never touches
+    the inference lease (the last recipient is kept), and an item that disappears clears it. Its `recipient` must
+    parse and equal the controller's, or the export is refused; without the item (an older installation) exports are
+    refused `no_recipient` and nothing else changes.
+42. **Restore.** A restore `fetch` needs the export's manifest (`bad_args` without it, or with another `format`) and
+    an instance with no active task (`busy` otherwise); while it runs, task intake waits (`restoring`). It checks the
+    targets before it downloads anything, then verifies against the manifest without `sha256_ciphertext` (a
+    hand-over is the same payload under another recipient, so the counts and `sha256_tar` bind it to the export).
+    It writes `workspace`, `work` and `home-agent`; `memory` is the client memory repo's checkout, which a fresh
+    instance clones again and the harness user may not write (IA G1), so a restore reads past it. A fresh
+    instance's home holds the image skeleton: Ever Ops restores with `overwrite: true`, which moves the skeleton
+    aside (kept). The restore key is dropped once the copy was read, whatever the verdict, but kept when the
+    download broke off, a target held files or the disk refused a write, so the controller can retry without a new
+    hand-over; a timer drops it after the hour, and at most eight are held (a ninth `prepare` drops the oldest).
+43. **`instance-proto` 1.2.0** adds the typed shapes beside the two commands: `ExportUpload`, `ExportWorkspaceArgs`,
+    `ExportWorkspaceResult {export_id, manifest, parts, ciphertext_bytes}`, `WorkspaceManifest` (the format crate's
+    `Manifest` on the wire; `sha256_ciphertext` and `format` may be absent, as in Ever One's `ExportManifest`),
+    `RestoreWorkspaceArgs`, `RestoreWorkspaceResult`, `CommandResult`, `CommandError {code, detail}`. The runtime
+    still accepts a 1.1 controller (it never sends either command). `git_heads` in an answer is capped at 48 KiB of
+    JSON, so the answer always fits a frame; a manifest without some heads is valid.
+44. **The workers run as the harness user.** On a VM the supervisor is `ever-agent`, which cannot read `agent`'s
+    workspace and whose unit may not write it; the packing, the unpacking and the cleaning run as `agent` through the
+    launcher (`ever-instance-agent workspace-pack`, `workspace-unpack`, `workspace-clean` in an
+    `ever-harness@ws_<id>` unit, whose writable paths are the roots), the ciphertext crossing on stdout or stdin, the
+    restore key as stdin's first line (never argv or the environment), each reporting one JSON line. The supervisor
+    keeps the presigned URLs and the parts. In a pod (one uid) the direct launcher starts the same workers as
+    children.
+45. **Rootless Docker's data root** (`.local/share/docker`: images, containers and volumes, owned by sub-uids the
+    packer cannot read) is excluded like `.cargo/registry`. Data kept only in a Docker volume is not in an export.
+46. **A cut or changed stream is never a success.** The runtime hashes what it uploads and compares it with what the
+    packer says it wrote, and answers only once the packer ended well: a packer that failed half-way, or a pipe cut
+    short, leaves parts behind and no manifest. What the store keeps is checked by Ever One's verification of the
+    whole object (decision 7), which alone makes an export `verified`.
+47. **A restore is all or nothing.** The copy is unpacked into a staging directory `.restore-<16 hex>` (mode `0700`)
+    inside each root and moved into place only after every check passed; the targets are checked again right before
+    the moves (`target_not_empty` if files appeared), and a move that fails puts back what was moved. After any
+    failure the staging directories are removed: no plaintext of a copy stays on the disk. A runtime that stopped
+    mid-restore notes it in its state database and removes them at its next start; while that does not succeed the
+    note stays and the alert `workspace.cleanup_failed` tells the operator. Staging directories are never exported.
+    What was moved aside (`.before-restore-<16 hex>`) is never deleted by the runtime.
+48. **A hostile copy cannot leave the roots or fill the disk.** Absolute paths, `..`, hard links, devices, FIFOs and
+    any other entry type are refused; nothing is written through a symbolic link. A symbolic link whose target is
+    outside the restored roots (a Python environment's `/usr/bin/python3`) is not created: it is counted in
+    `links_left_out` of the answer, and the restore goes on. Writing stops as soon as the copy holds more files,
+    bytes or entries than the manifest and the limit of 20 million entries allow (the packer has the same limit).
+49. **Secrets and names stay out of the answers.** A presigned URL is used only over `https` (`http` only to this
+    machine itself: a store beside the process in tests), redirects are not followed, and no URL, key or name of a
+    workspace file is logged, put into an error or stored; an error of the file system is told by its kind.
 
 ---
 
