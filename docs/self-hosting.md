@@ -80,3 +80,23 @@ The people who use your server agree to your terms, so the sign-in pages link to
 | `ONE_PRIVACY_URL` | the address of your Privacy Policy |
 
 With both set, the sign-in page, the single sign-on page and the page an email link opens say "By continuing you agree to the Terms and acknowledge the Privacy Policy.", with a link to each. With one set, they name only that one. With neither, they say nothing about terms. An address that does not start with `http://` or `https://` is left out, and the server logs a warning at start-up. Both can also go in `ONE_PLUGIN_CONFIG`: `{"auth": {"terms_url": "…", "privacy_url": "…"}}`.
+
+## Plan limits (self-hosted Ever One)
+
+An installation without a payment provider has no plan limits: every team has every feature, including its own servers, clouds, Kubernetes and single sign-on, and nothing pauses, however much time is used. Usage is still measured and shown in **Team → Billing**.
+
+The limits of the [plans](/billing#plans) apply once the installation has a payment provider. In `ONE_PLUGIN_CONFIG`, these settings under `"billing"` turn them on as well:
+
+| Setting | What it does |
+|---|---|
+| `provider` | Names the payment provider, for example `"stripe"`. The limits then hold even while the provider's key is missing, so set it on every installation that sells. |
+| `plans` | Your own plans, in place of the default ones. One must have the key `hobby`: every team starts on it. |
+| `rates`, `control_plane` | Your own prices for time past what a plan includes. |
+
+For example, without a payment provider, this gives every team ten hours of runner time a month and its own servers:
+
+```json
+{"billing": {"plans": [{"key": "hobby", "name": "Team", "price_minor": 0, "included": {"runner_seconds": 36000}, "features": ["byo_servers"]}]}}
+```
+
+The features are `byo_servers`, `byo_clouds`, `byo_kubernetes` and `sso`. The server logs at start-up when it has no plan limits, and warns when the provider you named is not configured.

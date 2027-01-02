@@ -34,4 +34,4 @@ If you belong to more than one team, switch the active team from the team switch
 
 ## Single sign-on (Enterprise)
 
-On the **Enterprise** plan, a team can connect its own identity provider and require it. See [Single sign-on](/platform/single-sign-on).
+On the **Enterprise** plan, and on a self-hosted installation without [plan limits](/self-hosting#plan-limits-self-hosted-ever-one), a team can connect its own identity provider and require it. See [Single sign-on](/platform/single-sign-on).

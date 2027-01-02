@@ -6,7 +6,8 @@ and metering are not in it.
 
 ## Attaching a cluster
 
-A workspace on a plan that includes bringing your own Kubernetes (Enterprise) attaches a cluster with
+A workspace on a plan that includes bringing your own Kubernetes (Enterprise), or on a self-hosted
+installation without [plan limits](/self-hosting#plan-limits-self-hosted-ever-one), attaches a cluster with
 a kubeconfig. The cluster becomes a `kubernetes` target of the workspace (see
 [compute](compute.md#targets)), with its health, capabilities and capacity kept current.
 
