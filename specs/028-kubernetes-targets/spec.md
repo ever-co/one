@@ -120,7 +120,8 @@ Kubernetes, which this spec calls and gives a surface).
 12. **Policy objects per namespace**: default-deny `NetworkPolicy` (ingress from the same namespace and the route
     controller's namespace; egress to kube-dns, the same namespace, `depends_on` namespaces, the internet minus RFC 1918,
     link-local, CGNAT and loopback, plus the cluster's `egress_allow`; selectors for in-cluster traffic, never a guessed
-    pod CIDR); `ResourceQuota` (limits × (max replicas + 1) × 1.2, PVC count and storage,
+    pod CIDR), and a second one with the same egress and no ingress for the helpers only their app reaches, which the
+    default one leaves out (spec 089 §10); `ResourceQuota` (limits × (max replicas + 1) × 1.2, PVC count and storage,
     LoadBalancer/NodePort counts, or the environment's quota from H24); `LimitRange` (default request 100m/128Mi, limit
     1 CPU/1 GiB, max from the target offer). BYO clusters may switch quota and LimitRange off.
 

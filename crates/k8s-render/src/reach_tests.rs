@@ -1,5 +1,5 @@
 //! Spec 089 / H68 decision 12 and A-H68-6 on a cluster: a helper only its app reaches. The
-//! policies of one namespace (the namespace's own and each workload's) go through a small
+//! policies of one namespace (the namespace's own two and each workload's) go through a small
 //! evaluator of `NetworkPolicy` that follows Kubernetes: a pod some policy selects for a direction
 //! is isolated in it, and a connection passes when the source's egress and the destination's
 //! ingress both let it.
@@ -150,6 +150,19 @@ fn blog() -> Workload {
     .unwrap()
 }
 
+/// The namespace's own policies, as every apply writes them.
+fn namespace_policies() -> Vec<Value> {
+    policy::network_policies(NS, &[ROUTES.to_owned()], &[ALLOWED.to_owned()]).to_vec()
+}
+
+/// A pod without labels in `namespace`.
+fn pod_in(namespace: &str) -> Pod {
+    Pod {
+        namespace: namespace.to_owned(),
+        labels: BTreeMap::new(),
+    }
+}
+
 /// The pods of one rendered workload by process, and its network policies.
 fn rendered(workload: &Workload, cx: &Context) -> (BTreeMap<String, Pod>, Vec<Value>) {
     let set = render(workload, cx).unwrap();
@@ -190,16 +203,9 @@ fn a_helper_is_reached_by_its_app_alone() {
             .any(|p| p.labels.contains_key(label::REACH)),
         "nor a reach label"
     );
-    let mut policies = vec![policy::network_policy(
-        NS,
-        &[ROUTES.to_owned()],
-        &[ALLOWED.to_owned()],
-    )];
+    let mut policies = namespace_policies();
     policies.extend(shop_policies);
-    let routes = Pod {
-        namespace: ROUTES.to_owned(),
-        labels: BTreeMap::new(),
-    };
+    let routes = pod_in(ROUTES);
     let (web, worker, search) = (
         &shop_pods["web"],
         &shop_pods["worker"],
@@ -225,6 +231,81 @@ fn a_helper_is_reached_by_its_app_alone() {
     assert!(reaches(&policies, &routes, web));
     assert!(reaches(&policies, &routes, other));
     assert!(reaches(&policies, search, other));
+}
+
+/// A pod that held `reach` outlives its workload's own policy: that one is pruned as soon as an
+/// apply renders none, while the old pod serves until its replacement is ready, or until it has
+/// ended. The namespace's policy for such pods still holds it: no other app, no route controller
+/// and no other namespace gets in, and it gets out to no other namespace. Control: with the
+/// namespace's default policy alone, every one of these passes.
+#[test]
+fn a_helper_left_behind_is_never_open() {
+    let (before, own) = rendered(&shop(), &context("res_shop"));
+    let (blog_pods, blog_policies) = rendered(&blog(), &context("res_blog"));
+    assert_eq!(own.len(), 1);
+    assert!(blog_policies.is_empty());
+    let routes = pod_in(ROUTES);
+    let elsewhere = pod_in("ever-prj-2-env-1");
+
+    // The app as its last helper loses `reach`, and as its helpers are removed.
+    let mut without_reach = shop();
+    for process in &mut without_reach.processes {
+        process.reach = None;
+    }
+    let mut without_helpers = shop();
+    without_helpers.processes.retain(|p| p.reach.is_none());
+    assert_eq!(without_helpers.processes.len(), 1);
+    let after = |workload: &Workload| rendered(workload, &context("res_shop")).1;
+    for (scenario, left) in [
+        ("reach removed from the last helper", after(&without_reach)),
+        ("the helpers removed", after(&without_helpers)),
+        ("the app removed", Vec::new()),
+    ] {
+        assert!(left.is_empty(), "{scenario}: the workload has no policy");
+        let mut policies = namespace_policies();
+        policies.extend(left);
+        for helper in [&before["search"], &before["worker"]] {
+            for other in [&blog_pods["web"], &routes, &elsewhere] {
+                assert!(
+                    !reaches(&policies, other, helper),
+                    "{scenario}: {other:?} reaches {helper:?}"
+                );
+            }
+            assert!(
+                !reaches(&policies, helper, &elsewhere),
+                "{scenario}: {helper:?} reaches another namespace"
+            );
+            // It calls out into its own namespace as every pod does.
+            assert!(reaches(&policies, helper, &blog_pods["web"]), "{scenario}");
+
+            let default = [policy::network_policy(
+                NS,
+                &[ROUTES.to_owned()],
+                &[ALLOWED.to_owned()],
+            )];
+            for other in [&blog_pods["web"], &routes, &elsewhere] {
+                assert!(reaches(&default, other, helper), "the control: {other:?}");
+            }
+            assert!(reaches(&default, helper, &elsewhere), "the control");
+        }
+    }
+}
+
+/// A namespace without helpers has the policy too, and it changes nothing for the pods there.
+#[test]
+fn a_namespace_without_helpers_keeps_its_pods_as_they_were() {
+    let (blog_pods, blog_policies) = rendered(&blog(), &context("res_blog"));
+    assert!(blog_policies.is_empty());
+    let policies = namespace_policies();
+    let reach = policies
+        .iter()
+        .find(|p| p["metadata"]["name"] == policy::REACH_NETWORK_POLICY)
+        .expect("the policy is there without a helper");
+    let web = &blog_pods["web"];
+    assert!(!matches(&reach["spec"]["podSelector"], &web.labels));
+    assert!(reaches(&policies, &pod_in(ROUTES), web));
+    assert!(reaches(&policies, &pod_in(NS), web));
+    assert!(!reaches(&policies, &pod_in("ever-prj-2-env-1"), web));
 }
 
 /// A helper's own policy lets it out exactly as the namespace's policy lets every pod out, and
