@@ -116,6 +116,7 @@ pub fn patch(text: &str, change: &Change) -> Result<String, PatchRefused> {
         tree: &tree,
         eol: if text.contains("\r\n") { "\r\n" } else { "\n" },
         splices: Vec::new(),
+        taken_to: None,
     };
     writer.change(path, change.value.as_ref())?;
     let written = writer.written()?;
@@ -214,6 +215,8 @@ struct Writer<'t> {
     /// The text's own line break, for new lines.
     eol: &'static str,
     splices: Vec<(usize, usize, String)>,
+    /// Where what follows the dash now starts, after an entry on a dash's line was taken out.
+    taken_to: Option<usize>,
 }
 
 impl Writer<'_> {
@@ -291,23 +294,37 @@ impl Writer<'_> {
         }
     }
 
-    /// A block written over key by key: what changed, what went and what came.
+    /// A block written over key by key: what changed, what went and what came. An item of a list or
+    /// a flow block that keeps none of its keys, or a flow one that loses more than one (their commas
+    /// would be taken twice), is written anew.
     fn blocks(
         &mut self,
         path: &str,
         before: &Map<String, Value>,
         after: &Map<String, Value>,
     ) -> Result<(), PatchRefused> {
+        let gone: Vec<&String> = before
+            .keys()
+            .filter(|key| !after.contains_key(*key))
+            .collect();
+        let spot = self.spot(path).ok_or(PatchRefused::NoPlace)?;
+        let none_stays = gone.len() == before.len();
+        if none_stays && (spot.flow || spot.key.is_none()) || spot.flow && gone.len() > 1 {
+            return self.anew(path, spot, &Value::Object(after.clone()));
+        }
         for (key, old) in before {
-            let place = below(path, key);
-            match after.get(key) {
-                Some(new) if new != old => self.change(&place, Some(new))?,
-                Some(_) => {}
-                None => {
-                    let spot = self.spot(&place).ok_or(PatchRefused::NoPlace)?;
-                    self.cut(&place, spot)?;
-                }
+            if let Some(new) = after.get(key).filter(|new| *new != old) {
+                self.change(&below(path, key), Some(new))?;
             }
+        }
+        // In the order of the text: each may start where the one before it went.
+        let mut gone = gone
+            .into_iter()
+            .map(|key| self.spot(&below(path, key)).ok_or(PatchRefused::NoPlace))
+            .collect::<Result<Vec<Spot>, _>>()?;
+        gone.sort_by_key(|spot| spot.key.map(|(key, _)| key));
+        for spot in gone {
+            self.cut(spot)?;
         }
         let came: Vec<(&String, &Value)> = after
             .iter()
@@ -320,8 +337,12 @@ impl Writer<'_> {
     }
 
     /// A list written over item by item: those that changed, then the ones at its end that went or
-    /// came.
+    /// came. A flow one that loses more than one is written anew.
     fn lists(&mut self, path: &str, before: &[Value], after: &[Value]) -> Result<(), PatchRefused> {
+        let spot = self.spot(path).ok_or(PatchRefused::NoPlace)?;
+        if spot.flow && before.len() > after.len() + 1 {
+            return self.anew(path, spot, &Value::Array(after.to_vec()));
+        }
         for (at, (old, new)) in before.iter().zip(after).enumerate() {
             if old != new {
                 self.change(&format!("{path}/{at}"), Some(new))?;
@@ -330,7 +351,7 @@ impl Writer<'_> {
         for at in after.len()..before.len() {
             let place = format!("{path}/{at}");
             let spot = self.spot(&place).ok_or(PatchRefused::NoPlace)?;
-            self.cut(&place, spot)?;
+            self.cut(spot)?;
         }
         if after.len() > before.len() {
             let came: Vec<&Value> = after[before.len()..].iter().collect();
@@ -427,16 +448,17 @@ impl Writer<'_> {
         let empty = match tree.value.pointer(above) {
             Some(Value::Object(entries)) if entries.len() == 1 => Value::Object(Map::new()),
             Some(Value::Array(items)) if items.len() == 1 => Value::Array(Vec::new()),
-            Some(Value::Object(_) | Value::Array(_)) => return self.cut(path, spot),
+            Some(Value::Object(_) | Value::Array(_)) => return self.cut(spot),
             _ => return Err(PatchRefused::NoPlace),
         };
         self.anew(above, parent, &empty)
     }
 
-    /// The splice that takes the entry or item at `path` out: in a flow node with one comma beside
-    /// it; in a block its whole lines, with the comment lines right above it (a comment belongs to
-    /// the key below it).
-    fn cut(&mut self, path: &str, spot: Spot) -> Result<(), PatchRefused> {
+    /// The splice that takes the entry or item at `spot` out, one of several: in a flow node with
+    /// one comma beside it; in a block its whole lines, with the comment lines right above it (a
+    /// comment belongs to the key below it). One on the line of a dash leaves its place there to
+    /// what follows it, a comment or the next entry.
+    fn cut(&mut self, spot: Spot) -> Result<(), PatchRefused> {
         let text = self.text;
         let end = node_end(text, spot).ok_or(PatchRefused::NoPlace)?;
         if spot.flow {
@@ -448,14 +470,10 @@ impl Writer<'_> {
             None => dash(text, spot.start).ok_or(PatchRefused::NoPlace)?,
         };
         let mut start = line_start(text, first);
-        if text
+        let after_dash = text
             .get(start..first)
-            .is_none_or(|lead| !lead.trim().is_empty())
-        {
-            // The first key of a list's item, on the line of its dash: the item is written anew.
-            return self.without(path);
-        }
-        while start > first_line(text) {
+            .is_none_or(|lead| !lead.trim().is_empty());
+        while !after_dash && start > first_line(text) {
             let above = line_start(text, start - 1);
             let line = text.get(above..start).unwrap_or_default().trim();
             if !line.starts_with('#') {
@@ -463,7 +481,16 @@ impl Writer<'_> {
             }
             start = above;
         }
-        self.splice(start, line_after(text, end), String::new());
+        let lines_end = line_after(text, end);
+        let moved = self.taken_to.filter(|at| (start..=first).contains(at));
+        if !after_dash && moved.is_none() {
+            self.splice(start, lines_end, String::new());
+            return Ok(());
+        }
+        let rest = text.get(lines_end..).unwrap_or_default();
+        let next = text.len() - rest.trim_start().len();
+        self.splice(moved.unwrap_or(first), next, String::new());
+        self.taken_to = Some(next);
         Ok(())
     }
 
@@ -481,20 +508,6 @@ impl Writer<'_> {
         let start = before.strip_suffix(',').ok_or(PatchRefused::NoPlace)?.len();
         self.splice(start, end, String::new());
         Ok(())
-    }
-
-    /// The block or list above `path` written anew without the value at `path`.
-    fn without(&mut self, path: &str) -> Result<(), PatchRefused> {
-        let (above, _) = path.rsplit_once('/').ok_or(PatchRefused::NoPlace)?;
-        let mut value = self
-            .tree
-            .value
-            .pointer(above)
-            .cloned()
-            .ok_or(PatchRefused::NoPlace)?;
-        set(&mut value, &path[above.len()..], None)?;
-        let spot = self.spot(above).ok_or(PatchRefused::NoPlace)?;
-        self.anew(above, spot, &value)
     }
 
     /// A value where the text writes none: a new entry of the deepest block on the way, holding
@@ -769,24 +782,25 @@ fn empty_after(text: &str, spot: Spot) -> Option<usize> {
 /// The header (`|`, `>-`, `|2`, …) of the block text whose first line of text the reader placed at
 /// `at`: the nearest line above that holds more than blanks, at an indicator that starts the line or
 /// follows a blank, after which the line holds nothing but its chomping and indentation indicators,
-/// blanks and a comment. The reader may also place the text at its header; then that is it.
+/// blanks and a comment. The reader may also place a text without lines at its header; then, with no
+/// header above, that is it. A line of the text may look like a header too (`> a quote`).
 fn block_header(text: &str, at: usize) -> Option<usize> {
-    if text
-        .get(at..)
-        .is_some_and(|rest| rest.starts_with(['|', '>']))
-    {
-        return Some(at);
-    }
-    let mut start = line_start(text, at);
-    while start > first_line(text) {
-        start = line_start(text, start - 1);
-        let line = text.get(start..line_end(text, start))?;
-        if line.trim().is_empty() {
-            continue;
+    let first = line_start(text, at);
+    if text.get(first..at)?.trim().is_empty() {
+        let mut start = first;
+        while start > first_line(text) {
+            start = line_start(text, start - 1);
+            let line = text.get(start..line_end(text, start))?;
+            if line.trim().is_empty() {
+                continue;
+            }
+            if let Some(found) = indicator_in(line) {
+                return Some(start + found);
+            }
+            break;
         }
-        return indicator_in(line).map(|found| start + found);
     }
-    None
+    (indicator_in(text.get(at..line_end(text, at))?) == Some(0)).then_some(at)
 }
 
 /// Where the block text indicator of a header `line` stands, when the line has one.

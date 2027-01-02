@@ -351,6 +351,11 @@ fn aliases_anchors_and_moved_values() {
         written,
         format!("{head}base: &b\n  retries: 4\ncopy: *b\nlist: [1]\n")
     );
+    // A block with other keys throughout keeps its anchor.
+    assert_eq!(
+        patch(text, &at("/base", json!({ "tries": 4 }))).unwrap(),
+        format!("{head}base: &b\n  tries: 4\ncopy: *b\nlist: [1]\n")
+    );
     // Taking the alias out changes no other place.
     let without = Change {
         path: "/copy".to_owned(),
@@ -669,5 +674,143 @@ fn line_and_paragraph_separators_are_escaped() {
         "/x-notes/block",
     ] {
         writes_read_back(before, path, &values, ("/x-notes/next", &json!("kept")));
+    }
+}
+
+/// `before` changed at `path` to `value` (`None`: taken out), which must read to the data wanted.
+fn written(before: &str, path: &str, value: Option<Value>) -> String {
+    let change = Change {
+        path: path.to_owned(),
+        value,
+        was: None,
+    };
+    let after = patch(before, &change).unwrap_or_else(|why| panic!("{path} in {before}: {why}"));
+    let data = read(before).value.expect("the document reads");
+    assert_eq!(
+        read(&after).value,
+        Some(changed(data, &change)),
+        "{path} in {before}:\n{after}"
+    );
+    after
+}
+
+/// Decision 27: a key on the line of its item's dash, or an item on the line of another's, is taken
+/// out alone: what comes after it takes its place, with its comments and its quotes.
+#[test]
+fn what_follows_the_first_key_of_an_item_takes_its_place() {
+    let needs = |item: &str| format!("spec:\n  needs:\n{item}    - type: files # kept\n");
+    let item = needs("    - name: db   # goes\n      type: 'sql'   # the engine\n      size: 1\n");
+    assert_eq!(
+        written(&item, "/spec/needs/0/name", None),
+        needs("    - type: 'sql'   # the engine\n      size: 1\n")
+    );
+    // A comment belongs to the key below it, and stays with it.
+    let commented = needs("    - name: db\n\n      # the engine\n      type: \"sql\"\n");
+    assert_eq!(
+        written(&commented, "/spec/needs/0/name", None),
+        needs("    - # the engine\n      type: \"sql\"\n")
+    );
+    let windows = item.replace('\n', "\r\n");
+    assert_eq!(
+        written(&windows, "/spec/needs/0/name", None),
+        needs("    - type: 'sql'   # the engine\n      size: 1\n").replace('\n', "\r\n")
+    );
+    // A whole block goes, and a list whose first item is a list.
+    let block = needs("    - limits:\n        cpu: 1 # one\n      type: sql # kept\n");
+    assert_eq!(
+        written(&block, "/spec/needs/0/limits", None),
+        needs("    - type: sql # kept\n")
+    );
+    assert_eq!(
+        written("x:\n  - - 'a'\n    - 'b' # kept\n  - c\n", "/x/0/0", None),
+        "x:\n  - - 'b' # kept\n  - c\n"
+    );
+
+    // An item written over keeps what stays of it, whatever goes, changes or comes beside it.
+    let three = needs("    - name: db\n      # two\n      type: sql\n      size: 1 # kept\n");
+    for (value, left) in [
+        (json!({ "size": 1 }), "    - size: 1 # kept\n"),
+        (
+            json!({ "type": "files", "size": 1 }),
+            "    - # two\n      type: files\n      size: 1 # kept\n",
+        ),
+        (
+            json!({ "size": 1, "x-a": 2 }),
+            "    - size: 1 # kept\n      x-a: 2\n",
+        ),
+        (json!({ "x-a": 2 }), "    - x-a: 2\n"),
+    ] {
+        assert_eq!(
+            written(&three, "/spec/needs/0", Some(value)),
+            needs(left),
+            "{left}"
+        );
+    }
+}
+
+/// Decision 27: a flow node that loses more than one of its entries or items, or all it had, is
+/// written anew in its place.
+#[test]
+fn a_flow_node_may_lose_more_than_one_entry() {
+    let text = "a: [1, 2, 3, 4] # list\nb: { name: A, summary: 'B', x: 1 } # block\n";
+    for (path, value, after) in [
+        ("/a", json!([1]), text.replace("[1, 2, 3, 4]", "[1]")),
+        ("/a", json!([2, 1]), text.replace("[1, 2, 3, 4]", "[2, 1]")),
+        (
+            "/a",
+            json!([1, 2, 3]),
+            text.replace("[1, 2, 3, 4]", "[1, 2, 3]"),
+        ),
+        (
+            "/b",
+            json!({ "summary": "B" }),
+            text.replace("{ name: A, summary: 'B', x: 1 }", "{ summary: B }"),
+        ),
+        (
+            "/b",
+            json!({ "y": 2 }),
+            text.replace("{ name: A, summary: 'B', x: 1 }", "{ y: 2 }"),
+        ),
+        (
+            "/b",
+            json!({ "name": "A", "summary": "B", "y": 2 }),
+            text.replace("'B', x: 1 }", "'B', y: 2 }"),
+        ),
+    ] {
+        assert_eq!(written(text, path, Some(value)), after, "{path}");
+    }
+    assert_eq!(
+        written(
+            "b:\n  c: 1\nd: 2\n",
+            "/b",
+            Some(json!({ "e": 3, "f": [4] }))
+        ),
+        "b:\n  e: 3\n  f:\n    - 4\nd: 2\n"
+    );
+}
+
+/// A block text whose own first line looks like the header of one (a quote or a table of Markdown)
+/// keeps its header, and only its lines change.
+#[test]
+fn a_block_text_may_start_with_an_indicator_of_its_own() {
+    for first in ["> quoted", ">", "| a | b |", "|", "|-", "> # title"] {
+        for lead in ["spec:\n  text: |\n    ", "spec:\n  text: | # kept\n\n    "] {
+            let text = format!("{lead}{first}\n    more\n  after: 1\n");
+            let data = read(&text).value.expect("the document reads");
+            let lines = format!("{first}\nmore\n");
+            assert!(
+                data.pointer("/spec/text")
+                    .and_then(Value::as_str)
+                    .is_some_and(|read| read.ends_with(&lines)),
+                "{text}"
+            );
+            let after = written(&text, "/spec/text", Some(json!("> other\nlines\n")));
+            let head = lead.trim_end().trim_end_matches('\n');
+            assert_eq!(
+                after,
+                format!("{head}\n    > other\n    lines\n  after: 1\n"),
+                "{text}"
+            );
+        }
     }
 }

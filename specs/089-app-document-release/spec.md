@@ -144,7 +144,8 @@ one more way to describe an app, the **package** (S6) as one more thing a releas
 ### 3.5 Writing
 
 27. **A change on the screen is a small change of text.** `app-document.update` takes a path and a value. The writer finds the node by its place in the text and replaces only that, also inside lists and for block texts;
-    a new key goes after the last one of its block with the same indentation; quotes stay as they were. Everything else stays byte for byte, comments and `x-` keys included.
+    a new key goes after the last one of its block with the same indentation; a key taken out goes with its lines and the comment above it, and one beside the dash of its list item leaves its
+    place to what follows; quotes stay as they were. Everything else stays byte for byte, comments and `x-` keys included.
 28. **It proves itself.** After the patch the text is read again. If anything but the asked value differs, nothing is written and the person gets the change as text to apply by
     hand. A value that comes from an alias is refused with `aliased_value`, because the change would reach other places. `yaml-rust2` gives an event's start only, and its
     `Marker::index` counts characters, though its documentation says bytes: `patch` finds a node's end itself and works in bytes. Its test list is the patch vectors of
