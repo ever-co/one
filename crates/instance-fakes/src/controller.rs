@@ -22,8 +22,8 @@ use ever_one_instance_proto::enroll::{
     TailnetEndpoints, VolumeEncryption,
 };
 use ever_one_instance_proto::link::{
-    Body, ConfigUpdate, FRAME_VERSION, Frame, Hello, MAX_FRAME_BYTES, Pong, RuntimeFlags,
-    SUBPROTOCOL, Uack, Welcome,
+    Body, CommandResult, ConfigUpdate, FRAME_VERSION, Frame, Hello, MAX_FRAME_BYTES, Pong,
+    RuntimeFlags, SUBPROTOCOL, Uack, Welcome,
 };
 use ever_one_instance_proto::routes::{
     CertRenewRequest, CertRenewResponse, GithubToken, GithubTokenRequest, ItemNotAllowed, MeterAck,
@@ -44,7 +44,7 @@ use crate::tls::{PeerInstance, ServerGuard, bind_loopback, serve_tls};
 /// What the fake controller answers with.
 #[derive(Debug, Clone)]
 pub struct ControllerOptions {
-    /// `welcome.instance_proto_version` (default `1.1.0`; `1.0.0` plays an old controller).
+    /// `welcome.instance_proto_version` (default: the contract's; `1.0.0` plays an old controller).
     pub proto_version: String,
     /// The release enrollment pins (default: a placeholder with an empty `bundle_url`).
     pub release: Option<ReleasePin>,
@@ -460,6 +460,18 @@ impl FakeController {
             .iter()
             .filter(|f| f.seq.is_some())
             .map(|f| f.body.clone())
+            .collect()
+    }
+
+    /// The `command.result` frames received (spec 019 decision 19), in order.
+    #[must_use]
+    pub fn command_results(&self) -> Vec<CommandResult> {
+        self.durable_bodies()
+            .into_iter()
+            .filter_map(|b| match b {
+                Body::CommandResult(r) => Some(r),
+                _ => None,
+            })
             .collect()
     }
 

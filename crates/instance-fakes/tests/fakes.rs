@@ -366,7 +366,10 @@ async fn the_link_acks_durable_frames_once_and_redelivers_unacked_down_frames() 
         panic!("no welcome");
     };
     assert_eq!(welcome.ack_up_to_seq, 0);
-    assert_eq!(welcome.instance_proto_version, "1.1.0");
+    assert_eq!(
+        welcome.instance_proto_version,
+        ever_one_instance_proto::PROTO_VERSION
+    );
     let alert = || {
         Body::Alert(ever_one_instance_proto::link::Alert {
             code: "clock.skew".into(),

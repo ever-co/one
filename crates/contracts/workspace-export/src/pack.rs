@@ -13,7 +13,8 @@ use std::sync::mpsc::sync_channel;
 
 use crate::io::{AbortOnError, ChannelReader, ChannelWriter, HashWriter};
 use crate::{
-    EXCLUDED_DIRS, FORMAT, MAX_LOG_BYTES, Manifest, PackError, ROOTS, Root, parse_recipient,
+    CARGO_REGISTRY, DOCKER_DATA, EXCLUDED_DIRS, FORMAT, MAX_ENTRIES, MAX_LOG_BYTES, Manifest,
+    PackError, ROOTS, Refusal, Root, is_stage, parse_recipient,
 };
 
 /// What the tar thread counted.
@@ -24,12 +25,28 @@ pub(crate) struct TarFigures {
     pub(crate) skipped: u64,
     pub(crate) sha256_tar: String,
     pub(crate) git_heads: BTreeMap<String, String>,
+    /// Entries written by [`walk`], and how many at most (`None`: no limit).
+    entries: u64,
+    max_entries: Option<u64>,
+}
+
+impl TarFigures {
+    /// Counts one entry about to be written.
+    fn entry(&mut self) -> io::Result<()> {
+        self.entries += 1;
+        match self.max_entries {
+            Some(max) if self.entries > max => Err(io::Error::other(Refusal::TooManyEntries(max))),
+            _ => Ok(()),
+        }
+    }
 }
 
 /// Packs `roots` (in [`ROOTS`] order; a missing directory is left out) for `recipient` into `out`,
-/// and answers the manifest with `out` back. Excluded: the [`EXCLUDED_DIRS`] and `.cargo/registry`
-/// at any depth, `*.log` files over [`MAX_LOG_BYTES`]; sockets, FIFOs and devices are counted in
-/// `skipped`. A file that changes size while it is read fails the pack.
+/// and answers the manifest with `out` back. Excluded: the [`EXCLUDED_DIRS`] [`CARGO_REGISTRY`]
+/// and [`DOCKER_DATA`] at any depth, `*.log` files over [`MAX_LOG_BYTES`], and what an interrupted
+/// restore left in a root's staging directory ([`is_stage`]: a partial copy, never the customer's own
+/// work); sockets, FIFOs and devices are counted in `skipped`. A file that shrinks while it is read
+/// fails the pack, and so does a tree of more than [`MAX_ENTRIES`].
 ///
 /// # Errors
 /// [`PackError`]: a bad recipient or root, an unreadable tree, a failing `out` (the bytes written so
@@ -87,20 +104,21 @@ fn build_tar(roots: &[&Root], sink: ChannelWriter) -> io::Result<TarFigures> {
     let mut builder = tar::Builder::new(HashWriter::new(sink));
     builder.follow_symlinks(false);
     builder.mode(tar::HeaderMode::Complete);
-    let mut figures = TarFigures::default();
+    let mut figures = TarFigures {
+        max_entries: Some(MAX_ENTRIES),
+        ..TarFigures::default()
+    };
     for root in roots {
         match fs::symlink_metadata(&root.path) {
             Ok(m) if m.is_dir() => {}
             Ok(_) => {
-                return Err(io::Error::other(format!(
-                    "export root `{}` is not a directory",
-                    root.name
-                )));
+                return Err(io::Error::other(Refusal::NotADirectory(root.name.clone())));
             }
             Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
             Err(e) => return Err(e),
         }
         let name = PathBuf::from(&root.name);
+        figures.entry()?;
         builder.append_dir(&name, &root.path)?;
         walk(&mut builder, &root.path, &name, &mut figures)?;
     }
@@ -110,10 +128,16 @@ fn build_tar(roots: &[&Root], sink: ChannelWriter) -> io::Result<TarFigures> {
     Ok(figures)
 }
 
-/// Whether a directory named `name` (inside `parent`, a tar path) is left out.
+/// Whether a directory named `name` (inside `parent`, a tar path) is left out. Docker's data root and
+/// a restore's leftovers are left out of the export roots only, not out of a backup's volumes.
 fn excluded_dir(name: &OsStr, parent: &Path) -> bool {
+    let child = parent.join(name);
     EXCLUDED_DIRS.iter().any(|d| name == OsStr::new(d))
-        || (name == OsStr::new("registry") && parent.file_name() == Some(OsStr::new(".cargo")))
+        || child.ends_with(CARGO_REGISTRY)
+        || ROOTS.iter().any(|root| {
+            (parent.starts_with(root) && child.ends_with(DOCKER_DATA))
+                || (parent == Path::new(root) && is_stage(name))
+        })
 }
 
 fn big_log(name: &OsStr, len: u64) -> bool {
@@ -160,11 +184,13 @@ pub(crate) fn walk<W: Write>(
             header.set_size(0);
             header.set_mode(0o777);
             header.set_mtime(mtime(&meta));
+            figures.entry()?;
             builder.append_link(&mut header, &child, &target)?;
         } else if kind.is_dir() {
             if excluded_dir(&file_name, name) {
                 continue;
             }
+            figures.entry()?;
             builder.append_dir(&child, &path)?;
             walk(builder, &path, &child, figures)?;
         } else if kind.is_file() {
@@ -182,6 +208,7 @@ pub(crate) fn walk<W: Write>(
             header.set_metadata_in_mode(&meta, tar::HeaderMode::Complete);
             header.set_entry_type(tar::EntryType::Regular);
             header.set_size(len);
+            figures.entry()?;
             builder.append_data(
                 &mut header,
                 &child,

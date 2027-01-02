@@ -8,6 +8,7 @@ mod attach;
 mod down;
 mod timers;
 mod tools;
+mod workspace;
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
@@ -159,6 +160,20 @@ pub enum Input {
     },
     /// A release finished installing (`upgrade_release`).
     Installed(Box<Result<Release, String>>),
+    /// A workspace command finished (`export_workspace`, `restore_workspace` fetch; spec 019).
+    WorkspaceDone {
+        /// The command's nonce.
+        nonce: String,
+        /// The command.
+        command: String,
+        /// Its answer, or why not.
+        outcome: Result<Value, ever_one_instance_proto::link::CommandError>,
+    },
+    /// The staging directories of a restore that a restart cut off were cleaned.
+    WorkspaceCleaned {
+        /// Gone, or not.
+        ok: bool,
+    },
     /// A status snapshot.
     Status(oneshot::Sender<Value>),
     /// Stop: runs stopped at a turn boundary, the last meter event written.
@@ -393,6 +408,8 @@ pub struct Deps {
     pub sessions: Option<Arc<crate::sessions::Sessions>>,
     /// Uploads (session recordings).
     pub uploader: Option<Arc<dyn crate::sessions::Uploader>>,
+    /// Workspace export and restore (spec 019), when the machine has export roots.
+    pub archive: Option<Arc<crate::export::Archive>>,
     /// The tick (1 s; tests may shorten).
     pub tick: Duration,
     /// Divides every timer of IA §7.3 / §9 / §10 (1 in production; the integration tests run the loop
@@ -502,6 +519,10 @@ pub struct Supervisor {
     /// make the runtime healthy again.
     health_outdated: bool,
     watchers: HashMap<String, Vec<mpsc::Sender<String>>>,
+    /// The `archive` item's recipient, once read from the secrets edge.
+    archive_recipient: Option<String>,
+    /// The workspace command running (one at a time).
+    workspace_busy: Option<String>,
 }
 
 /// Task states that still count.
@@ -541,6 +562,7 @@ fn severity_of(code: &str) -> &'static str {
         | "secrets.lease_failed"
         | "cert.expiring"
         | "release.install_failed"
+        | "workspace.cleanup_failed"
         | "disk.critical" => "high",
         _ => "warning",
     }
@@ -629,8 +651,11 @@ impl Supervisor {
             health_pending: false,
             health_outdated: false,
             watchers: HashMap::new(),
+            archive_recipient: None,
+            workspace_busy: None,
         };
         s.restore_config_update().await;
+        s.recover_workspace().await?;
         if !dropped.is_empty() {
             s.alert(
                 "policy.config_invalid",
@@ -884,6 +909,12 @@ impl Supervisor {
             Input::Relay(event) => self.on_relay(event).await?,
             Input::Secrets(event) => self.on_secrets(event).await,
             Input::Installed(result) => self.on_installed(*result).await?,
+            Input::WorkspaceDone {
+                nonce,
+                command,
+                outcome,
+            } => self.on_workspace_done(&nonce, &command, outcome).await?,
+            Input::WorkspaceCleaned { ok } => self.on_workspace_cleaned(ok).await?,
             Input::Status(reply) => {
                 let _ = reply.send(self.status_json());
             }
@@ -918,6 +949,8 @@ impl Supervisor {
             "managed": self.gate.managed,
             "gate_mode": self.gate.gate_mode,
             "runtime_flags": self.flags,
+            "archive_recipient": self.archive_recipient.is_some(),
+            "workspace_busy": self.workspace_busy,
             "tasks": tasks,
         })
     }
@@ -1202,6 +1235,8 @@ impl Supervisor {
             Some("shutting_down")
         } else if self.paused.is_some() {
             Some("paused")
+        } else if self.workspace_busy.as_deref() == Some("restore_workspace") {
+            Some("restoring")
         } else if self.draining {
             Some("draining")
         } else if self.pending_upgrade.is_some() || self.upgrading {
@@ -2210,6 +2245,7 @@ impl Supervisor {
                 });
                 self.d.relay.set_bao_models(models);
             }
+            SecretsEvent::ArchiveRecipient(recipient) => self.archive_recipient = recipient,
         }
     }
 

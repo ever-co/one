@@ -26,7 +26,8 @@ pub const TOKEN_HEADER: &str = "x-vault-token";
 pub struct BaoOptions {
     /// A login's lease.
     pub token_ttl: Duration,
-    /// The KV items of every instance (`llm`, `relay`, `volume`, `archive`).
+    /// The KV items of every instance (`llm`, `relay`, `volume`, `archive`). The default `archive`
+    /// recipient is a placeholder that does not parse; a test that exports sets a real one.
     pub items: BTreeMap<String, serde_json::Value>,
 }
 

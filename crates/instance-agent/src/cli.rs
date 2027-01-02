@@ -23,6 +23,45 @@ const KINDS: [RuntimeKind; 5] = [
     RuntimeKind::EverZero,
 ];
 
+/// The log filter for `level` (the configuration's, or the `log_level` command's).
+#[must_use]
+pub fn log_filter(level: &str) -> tracing_subscriber::EnvFilter {
+    without_messages(tracing_subscriber::EnvFilter::new(level))
+}
+
+/// `filter` without the link's raw messages: at `trace` the WebSocket library writes each one out
+/// whole, and a command can carry presigned URLs, a task its text.
+#[must_use]
+pub fn without_messages(filter: tracing_subscriber::EnvFilter) -> tracing_subscriber::EnvFilter {
+    use tracing_subscriber::filter::LevelFilter;
+    filter.add_directive(
+        "tungstenite=info"
+            .parse()
+            .unwrap_or_else(|_| LevelFilter::INFO.into()),
+    )
+}
+
+#[cfg(test)]
+mod log_tests {
+    use tracing::{Level, enabled, subscriber::with_default};
+    use tracing_subscriber::layer::SubscriberExt as _;
+
+    /// No level shows what comes over the link as it is.
+    #[test]
+    fn a_trace_level_shows_no_raw_message() {
+        for level in ["trace", "debug", "info,tungstenite=trace", "warn"] {
+            let subscriber = tracing_subscriber::registry().with(super::log_filter(level));
+            with_default(subscriber, || {
+                assert!(
+                    !enabled!(target: "tungstenite::protocol", Level::TRACE),
+                    "{level}"
+                );
+                assert_eq!(enabled!(Level::TRACE), level == "trace", "{level}");
+            });
+        }
+    }
+}
+
 /// The adapters a process offers, and the handles that need the supervisor once it runs.
 pub struct Built {
     /// By runtime.

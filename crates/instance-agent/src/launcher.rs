@@ -103,6 +103,24 @@ impl Process {
         Signaller(self.signal.clone())
     }
 
+    /// A process that wrote `stdout` and `stderr` and exited with `code` (a test's worker).
+    #[cfg(test)]
+    pub(crate) fn ended(stdout: &[u8], stderr: &str, code: i32) -> Self {
+        let (exit, exit_rx) = oneshot::channel();
+        let _ = exit.send(Some(code));
+        let reader = |bytes: &[u8]| -> Option<Reader> {
+            Some(Box::pin(std::io::Cursor::new(bytes.to_vec())))
+        };
+        Self {
+            pid: None,
+            stdin: None,
+            stdout: reader(stdout),
+            stderr: reader(stderr.as_bytes()),
+            exit: exit_rx,
+            signal: mpsc::channel(8).0,
+        }
+    }
+
     /// Waits for the exit status (`None` when it is unknown).
     pub async fn wait(self) -> Option<i32> {
         self.exit.await.ok().flatten()

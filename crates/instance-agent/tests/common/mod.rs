@@ -243,6 +243,14 @@ pub async fn harness_release(
         hooks: Hooks::default(),
         sessions: None,
         uploader: None,
+        archive: Some(Arc::new(
+            ever_one_instance_agent::export::Archive::new(
+                reqwest::Client::new(),
+                &config.paths,
+                ever_one_instance_agent::export::Worker::InProcess,
+            )
+            .with_retry(Duration::from_millis(10)),
+        )),
         tick: Duration::from_millis(10),
         time_scale: SCALE,
         boot_id: "boot-1".into(),

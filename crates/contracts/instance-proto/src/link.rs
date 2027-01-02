@@ -90,6 +90,7 @@ pub const FRAMES: &[FrameSpec] = &[
     frame("health", Direction::Up, false, "Health"),
     frame("session.event", Direction::Up, true, "SessionEvent"),
     frame("instance.ready", Direction::Up, true, "InstanceReady"),
+    frame("command.result", Direction::Up, true, "CommandResult"),
 ];
 
 /// The catalogue entry of a frame type.
@@ -201,6 +202,9 @@ pub enum Body {
     /// Enrolled, release installed, smoke eval run (IA §3.2; 1.1.0).
     #[serde(rename = "instance.ready")]
     InstanceReady(InstanceReady),
+    /// The outcome of an `instance.command` that answers (1.2.0; spec 019 decision 19).
+    #[serde(rename = "command.result")]
+    CommandResult(CommandResult),
 }
 
 impl Body {
@@ -230,6 +234,7 @@ impl Body {
             Self::Health(_) => "health",
             Self::SessionEvent(_) => "session.event",
             Self::InstanceReady(_) => "instance.ready",
+            Self::CommandResult(_) => "command.result",
         }
     }
 }
@@ -454,8 +459,9 @@ pub struct ActionResult {
     pub result: Option<serde_json::Value>,
 }
 
-/// The commands of `instance.command` (IA §7.1).
-pub const COMMANDS: [&str; 13] = [
+/// The commands of `instance.command` (IA §7.1; 1.2.0 adds `export_workspace` and
+/// `restore_workspace`, spec 019 decision 19).
+pub const COMMANDS: [&str; 15] = [
     "pause",
     "resume",
     "drain",
@@ -469,10 +475,13 @@ pub const COMMANDS: [&str; 13] = [
     "log_level",
     "collect_diagnostics",
     "screenshot",
+    "export_workspace",
+    "restore_workspace",
 ];
 
-/// `instance.command`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+/// `instance.command`. Its `Debug` form names the arguments and leaves their values out: an
+/// `export_workspace` or `restore_workspace` carries presigned URLs.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct InstanceCommand {
     /// One of [`COMMANDS`].
     pub command: String,
@@ -483,6 +492,200 @@ pub struct InstanceCommand {
     pub issued_by: String,
     /// One-shot nonce.
     pub nonce: String,
+}
+
+impl std::fmt::Debug for InstanceCommand {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let names: Vec<&String> = self
+            .args
+            .as_object()
+            .map(|args| args.keys().collect())
+            .unwrap_or_default();
+        f.debug_struct("InstanceCommand")
+            .field("command", &self.command)
+            .field("args", &names)
+            .field("issued_by", &self.issued_by)
+            .field("nonce", &self.nonce)
+            .finish()
+    }
+}
+
+/// `command.result` (1.2.0; spec 019 decision 19): the outcome of a command that answers
+/// (`export_workspace`, `restore_workspace`), once per command. Durable: it survives a reconnect and
+/// a restart. `nonce` is the command's.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct CommandResult {
+    /// The command's nonce.
+    pub nonce: String,
+    /// The command.
+    pub command: String,
+    /// It succeeded.
+    pub ok: bool,
+    /// What it answers when `ok` ([`ExportWorkspaceResult`], [`RestoreWorkspaceResult`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub result: Option<serde_json::Value>,
+    /// Why not, when not `ok`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<CommandError>,
+}
+
+/// Why a command failed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct CommandError {
+    /// A stable code: `bad_args`, `busy`, `interrupted`, `no_recipient`, `recipient_mismatch`,
+    /// `upload_expired`, `too_large`, `upload`, `pack`, `no_key`, `download`, `restore`,
+    /// `internal`, or one of the export checks (`decrypt`, `tar`, `file_count`, `target_not_empty`,
+    /// …).
+    pub code: String,
+    /// Detail for a person: never key material, a URL, or the name of a file of the workspace.
+    pub detail: String,
+}
+
+/// The presigned upload of an export (Ever One's `ExportCreated.upload`). Its `Debug` form counts
+/// the URLs: each one is a credential.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct ExportUpload {
+    /// One URL per part, in order.
+    pub urls: Vec<String>,
+    /// Every part but the last has exactly this size.
+    pub part_size: u64,
+    /// When the URLs expire.
+    #[serde(with = "time::serde::rfc3339")]
+    pub expires_at: OffsetDateTime,
+}
+
+impl std::fmt::Debug for ExportUpload {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ExportUpload")
+            .field("urls", &self.urls.len())
+            .field("part_size", &self.part_size)
+            .field("expires_at", &self.expires_at)
+            .finish()
+    }
+}
+
+/// `instance.command export_workspace`'s `args` (1.2.0; spec 019 decision 20).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct ExportWorkspaceArgs {
+    /// The export Ever One opened.
+    pub export_id: String,
+    /// Where the ciphertext goes.
+    pub upload: ExportUpload,
+    /// The instance's archive recipient as the controller has it; the runtime refuses when it
+    /// differs from the one it read from the secrets edge.
+    pub recipient: String,
+}
+
+/// The manifest of a packed export (the shared `ever-one-workspace-export` crate's `Manifest`;
+/// Ever One's `ExportManifest`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct WorkspaceManifest {
+    /// Regular files in the tar.
+    pub file_count: u64,
+    /// Their plaintext bytes.
+    pub bytes: u64,
+    /// SHA-256 of the tar stream.
+    pub sha256_tar: String,
+    /// SHA-256 of the ciphertext (empty when not computed).
+    #[serde(default)]
+    pub sha256_ciphertext: String,
+    /// `HEAD` per repository, by its path in the tar. An export with very many repositories names
+    /// the first ones only, so the frame stays under [`MAX_FRAME_BYTES`].
+    #[serde(default)]
+    pub git_heads: BTreeMap<String, String>,
+    /// Sockets, FIFOs and devices left out.
+    #[serde(default)]
+    pub skipped: u64,
+    /// `tar+zstd+age/v1` (empty: not stated).
+    #[serde(default)]
+    pub format: String,
+}
+
+/// `command.result.result` of `export_workspace`: the controller passes `manifest` to Ever One's
+/// `POST /v1/exports/{id}:complete`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct ExportWorkspaceResult {
+    /// The export.
+    pub export_id: String,
+    /// What was packed.
+    pub manifest: WorkspaceManifest,
+    /// Parts uploaded.
+    pub parts: u32,
+    /// Ciphertext bytes uploaded.
+    pub ciphertext_bytes: u64,
+}
+
+/// The two steps of a restore (spec 019 decision 16).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum RestorePhase {
+    /// Generate an ephemeral key pair in memory and answer its recipient.
+    Prepare,
+    /// Download the hand-over copy, verify it and unpack it into the export roots.
+    Fetch,
+}
+
+/// `instance.command restore_workspace`'s `args` (1.2.0; spec 019 decision 16). Its `Debug` form
+/// says whether there is a URL, not which.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct RestoreWorkspaceArgs {
+    /// The restore (the controller's id; `fetch` names the `prepare` it follows).
+    pub restore_id: String,
+    /// `prepare` or `fetch`.
+    pub phase: RestorePhase,
+    /// `fetch`: the hand-over's presigned GET (`recipient_kind: restore`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    /// `fetch`: the export's verified manifest (Ever One's `ExportView`); required, and checked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub manifest: Option<WorkspaceManifest>,
+    /// `fetch`: restore into roots that already hold files (their entries are moved aside, kept).
+    #[serde(default)]
+    pub overwrite: bool,
+}
+
+impl std::fmt::Debug for RestoreWorkspaceArgs {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RestoreWorkspaceArgs")
+            .field("restore_id", &self.restore_id)
+            .field("phase", &self.phase)
+            .field("url", &self.url.is_some())
+            .field("manifest", &self.manifest)
+            .field("overwrite", &self.overwrite)
+            .finish()
+    }
+}
+
+/// `command.result.result` of `restore_workspace`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct RestoreWorkspaceResult {
+    /// The restore.
+    pub restore_id: String,
+    /// The phase answered.
+    pub phase: RestorePhase,
+    /// `prepare`: the ephemeral age recipient for `:handover {recipient_kind: restore}`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recipient: Option<String>,
+    /// `prepare`: when the ephemeral key is dropped.
+    #[serde(
+        default,
+        with = "time::serde::rfc3339::option",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub expires_at: Option<OffsetDateTime>,
+    /// `fetch`: regular files restored.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file_count: Option<u64>,
+    /// `fetch`: their bytes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bytes: Option<u64>,
+    /// `fetch`: SHA-256 of the restored tar.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sha256_tar: Option<String>,
+    /// `fetch`: symbolic links that were not created because they point outside the restored roots
+    /// (every file of the export is restored all the same).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub links_left_out: Option<u64>,
 }
 
 /// `config.update` (signed; gate changes apply at the next task boundary; a change of

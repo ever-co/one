@@ -26,7 +26,7 @@ impl Supervisor {
                     self.alert(
                         "runtime.protocol_old",
                         None,
-                        json!({ "controller": welcome.instance_proto_version, "required": ever_one_instance_proto::PROTO_VERSION }),
+                        json!({ "controller": welcome.instance_proto_version, "required": crate::link::MIN_CONTROLLER }),
                     )
                     .await;
                 }
@@ -466,6 +466,7 @@ impl Supervisor {
                 };
                 self.pending_upgrade = Some(pin);
             }
+            "export_workspace" | "restore_workspace" => self.on_workspace_command(id, &c).await?,
             "upgrade_agent" | "collect_diagnostics" | "screenshot" => {
                 self.alert(
                     "command.unsupported",

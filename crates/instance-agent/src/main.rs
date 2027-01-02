@@ -214,6 +214,53 @@ enum Command {
     Unlock,
     /// The egress proxy (the agent runtime v1, spec 016 decision 30).
     Egress,
+    /// Packs the export roots onto stdout (`export_workspace`'s worker, run as the harness user;
+    /// spec 019 decision 44).
+    #[command(hide = true)]
+    WorkspacePack {
+        /// The instance's archive recipient (`age1…`).
+        #[arg(long)]
+        recipient: String,
+        /// `name=path`, once per export root.
+        #[arg(long = "root", value_parser = ever_one_instance_agent::export::parse_root)]
+        roots: Vec<ever_one_workspace_export::Root>,
+    },
+    /// Unpacks a restore hand-over from stdin (`restore_workspace`'s worker, run as the harness user;
+    /// the restore key is stdin's first line).
+    #[command(hide = true)]
+    WorkspaceUnpack {
+        /// The export's manifest (JSON).
+        #[arg(long)]
+        manifest: String,
+        /// Restore into roots that hold files (their entries are moved aside).
+        #[arg(long)]
+        overwrite: bool,
+        /// `name=path`, once per root to restore.
+        #[arg(long = "root", value_parser = ever_one_instance_agent::export::parse_root)]
+        roots: Vec<ever_one_workspace_export::Root>,
+    },
+    /// Removes what an interrupted restore left in its staging directories (run as the harness user).
+    #[command(hide = true)]
+    WorkspaceClean {
+        /// `name=path`, once per root.
+        #[arg(long = "root", value_parser = ever_one_instance_agent::export::parse_root)]
+        roots: Vec<ever_one_workspace_export::Root>,
+    },
+}
+
+/// This binary as the harness units start it.
+fn agent_bin() -> PathBuf {
+    let installed = std::path::Path::new("/usr/local/bin/ever-instance-agent");
+    if installed.exists() {
+        installed.to_path_buf()
+    } else {
+        std::env::current_exe().unwrap_or_else(|_| installed.to_path_buf())
+    }
+}
+
+/// A worker's exit code.
+fn exit_code(code: i32) -> ExitCode {
+    ExitCode::from(u8::try_from(code).unwrap_or(1))
 }
 
 fn out(text: &str) {
@@ -229,7 +276,7 @@ fn err(text: &str) {
 fn init_logging(level: &str) -> Arc<dyn Fn(&str) + Send + Sync> {
     use tracing_subscriber::prelude::*;
     let filter = tracing_subscriber::EnvFilter::try_from_default_env()
-        .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new(level));
+        .map_or_else(|_| cli::log_filter(level), cli::without_messages);
     let (filter, reload) = tracing_subscriber::reload::Layer::new(filter);
     let _ = tracing_subscriber::registry()
         .with(filter)
@@ -240,7 +287,7 @@ fn init_logging(level: &str) -> Arc<dyn Fn(&str) + Send + Sync> {
         )
         .try_init();
     Arc::new(move |level: &str| {
-        let _ = reload.modify(|f| *f = tracing_subscriber::EnvFilter::new(level));
+        let _ = reload.modify(|f| *f = cli::log_filter(level));
     })
 }
 
@@ -367,12 +414,7 @@ async fn main() -> ExitCode {
             let sessions = Some(Arc::new(ever_one_instance_agent::sessions::Sessions {
                 launcher: launcher.clone(),
                 socket: config.sessions.tmux_socket.clone(),
-                agent_bin: if std::path::Path::new("/usr/local/bin/ever-instance-agent").exists() {
-                    PathBuf::from("/usr/local/bin/ever-instance-agent")
-                } else {
-                    std::env::current_exe()
-                        .unwrap_or_else(|_| PathBuf::from("/usr/local/bin/ever-instance-agent"))
-                },
+                agent_bin: agent_bin(),
                 recordings: config.paths.recordings.clone(),
                 tmux: PathBuf::from("tmux"),
                 attach_socket: config.paths.run_dir.join("attach.sock"),
@@ -396,6 +438,7 @@ async fn main() -> ExitCode {
                 log_level: Some(set_level),
                 sessions,
                 attach_roles: Some(cli::attach_roles()),
+                workspace_exe: Some(agent_bin()),
             };
             let running = match Box::pin(app::start(opts)).await {
                 Ok(r) => r,
@@ -597,6 +640,19 @@ async fn main() -> ExitCode {
                 err("ever-instance-agent: takeover-exec needs Linux");
                 ExitCode::from(69)
             }
+        }
+        Command::WorkspacePack { recipient, roots } => exit_code(
+            ever_one_instance_agent::export::pack_main(&recipient, &roots),
+        ),
+        Command::WorkspaceUnpack {
+            manifest,
+            overwrite,
+            roots,
+        } => exit_code(ever_one_instance_agent::export::unpack_main(
+            &manifest, overwrite, &roots,
+        )),
+        Command::WorkspaceClean { roots } => {
+            exit_code(ever_one_instance_agent::export::clean_main(&roots))
         }
         Command::Unlock => {
             err(

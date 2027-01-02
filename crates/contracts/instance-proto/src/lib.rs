@@ -39,7 +39,7 @@ pub mod routes;
 pub mod spiffe;
 
 /// This crate's protocol version (`hello.instance_proto_version`, `welcome.instance_proto_version`).
-pub const PROTO_VERSION: &str = "1.1.0";
+pub const PROTO_VERSION: &str = "1.2.0";
 
 /// The bytes a controller signs and a runtime verifies (`Ever-Signature` on the enrollment
 /// response, `config.update.signature`; spec 016 decision 7): the JSON value with object keys sorted
@@ -144,6 +144,7 @@ mod tests {
             "alert",
             "session.event",
             "instance.ready",
+            "command.result",
         ] {
             let spec = spec_of(up).expect(up);
             assert_eq!(
@@ -182,6 +183,7 @@ mod tests {
             json!({"type": "health", "payload": {"state": "working", "tasks": {"working": 1, "waiting_client": 0, "waiting_operator": 0, "review": 1, "queued": 0}, "release": "r@1", "agent_version": "0.3.1", "image": "ever-agent-base-2026.10", "runtime": {"kind": "claude-code", "version": "2.3.4", "ok": true}, "load1": 1.8, "mem_used_pct": 61, "disk_free_pct": 47, "inodes_free_pct": 88, "clock_offset_ms": -14, "outbox_depth": 0, "cert_expires_in_h": 102, "lease_ok": true, "egress_denied_5m": 0, "budget_hour_used_pct": 42, "rejected_count": 0}}),
             json!({"type": "session.event", "payload": {"type": "attached", "session_id": "s", "operator": "op", "via": "session_broker", "mode": "view", "run_id": "r", "ts": ts}}),
             json!({"type": "instance.ready", "payload": {"release": "juno-caldris@1.4.0", "smoke": "skipped", "durations": {"install_ms": 1200}, "agent_version": "0.1.0"}}),
+            json!({"type": "command.result", "payload": {"nonce": "n", "command": "export_workspace", "ok": true, "result": {"export_id": "exp_1", "manifest": {"file_count": 3, "bytes": 42, "sha256_tar": "ab", "sha256_ciphertext": "cd", "git_heads": {}, "skipped": 0, "format": "tar+zstd+age/v1"}, "parts": 1, "ciphertext_bytes": 900}}}),
         ]
     }
 
@@ -221,6 +223,65 @@ mod tests {
         );
         let again: serde_json::Value = serde_json::from_str(&crate::canonical_json(&v)).unwrap();
         assert_eq!(again, v);
+    }
+
+    /// 1.2.0 (spec 019 decision 19): the two commands' arguments and answers parse as documented; a
+    /// failed command answers a code; nothing of a later version is needed to read an answer.
+    #[test]
+    fn the_workspace_commands_parse() {
+        use crate::link::{
+            COMMANDS, CommandResult, ExportWorkspaceArgs, ExportWorkspaceResult, RestorePhase,
+            RestoreWorkspaceArgs, RestoreWorkspaceResult,
+        };
+        assert!(COMMANDS.contains(&"export_workspace") && COMMANDS.contains(&"restore_workspace"));
+        let export: ExportWorkspaceArgs = serde_json::from_value(json!({"export_id": "exp_1", "upload": {"urls": ["https://store/1", "https://store/2"], "part_size": 134_217_728, "expires_at": "2026-10-23T16:15:00Z"}, "recipient": "age1x"})).unwrap();
+        assert_eq!(export.upload.urls.len(), 2);
+        let prepare: RestoreWorkspaceArgs =
+            serde_json::from_value(json!({"restore_id": "r1", "phase": "prepare"})).unwrap();
+        assert_eq!(
+            (prepare.phase, prepare.url, prepare.overwrite),
+            (RestorePhase::Prepare, None, false)
+        );
+        let fetch: RestoreWorkspaceArgs = serde_json::from_value(json!({"restore_id": "r1", "phase": "fetch", "url": "https://store/h", "manifest": {"file_count": 3, "bytes": 42, "sha256_tar": "ab", "sha256_ciphertext": "cd", "format": "tar+zstd+age/v1"}, "overwrite": true})).unwrap();
+        assert_eq!(fetch.manifest.map(|m| m.file_count), Some(3));
+        let answered: RestoreWorkspaceResult = serde_json::from_value(json!({"restore_id": "r1", "phase": "prepare", "recipient": "age1y", "expires_at": "2026-10-23T11:15:00Z"})).unwrap();
+        assert_eq!(answered.recipient.as_deref(), Some("age1y"));
+        assert_eq!(answered.links_left_out, None);
+        let failed: CommandResult = serde_json::from_value(json!({"nonce": "n", "command": "export_workspace", "ok": false, "error": {"code": "recipient_mismatch", "detail": "x"}})).unwrap();
+        assert_eq!(
+            failed.error.map(|e| e.code).as_deref(),
+            Some("recipient_mismatch")
+        );
+        let done: ExportWorkspaceResult = serde_json::from_value(json!({"export_id": "exp_1", "manifest": {"file_count": 0, "bytes": 0, "sha256_tar": "", "sha256_ciphertext": "", "format": ""}, "parts": 1, "ciphertext_bytes": 1})).unwrap();
+        assert_eq!(done.parts, 1);
+    }
+
+    /// A presigned URL is a credential: no `Debug` form on the way from the frame to the typed
+    /// arguments shows one (a `tracing` field or a failed assertion would print it).
+    #[test]
+    fn the_debug_forms_show_no_presigned_url() {
+        use crate::link::{ExportWorkspaceArgs, InstanceCommand, RestoreWorkspaceArgs};
+        let url = "https://store.example/b/k?X-Amz-Signature=5ec2e7";
+        let export = json!({"export_id": "exp_1", "upload": {"urls": [url], "part_size": 5_242_880, "expires_at": "2026-10-23T16:15:00Z"}, "recipient": "age1x"});
+        let fetch = json!({"restore_id": "r1", "phase": "fetch", "url": url, "overwrite": false});
+        let command = |args: &serde_json::Value| InstanceCommand {
+            command: "export_workspace".into(),
+            args: args.clone(),
+            issued_by: "op".into(),
+            nonce: "n".into(),
+        };
+        let export_args: ExportWorkspaceArgs = serde_json::from_value(export.clone()).unwrap();
+        let fetch_args: RestoreWorkspaceArgs = serde_json::from_value(fetch.clone()).unwrap();
+        for text in [
+            format!("{:?}", command(&export)),
+            format!("{:?}", Body::InstanceCommand(command(&fetch))),
+            format!("{export_args:?}"),
+            format!("{fetch_args:?}"),
+        ] {
+            assert!(!text.contains("store.example"), "{text}");
+            assert!(!text.contains("5ec2e7"), "{text}");
+        }
+        assert!(format!("{:?}", command(&export)).contains("upload"));
     }
 
     /// 1.1.0 is additive: a 1.0 enrollment response and config update still parse, with every

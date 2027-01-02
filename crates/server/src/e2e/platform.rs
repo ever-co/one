@@ -2833,6 +2833,18 @@ mod export_before_destroy {
         panic!("export {id} never settled");
     }
 
+    /// Downloads a hand-over once its copy is there.
+    async fn ready(url: &str) -> Vec<u8> {
+        for _ in 0..crate::e2e::looks(100) {
+            let r = reqwest::get(url).await.expect("download");
+            if r.status().is_success() {
+                return r.bytes().await.expect("bytes").to_vec();
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        panic!("the copy was never ready");
+    }
+
     /// Opens an export, uploads `bytes`, completes it with `manifest` and waits for the verdict.
     async fn export(
         a: &PlatformClient,
@@ -3443,7 +3455,8 @@ mod export_before_destroy {
             false,
         )
         .expect("restore into a fresh instance");
-        assert_eq!(restored.file_count, manifest.file_count);
+        assert_eq!(restored.figures.file_count, manifest.file_count);
+        assert_eq!(restored.links_left_out, 0);
         for rel in [
             "workspace/acme/api/README.md",
             "workspace/acme/api/blob.bin",
@@ -3485,6 +3498,163 @@ mod export_before_destroy {
             );
         }
         let _ = Path::new("");
+    }
+
+    /// A13-3 and A13-8 together: the runtime's own export (the function `export_workspace` runs)
+    /// streams into the real provisioner's presigned part URLs and Ever One verifies it; the
+    /// customer's copy opens with the customer's key; a fresh instance's runtime restores it through
+    /// `restore_workspace`'s two phases (`prepare` → `:handover {restore}` → `fetch`), its key never
+    /// leaving its memory.
+    #[tokio::test(flavor = "multi_thread")]
+    #[allow(
+        clippy::too_many_lines,
+        reason = "an export, two hand-overs and a restore"
+    )]
+    async fn the_runtime_exports_and_a_fresh_runtime_restores() {
+        use ever_one_instance_agent::export::Archive;
+        use ever_one_instance_proto::link::{
+            ExportUpload, ExportWorkspaceArgs, RestorePhase, RestoreWorkspaceArgs,
+        };
+
+        let Some(platform) = Platform::start().await else {
+            return;
+        };
+        let a = platform.caller(fixture::CALLER_A, "dev");
+        let run = run_id();
+        let tenant = format!("{run}-rt");
+        a.put_tenant_quota(&tenant, &quota(2), None)
+            .await
+            .expect("tenant");
+        let instance = format!("{run}-rt1");
+        let id = new_machine(&a, &tenant, &instance, "eu", "hetzner").await;
+        let tree = Tree::new(&run);
+        let created = open(&a, &id, 30).await;
+        let recipient = created.recipient.clone().expect("recipient");
+        // The runtime reads the recipient from the secrets edge (`kv-instances/<id>/archive`), where
+        // Ever One wrote it; the controller passes its copy, and the two must agree.
+        let runtime = Archive::with_roots(reqwest::Client::new(), tree.roots());
+        let args = ExportWorkspaceArgs {
+            export_id: created.export_id.clone(),
+            upload: ExportUpload {
+                urls: created.upload.urls.clone(),
+                part_size: created.upload.part_size,
+                expires_at: created.upload.expires_at,
+            },
+            recipient: recipient.clone(),
+        };
+        let other = ever_one_workspace_export::generate().recipient;
+        let mismatch = runtime
+            .export(&args, Some(&other))
+            .await
+            .expect_err("another recipient");
+        assert_eq!(mismatch.code, "recipient_mismatch");
+        let done = runtime
+            .export(&args, Some(&recipient))
+            .await
+            .expect("export_workspace");
+        assert_eq!(done.export_id, created.export_id);
+        // The controller passes the runtime's manifest on as it is.
+        let claimed = serde_json::to_value(&done.manifest).expect("manifest");
+        let manifest: Manifest = serde_json::from_value(claimed).expect("the format's manifest");
+        a.complete_export(
+            &created.export_id,
+            &ExportComplete {
+                manifest: contract(&manifest),
+            },
+            None,
+        )
+        .await
+        .expect(":complete");
+        let view = settled(&a, &created.export_id).await;
+        assert_eq!(view.state, ExportState::Verified, "{view:?}");
+        assert_eq!(
+            view.sha256_ciphertext.as_deref(),
+            Some(manifest.sha256_ciphertext.as_str()),
+            "Ever One's own hash is the runtime's"
+        );
+        // The customer's copy.
+        let customer = ever_one_workspace_export::generate();
+        let handed = a
+            .handover_export(
+                &created.export_id,
+                &HandoverRequest {
+                    age_recipient: customer.recipient.clone(),
+                    recipient_kind: "customer".into(),
+                    ttl_h: 72,
+                },
+                None,
+            )
+            .await
+            .expect(":handover");
+        let copy = ready(&handed.url).await;
+        let no_cipher_hash = Manifest {
+            sha256_ciphertext: String::new(),
+            ..manifest.clone()
+        };
+        ever_one_workspace_export::verify(copy.as_slice(), &customer.identity, &no_cipher_hash)
+            .expect("the copy opens with the customer's key");
+        // A fresh instance: its runtime prepares a key, Ever One re-encrypts to it, the runtime
+        // fetches, verifies and unpacks.
+        let fresh_tree = Tree {
+            dir: std::env::temp_dir().join(format!("export-rt-{run}-{}", ulid::Ulid::new())),
+            marker: String::new(),
+        };
+        let fresh = Archive::with_roots(reqwest::Client::new(), fresh_tree.roots());
+        let prepared = fresh.prepare("rst_1").expect("prepare");
+        let restore = a
+            .handover_export(
+                &created.export_id,
+                &HandoverRequest {
+                    age_recipient: prepared.recipient.expect("recipient"),
+                    recipient_kind: "restore".into(),
+                    ttl_h: 1,
+                },
+                None,
+            )
+            .await
+            .expect(":handover restore");
+        assert!(!ready(&restore.url).await.is_empty());
+        let restored = fresh
+            .fetch(&RestoreWorkspaceArgs {
+                restore_id: "rst_1".into(),
+                phase: RestorePhase::Fetch,
+                url: Some(restore.url.clone()),
+                manifest: Some(done.manifest.clone()),
+                overwrite: false,
+            })
+            .await
+            .expect("restore_workspace fetch");
+        assert_eq!(restored.file_count, Some(manifest.file_count));
+        assert_eq!(
+            restored.sha256_tar.as_deref(),
+            Some(manifest.sha256_tar.as_str())
+        );
+        for rel in [
+            "workspace/acme/api/README.md",
+            "workspace/acme/api/blob.bin",
+            "workspace/acme/api/src/main.rs",
+            "work/task-1/notes.txt",
+            "home-agent/.claude/settings.json",
+        ] {
+            assert_eq!(
+                std::fs::read(fresh_tree.dir.join(rel)).expect(rel),
+                std::fs::read(tree.dir.join(rel)).expect(rel),
+                "{rel}"
+            );
+        }
+        // What the export leaves out, and `memory`: the client memory repo's checkout, which a fresh
+        // instance clones again.
+        for rel in [
+            "workspace/acme/api/node_modules",
+            "home-agent/.cache",
+            "memory",
+        ] {
+            assert!(!fresh_tree.dir.join(rel).exists(), "{rel}");
+        }
+        assert!(
+            !fresh.holds_key("rst_1"),
+            "the restore key went with the fetch"
+        );
     }
 
     /// A13-4: with a legal hold nothing wipes; lifted, Ever One wipes an export past

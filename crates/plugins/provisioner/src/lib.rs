@@ -691,7 +691,7 @@ impl Plugin for ProvisionerPlugin {
                 "driver": { "type": "object", "description": "poll_ms (2000), running_timeout_s (300)" },
                 "static_policy_file": { "type": "string", "description": "a JSON file of static per-tenant target policies (spec 015 decision 23)" },
                 "static_policies": { "type": "array", "description": "the same, inline" },
-                "archive": { "type": "object", "description": "the archive for workspace exports (spec 019): stores[] {name, residency_codes, endpoint, region, bucket, access_key_env, secret_key_env, path_style}, part_size_mb (128), max_parts (256), upload_ttl_s (21600), verify_timeout_s (600), verify_per_gb_s (120), retention_interval_s (86400), retention_grace_days (7)" }
+                "archive": { "type": "object", "description": "the archive for workspace exports (spec 019): stores[] {name, residency_codes, endpoint, region, bucket, access_key_env, secret_key_env, path_style}, part_size_mb (128, at most 256), max_parts (256), upload_ttl_s (21600), verify_timeout_s (600), verify_per_gb_s (120), retention_interval_s (86400), retention_grace_days (7)" }
             }
         }))
     }

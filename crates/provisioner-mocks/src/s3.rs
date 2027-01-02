@@ -213,6 +213,117 @@ impl S3Mock {
     pub fn open_uploads(&self) -> usize {
         lock(&self.mock.state).uploads.len()
     }
+
+    /// Opens a multipart upload directly (a test standing in for Ever One's `POST …/exports`):
+    /// answers the upload id.
+    #[must_use]
+    pub fn begin_upload(&self, bucket: &str, key: &str) -> String {
+        let upload_id = format!("up-{}", self.mock.next.fetch_add(1, Ordering::Relaxed));
+        lock(&self.mock.state).uploads.insert(
+            upload_id.clone(),
+            Upload {
+                bucket: bucket.to_owned(),
+                key: key.to_owned(),
+                parts: BTreeMap::new(),
+            },
+        );
+        upload_id
+    }
+
+    /// `count` presigned `UploadPart` URLs (parts 1…`count`) valid `ttl_s` seconds, signed with this
+    /// double's own credentials the way the provisioner signs them.
+    #[must_use]
+    pub fn presign_parts(
+        &self,
+        bucket: &str,
+        key: &str,
+        upload_id: &str,
+        count: u32,
+        ttl_s: u64,
+    ) -> Vec<String> {
+        (1..=count)
+            .map(|n| {
+                self.presign(
+                    "PUT",
+                    bucket,
+                    key,
+                    &[
+                        ("partNumber".to_owned(), n.to_string()),
+                        ("uploadId".to_owned(), upload_id.to_owned()),
+                    ],
+                    ttl_s,
+                )
+            })
+            .collect()
+    }
+
+    /// A presigned `GetObject` URL valid `ttl_s` seconds.
+    #[must_use]
+    pub fn presign_get(&self, bucket: &str, key: &str, ttl_s: u64) -> String {
+        self.presign("GET", bucket, key, &[], ttl_s)
+    }
+
+    fn presign(
+        &self,
+        method: &str,
+        bucket: &str,
+        key: &str,
+        extra: &[(String, String)],
+        ttl_s: u64,
+    ) -> String {
+        let config = &self.mock.config;
+        let creds = Credentials {
+            access_key: &config.access_key,
+            secret_key: &config.secret_key,
+            region: &config.region,
+        };
+        let host = self.base_url.trim_start_matches("http://");
+        let path = format!(
+            "/{}/{}",
+            sigv4::uri_encode(bucket, false),
+            sigv4::uri_encode(key, true)
+        );
+        let now = OffsetDateTime::now_utc()
+            .format(time::macros::format_description!(
+                "[year][month][day]T[hour][minute][second]Z"
+            ))
+            .unwrap_or_default();
+        let query = creds.presign(method, host, &path, extra, &now, ttl_s);
+        format!("{}{path}?{query}", self.base_url)
+    }
+
+    /// The parts of an open upload joined in part order, with their sizes (`None` for an unknown
+    /// upload).
+    #[must_use]
+    pub fn upload_bytes(&self, upload_id: &str) -> Option<(Vec<u8>, Vec<usize>)> {
+        let st = lock(&self.mock.state);
+        st.uploads.get(upload_id).map(|u| {
+            let sizes = u.parts.values().map(|(_, b)| b.len()).collect();
+            let joined = u
+                .parts
+                .values()
+                .flat_map(|(_, b)| b.iter().copied())
+                .collect();
+            (joined, sizes)
+        })
+    }
+
+    /// Stores an object version directly (a test standing in for a completed upload or a hand-over
+    /// copy).
+    pub fn put_object(&self, bucket: &str, key: &str, data: Vec<u8>) {
+        let id = format!("v-{}", self.mock.next.fetch_add(1, Ordering::Relaxed));
+        let etag = etag(&data);
+        lock(&self.mock.state)
+            .objects
+            .entry((bucket.to_owned(), key.to_owned()))
+            .or_default()
+            .push(Version {
+                id,
+                data: Some(Bytes::from(data)),
+                etag,
+                at: OffsetDateTime::now_utc(),
+            });
+    }
 }
 
 fn xml_escape(s: &str) -> String {
