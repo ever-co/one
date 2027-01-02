@@ -17,7 +17,7 @@ export function useTeamCompute() {
   const cloudList = () => (clouds.error ? [] : (clouds() ?? []));
   const [billing] = createResource(() =>
     api
-      .get<{ rates?: ByoRates }>("/v1/billing")
+      .get<{ rates?: ByoRates | null }>("/v1/billing")
       .then((b) => b.rates ?? null)
       .catch(() => null),
   );

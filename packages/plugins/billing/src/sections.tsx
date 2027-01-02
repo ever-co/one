@@ -50,6 +50,8 @@ import {
   standingView,
   statusView,
   topUpError,
+  unpaidCapNote,
+  usageNote,
 } from "./model";
 import type { createUsageFeed } from "./usage-feed";
 
@@ -191,10 +193,7 @@ export function PlanSection(props: {
 export function MetersSection(props: { overview: Overview }) {
   const rates = () => props.overview.rates;
   return (
-    <Section
-      title="Usage this period"
-      description={`What ${props.overview.plan.name} includes, and what went past it.`}
-    >
+    <Section title="Usage this period" description={usageNote(props.overview.plan)}>
       <Show
         when={props.overview.usage.length > 0}
         fallback={<p class="text-sm text-muted-foreground">Nothing used yet this period.</p>}
@@ -224,11 +223,13 @@ export function MetersSection(props: { overview: Overview }) {
                       </Show>
                     </span>
                   </div>
-                  <Bar
-                    percent={f().percent}
-                    tone={f().over ? "warning" : "primary"}
-                    label={`${meterLabel(line.meter)} used`}
-                  />
+                  <Show when={!props.overview.plan.unlimited}>
+                    <Bar
+                      percent={f().percent}
+                      tone={f().over ? "warning" : "primary"}
+                      label={`${meterLabel(line.meter)} used`}
+                    />
+                  </Show>
                   <Show when={line.overage_minor > 0}>
                     <p class="text-xs text-amber-700 dark:text-amber-400">
                       {money(line.overage_minor)} past what is included
@@ -325,15 +326,7 @@ export function SpendSection(props: { overview: Overview; onChanged: () => void 
         </div>
         <Bar percent={o().percent} tone={tone()} label="Spend against the limit" />
         <p class="text-xs text-muted-foreground">
-          <Show
-            when={paid()}
-            fallback={
-              <>
-                On {o().plan.name} the cap doesn't apply: past the included time, only credit (
-                {money(o().credit_minor)}) keeps metered work going.
-              </>
-            }
-          >
+          <Show when={paid()} fallback={unpaidCapNote(o())}>
             Cap {money(o().cap_minor)} + credit {money(o().credit_minor)}. Builder time and BYO
             charges count against it. Once spend reaches the limit, new metered work pauses; sites
             keep serving.

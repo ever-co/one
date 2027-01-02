@@ -303,12 +303,14 @@ export default function TeamBilling() {
               <SpendSection overview={o()} onChanged={refetch} />
             </div>
             <MetersSection overview={o()} />
-            <PlansSection
-              overview={o()}
-              busy={busy()}
-              onCheckout={(plan) => void checkout(plan)}
-              onDowngrade={() => setCanceling(true)}
-            />
+            <Show when={!o().plan.unlimited}>
+              <PlansSection
+                overview={o()}
+                busy={busy()}
+                onCheckout={(plan) => void checkout(plan)}
+                onDowngrade={() => setCanceling(true)}
+              />
+            </Show>
             <RecentUsage feed={usage} />
             <Show when={canceling()}>
               <CancelDialog overview={o()} onClose={() => setCanceling(false)} onDone={refetch} />
