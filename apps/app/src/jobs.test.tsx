@@ -140,6 +140,18 @@ async function faults(within: HTMLElement): Promise<string[]> {
   return result.violations.flatMap((v) => v.nodes.map((n) => `${v.id}: ${n.target.join(" ")}`));
 }
 
+/** An answer that is still on its way: the test decides when it comes. */
+function later(key: string) {
+  let give: (body: unknown) => void = () => {};
+  answers.set(
+    key,
+    new Promise<Response>((resolve) => {
+      give = (body) => resolve(json(200, body));
+    }),
+  );
+  return (body: unknown) => give(body);
+}
+
 beforeAll(async () => {
   stub.signedOut = false;
   await refreshSession();
@@ -443,6 +455,63 @@ describe("a resource's Jobs tab", () => {
     expect(await button("Run a command")).toBeTruthy();
   });
 
+  it("says nothing of jobs or runs until each has been read", async () => {
+    const jobsCome = later(`GET ${TAB}`);
+    const runsCome = later(`GET ${RUNS}`);
+    showTab();
+    expect(await screen.findByRole("heading", { name: "Runs" }, SLOW)).toBeTruthy();
+    expect(screen.queryByText("No jobs")).toBeNull();
+    expect(screen.queryByText("Nothing has run yet.")).toBeNull();
+    expect(screen.queryByRole("table")).toBeNull();
+
+    jobsCome(fixture(TAB));
+    expect(await button("nightly")).toBeTruthy();
+    expect(screen.queryByRole("list", { name: "Runs, newest first" })).toBeNull();
+    runsCome(fixture(RUNS));
+    expect(await screen.findByRole("list", { name: "Runs, newest first" }, SLOW)).toBeTruthy();
+  });
+
+  it("loads many jobs, and many runs, a page at a time", async () => {
+    // Ids sort by age, as the server's do.
+    const id = (n: number) => String(n).padStart(3, "0");
+    const jobsPage = (from: number, count: number) =>
+      Array.from({ length: count }, (_, i) => ({
+        ...job("job_nightly"),
+        id: `job_${id(from - i)}`,
+        name: `sync-${from - i}`,
+      }));
+    const first = fixture<{ runs: Record<string, unknown>[] }>(RUNS).runs[0];
+    const runsPage = (from: number, count: number) =>
+      Array.from({ length: count }, (_, i) => ({ ...first, id: `run_${id(from - i)}` }));
+    answers.set(`GET ${TAB}`, { jobs: jobsPage(30, 25), next: "job_006" });
+    answers.set(`GET ${TAB}&before=job_006`, { jobs: jobsPage(5, 5), next: null });
+    answers.set(`GET ${RUNS}`, { runs: runsPage(40, 25), next: "run_016" });
+    answers.set(`GET ${RUNS}&before=run_016`, { runs: runsPage(15, 15), next: null });
+    showTab();
+    await button("sync-30");
+    const names = () => screen.getAllByRole("button", { name: /^sync-/ });
+    const runs = () =>
+      within(screen.getByRole("list", { name: "Runs, newest first" })).getAllByRole("listitem");
+    await waitFor(() => expect(runs()).toHaveLength(25), SLOW);
+    expect(names()).toHaveLength(25);
+
+    // The jobs' button is the first of the two; once their list is whole, only the runs' is left.
+    fireEvent.click(screen.getAllByRole("button", { name: "Load more" })[0] as HTMLElement);
+    await waitFor(() => expect(names()).toHaveLength(30), SLOW);
+    expect(runs()).toHaveLength(25);
+    fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+    await waitFor(() => expect(runs()).toHaveLength(40), SLOW);
+    expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
+  });
+
+  it("keeps the runs on screen when the jobs cannot be read", async () => {
+    answers.set(`GET ${TAB}`, problem(500, "the database is away"));
+    showTab();
+    expect(await screen.findByRole("list", { name: "Runs, newest first" }, SLOW)).toBeTruthy();
+    expect(await button(/try again|retry/i)).toBeTruthy();
+    expect(screen.queryByText("No jobs")).toBeNull();
+  });
+
   it("keeps the jobs on screen when the runs cannot be read", async () => {
     answers.set(`GET ${RUNS}`, problem(500, "the database is away"));
     showTab();
@@ -633,6 +702,35 @@ describe("a server's tasks", () => {
     showServer();
     expect(await button(/try again|retry/i)).toBeTruthy();
     expect(screen.queryByText(/No tasks yet/)).toBeNull();
+  });
+
+  it("offers and says nothing of tasks until they have been read", async () => {
+    const tasksCome = later(`GET ${TASKS}`);
+    showServer();
+    expect(await screen.findByRole("heading", { name: "Tasks" }, SLOW)).toBeTruthy();
+    expect(screen.queryByText(/No tasks yet/)).toBeNull();
+    expect(screen.queryByRole("table")).toBeNull();
+    // Whether host tasks are on is part of the answer, so nothing is offered before it.
+    expect(screen.queryByRole("button", { name: "Add a host task" })).toBeNull();
+    expect(screen.queryByRole("switch")).toBeNull();
+    tasksCome(fixture(TASKS));
+    expect(await button("rotate-logs")).toBeTruthy();
+    expect(await button("Add a host task")).toBeTruthy();
+  });
+
+  it("lists as many tasks as the server answers with", async () => {
+    const all = fixture<{ jobs: Record<string, unknown>[] }>(TASKS);
+    answers.set(`GET ${TASKS}`, {
+      ...all,
+      jobs: Array.from({ length: 100 }, (_, i) => ({
+        ...all.jobs[0],
+        id: `job_task_${i}`,
+        name: `task-${i}`,
+      })),
+    });
+    showServer();
+    await button("task-0");
+    expect(screen.getAllByRole("button", { name: /^task-/ })).toHaveLength(100);
   });
 
   it("turns host tasks on only after it said what they may do", async () => {
