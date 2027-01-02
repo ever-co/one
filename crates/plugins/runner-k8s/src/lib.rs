@@ -120,6 +120,17 @@ fn map_job_status(body: &Value) -> (JobState, Option<EndedReason>, bool) {
     }
 }
 
+/// The API's answer to deleting a Job → whether it is stopped. A Job that is not there is; any
+/// other refusal (an expired token, a missing permission, an API error) leaves it running and is
+/// an error.
+fn deleted(status: reqwest::StatusCode, body: &Value) -> Result<(), OneError> {
+    if status.is_success() || status == reqwest::StatusCode::NOT_FOUND {
+        Ok(())
+    } else {
+        Err(upstream(format!("delete job: {status} {body}")))
+    }
+}
+
 impl K8s {
     /// The Job manifest (pure, so it can be tested).
     fn job_manifest(&self, name: &str, spec: &JobSpec) -> Value {
@@ -262,14 +273,14 @@ impl Runner for K8s {
     }
 
     async fn end(&self, id: &str, _reason: EndedReason) -> Result<(), OneError> {
-        let _ = self
+        let (status, body) = self
             .send(
                 Method::DELETE,
                 &format!("/apis/batch/v1/namespaces/{}/jobs/{id}", self.namespace),
                 Body::Json(&json!({ "propagationPolicy": "Background" })),
             )
             .await?;
-        Ok(())
+        deleted(status, &body)
     }
 }
 
@@ -360,7 +371,7 @@ mod tests {
     use ever_one_runner_api::{EndedReason, JobHandle, JobSpec, JobState};
     use serde_json::json;
 
-    use super::{K8s, cluster_ca, job_name, map_job_status};
+    use super::{K8s, cluster_ca, deleted, job_name, map_job_status};
 
     /// A throwaway self-signed certificate, for parsing only.
     const TEST_CA: &str = "-----BEGIN CERTIFICATE-----\nMIIBjDCCATOgAwIBAgIUCqPnNtk2HVfju7kgcopfbZimGAUwCgYIKoZIzj0EAwIw\nGzEZMBcGA1UEAwwQY2xvYy1vbmUtdGVzdC1jYTAgFw0yNjEwMjMwNDA5MjJaGA8y\nMTI2MDkyOTA0MDkyMlowGzEZMBcGA1UEAwwQY2xvYy1vbmUtdGVzdC1jYTBZMBMG\nByqGSM49AgEGCCqGSM49AwEHA0IABMihxxffxs6zyJbsG446zPSmUlb5wuKvnvjz\noUdil5ZICEvCkxD/IVn4/x3HWp9vSqt2BW1dEwQ60PASG3GY21mjUzBRMB0GA1Ud\nDgQWBBTv2xDxrQTYrinJzLT/XfkA9HQKHDAfBgNVHSMEGDAWgBTv2xDxrQTYrinJ\nzLT/XfkA9HQKHDAPBgNVHRMBAf8EBTADAQH/MAoGCCqGSM49BAMCA0cAMEQCIDKc\npv9SVlC+aGVpSzwxbM39rOHJqMJPzObMIHqW4XWPAiBPOzq6TsDrkp1629JorkfN\nWALuuE08a02WADS06cTIXg==\n-----END CERTIFICATE-----\n";
@@ -401,6 +412,23 @@ mod tests {
         );
         let failed = handle(json!({ "status": { "failed": 1 } }));
         assert_eq!(failed.ended_reason, Some(EndedReason::Crashed));
+    }
+
+    #[test]
+    fn a_job_the_api_did_not_delete_is_not_stopped() {
+        use reqwest::StatusCode;
+        let answer = json!({ "kind": "Status" });
+        for stopped in [StatusCode::OK, StatusCode::ACCEPTED, StatusCode::NOT_FOUND] {
+            assert!(deleted(stopped, &answer).is_ok(), "{stopped}");
+        }
+        for running in [
+            StatusCode::UNAUTHORIZED,
+            StatusCode::FORBIDDEN,
+            StatusCode::TOO_MANY_REQUESTS,
+            StatusCode::INTERNAL_SERVER_ERROR,
+        ] {
+            assert!(deleted(running, &answer).is_err(), "{running}");
+        }
     }
 
     #[test]

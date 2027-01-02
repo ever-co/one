@@ -129,6 +129,16 @@ fn gone(stderr: &str) -> bool {
     stderr.contains("no such object") || stderr.contains("no such container")
 }
 
+/// `docker rm -f`'s answer → whether the container is stopped. One that does not exist is; any
+/// other failure (a daemon that does not answer) leaves it running and is an error.
+fn removed(answer: Result<String, OneError>) -> Result<(), OneError> {
+    match answer {
+        Ok(_) => Ok(()),
+        Err(OneError::Upstream { message, .. }) if gone(&message) => Ok(()),
+        Err(e) => Err(e),
+    }
+}
+
 /// What the docker CLI inherits from this process: how to find docker and talk to it, never the
 /// server's own secrets.
 const PASS_ENV: [&str; 14] = [
@@ -246,8 +256,7 @@ impl Runner for Docker {
     }
 
     async fn end(&self, id: &str, _reason: EndedReason) -> Result<(), OneError> {
-        let _ = self.cli(&["rm", "-f", id]).await;
-        Ok(())
+        removed(self.cli(&["rm", "-f", id]).await)
     }
 }
 
@@ -313,7 +322,7 @@ mod tests {
 
     use ever_one_runner_api::{EndedReason, JobHandle, JobSpec, JobState};
 
-    use super::{container_name, env_file, gone, map_container};
+    use super::{container_name, env_file, gone, map_container, removed, upstream};
 
     #[test]
     fn only_a_missing_container_is_gone() {
@@ -333,6 +342,23 @@ mod tests {
         ] {
             assert!(!gone(failure), "{failure}");
         }
+    }
+
+    #[test]
+    fn a_container_docker_did_not_remove_is_not_stopped() {
+        assert!(removed(Ok("4f1c".into())).is_ok());
+        assert!(
+            removed(Err(upstream(
+                "Error response from daemon: No such container: 4f1c"
+            )))
+            .is_ok()
+        );
+        assert!(
+            removed(Err(upstream(
+                "Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?"
+            )))
+            .is_err()
+        );
     }
 
     #[test]
