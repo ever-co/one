@@ -530,7 +530,7 @@ pub(crate) async fn update(
         .ok_or_else(|| ApiError::not_found("no identity provider"))?;
     let mut changed: Vec<&str> = Vec::new();
     if let Some(label) = fields.get("label") {
-        let label = label.as_str().map(str::trim).unwrap_or_default();
+        let label = label.as_str().map_or_default(str::trim);
         if label.is_empty() || label.chars().count() > 64 {
             return Err(ApiError::invalid("a label is 1–64 characters"));
         }

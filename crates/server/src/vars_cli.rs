@@ -537,10 +537,7 @@ fn render_import(body: &Value) -> Vec<String> {
         .into_iter()
         .flatten()
         .map(|e| {
-            let reason = e["reason"]
-                .as_str()
-                .map(|r| format!("  ({r})"))
-                .unwrap_or_default();
+            let reason = e["reason"].as_str().map_or_default(|r| format!("  ({r})"));
             format!(
                 "{:<10} {:<10} {}{reason}",
                 cell(&e["action"]),

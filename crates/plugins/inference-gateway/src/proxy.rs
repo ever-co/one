@@ -479,11 +479,7 @@ async fn infer(
         );
     };
     let path = parts.uri.path().to_owned();
-    let query = parts
-        .uri
-        .query()
-        .map(|q| format!("?{q}"))
-        .unwrap_or_default();
+    let query = parts.uri.query().map_or_default(|q| format!("?{q}"));
     if wire == Wire::Openai
         && path.ends_with("chat/completions")
         && payload.get("stream").and_then(Value::as_bool) == Some(true)

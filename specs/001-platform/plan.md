@@ -15,7 +15,7 @@ as a plugin with a local alternative.
 
 | | |
 |---|---|
-| **Language / version** | Rust 1.98 (edition 2024, pinned in `rust-toolchain.toml`); TypeScript 5.9; Node ≥ 24; pnpm 9 |
+| **Language / version** | Rust 1.101 (edition 2024, pinned in `rust-toolchain.toml`); TypeScript 5.9; Node ≥ 24; pnpm 9 |
 | **Backend** | tokio, axum 0.8, tower-http, sqlx 0.9 (runtime queries + embedded migrations), utoipa 5 (OpenAPI), serde, thiserror, tracing, reqwest (rustls), `time`, `ulid` |
 | **Frontend** | solid-js 1.9, @solidjs/router, @tanstack/solid-query 5, shadcn-solid on @kobalte/core, Tailwind 4 (`@tailwindcss/vite`), lucide-solid, Vite 8, vite-plugin-solid |
 | **Terminal** | xterm.js (MIT) via `@xterm/xterm`, with the Solid wrapper written here, for the console |

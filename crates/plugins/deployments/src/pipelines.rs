@@ -73,8 +73,7 @@ impl PipelinePorts for Platform {
             .catalog
             .environment(r.workspace, &r.environment_id)
             .await?
-            .map(|e| e.deploy.windows)
-            .unwrap_or_default())
+            .map_or_default(|e| e.deploy.windows))
     }
 
     async fn head(&self, resource: &str) -> Result<Option<String>, OneError> {
@@ -246,8 +245,7 @@ impl PipelinePorts for Platform {
             .specs
             .get(resource)
             .await?
-            .map(|r| DeployPolicy::of(&r.spec).unwrap_or_default())
-            .unwrap_or_default())
+            .map_or_default(|r| DeployPolicy::of(&r.spec).unwrap_or_default()))
     }
 
     async fn deployed_before(&self, resource: &str, deployment: &str) -> Result<bool, OneError> {
@@ -1034,7 +1032,7 @@ async fn prepare(deps: &Deps, order: &DeployOrder) -> Result<Prepared, OneError>
         .await?;
     let queue = queue_policy(&policy, environment.as_ref());
     let protected = environment.as_ref().is_some_and(|e| e.protected);
-    let settings = environment.map(|e| e.deploy).unwrap_or_default();
+    let settings = environment.map_or_default(|e| e.deploy);
     let now = time::OffsetDateTime::now_utc();
     let outside = order.trigger.needs_outside_window() && !settings.open_at(now);
     if outside && !order.options.outside_window {

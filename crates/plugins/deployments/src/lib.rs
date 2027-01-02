@@ -457,7 +457,7 @@ async fn deploy_from(
         return Err(OneError::invalid("invalid environment"));
     }
     let preview = preview_ref(&env, body.git_ref.as_deref())?;
-    let ref_key = preview.as_ref().map(PreviewRef::key).unwrap_or_default();
+    let ref_key = preview.as_ref().map_or_default(PreviewRef::key);
     deps.gates
         .check(actor.workspace, GatedAction::Deploy)
         .await?;
@@ -904,7 +904,7 @@ async fn deploy_resource(
         scope::resource(&deps, ws, &id)
     })
     .await?;
-    let order = pipelines::order_of(&a, &id, body.map(|Json(b)| b).unwrap_or_default())?;
+    let order = pipelines::order_of(&a, &id, body.map_or_default(|Json(b)| b))?;
     let requested = pipelines::start(&deps, order, "api").await?;
     let mut conn = deps
         .pool
@@ -2225,20 +2225,17 @@ impl Plugin for DeploymentsPlugin {
     }
 
     fn event_consumers(&self) -> Vec<Arc<dyn EventConsumer>> {
-        self.deps
-            .get()
-            .map(|d| {
-                vec![
-                    Arc::new(PreviewsRemoved(d.clone())) as Arc<dyn EventConsumer>,
-                    Arc::new(triggers::OnSource(d.clone())),
-                    Arc::new(triggers::OnConfig(d.clone())),
-                ]
-            })
-            .unwrap_or_default()
+        self.deps.get().map_or_default(|d| {
+            vec![
+                Arc::new(PreviewsRemoved(d.clone())) as Arc<dyn EventConsumer>,
+                Arc::new(triggers::OnSource(d.clone())),
+                Arc::new(triggers::OnConfig(d.clone())),
+            ]
+        })
     }
 
     fn actions(&self) -> Vec<Arc<dyn Action>> {
-        self.deps.get().map(|d| with(Some(d))).unwrap_or_default()
+        self.deps.get().map_or_default(|d| with(Some(d)))
     }
 
     /// A deploy hook's HMAC secret, sealed under its id (`hooks::aad`), re-sealed on key rotation.
@@ -2257,18 +2254,15 @@ impl Plugin for DeploymentsPlugin {
     }
 
     fn programs(&self) -> Vec<Arc<dyn ProgramDefinition>> {
-        self.deps
-            .get()
-            .map(|d| {
-                vec![
-                    ever_one_programs::contribute(rollouts::program(d)),
-                    ever_one_programs::contribute(pipelines::program(d)),
-                    ever_one_programs::contribute(group::Group(d.clone())),
-                    ever_one_programs::contribute(rollouts::release_commands(d)),
-                    ever_one_programs::contribute(rollouts::teardown(d)),
-                ]
-            })
-            .unwrap_or_default()
+        self.deps.get().map_or_default(|d| {
+            vec![
+                ever_one_programs::contribute(rollouts::program(d)),
+                ever_one_programs::contribute(pipelines::program(d)),
+                ever_one_programs::contribute(group::Group(d.clone())),
+                ever_one_programs::contribute(rollouts::release_commands(d)),
+                ever_one_programs::contribute(rollouts::teardown(d)),
+            ]
+        })
     }
 }
 

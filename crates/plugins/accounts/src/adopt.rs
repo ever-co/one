@@ -1556,7 +1556,7 @@ mod tests {
             let keeps = self.kept_always.load(Ordering::SeqCst)
                 || self
                     .kept
-                    .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
+                    .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
                     .is_ok();
             if keeps {
                 // What `compute.servers.ssh.forget_key` answers while a bootstrap of the server
@@ -1603,7 +1603,11 @@ mod tests {
         .bind(ws.to_string())
         .bind(method)
         .bind((method == "ssh").then_some("prg_01J0000000000000000000000C"))
-        .bind(if method == "ssh" { "bootstrapping" } else { "waiting_link" })
+        .bind(if method == "ssh" {
+            "bootstrapping"
+        } else {
+            "waiting_link"
+        })
         .execute(h.pool())
         .await
         .unwrap();

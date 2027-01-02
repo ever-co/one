@@ -218,7 +218,10 @@ mod tests {
         assert_eq!(deleted.head_sha, ZERO);
         let mut nothing = fixture("push-changes.json");
         nothing["push"]["changes"] = Value::Array(Vec::new());
-        assert!(pushes_of(&nothing, &meta(ws)).is_empty());
+        assert_eq!(
+            pushes_of(&nothing, &meta(ws)),
+            Vec::<(ever_one_vcs_api::Push, ever_one_vcs_api::PushDetails, bool)>::new()
+        );
     }
 
     /// A-H08-12 (Bitbucket): pull requests normalise to the same payload as every host's, with
@@ -273,7 +276,7 @@ mod tests {
         let c = pull_request_of(&event, "pullrequest:comment_created", &meta(ws)).unwrap();
         assert_eq!(c.action, PullRequestAction::Commented);
         assert!(c.from_fork);
-        assert!(!c.head_sha.is_empty());
+        assert_ne!(c.head_sha, "");
         let comment = c.comment.unwrap();
         assert_eq!(
             (comment.login.as_str(), comment.body.as_str()),

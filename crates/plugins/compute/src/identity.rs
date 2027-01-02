@@ -308,7 +308,7 @@ pub(crate) fn verify_certificate(
         .subject_alternative_name()
         .ok()
         .flatten()
-        .map(|san| {
+        .map_or_default(|san| {
             san.value
                 .general_names
                 .iter()
@@ -319,8 +319,7 @@ pub(crate) fn verify_certificate(
                     _ => None,
                 })
                 .collect()
-        })
-        .unwrap_or_default();
+        });
     if names != [(ca.installation.clone(), server.to_owned())] {
         return Err("the certificate names another installation or another server".into());
     }

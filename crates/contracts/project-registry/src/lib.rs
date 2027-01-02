@@ -721,7 +721,7 @@ mod tests {
         let holders = super::ProjectHolders::new();
         assert!(holders.is_empty());
         assert!(holders.of(ws, "prj_1").await.unwrap().is_empty(), "nobody");
-        assert!(holders.hold(ws, "prj_1").await.unwrap().held().is_empty());
+        assert_eq!(holders.hold(ws, "prj_1").await.unwrap().held(), []);
         holders.register(Arc::new(Fixed(Ok(holding(&[])), released.clone())));
         assert_eq!(holders.len(), 1, "one registered");
         assert_eq!(holders.clone().len(), 1, "a clone shares the registry");

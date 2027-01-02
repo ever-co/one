@@ -159,8 +159,7 @@ pub(crate) async fn promote(deps: &Deps, actor: &Actor, input: Promote) -> Resul
                 .deploy
                 .allowed_sources
                 .as_ref()
-                .map(|a| a.join(", "))
-                .unwrap_or_default()
+                .map_or_default(|a| a.join(", "))
         )));
     }
     let target = deps
@@ -502,11 +501,8 @@ fn env_change(name: &str, a: Option<&Value>, b: Option<&Value>) -> Option<Value>
         _ => "changed",
     };
     if hidden {
-        let versions = |v: Option<&Value>| {
-            v.and_then(|v| v.get("secret_ref"))
-                .map(versions)
-                .unwrap_or_default()
-        };
+        let versions =
+            |v: Option<&Value>| v.and_then(|v| v.get("secret_ref")).map_or_default(versions);
         return Some(json!({ "name": name, "change": change, "secret": true,
                             "versions_from": versions(a), "versions_to": versions(b) }));
     }
@@ -665,7 +661,10 @@ mod tests {
         let text = d.to_string();
         assert!(!text.contains("kv/app#key"), "no secret address: {text}");
         assert!(!text.contains("vault"), "no backend: {text}");
-        assert!(d["routes"].as_array().unwrap().is_empty());
+        assert_eq!(
+            d["routes"].as_array().unwrap().as_slice(),
+            [] as [serde_json::Value; 0]
+        );
     }
 
     #[test]

@@ -408,8 +408,7 @@ impl PveMock {
         lock(&self.mock.state)
             .vms
             .get(&vmid)
-            .map(|v| v.agent_files.clone())
-            .unwrap_or_default()
+            .map_or_default(|v| v.agent_files.clone())
     }
 
     /// A VM's firewall options and rules.
@@ -768,8 +767,7 @@ fn apply_config(vm: &mut Vm, vmid: u32, p: &Map<String, Value>) -> Result<(), Re
             {
                 let opts = rest
                     .split_once(',')
-                    .map(|(_, o)| format!(",{o}"))
-                    .unwrap_or_default();
+                    .map_or_default(|(_, o)| format!(",{o}"));
                 value = format!("{storage}:vm-{vmid}-disk-1{opts},size={size}G");
             }
         }
@@ -883,7 +881,7 @@ async fn snapshot(
         Ok(vm) => vm,
         Err(r) => return r,
     };
-    let name = p.get("snapname").map(s).unwrap_or_default();
+    let name = p.get("snapname").map_or_default(s);
     if name.is_empty() {
         return fail(400, "parameter verification failed: snapname");
     }
@@ -939,8 +937,8 @@ async fn resize(
         Ok(vm) => vm,
         Err(r) => return r,
     };
-    let disk = p.get("disk").map(s).unwrap_or_default();
-    let size = p.get("size").map(s).unwrap_or_default();
+    let disk = p.get("disk").map_or_default(s);
+    let size = p.get("size").map_or_default(s);
     let Some(current) = vm.config.get(&disk).cloned() else {
         return fail(500, &format!("disk '{disk}' does not exist"));
     };
@@ -983,7 +981,7 @@ async fn move_disk(
 ) -> Response {
     let p = params(&body);
     let mut st = lock(&mock.state);
-    let disk = p.get("disk").map(s).unwrap_or_default();
+    let disk = p.get("disk").map_or_default(s);
     let target: Option<u32> = p
         .get("target-vmid")
         .and_then(|v| v.as_u64().or_else(|| s(v).parse().ok()))

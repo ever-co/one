@@ -984,7 +984,7 @@ mod tests {
             links,
             vec![("part_of", "stack:shop"), ("joins", "stack:shop")]
         );
-        assert!(!web.fingerprint.is_empty());
+        assert_ne!(web.fingerprint, "");
         assert!(inventory.item("volume:gone").is_none());
     }
 

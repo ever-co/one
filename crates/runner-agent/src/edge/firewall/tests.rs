@@ -272,11 +272,11 @@ async fn the_agent_closes_only_the_ports_it_opened() {
     again.sync(&BTreeSet::new()).await.unwrap();
     assert_eq!(host.rules(), BTreeSet::from(["5432/tcp".into()]));
     assert!(again.opened().await.is_empty());
-    assert!(ledger_ports(&ledger).is_empty());
+    assert_eq!(ledger_ports(&ledger), [] as [String; 0]);
     // Nothing wanted and nothing opened: no command at all.
     host.ran();
     again.sync(&BTreeSet::new()).await.unwrap();
-    assert!(host.ran().is_empty());
+    assert_eq!(host.ran(), [] as [String; 0]);
     let _ = std::fs::remove_dir_all(&dir);
 }
 

@@ -998,8 +998,7 @@ impl ProcessSpec {
                 LABEL_METRICS,
                 self.metrics
                     .as_ref()
-                    .map(|m| m.label(&self.network))
-                    .unwrap_or_default(),
+                    .map_or_default(|m| m.label(&self.network)),
             ),
         ]
         .into_iter()

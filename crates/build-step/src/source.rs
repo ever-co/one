@@ -338,7 +338,7 @@ mod tests {
                 .count(),
             2
         );
-        assert!(files.is_empty());
+        assert_eq!(files, [] as [crate::source::SecretFile; 0]);
         assert!(
             runs[0]
                 .env

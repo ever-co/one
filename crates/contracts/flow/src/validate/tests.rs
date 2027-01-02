@@ -400,7 +400,7 @@ fn every_problem_code_fails_its_fixture_and_its_corrected_twin_passes() {
         );
     }
     // The twin of every case is the base document, which has no problem at all.
-    assert!(problems(&base()).is_empty());
+    assert_eq!(problems(&base()), [] as [crate::validate::Problem; 0]);
 }
 
 /// Nit 2 of the second review: a `settings.hosts` entry that names its scheme's own port
@@ -473,7 +473,10 @@ fn the_saver_needs_every_steps_permission() {
     assert_eq!(found[0].path, "/steps/backup");
     assert_eq!(found[0].step.as_deref(), Some("backup"));
     // Control: someone who holds it (an admin) saves it.
-    assert!(problems_with(&base(), &everyone).is_empty());
+    assert_eq!(
+        problems_with(&base(), &everyone),
+        [] as [crate::validate::Problem; 0]
+    );
 }
 
 #[test]
@@ -520,7 +523,7 @@ fn identifiers_and_commit_ids_are_not_secrets() {
     assert!(problems(&doc).iter().any(|p| p.code == "secret.value"));
     // A variable reference passes through untouched and is not a secret either.
     doc["steps"]["tell"]["with"]["to"] = json!("${{ secrets.HOOK_TOKEN }}");
-    assert!(problems(&doc).is_empty());
+    assert_eq!(problems(&doc), [] as [crate::validate::Problem; 0]);
 }
 
 /// Most plugins write the ULID of their ids in lower case (`tgt_01j…`, as the compute plugin makes
@@ -630,7 +633,7 @@ fn a_hexadecimal_key_outside_a_commit_field_is_a_secret() {
     assert!(!refused("deployed 9fceb02d0ae5"));
     let mut doc = base();
     doc["steps"]["deploy"]["with"]["commit"] = json!("9fceb02d0ae598e95dc970b74767f19372d61af8");
-    assert!(problems(&doc).is_empty());
+    assert_eq!(problems(&doc), [] as [crate::validate::Problem; 0]);
 }
 
 /// Nit 1 of the second review: a full commit id passes only in a field the step kind's spec marks
@@ -657,7 +660,7 @@ fn a_commit_field_is_the_kinds_never_a_keys_name() {
     // Control: the deploy kind marks `with.commit`, where a full commit id passes.
     let mut doc = base();
     doc["steps"]["deploy"]["with"]["commit"] = json!(full);
-    assert!(problems(&doc).is_empty());
+    assert_eq!(problems(&doc), [] as [crate::validate::Problem; 0]);
 }
 
 #[test]
@@ -732,10 +735,9 @@ async fn a_kinds_own_check_refuses_a_verb_the_target_cannot_do() {
     assert_eq!(found[0].step.as_deref(), Some("again"));
     // Control: a verb the target can do saves.
     doc["steps"]["again"]["kind"] = json!("restart");
-    assert!(
-        validate(&from_value(&doc).unwrap(), &kinds, &cx)
-            .await
-            .is_empty()
+    assert_eq!(
+        validate(&from_value(&doc).unwrap(), &kinds, &cx).await,
+        [] as [crate::validate::Problem; 0]
     );
 }
 

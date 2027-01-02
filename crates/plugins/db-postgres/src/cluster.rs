@@ -273,7 +273,7 @@ pub fn render(
     let resource = cx.resource.as_str();
     let roles = spec.roles_in_force(resource);
     let logical = spec.logical(resource);
-    let first = logical.first().map(|l| l.name.clone()).unwrap_or_default();
+    let first = logical.first().map_or_default(|l| l.name.clone());
     let first_owner = owner_of(&roles, &first).ok_or_else(|| {
         vec![Problem::new(
             "/roles",

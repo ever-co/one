@@ -149,7 +149,7 @@ fn attach_refusals(
             format!(
                 "`{}` declares one cluster to attach into, `{FLEET_SHARED_CLUSTER}`{}",
                 target.name,
-                other.map(|c| format!(", not `{c}`")).unwrap_or_default()
+                other.map_or_default(|c| format!(", not `{c}`"))
             ),
         ),
     }
@@ -243,24 +243,24 @@ mod tests {
                 && missing[0].message.contains("prod-cluster"),
             "{missing:?}"
         );
-        assert!(
+        assert_eq!(
             refusals(
                 &cluster(TargetKind::Kubernetes, &["cloudnative-pg"]),
                 "postgres",
                 Some("cloudnative-pg"),
                 ok()
-            )
-            .is_empty()
+            ),
+            Vec::<ever_one_resources_api::schema::Problem>::new()
         );
         // A `GitOps` target writes the operator's objects, the fleet's excepted.
-        assert!(
+        assert_eq!(
             refusals(
                 &cluster(TargetKind::Gitops, &[]),
                 "postgres",
                 Some("cloudnative-pg"),
                 ok()
-            )
-            .is_empty()
+            ),
+            Vec::<ever_one_resources_api::schema::Problem>::new()
         );
         let mut fleet = cluster(TargetKind::Gitops, &[]);
         fleet.config[ever_one_deploy_api::workload_target::LAYOUT_KEY] = json!("fleet-v1");
@@ -289,16 +289,19 @@ mod tests {
             refusals(&cluster(TargetKind::Gitops, &[]), "fake", None, ok()).is_empty(),
             "an engine without an operator"
         );
-        assert!(
+        assert_eq!(
             refusals(
                 &cluster(TargetKind::Node, &[]),
                 "postgres",
                 Some("cloudnative-pg"),
                 ok()
-            )
-            .is_empty()
+            ),
+            Vec::<ever_one_resources_api::schema::Problem>::new()
         );
-        assert!(refusals(&cluster(TargetKind::Kubernetes, &[]), "fake", None, ok()).is_empty());
+        assert_eq!(
+            refusals(&cluster(TargetKind::Kubernetes, &[]), "fake", None, ok()),
+            Vec::<ever_one_resources_api::schema::Problem>::new()
+        );
     }
 
     /// A-H14-3: `attach` is placed only on the platform's fleet target, only from the staff
@@ -312,7 +315,10 @@ mod tests {
         let mut fleet = TargetRow::new("tgt_fleet", TargetKind::Gitops, "fleet");
         fleet.config =
             json!({ STAFF_SCOPE_KEY: "admin:apps", STAFF_WORKSPACE_KEY: staff.to_string() });
-        assert!(attach_refusals(&fleet, staff, Some("pg")).is_empty());
+        assert_eq!(
+            attach_refusals(&fleet, staff, Some("pg")),
+            Vec::<ever_one_resources_api::schema::Problem>::new()
+        );
 
         let why = |problems: Vec<ever_one_resources_api::schema::Problem>| {
             assert_eq!(problems.len(), 1, "{problems:?}");

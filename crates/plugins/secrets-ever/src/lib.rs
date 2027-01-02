@@ -748,8 +748,7 @@ impl Plugin for EverSecretsPlugin {
     fn job_handlers(&self) -> Vec<Arc<dyn JobHandler>> {
         self.backend
             .get()
-            .map(|b| vec![Arc::new(Prune(b.clone())) as Arc<dyn JobHandler>])
-            .unwrap_or_default()
+            .map_or_default(|b| vec![Arc::new(Prune(b.clone())) as Arc<dyn JobHandler>])
     }
 
     fn schedules(&self) -> Vec<Schedule> {

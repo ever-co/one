@@ -189,8 +189,7 @@ pub fn answer(request: &ChatRequest) -> ChatMessage {
         .iter()
         .rev()
         .find(|m| m.role == Role::User)
-        .map(|m| m.content.trim().to_owned())
-        .unwrap_or_default();
+        .map_or_default(|m| m.content.trim().to_owned());
     if let Some(name) = said.strip_prefix("schema ") {
         let name = name.trim();
         return ChatMessage::text(
@@ -339,7 +338,10 @@ mod tests {
             max_tokens: None,
             api_key: None,
         };
-        assert!(answer(&req).tool_calls.is_empty());
+        assert_eq!(
+            answer(&req).tool_calls,
+            Vec::<ever_one_model_gateway_api::ToolCall>::new()
+        );
 
         // `force` calls it all the same.
         let req = ChatRequest {

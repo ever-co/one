@@ -125,7 +125,7 @@ fn credential_of(who: &Resolved, key: Option<KeyInfo>) -> Credential {
             kind: who.kind(),
             id: id.clone(),
             job_kind: None,
-            scopes: Some(key.as_ref().map(|k| k.scopes.clone()).unwrap_or_default()),
+            scopes: Some(key.as_ref().map_or_default(|k| k.scopes.clone())),
             expires_at: key.and_then(|k| k.expires_at),
         },
         Caller::Session { .. } => Credential {

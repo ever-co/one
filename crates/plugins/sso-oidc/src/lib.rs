@@ -480,20 +480,16 @@ impl Plugin for SsoOidcPlugin {
     fn event_consumers(&self) -> Vec<Arc<dyn EventConsumer>> {
         self.deps
             .get()
-            .map(|d| vec![Arc::new(Members(d.clone())) as Arc<dyn EventConsumer>])
-            .unwrap_or_default()
+            .map_or_default(|d| vec![Arc::new(Members(d.clone())) as Arc<dyn EventConsumer>])
     }
 
     fn job_handlers(&self) -> Vec<Arc<dyn JobHandler>> {
-        self.deps
-            .get()
-            .map(|d| {
-                vec![
-                    Arc::new(Recheck(d.clone())) as Arc<dyn JobHandler>,
-                    Arc::new(Prune(d.clone())),
-                ]
-            })
-            .unwrap_or_default()
+        self.deps.get().map_or_default(|d| {
+            vec![
+                Arc::new(Recheck(d.clone())) as Arc<dyn JobHandler>,
+                Arc::new(Prune(d.clone())),
+            ]
+        })
     }
 
     fn schedules(&self) -> Vec<Schedule> {

@@ -232,13 +232,13 @@ mod tests {
 
         let root = JobReports::new();
         let node = root.bound_to("target-node").unwrap();
-        assert!(node.suspended("res_1").await.unwrap().is_empty());
+        assert_eq!(node.suspended("res_1").await.unwrap(), [] as [String; 0]);
         root.bound_as_provider("jobs")
             .unwrap()
             .install(Arc::new(Kept(Mutex::new(Vec::new()))))
             .unwrap();
         assert_eq!(node.suspended("res_1").await.unwrap(), ["report"]);
-        assert!(node.suspended("res_2").await.unwrap().is_empty());
+        assert_eq!(node.suspended("res_2").await.unwrap(), [] as [String; 0]);
     }
 
     /// Another plugin's copy of the slot cannot install a sink, which would take every target's

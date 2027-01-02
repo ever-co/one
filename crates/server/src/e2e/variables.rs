@@ -1962,7 +1962,10 @@ async fn secret_versions_are_pinned_restored_and_fall_back_past_retention() {
         .await
         .unwrap();
     assert_eq!(current.value.expose(), value(13));
-    assert!(current.expired.is_empty());
+    assert_eq!(
+        current.expired,
+        [] as [ever_one_deploy_api::workload::SecretAddress; 0]
+    );
 
     // No version is stored in the clear (the rows are there: the control).
     let clear: i64 = sqlx::query_scalar(
@@ -3248,7 +3251,10 @@ async fn further_managers_bind_check_their_settings_and_resolve_pinned_versions(
         value(1),
         "a rollback reads what it pinned"
     );
-    assert!(old.expired.is_empty());
+    assert_eq!(
+        old.expired,
+        [] as [ever_one_deploy_api::workload::SecretAddress; 0]
+    );
     let release_2 = deploy(&app, &web).await;
     let new = slot(&app)
         .materialize_reporting(workspace, &pinned(pool, &release_2, "STRIPE_KEY").await)

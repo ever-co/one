@@ -614,5 +614,8 @@ async fn a_drain_ahead_of_its_database_says_so() {
         error.is_some_and(|e| e.contains("ahead of the database")),
         "the failure is recorded"
     );
-    assert!(FakeDrain::installed().records(&to).is_empty());
+    assert_eq!(
+        FakeDrain::installed().records(&to),
+        [] as [ever_one_logs_api::drain::DrainRecord; 0]
+    );
 }

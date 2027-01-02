@@ -592,7 +592,7 @@ impl Plugin for CollaborationPlugin {
         let _ = self.deps.set(Deps {
             pool: r.require::<PgPool>(MANIFEST.id)?,
             tenancy: r.require::<TenancyAuthorizer>(MANIFEST.id)?,
-            public_url: r.get::<PublicUrl>().map(|u| u.0).unwrap_or_default(),
+            public_url: r.get::<PublicUrl>().map_or_default(|u| u.0),
             registry: Arc::default(),
             next: Arc::default(),
         });

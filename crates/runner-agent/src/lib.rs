@@ -263,8 +263,7 @@ fn split_credentials(clone_url: &str) -> Result<Remote, AgentError> {
 fn percent_decode(s: &str) -> String {
     url::form_urlencoded::parse(format!("x={s}").as_bytes())
         .next()
-        .map(|(_, v)| v.into_owned())
-        .unwrap_or_default()
+        .map_or_default(|(_, v)| v.into_owned())
 }
 
 /// Runs git with only the job's environment. `auth` is passed through git's environment-config

@@ -1148,7 +1148,7 @@ mod tests {
             ]
         );
         assert!(parse("plain text, no $ { { here").unwrap().is_text());
-        assert!(parse("").unwrap().segments().is_empty());
+        assert_eq!(parse("").unwrap().segments(), []);
     }
 
     #[test]
@@ -1362,8 +1362,14 @@ mod tests {
             })
         };
         let text = |text: &str| SecretPiece::Text(text.into());
-        assert!(held_secrets(&[secret("A")]).is_empty());
-        assert!(held_secrets(&[text("a="), text("plain")]).is_empty());
+        assert_eq!(
+            held_secrets(&[secret("A")]),
+            Vec::<&[ever_one_deploy_api::workload::SecretPiece]>::new()
+        );
+        assert_eq!(
+            held_secrets(&[text("a="), text("plain")]),
+            Vec::<&[ever_one_deploy_api::workload::SecretPiece]>::new()
+        );
         let pieces = [
             text("a="),
             secret("B"),

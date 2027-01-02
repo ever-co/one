@@ -1994,7 +1994,7 @@ mod tests {
                         Some((key, n)) => (key, n.parse::<usize>().ok().filter(|n| *n > 0)),
                         None => (key, None),
                     };
-                    let versions = held.get(key).map(Vec::as_slice).unwrap_or_default();
+                    let versions = held.get(key).map_or_default(Vec::as_slice);
                     let at = wanted.unwrap_or(versions.len());
                     match at.checked_sub(1).and_then(|i| versions.get(i)) {
                         Some((data, false)) => (

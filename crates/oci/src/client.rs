@@ -539,13 +539,12 @@ impl Session<'_> {
         let tags = body
             .get("tags")
             .and_then(Value::as_array)
-            .map(|tags| {
+            .map_or_default(|tags| {
                 tags.iter()
                     .filter_map(Value::as_str)
                     .map(str::to_owned)
                     .collect()
-            })
-            .unwrap_or_default();
+            });
         Ok(Tags { tags, more })
     }
 

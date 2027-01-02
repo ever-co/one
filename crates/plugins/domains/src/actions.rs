@@ -234,11 +234,7 @@ action!(
         "path": { "type": "string", "description": "The path prefix (/)." }
     }, "required": ["name", "resource", "environment", "route"], "additionalProperties": false }),
     |deps, cx, input| {
-        let by = cx
-            .principal
-            .account()
-            .map(|a| a.to_string())
-            .unwrap_or_default();
+        let by = cx.principal.account().map_or_default(|a| a.to_string());
         let bound = crate::names::bind(
             &deps.pool,
             deps.specs.as_ref(),

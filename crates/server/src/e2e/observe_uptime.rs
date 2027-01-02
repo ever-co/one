@@ -172,14 +172,17 @@ async fn a_check_goes_down_after_its_threshold_and_comes_back_with_its_incident(
     .unwrap();
 
     // Round 1: steady and the heartbeat come up quietly; flaky fails once (below its threshold).
-    assert!(step(&app, ws, t0).await.is_empty());
+    assert_eq!(step(&app, ws, t0).await, [] as [String; 0]);
     let (_, list) = owner.call(Method::GET, "/v1/observe/uptime", None).await;
     assert_eq!(by_name(&list, "steady")["state"], "up", "{list}");
     assert_eq!(by_name(&list, "cron")["state"], "up", "{list}");
     assert_eq!(by_name(&list, "flaky")["state"], "unknown", "{list}");
     assert_eq!(by_name(&list, "flaky")["failures"], 1);
     // Nothing is due before its interval.
-    assert!(step(&app, ws, t0 + Duration::seconds(10)).await.is_empty());
+    assert_eq!(
+        step(&app, ws, t0 + Duration::seconds(10)).await,
+        [] as [String; 0]
+    );
     assert_eq!(
         claim(app.inspect(), ws, t0 + Duration::seconds(10), true)
             .await

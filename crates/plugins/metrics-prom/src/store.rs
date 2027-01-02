@@ -119,14 +119,11 @@ fn split(
 
 /// The labels of one result.
 fn metric(result: &Value) -> BTreeMap<String, String> {
-    result["metric"]
-        .as_object()
-        .map(|m| {
-            m.iter()
-                .filter_map(|(k, v)| v.as_str().map(|v| (k.clone(), v.to_owned())))
-                .collect()
-        })
-        .unwrap_or_default()
+    result["metric"].as_object().map_or_default(|m| {
+        m.iter()
+            .filter_map(|(k, v)| v.as_str().map(|v| (k.clone(), v.to_owned())))
+            .collect()
+    })
 }
 
 /// One `[seconds, "value"]` pair.
@@ -145,21 +142,17 @@ type Read = Vec<(BTreeMap<String, String>, Vec<(i64, f64)>)>;
 
 /// Each result of a matrix: its labels and its samples.
 fn matrix(data: &Value) -> Read {
-    data["result"]
-        .as_array()
-        .map(|results| {
-            results
-                .iter()
-                .map(|r| {
-                    let samples = r["values"]
-                        .as_array()
-                        .map(|values| values.iter().filter_map(pair).collect())
-                        .unwrap_or_default();
-                    (metric(r), samples)
-                })
-                .collect()
-        })
-        .unwrap_or_default()
+    data["result"].as_array().map_or_default(|results| {
+        results
+            .iter()
+            .map(|r| {
+                let samples = r["values"]
+                    .as_array()
+                    .map_or_default(|values| values.iter().filter_map(pair).collect());
+                (metric(r), samples)
+            })
+            .collect()
+    })
 }
 
 /// The minutes of a raw read, each from its newest write, as [`evaluate`] reads them. `agg`
@@ -288,17 +281,14 @@ impl PromStore {
                 ],
             )
             .await?;
-        Ok(data
-            .as_array()
-            .map(|sets| {
-                sets.iter()
-                    .filter_map(|set| {
-                        let labels = metric(&serde_json::json!({ "metric": set }));
-                        split(labels).map(|(name, _, labels)| (name, labels))
-                    })
-                    .collect()
-            })
-            .unwrap_or_default())
+        Ok(data.as_array().map_or_default(|sets| {
+            sets.iter()
+                .filter_map(|set| {
+                    let labels = metric(&serde_json::json!({ "metric": set }));
+                    split(labels).map(|(name, _, labels)| (name, labels))
+                })
+                .collect()
+        }))
     }
 
     /// When each of `workspace`'s series was last written in the minute at `at` (milliseconds).

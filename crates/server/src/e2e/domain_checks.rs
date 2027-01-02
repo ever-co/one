@@ -177,11 +177,13 @@ async fn a_deploys_own_domain_is_checked_before_anything_is_made() {
     let wildcard = format!("*.x-{tag}.example.com");
 
     // A generated host, or nobody who may read domains: nothing to say.
-    assert!(checked(&checks, a, &alice_p, None).await.is_empty());
-    assert!(
-        checked(&checks, a, &Principal::Anonymous, Some(&host))
-            .await
-            .is_empty()
+    assert_eq!(
+        checked(&checks, a, &alice_p, None).await,
+        [] as [ever_one_preflight_api::Finding; 0]
+    );
+    assert_eq!(
+        checked(&checks, a, &Principal::Anonymous, Some(&host)).await,
+        [] as [ever_one_preflight_api::Finding; 0]
     );
 
     // Not added here, and nobody holds it: one warning, which does not stop the plan.
@@ -255,7 +257,10 @@ async fn a_deploys_own_domain_is_checked_before_anything_is_made() {
         )
         .await;
     assert_eq!(status, StatusCode::OK, "{unbound}");
-    assert!(checked(&checks, a, &alice_p, Some(&host)).await.is_empty());
+    assert_eq!(
+        checked(&checks, a, &alice_p, Some(&host)).await,
+        [] as [ever_one_preflight_api::Finding; 0]
+    );
 
     // Where the name pointed at its last check: a warning each, never its addresses.
     for (state, code) in [
@@ -278,9 +283,15 @@ async fn a_deploys_own_domain_is_checked_before_anything_is_made() {
     }
     // Behind the proxy by choice, or served: nothing to say.
     point(&app, a, &host, Some("proxied"), true).await;
-    assert!(checked(&checks, a, &alice_p, Some(&host)).await.is_empty());
+    assert_eq!(
+        checked(&checks, a, &alice_p, Some(&host)).await,
+        [] as [ever_one_preflight_api::Finding; 0]
+    );
     point(&app, a, &host, Some("served"), false).await;
-    assert!(checked(&checks, a, &alice_p, Some(&host)).await.is_empty());
+    assert_eq!(
+        checked(&checks, a, &alice_p, Some(&host)).await,
+        [] as [ever_one_preflight_api::Finding; 0]
+    );
 }
 
 /// What a bind wrote, counted: the workspace's audit rows, the events that name the host and the

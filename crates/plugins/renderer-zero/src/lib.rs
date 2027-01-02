@@ -205,7 +205,6 @@ impl Plugin for ZeroRendererPlugin {
     fn event_consumers(&self) -> Vec<Arc<dyn EventConsumer>> {
         self.deps
             .get()
-            .map(|d| vec![Arc::new(Apply(d.clone())) as Arc<dyn EventConsumer>])
-            .unwrap_or_default()
+            .map_or_default(|d| vec![Arc::new(Apply(d.clone())) as Arc<dyn EventConsumer>])
     }
 }

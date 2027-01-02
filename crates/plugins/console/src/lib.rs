@@ -298,8 +298,7 @@ impl Plugin for ConsolePlugin {
     fn job_handlers(&self) -> Vec<Arc<dyn JobHandler>> {
         self.deps
             .get()
-            .map(|d| vec![Arc::new(Reap(d.clone())) as Arc<dyn JobHandler>])
-            .unwrap_or_default()
+            .map_or_default(|d| vec![Arc::new(Reap(d.clone())) as Arc<dyn JobHandler>])
     }
 
     fn schedules(&self) -> Vec<Schedule> {
@@ -1134,7 +1133,7 @@ async fn socket(
             .check(workspace, ever_one_billing_api::GatedWork::ConsoleStart)
             .await
             .is_ok();
-    let account = p.account().map(|a| a.to_string()).unwrap_or_default();
+    let account = p.account().map_or_default(|a| a.to_string());
     let (name, avatar_url) = viewer_identity(&deps, p.account()).await;
     let viewer = Viewer {
         account,

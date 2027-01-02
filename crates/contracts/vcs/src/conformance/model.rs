@@ -249,8 +249,7 @@ impl MemRepo {
         let mut files = parent
             .as_deref()
             .and_then(|p| self.commit(p))
-            .map(|c| c.files.clone())
-            .unwrap_or_default();
+            .map_or_default(|c| c.files.clone());
         for (path, content) in changes {
             match content {
                 Some(c) => {
@@ -443,10 +442,7 @@ impl MemoryHost {
     /// The newest status per context on `sha`, by context.
     #[must_use]
     pub fn statuses(&self, owner: &str, name: &str, sha: &str) -> Vec<MemStatus> {
-        let all = self
-            .repo(owner, name)
-            .map(|r| r.statuses)
-            .unwrap_or_default();
+        let all = self.repo(owner, name).map_or_default(|r| r.statuses);
         let mut newest: BTreeMap<String, MemStatus> = BTreeMap::new();
         for s in all.into_iter().filter(|s| s.sha == sha) {
             newest.insert(s.context.clone(), s);
@@ -493,14 +489,12 @@ impl MemoryHost {
     /// The comments on pull request `number`, oldest first.
     #[must_use]
     pub fn comments(&self, owner: &str, name: &str, number: u64) -> Vec<MemComment> {
-        self.repo(owner, name)
-            .map(|r| {
-                r.comments
-                    .into_iter()
-                    .filter(|c| c.number == number)
-                    .collect()
-            })
-            .unwrap_or_default()
+        self.repo(owner, name).map_or_default(|r| {
+            r.comments
+                .into_iter()
+                .filter(|c| c.number == number)
+                .collect()
+        })
     }
 
     /// Creates a deployment of `sha` to `environment`; its id, or `None` for an unknown commit.

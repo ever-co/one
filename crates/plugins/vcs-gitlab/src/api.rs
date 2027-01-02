@@ -156,7 +156,7 @@ impl Api {
     pub(crate) async fn whoami(&self, token: &str) -> Result<HostAccount, OneError> {
         let me = self.get_ok(token, "/user", &[]).await?;
         Ok(HostAccount {
-            id: me.get("id").map(Value::to_string).unwrap_or_default(),
+            id: me.get("id").map_or_default(Value::to_string),
             login: me
                 .get("username")
                 .and_then(Value::as_str)

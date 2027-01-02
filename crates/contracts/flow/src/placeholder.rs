@@ -402,10 +402,9 @@ mod tests {
         assert_eq!(found[1].dotted(), "steps.deploy.address");
         assert_eq!(found[1].text(), "{{steps.deploy.address}}");
         // The variables' grammar passes through untouched.
-        assert!(
-            references("${{ secrets.TOKEN }} and ${{x}}")
-                .unwrap()
-                .is_empty()
+        assert_eq!(
+            references("${{ secrets.TOKEN }} and ${{x}}").unwrap(),
+            [] as [crate::placeholder::Reference; 0]
         );
         assert_eq!(references("${{ a }} {{inputs.app}}").unwrap().len(), 1);
     }

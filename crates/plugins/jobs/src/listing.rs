@@ -187,8 +187,17 @@ mod tests {
             "2026-12-01T11:00:00Z"
         );
         // Controls: none without a schedule, while suspended, or for one that does not parse.
-        assert!(next_occurrences(None, None, false, now).is_empty());
-        assert!(next_occurrences(Some("@hourly"), None, true, now).is_empty());
-        assert!(next_occurrences(Some("61 * * * *"), None, false, now).is_empty());
+        assert_eq!(
+            next_occurrences(None, None, false, now),
+            Vec::<String>::new()
+        );
+        assert_eq!(
+            next_occurrences(Some("@hourly"), None, true, now),
+            Vec::<String>::new()
+        );
+        assert_eq!(
+            next_occurrences(Some("61 * * * *"), None, false, now),
+            Vec::<String>::new()
+        );
     }
 }

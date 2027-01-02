@@ -562,9 +562,7 @@ impl ResourceKinds {
     /// The edges `spec` declares (none for an unknown kind).
     #[must_use]
     pub fn edges(&self, id: &str, spec: &Spec) -> Vec<EdgeDecl> {
-        self.entry(id)
-            .map(|r| (r.kind.edges)(spec))
-            .unwrap_or_default()
+        self.entry(id).map_or_default(|r| (r.kind.edges)(spec))
     }
 }
 
@@ -607,15 +605,12 @@ mod tests {
     const PLAIN: KindRegistration = KindRegistration::new("fake", SCHEMA, compile);
 
     fn edges(spec: &Spec) -> Vec<EdgeDecl> {
-        spec["image"]
-            .as_str()
-            .map(|_| {
-                vec![EdgeDecl {
-                    to: "db".into(),
-                    kind: "depends-on".into(),
-                }]
-            })
-            .unwrap_or_default()
+        spec["image"].as_str().map_or_default(|_| {
+            vec![EdgeDecl {
+                to: "db".into(),
+                kind: "depends-on".into(),
+            }]
+        })
     }
 
     const RICH: KindRegistration = KindRegistration::new("rich", SCHEMA, compile)
@@ -639,8 +634,11 @@ mod tests {
 
     #[test]
     fn a_kind_without_the_new_fields_gets_empty_defaults() {
-        assert!(PLAIN.outputs.is_empty());
-        assert!((PLAIN.edges)(&json!({ "image": "x" })).is_empty());
+        assert_eq!(PLAIN.outputs, []);
+        assert_eq!(
+            (PLAIN.edges)(&json!({ "image": "x" })),
+            [] as [crate::kinds::EdgeDecl; 0]
+        );
         const { assert!(!PLAIN.data_bearing && !PLAIN.provisional) };
         assert_eq!(RICH.outputs.len(), 1);
         assert_eq!((RICH.edges)(&json!({ "image": "x" })).len(), 1);

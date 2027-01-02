@@ -360,11 +360,9 @@ async fn role_provisioning_is_idempotent() {
     assert!(migrated.applied.iter().all(|a| a.applied.is_empty()));
     // The runtime's check: every migration applied, and the roles are this plan's.
     let core = scratch.login(&scratch.names.login_core()).await;
-    assert!(
-        ever_one_db::pending(&core, &sets())
-            .await
-            .unwrap()
-            .is_empty()
+    assert_eq!(
+        ever_one_db::pending(&core, &sets()).await.unwrap(),
+        Vec::<String>::new()
     );
     assert!(roles::plan_is_current(&core, &plan).await.unwrap());
     let other = RolePlan::build(

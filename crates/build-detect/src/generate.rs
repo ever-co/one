@@ -90,7 +90,7 @@ pub fn serving(plan: &BuildPlan, presets: &[Preset]) -> Option<Serving> {
     Some(Serving {
         output,
         spa: site.and_then(|s| s.not_found.as_ref()) == Some(&NotFound::Spa),
-        immutable: site.map(|s| s.immutable.clone()).unwrap_or_default(),
+        immutable: site.map_or_default(|s| s.immutable.clone()),
     })
 }
 
@@ -226,8 +226,7 @@ fn major_minor(v: &str) -> Option<String> {
         .collect();
     let b: String = parts
         .next()
-        .map(|p| p.chars().take_while(char::is_ascii_digit).collect())
-        .unwrap_or_default();
+        .map_or_default(|p| p.chars().take_while(char::is_ascii_digit).collect());
     match (a.is_empty(), b.is_empty()) {
         (true, _) => None,
         (false, true) => Some(a),

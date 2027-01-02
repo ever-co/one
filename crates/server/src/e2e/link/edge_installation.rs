@@ -223,7 +223,7 @@ async fn the_installations_wildcard_reaches_platform_nodes_only() {
     assert_eq!(edge.count(), 1);
     let (kinds, certificates) = edge.last();
     assert_eq!(kinds, ["acme"]);
-    assert!(certificates.is_empty());
+    assert_eq!(certificates, [] as [serde_json::Value; 0]);
     let generated: String = sqlx::query_scalar(
         "SELECT host FROM p_domains.served_hosts WHERE target_id = $1 AND workspace_id = $2",
     )

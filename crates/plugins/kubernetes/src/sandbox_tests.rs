@@ -362,8 +362,7 @@ async fn curl_in(
     let log = admin
         .call(Method::GET, &format!("{path}/log"), Body::None)
         .await
-        .map(|a| a.text())
-        .unwrap_or_default();
+        .map_or_default(|a| a.text());
     let _ = admin.delete(&path).await;
     if own {
         let _ = admin.delete(&format!("/api/v1/namespaces/{ns}")).await;

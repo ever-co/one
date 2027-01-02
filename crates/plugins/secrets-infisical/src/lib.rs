@@ -523,7 +523,7 @@ mod tests {
                 Json(json!({ "message": "Token missing" })),
             ));
         }
-        let field = |name: &str| query.get(name).map(String::as_str).unwrap_or_default();
+        let field = |name: &str| query.get(name).map_or_default(String::as_str);
         if field("workspaceId") != "proj-1" {
             return Err((
                 StatusCode::FORBIDDEN,

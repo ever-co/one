@@ -389,10 +389,9 @@ fn database_url() -> Option<String> {
 /// The role mode the whole suite runs in (`ONE_E2E_DB_ROLES`: `off`, the default, `split` or
 /// `isolated`; spec 010). A grant the plan misses shows up as a test failing with `42501`.
 fn suite_roles() -> RoleMode {
-    std::env::var("ONE_E2E_DB_ROLES")
-        .ok()
-        .map(|v| RoleMode::parse(&v).expect("ONE_E2E_DB_ROLES is off, split or isolated"))
-        .unwrap_or_default()
+    std::env::var("ONE_E2E_DB_ROLES").ok().map_or_default(|v| {
+        RoleMode::parse(&v).expect("ONE_E2E_DB_ROLES is off, split or isolated")
+    })
 }
 
 /// The suite's role prefix and key in a role mode. Fixed, because the roles outlive a run as the
@@ -4131,7 +4130,10 @@ async fn operational_surfaces_secrets_domains_deployments_logs() {
             None,
         )
         .await;
-    assert!(errors["items"].as_array().unwrap().is_empty());
+    assert_eq!(
+        errors["items"].as_array().unwrap().as_slice(),
+        [] as [serde_json::Value; 0]
+    );
     let (_, one) = alice
         .call(
             Method::GET,
@@ -5767,7 +5769,10 @@ async fn integrations_run_the_framework_plugin_admin() {
     assert_eq!(entry("@ever-zero/proto-mcp-apps")["installed"], true);
     assert_eq!(entry("@ever-zero/deploy-vercel")["installed"], false);
     assert_eq!(entry("@ever-zero/kernel")["addable"], false);
-    assert!(!catalog["skills"].as_array().unwrap().is_empty());
+    assert_ne!(
+        catalog["skills"].as_array().unwrap().as_slice(),
+        [] as [serde_json::Value; 0]
+    );
 
     // Adding is `0 add`, only for what the catalogue lists.
     for (body, expected, code) in [

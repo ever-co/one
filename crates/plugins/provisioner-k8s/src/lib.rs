@@ -276,8 +276,14 @@ mod tests {
 
     #[tokio::test]
     async fn disabled_by_default_registers_nothing() {
-        assert!(boot(Value::Null).await.list().is_empty());
-        assert!(boot(json!({ "enabled": false })).await.list().is_empty());
+        assert_eq!(
+            boot(Value::Null).await.list(),
+            Vec::<ever_one_provisioner_api::BackendInfo>::new()
+        );
+        assert_eq!(
+            boot(json!({ "enabled": false })).await.list(),
+            Vec::<ever_one_provisioner_api::BackendInfo>::new()
+        );
     }
 
     #[tokio::test]
@@ -288,6 +294,6 @@ mod tests {
         assert_eq!(list[0].name, "k8s");
         assert_eq!(list[0].plugin, "provisioner-k8s");
         assert_eq!(list[0].isolation_modes, vec![Isolation::Sandbox]);
-        assert!(list[0].implemented.is_empty());
+        assert_eq!(list[0].implemented, Vec::<&str>::new());
     }
 }

@@ -320,7 +320,7 @@ async fn a_build_runs_in_its_client_beside_buildkitd_and_reports_through_its_log
         })
         .await
         .unwrap();
-    assert!(rest.events.is_empty());
+    assert_eq!(rest.events, [] as [ever_one_build_api::Sequenced; 0]);
     assert_eq!(rest.next, 5);
     assert!(rest.finished.is_some());
     let _ = std::fs::remove_dir_all(&n.dir);

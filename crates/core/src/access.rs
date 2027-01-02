@@ -68,14 +68,12 @@ impl AccessScope {
             .project_slug
             .as_deref()
             .or(self.project.as_deref())
-            .map(|p| format!(" of `{p}`"))
-            .unwrap_or_default();
+            .map_or_default(|p| format!(" of `{p}`"));
         if let Some(resource) = &self.resource {
             let env = self
                 .env_name
                 .as_deref()
-                .map(|e| format!(" in `{e}`"))
-                .unwrap_or_default();
+                .map_or_default(|e| format!(" in `{e}`"));
             return format!("resource `{resource}`{env}{project}");
         }
         if let Some(env) = self.env_name.as_deref().or(self.environment.as_deref()) {

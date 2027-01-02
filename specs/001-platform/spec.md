@@ -305,7 +305,7 @@ The staff tools (scoped grants + TOTP) show tenants, users, billing state and pl
 
 ### 4.2 Non-functional
 
-- **NFR-001 Stack.** Rust 1.98 with axum, tokio and sqlx; SolidJS with Vite, shadcn-solid and
+- **NFR-001 Stack.** Rust 1.101 with axum, tokio and sqlx; SolidJS with Vite, shadcn-solid and
   Tailwind 4. No React, Next.js or NestJS in the product path.
 - **NFR-002 Everything is a plugin.** Enforced by a tier check plus a zero-byte test for disabled
   plugins.

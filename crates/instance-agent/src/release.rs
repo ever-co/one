@@ -304,14 +304,11 @@ fn prune(releases: &Path, current: &str) {
 }
 
 fn strings(value: Option<&toml::Value>) -> Vec<String> {
-    value
-        .and_then(toml::Value::as_array)
-        .map(|a| {
-            a.iter()
-                .filter_map(|v| v.as_str().map(str::to_owned))
-                .collect()
-        })
-        .unwrap_or_default()
+    value.and_then(toml::Value::as_array).map_or_default(|a| {
+        a.iter()
+            .filter_map(|v| v.as_str().map(str::to_owned))
+            .collect()
+    })
 }
 
 /// Reads an unpacked release.

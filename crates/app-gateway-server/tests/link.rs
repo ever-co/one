@@ -246,8 +246,7 @@ async fn answer(request: Request<Incoming>, seen: &Mutex<Seen>) -> Response<Full
     let target = head
         .uri
         .path_and_query()
-        .map(|target| target.as_str().to_owned())
-        .unwrap_or_default();
+        .map_or_default(|target| target.as_str().to_owned());
     if let Err(why) = prove(&head, &target, &body, seen) {
         seen.lock().expect("not poisoned").refused.push(why);
         return reply(401, Vec::new());

@@ -455,7 +455,7 @@ impl Core {
         }
 
         let before = kept.map(|kept| InForce::new(kept.in_force.clone(), &kept.local.former));
-        let mut local = kept.map(|kept| kept.local.clone()).unwrap_or_default();
+        let mut local = kept.map_or_default(|kept| kept.local.clone());
         let in_force = local.take(received, before.as_ref(), (None, &[]), flow.now);
         let taken = Decision::PolicyTaken {
             version: received.version,

@@ -204,9 +204,7 @@ fn missing(permission: &str, on: &str, holders: &[HolderView]) -> String {
 
 /// "allowed by binding `rb_…` (developer on project `shop`)", naming the group it came through.
 fn allowed_by(binding: &Binding, group: Option<&str>, checked: &AccessScope) -> String {
-    let through = group
-        .map(|g| format!(" of group `{g}`"))
-        .unwrap_or_default();
+    let through = group.map_or_default(|g| format!(" of group `{g}`"));
     format!(
         "allowed by binding `{}`{through} ({} on {})",
         binding.id,

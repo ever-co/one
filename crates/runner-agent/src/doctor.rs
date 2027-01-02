@@ -115,7 +115,7 @@ mod tests {
 ";
         // SSH (22) and 8080 listen; an established connection is not a listening port.
         assert_eq!(parse_tcp(table), vec![22, 8080]);
-        assert!(parse_tcp("header only\n").is_empty());
+        assert_eq!(parse_tcp("header only\n"), [] as [u16; 0]);
     }
 
     #[test]

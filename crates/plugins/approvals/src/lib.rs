@@ -211,7 +211,7 @@ impl ApprovalPolicy for Policy {
 #[async_trait]
 impl Plugin for ApprovalsPlugin {
     fn actions(&self) -> Vec<Arc<dyn ever_one_plugin_api::Action>> {
-        self.deps.get().map(actions::all).unwrap_or_default()
+        self.deps.get().map_or_default(actions::all)
     }
 
     fn manifest(&self) -> &'static PluginManifest {
@@ -268,15 +268,12 @@ impl Plugin for ApprovalsPlugin {
     }
 
     fn job_handlers(&self) -> Vec<Arc<dyn JobHandler>> {
-        self.deps
-            .get()
-            .map(|d| {
-                vec![Arc::new(Sweep {
-                    pool: d.pool.clone(),
-                    programs: d.programs.clone(),
-                }) as Arc<dyn JobHandler>]
-            })
-            .unwrap_or_default()
+        self.deps.get().map_or_default(|d| {
+            vec![Arc::new(Sweep {
+                pool: d.pool.clone(),
+                programs: d.programs.clone(),
+            }) as Arc<dyn JobHandler>]
+        })
     }
 
     fn schedules(&self) -> Vec<Schedule> {
@@ -620,7 +617,7 @@ async fn request_op(
     Path(id): Path<String>,
     body: Option<Json<DecisionBody>>,
 ) -> ApiResult<Json<requests::Request>> {
-    let body = body.map(|Json(b)| b).unwrap_or_default();
+    let body = body.map_or_default(|Json(b)| b);
     match id.rsplit_once(':') {
         Some((id, "approve")) => decide(&deps, &principal, id, true, body.comment.as_deref()).await,
         Some((id, "reject")) => decide(&deps, &principal, id, false, body.comment.as_deref()).await,

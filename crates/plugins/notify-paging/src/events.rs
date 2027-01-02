@@ -182,8 +182,7 @@ impl NotifyChannel for Paging {
         let summary = format!("{} notifications from {}", notices.len(), cx.instance_name);
         let key = notices
             .first()
-            .map(|n| format!("digest:{}", n.group_key))
-            .unwrap_or_default();
+            .map_or_default(|n| format!("digest:{}", n.group_key));
         Payload {
             body: json!({
                 "event_action": Action::Trigger.as_str(),

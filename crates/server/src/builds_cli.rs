@@ -176,8 +176,7 @@ pub(crate) async fn builds(action: BuildsAction) -> i32 {
                             b["resource_id"].as_str().unwrap_or_default(),
                             b["source"]["commit"]
                                 .as_str()
-                                .map(|c| c.chars().take(12).collect::<String>())
-                                .unwrap_or_default(),
+                                .map_or_default(|c| c.chars().take(12).collect::<String>()),
                         );
                     }
                     EXIT_OK

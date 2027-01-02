@@ -1013,8 +1013,7 @@ async fn ingest(
         let names = |id: &str| {
             old_facts
                 .get(id)
-                .map(|old| compare::changed_facts(old, item))
-                .unwrap_or_default()
+                .map_or_default(|old| compare::changed_facts(old, item))
         };
         let id = match (seen, stored_id) {
             (Seen::Found, _) | (_, None) => {
@@ -1422,8 +1421,7 @@ fn columns(rows: &[ItemRow<'_>]) -> Result<Columns, OneError> {
         c.names.push(item.name.clone());
         c.states.push(item.state.as_str().to_owned());
         // Empty text and -1 stand for "none" in the arrays; the statements turn them into NULL.
-        c.classes
-            .push(role.map(|r| r.class.clone()).unwrap_or_default());
+        c.classes.push(role.map_or_default(|r| r.class.clone()));
         c.products
             .push(role.and_then(|r| r.product.clone()).unwrap_or_default());
         c.versions

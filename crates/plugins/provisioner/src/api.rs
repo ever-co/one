@@ -760,8 +760,7 @@ pub(crate) async fn admit(
 /// The caller's required labels (spec 014 §2.5 item 10).
 pub(crate) fn required_labels(svc: &Service, caller: &str) -> Vec<String> {
     svc.caller(caller)
-        .map(|s| s.required_labels.clone())
-        .unwrap_or_default()
+        .map_or_default(|s| s.required_labels.clone())
 }
 
 async fn empty_list() -> Response {

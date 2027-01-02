@@ -434,8 +434,7 @@ pub fn memory_instance(instance: &str) -> MemoryInstance {
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .get(instance)
-        .map(|(m, _, _)| m.clone())
-        .unwrap_or_default()
+        .map_or_default(|(m, _, _)| m.clone())
 }
 
 /// Tests: a fingerprint of the volume key (to show a resume kept it), never the key.

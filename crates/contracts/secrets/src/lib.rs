@@ -1261,9 +1261,7 @@ mod tests {
             .env_for(WorkspaceId::new(), None, "production", &["FROM".to_owned()])
             .await
             .unwrap();
-        env.get("FROM")
-            .map(|v| v.expose().to_owned())
-            .unwrap_or_default()
+        env.get("FROM").map_or_default(|v| v.expose().to_owned())
     }
 
     /// The directory's resolver is one value every copy shares, so only the root's copy and the

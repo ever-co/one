@@ -173,13 +173,11 @@ fn op(action: &Value) -> OpHandle {
 }
 
 fn labels_of(v: &Value) -> Labels {
-    v.as_object()
-        .map(|o| {
-            o.iter()
-                .filter_map(|(k, v)| v.as_str().map(|s| (k.clone(), s.to_owned())))
-                .collect()
-        })
-        .unwrap_or_default()
+    v.as_object().map_or_default(|o| {
+        o.iter()
+            .filter_map(|(k, v)| v.as_str().map(|s| (k.clone(), s.to_owned())))
+            .collect()
+    })
 }
 
 fn state_of(status: &str) -> MachineState {
@@ -209,21 +207,17 @@ fn status_of(server: &Value) -> MachineStatus {
             .to_owned(),
         image_id: server["image"]["id"]
             .as_u64()
-            .map(|i| i.to_string())
-            .unwrap_or_default(),
+            .map_or_default(|i| i.to_string()),
         protection: server["protection"]["delete"].as_bool().unwrap_or(false),
-        volumes: server["volumes"]
-            .as_array()
-            .map(|a| {
-                a.iter()
-                    .filter_map(Value::as_u64)
-                    .map(|id| VolumeRef {
-                        provider_id: id.to_string(),
-                        name: String::new(),
-                    })
-                    .collect()
-            })
-            .unwrap_or_default(),
+        volumes: server["volumes"].as_array().map_or_default(|a| {
+            a.iter()
+                .filter_map(Value::as_u64)
+                .map(|id| VolumeRef {
+                    provider_id: id.to_string(),
+                    name: String::new(),
+                })
+                .collect()
+        }),
         provider_raw: server["status"].as_str().unwrap_or_default().to_owned(),
     }
 }
@@ -237,10 +231,7 @@ fn machine_of(server: &Value, machine_id: &str) -> Machine {
     Machine {
         r#ref: MachineRef {
             provider: ProviderKind::Hetzner,
-            provider_id: server["id"]
-                .as_u64()
-                .map(|i| i.to_string())
-                .unwrap_or_default(),
+            provider_id: server["id"].as_u64().map_or_default(|i| i.to_string()),
             machine_id: machine_id.to_owned(),
         },
         status: status_of(server),
@@ -431,8 +422,7 @@ impl HetznerBackend {
                 };
                 let want: Vec<Value> = rules
                     .as_array()
-                    .map(|a| a.iter().map(norm).collect())
-                    .unwrap_or_default();
+                    .map_or_default(|a| a.iter().map(norm).collect());
                 have.iter().map(norm).collect::<Vec<_>>() == want
             });
             if !same_rules {
@@ -930,10 +920,7 @@ impl Provisioner for HetznerBackend {
         };
         Ok(Snapshot {
             r#ref: SnapshotRef {
-                provider_id: image["id"]
-                    .as_u64()
-                    .map(|i| i.to_string())
-                    .unwrap_or_default(),
+                provider_id: image["id"].as_u64().map_or_default(|i| i.to_string()),
             },
             created_at: OffsetDateTime::now_utc(),
         })
@@ -1123,7 +1110,7 @@ impl Provisioner for HetznerBackend {
     ) -> ProvisionResult<VolumeAttachment> {
         let attachment = |v: &Value, machine: Option<&MachineRef>| VolumeAttachment {
             volume: VolumeRef {
-                provider_id: v["id"].as_u64().map(|i| i.to_string()).unwrap_or_default(),
+                provider_id: v["id"].as_u64().map_or_default(|i| i.to_string()),
                 name: v["name"].as_str().unwrap_or_default().to_owned(),
             },
             machine: machine.cloned(),
@@ -1352,10 +1339,7 @@ impl Provisioner for HetznerBackend {
                 .get(&key("image-version"))
                 .cloned()
                 .unwrap_or_default(),
-            provider_image: newest["id"]
-                .as_u64()
-                .map(|i| i.to_string())
-                .unwrap_or_default(),
+            provider_image: newest["id"].as_u64().map_or_default(|i| i.to_string()),
         })
     }
 
@@ -1378,10 +1362,7 @@ impl Provisioner for HetznerBackend {
             {
                 out.push(ProviderResource {
                     kind: kind.to_owned(),
-                    provider_id: item["id"]
-                        .as_u64()
-                        .map(|i| i.to_string())
-                        .unwrap_or_default(),
+                    provider_id: item["id"].as_u64().map_or_default(|i| i.to_string()),
                     labels: labels_of(&item["labels"]),
                 });
             }
@@ -1442,14 +1423,11 @@ impl Provisioner for HetznerBackend {
                     "GET /locations".into(),
                     started,
                 ));
-                v["locations"]
-                    .as_array()
-                    .map(|a| {
-                        a.iter()
-                            .filter_map(|l| l["name"].as_str().map(str::to_owned))
-                            .collect::<Vec<_>>()
-                    })
-                    .unwrap_or_default()
+                v["locations"].as_array().map_or_default(|a| {
+                    a.iter()
+                        .filter_map(|l| l["name"].as_str().map(str::to_owned))
+                        .collect::<Vec<_>>()
+                })
             }
             Err(e) => {
                 checks.push(probe(
@@ -1617,8 +1595,7 @@ impl Provisioner for HetznerBackend {
             .and_then(|a| a.iter().find(|x| x["type"] == "ipv4"))
             .and_then(|x| x["prices"].as_array())
             .and_then(|a| a.iter().find(|x| x["location"] == location.as_str()))
-            .map(|x| dec(&x["price_monthly"]["net"]))
-            .unwrap_or_default();
+            .map_or_default(|x| dec(&x["price_monthly"]["net"]));
         Ok(PriceQuote {
             eur_per_hour_running: hourly,
             // A5: Hetzner bills a powered-off server in full.

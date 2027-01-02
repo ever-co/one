@@ -584,22 +584,22 @@ mod tests {
             "{short:?}"
         );
         // The controls: room enough, and a quota that limits none of these.
-        assert!(
+        assert_eq!(
             quota_shortfall(
                 &quota(
                     json!({ "requests.storage": "10Gi", "pods": "10", "limits.cpu": "2" }),
                     json!({})
                 ),
                 &needs
-            )
-            .is_empty()
+            ),
+            Vec::<String>::new()
         );
-        assert!(
+        assert_eq!(
             quota_shortfall(
                 &quota(json!({ "services.nodeports": "0" }), json!({})),
                 &needs
-            )
-            .is_empty()
+            ),
+            Vec::<String>::new()
         );
     }
 }

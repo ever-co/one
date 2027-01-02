@@ -3346,7 +3346,10 @@ async fn the_audit_log_filters_pages_and_answers_scoped_readers() {
 
     // One project, one resource; the actor; time.
     let (_, only_shop) = read(&mut owner, workspace, &format!("project={shop}")).await;
-    assert!(!only_shop.as_array().unwrap().is_empty());
+    assert_ne!(
+        only_shop.as_array().unwrap().as_slice(),
+        [] as [serde_json::Value; 0]
+    );
     assert!(
         only_shop
             .as_array()

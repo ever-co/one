@@ -316,20 +316,17 @@ impl ProxmoxBackend {
             (_, Some("stopped")) => MachineState::Off,
             _ => MachineState::Unknown,
         };
-        let volumes = config
-            .as_object()
-            .map(|o| {
-                o.keys()
-                    .filter(|k| {
-                        k.starts_with("scsi") && k.as_str() != "scsi0" && k.as_str() != "scsihw"
-                    })
-                    .map(|k| VolumeRef {
-                        provider_id: format!("{vmid}:{k}"),
-                        name: String::new(),
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
+        let volumes = config.as_object().map_or_default(|o| {
+            o.keys()
+                .filter(|k| {
+                    k.starts_with("scsi") && k.as_str() != "scsi0" && k.as_str() != "scsihw"
+                })
+                .map(|k| VolumeRef {
+                    provider_id: format!("{vmid}:{k}"),
+                    name: String::new(),
+                })
+                .collect()
+        });
         Ok(MachineStatus {
             state,
             location: node,
@@ -980,9 +977,8 @@ impl Provisioner for ProxmoxBackend {
                                 if disk.starts_with("scsi") {
                                     // The detached drive becomes an `unusedN` with the same volume id: delete exactly that one.
                                     let after = self.api.get(&path).await?;
-                                    let unused: Vec<String> = after
-                                        .as_object()
-                                        .map(|o| {
+                                    let unused: Vec<String> =
+                                        after.as_object().map_or_default(|o| {
                                             o.iter()
                                                 .filter(|(k, v)| {
                                                     k.starts_with("unused")
@@ -993,8 +989,7 @@ impl Provisioner for ProxmoxBackend {
                                                 })
                                                 .map(|(k, _)| k.clone())
                                                 .collect()
-                                        })
-                                        .unwrap_or_default();
+                                        });
                                     for u in unused {
                                         self.api.put(&path, &json!({ "delete": u })).await?;
                                     }

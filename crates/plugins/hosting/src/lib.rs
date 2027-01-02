@@ -667,8 +667,7 @@ impl DeployTarget for Target {
                 .await
                 .ok()
                 .flatten()
-                .map(|c| declared(&c, &request.environment))
-                .unwrap_or_default(),
+                .map_or_default(|c| declared(&c, &request.environment)),
             None => BTreeMap::new(),
         };
         let handle = deps
@@ -691,7 +690,7 @@ impl DeployTarget for Target {
                     "deployment_id": request.deployment_id,
                     "project_id": request.project.id,
                     "env": request.environment,
-                    "ref_key": request.preview.as_ref().map(PreviewRef::key).unwrap_or_default(),
+                    "ref_key": request.preview.as_ref().map_or_default(PreviewRef::key),
                     "env_names": env_names,
                 }),
                 install_deps: deps.settings.install_deps,

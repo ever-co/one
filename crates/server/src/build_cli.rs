@@ -199,8 +199,7 @@ async fn eject_to(
         .as_deref()
         .map(|r| r.trim_matches('/'))
         .filter(|r| !r.is_empty() && *r != ".")
-        .map(|r| format!("{r}/"))
-        .unwrap_or_default();
+        .map_or_default(|r| format!("{r}/"));
     let hidden: Vec<String> = WRITTEN
         .iter()
         .map(|name| format!("{prefix}{name}"))

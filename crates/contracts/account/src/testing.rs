@@ -617,8 +617,7 @@ mod tests {
         fn bearer(cx: &AccountCx<'_>) -> String {
             cx.credential
                 .get("token")
-                .map(|t| t.expose().to_owned())
-                .unwrap_or_default()
+                .map_or_default(|t| t.expose().to_owned())
         }
 
         async fn get(

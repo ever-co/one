@@ -430,18 +430,15 @@ impl Notify {
             .invoke("teams.members", json!({}))
             .await
             .map_err(|e| StepFault::from_error(&e))?;
-        Ok(answer
-            .as_array()
-            .map(|list| {
-                list.iter()
-                    .filter_map(|m| {
-                        let id = m.get("account_id")?.as_str()?.parse().ok()?;
-                        let role = m.get("role")?.as_str()?.to_owned();
-                        Some((id, role))
-                    })
-                    .collect()
-            })
-            .unwrap_or_default())
+        Ok(answer.as_array().map_or_default(|list| {
+            list.iter()
+                .filter_map(|m| {
+                    let id = m.get("account_id")?.as_str()?.parse().ok()?;
+                    let role = m.get("role")?.as_str()?.to_owned();
+                    Some((id, role))
+                })
+                .collect()
+        }))
     }
 }
 

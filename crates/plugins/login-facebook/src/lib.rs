@@ -53,6 +53,6 @@ mod tests {
             "the credentials' variables are declared"
         );
         assert!(super::MANIFEST.id.is_valid());
-        assert!(!super::MANIFEST.outbound_hosts.is_empty());
+        assert_ne!(super::MANIFEST.outbound_hosts, [] as [&str; 0]);
     }
 }

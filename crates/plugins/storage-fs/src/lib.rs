@@ -233,8 +233,7 @@ impl Plugin for FsStoragePlugin {
             public_base: cx
                 .resources()
                 .get::<PublicUrl>()
-                .map(|u| u.0.trim_end_matches('/').to_owned())
-                .unwrap_or_default(),
+                .map_or_default(|u| u.0.trim_end_matches('/').to_owned()),
         };
         cx.resources()
             .require::<Storages>(MANIFEST.id)?

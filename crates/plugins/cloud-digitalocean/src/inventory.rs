@@ -216,7 +216,7 @@ fn ids(value: &Value, pointer: &str) -> Vec<String> {
     value
         .pointer(pointer)
         .and_then(Value::as_array)
-        .map(|all| {
+        .map_or_default(|all| {
             all.iter()
                 .filter_map(|v| match v {
                     Value::String(s) => Some(s.clone()),
@@ -225,20 +225,18 @@ fn ids(value: &Value, pointer: &str) -> Vec<String> {
                 })
                 .collect()
         })
-        .unwrap_or_default()
 }
 
 fn tags(value: &Value) -> Vec<String> {
     value
         .get("tags")
         .and_then(Value::as_array)
-        .map(|all| {
+        .map_or_default(|all| {
             all.iter()
                 .filter_map(Value::as_str)
                 .map(str::to_owned)
                 .collect()
         })
-        .unwrap_or_default()
 }
 
 /// Dollars as cents, read from the number's own digits (money never goes through a float).
@@ -405,7 +403,7 @@ fn firewall(f: &Value) -> Option<CloudObject> {
     let inbound: Vec<Value> = f
         .get("inbound_rules")
         .and_then(Value::as_array)
-        .map(|rules| {
+        .map_or_default(|rules| {
             rules
                 .iter()
                 .map(|r| {
@@ -416,8 +414,7 @@ fn firewall(f: &Value) -> Option<CloudObject> {
                     })
                 })
                 .collect()
-        })
-        .unwrap_or_default();
+        });
     let outbound = f
         .get("outbound_rules")
         .and_then(Value::as_array)
@@ -442,7 +439,7 @@ fn balancer(b: &Value) -> Option<CloudObject> {
     let forwarding: Vec<Value> = b
         .get("forwarding_rules")
         .and_then(Value::as_array)
-        .map(|rules| {
+        .map_or_default(|rules| {
             rules
                 .iter()
                 .map(|r| {
@@ -454,8 +451,7 @@ fn balancer(b: &Value) -> Option<CloudObject> {
                     })
                 })
                 .collect()
-        })
-        .unwrap_or_default();
+        });
     let targets = ids(b, "/droplet_ids");
     Some(CloudObject {
         kind: kinds::BALANCER.to_owned(),
@@ -506,12 +502,11 @@ fn cluster(c: &Value) -> Option<CloudObject> {
     let pools: Vec<Value> = c
         .get("node_pools")
         .and_then(Value::as_array)
-        .map(|all| {
+        .map_or_default(|all| {
             all.iter()
                 .map(|p| json!({ "count": p.get("count"), "size": text(p, "/size") }))
                 .collect()
-        })
-        .unwrap_or_default();
+        });
     Some(CloudObject {
         kind: kinds::CLUSTER.to_owned(),
         name: text(c, "/name").unwrap_or_else(|| native_id.clone()),
@@ -708,8 +703,7 @@ impl CloudInventory for DigitalOcean {
 pub fn objects_of(kind: &str, answer: &Value) -> Vec<CloudObject> {
     endpoint(kind)
         .and_then(|e| answer.get(e.many).and_then(Value::as_array))
-        .map(|all| all.iter().filter_map(|o| object_of(kind, o)).collect())
-        .unwrap_or_default()
+        .map_or_default(|all| all.iter().filter_map(|o| object_of(kind, o)).collect())
 }
 
 #[cfg(test)]
@@ -785,15 +779,13 @@ mod tests {
                 "{body}"
             );
         }
-        assert!(
-            listed(kinds::SERVER, "droplets", &json!({ "droplets": null }))
-                .unwrap()
-                .is_empty()
+        assert_eq!(
+            listed(kinds::SERVER, "droplets", &json!({ "droplets": null })).unwrap(),
+            Vec::<ever_one_cloud_api::inventory::CloudObject>::new()
         );
-        assert!(
-            listed(kinds::SERVER, "droplets", &json!({ "droplets": [] }))
-                .unwrap()
-                .is_empty()
+        assert_eq!(
+            listed(kinds::SERVER, "droplets", &json!({ "droplets": [] })).unwrap(),
+            Vec::<ever_one_cloud_api::inventory::CloudObject>::new()
         );
         assert_eq!(
             listed(

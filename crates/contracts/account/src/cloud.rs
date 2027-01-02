@@ -156,10 +156,7 @@ impl AccountProvider for CloudAccount {
     }
 
     fn capabilities(&self) -> Vec<&'static str> {
-        self.cloud
-            .inventory()
-            .map(CloudInventory::kinds)
-            .unwrap_or_default()
+        self.cloud.inventory().map_or_default(CloudInventory::kinds)
     }
 
     fn rate_budget(&self) -> RateBudget {

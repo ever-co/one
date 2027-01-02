@@ -703,8 +703,7 @@ async fn a_removed_adopted_server_is_released_and_its_machine_adopted_again() {
         found
             .iter()
             .find(|i| i["key"] == "cloud.server:101")
-            .map(|i| i["attrs"]["one_node"].clone())
-            .unwrap_or_default()
+            .map_or_default(|i| i["attrs"]["one_node"].clone())
     };
     assert_eq!(
         one_node(&items(&mut owner, &connection, "").await),

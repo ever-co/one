@@ -384,7 +384,7 @@ impl Plugin for BuildsPlugin {
     }
 
     fn actions(&self) -> Vec<Arc<dyn Action>> {
-        self.deps.get().map(actions::all).unwrap_or_default()
+        self.deps.get().map_or_default(actions::all)
     }
 
     fn core_access(&self) -> &'static [CoreAccess] {
@@ -394,8 +394,7 @@ impl Plugin for BuildsPlugin {
     fn programs(&self) -> Vec<Arc<dyn ProgramDefinition>> {
         self.deps
             .get()
-            .map(|d| vec![ever_one_programs::contribute(run::Run::new(d.clone()))])
-            .unwrap_or_default()
+            .map_or_default(|d| vec![ever_one_programs::contribute(run::Run::new(d.clone()))])
     }
 }
 

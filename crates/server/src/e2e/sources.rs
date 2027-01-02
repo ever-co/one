@@ -1393,7 +1393,7 @@ async fn submodules_of_the_connection_ride_on_the_lease_or_are_refused_by_name()
     assert_eq!(lease.credential.repository, format!("fake-org/{repo}"));
     // Control: without `recursive` the same repository's lease opens nothing else.
     let single = slot.checkout(workspace, &plain, None).await.unwrap();
-    assert!(single.credential.submodules.is_empty());
+    assert_eq!(single.credential.submodules, [] as [String; 0]);
 
     // A submodule the connection cannot see is refused by name.
     let missing = format!("vendored-{tag}");

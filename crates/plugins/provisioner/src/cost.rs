@@ -788,7 +788,7 @@ pub(crate) async fn statement(
     };
     let by_client = by(&|r| r.client_id.clone().unwrap_or_default());
     let by_group = by(&|r| r.group_id.clone().unwrap_or_default());
-    let by_mode = by(&|r| r.mode.map(|m| m.as_str().to_owned()).unwrap_or_default());
+    let by_mode = by(&|r| r.mode.map_or_default(|m| m.as_str().to_owned()));
     let by_target = by(&|r| r.target_id.clone().unwrap_or_default());
     let sum = |f: &dyn Fn(&CostReportRow) -> Decimal| rows.iter().map(f).sum::<Decimal>();
     let machine_usd = sum(&|r| r.machine_usd);
@@ -864,12 +864,12 @@ mod tests {
                 (datetime!(2026-10-25 11:00 UTC), 600),
             ]
         );
-        assert!(
+        assert_eq!(
             split_hours(
                 datetime!(2026-10-25 09:40 UTC),
                 datetime!(2026-10-25 09:40 UTC)
-            )
-            .is_empty()
+            ),
+            Vec::<(time::OffsetDateTime, i64)>::new()
         );
     }
 

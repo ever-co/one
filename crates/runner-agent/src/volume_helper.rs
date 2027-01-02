@@ -756,15 +756,13 @@ impl Host for SystemHost {
     }
 
     fn files_in(&self, dir: &str) -> Vec<String> {
-        std::fs::read_dir(dir)
-            .map(|entries| {
-                entries
-                    .flatten()
-                    .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
-                    .filter_map(|e| e.path().to_str().map(str::to_owned))
-                    .collect()
-            })
-            .unwrap_or_default()
+        std::fs::read_dir(dir).map_or_default(|entries| {
+            entries
+                .flatten()
+                .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
+                .filter_map(|e| e.path().to_str().map(str::to_owned))
+                .collect()
+        })
     }
 
     fn remove_dir(&self, path: &str) -> Result<(), String> {
@@ -1014,7 +1012,7 @@ fn archive(
             "`{source}` is not mounted: the volume `{name}` is archived only while it is open"
         ));
     }
-    let dir = at.rsplit_once('/').map(|(d, _)| d).unwrap_or_default();
+    let dir = at.rsplit_once('/').map_or_default(|(d, _)| d);
     host.mkdir(dir)?;
     let partial = format!("{at}.partial");
     host.remove_file(&partial)?;
@@ -1107,7 +1105,7 @@ fn snapshot(
     if host.size(image).is_none() {
         return Err(format!("the image `{image}` does not exist"));
     }
-    let dir = at.rsplit_once('/').map(|(d, _)| d).unwrap_or_default();
+    let dir = at.rsplit_once('/').map_or_default(|(d, _)| d);
     host.mkdir(dir)?;
     let partial = format!("{at}.partial");
     host.remove_file(&partial)?;
@@ -1197,8 +1195,7 @@ fn active(host: &dyn Host, name: &str) -> Option<String> {
         status
             .lines()
             .find_map(|l| l.trim().strip_prefix("device:"))
-            .map(str::trim)
-            .unwrap_or_default()
+            .map_or_default(str::trim)
             .to_owned(),
     )
 }
@@ -1332,7 +1329,7 @@ fn rekey_snapshots(
     keys: &Keys,
 ) -> Result<(), String> {
     let dir = snapshot_path(image, "snap_0")?;
-    let dir = dir.rsplit_once('/').map(|(d, _)| d).unwrap_or_default();
+    let dir = dir.rsplit_once('/').map_or_default(|(d, _)| d);
     let current = files.current.as_deref().unwrap_or_default();
     let mut snapshots = host.files_in(dir);
     snapshots.sort();

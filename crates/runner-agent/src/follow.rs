@@ -247,7 +247,10 @@ mod tests {
     async fn a_container_that_appears_later_ships_from_its_first_line() {
         let engine = FakeEngine::new();
         let mut f = Follower::starting_at(u64::MAX);
-        assert!(f.poll(&engine).await.unwrap().is_empty());
+        assert_eq!(
+            f.poll(&engine).await.unwrap(),
+            [] as [ever_one_node_proto::frame::LogLine; 0]
+        );
         workload(&engine, "one-res_b-web-1", "res_b", "1");
         engine.write_log("one-res_b-web-1", "booting", false);
         let lines = f.poll(&engine).await.unwrap();
@@ -268,6 +271,9 @@ mod tests {
         assert_eq!(lines[0].text, "1", "the oldest line is the one left out");
         f.restart(u64::MAX);
         engine.write_log("one-res_c-web-0", "while off", false);
-        assert!(f.poll(&engine).await.unwrap().is_empty());
+        assert_eq!(
+            f.poll(&engine).await.unwrap(),
+            [] as [ever_one_node_proto::frame::LogLine; 0]
+        );
     }
 }

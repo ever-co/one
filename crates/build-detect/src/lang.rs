@@ -655,8 +655,7 @@ fn php_version(composer: &serde_json::Value) -> Option<String> {
         .collect();
     let b: String = parts
         .next()
-        .map(|p| p.chars().take_while(char::is_ascii_digit).collect())
-        .unwrap_or_default();
+        .map_or_default(|p| p.chars().take_while(char::is_ascii_digit).collect());
     match (a.is_empty(), b.is_empty()) {
         (true, _) => None,
         (false, true) => Some(a),

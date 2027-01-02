@@ -230,7 +230,7 @@ impl Place {
             } else {
                 Vec::new()
             },
-            groups: cluster.facts().map(|f| f.groups).unwrap_or_default(),
+            groups: cluster.facts().map_or_default(|f| f.groups),
         }
     }
 
@@ -662,8 +662,7 @@ async fn read_services(reader: &mut Reader<'_>) -> Services {
                     reader
                         .namespaces
                         .as_ref()
-                        .map(|known| known.names.iter().cloned().collect())
-                        .unwrap_or_default(),
+                        .map_or_default(|known| known.names.iter().cloned().collect()),
                 )
             } else {
                 map::ServicesRead::Not

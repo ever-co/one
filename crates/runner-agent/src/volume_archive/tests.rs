@@ -103,7 +103,7 @@ fn an_encrypted_archive_opens_with_the_volumes_key_only() {
     let wrong = unpack(bytes.as_slice(), Some("another key"), &into.0).unwrap_err();
     assert!(wrong.to_string().contains("does not open it"), "{wrong}");
     assert!(unpack(bytes.as_slice(), None, &into.0).is_err());
-    assert!(files(&into.0).is_empty());
+    assert_eq!(files(&into.0), [] as [(String, Vec<u8>); 0]);
     assert_eq!(
         unpack(bytes.as_slice(), Some(KEY), &into.0).unwrap(),
         manifest

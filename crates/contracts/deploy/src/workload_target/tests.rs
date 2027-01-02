@@ -735,12 +735,9 @@ async fn an_empty_target_directory_refuses_and_links_nothing() {
     ));
     assert!(directory.link("tgt_1").await.unwrap().is_none());
     assert!(directory.resolve("tgt_1").await.unwrap().is_none());
-    assert!(
-        directory
-            .list(WorkspaceId::new(), None)
-            .await
-            .unwrap()
-            .is_empty()
+    assert_eq!(
+        directory.list(WorkspaceId::new(), None).await.unwrap(),
+        [] as [crate::workload_target::directory::ListedTarget; 0]
     );
     assert!(matches!(
         directory.remove("tgt_1").await,
@@ -1009,13 +1006,19 @@ fn unmet_capabilities_are_named_one_by_one() {
         max_replicas: Some(5),
         ..Capabilities::default()
     };
-    assert!(full.unmet(&everything).is_empty());
+    assert_eq!(
+        full.unmet(&everything),
+        [] as [crate::workload_target::requirements::Unmet; 0]
+    );
     // A target that states no replica limit has none.
     let unlimited = Capabilities {
         max_replicas: None,
         ..full.clone()
     };
-    assert!(unlimited.unmet(&everything).is_empty());
+    assert_eq!(
+        unlimited.unmet(&everything),
+        [] as [crate::workload_target::requirements::Unmet; 0]
+    );
 
     // A target that can do nothing: every need is named, by its capability key.
     let names: Vec<String> = Capabilities::default()
@@ -1070,13 +1073,12 @@ fn unmet_capabilities_are_named_one_by_one() {
         let unmet = caps.unmet(&everything);
         assert_eq!(unmet.len(), 1, "{capability}");
         assert_eq!(unmet[0].capability, capability);
-        assert!(!unmet[0].message.is_empty());
+        assert_ne!(unmet[0].message, "");
     }
     // A workload that needs nothing fits anywhere.
-    assert!(
-        Capabilities::default()
-            .unmet(&Requirements::default())
-            .is_empty()
+    assert_eq!(
+        Capabilities::default().unmet(&Requirements::default()),
+        [] as [crate::workload_target::requirements::Unmet; 0]
     );
 }
 
@@ -1390,7 +1392,10 @@ fn an_operators_volumes_are_the_clusters_storage_classes() {
         storage_classes: vec!["standard".to_owned()],
         ..Capabilities::default()
     };
-    assert!(cluster.unmet(&operator).is_empty());
+    assert_eq!(
+        cluster.unmet(&operator),
+        [] as [crate::workload_target::requirements::Unmet; 0]
+    );
     let named = |caps: &Capabilities, needs: &Requirements| -> Vec<String> {
         caps.unmet(needs)
             .into_iter()

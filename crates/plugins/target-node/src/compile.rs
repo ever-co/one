@@ -168,13 +168,12 @@ pub fn job_problems(workload: &Workload) -> Vec<String> {
                 .processes
                 .iter()
                 .find(|p| p.name == job.process)
-                .map(|p| {
+                .map_or_default(|p| {
                     p.mounts
                         .iter()
                         .map(|m| m.volume.as_str())
                         .collect::<std::collections::BTreeSet<_>>()
-                })
-                .unwrap_or_default();
+                });
             let asked = mounts
                 .iter()
                 .map(String::as_str)

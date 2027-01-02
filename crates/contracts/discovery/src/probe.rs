@@ -416,7 +416,7 @@ mod tests {
         assert!(host.is_dir("/etc/app") && host.is_file("/etc/app/a.conf"));
         assert_eq!(host.read("/etc/app/missing"), None);
         assert_eq!(host.read("/etc/app"), None, "a directory is not a file");
-        assert!(host.list("/nope").is_empty());
+        assert_eq!(host.list("/nope"), [] as [String; 0]);
         std::fs::remove_dir_all(&root).unwrap();
     }
 

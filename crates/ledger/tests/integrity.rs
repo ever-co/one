@@ -77,8 +77,7 @@ fn keys(prefix: &str) -> (String, String, String) {
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or_default();
+        .map_or_default(|d| d.as_nanos());
     let seq = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     (
         format!("gateway:{prefix}:{nanos}-{seq}"),
@@ -113,8 +112,7 @@ fn unique_ref(label: &str) -> String {
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or_default();
+        .map_or_default(|d| d.as_nanos());
     let seq = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     format!("{label}:{nanos}-{seq}")
 }
@@ -1331,8 +1329,7 @@ async fn the_per_payer_split_sums_to_the_canonical_earned_total() {
         .await
         .expect("credited_totals")
         .first()
-        .map(|(_, minor)| *minor)
-        .unwrap_or_default();
+        .map_or_default(|(_, minor)| *minor);
 
     assert_eq!(
         total, 17_000,

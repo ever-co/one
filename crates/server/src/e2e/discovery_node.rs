@@ -1707,7 +1707,10 @@ async fn changes_with_a_window_of(window: Duration) {
     );
     until_online(&mut owner, &target, true).await;
     // The scan at first link is a job, which this test does not run: every scan is a change's.
-    assert!(scans(&mut owner, &target).await.is_empty());
+    assert_eq!(
+        scans(&mut owner, &target).await,
+        [] as [serde_json::Value; 0]
+    );
     let (watch, told) = Told::new();
     let watching = tokio::spawn(ever_one_runner_agent::changes::run(
         watch,

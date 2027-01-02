@@ -83,7 +83,7 @@ fn new_row(
         .candidates
         .iter()
         .find(|c| c.target_id == target_id);
-    let backend = candidate.map(|c| c.backend.clone()).unwrap_or_default();
+    let backend = candidate.map_or_default(|c| c.backend.clone());
     let size = spec.size_class();
     Ok(MachineRow {
         machine_id: mint("mch"),
@@ -391,29 +391,25 @@ pub(crate) async fn list_machines(
 }
 
 fn job_view(j: &JobRow) -> JobView {
-    let steps = j
-        .steps
-        .as_array()
-        .map(|steps| {
-            steps
-                .iter()
-                .map(|s| JobStep {
-                    step: s["step"].as_str().unwrap_or_default().to_owned(),
-                    state: match s["state"].as_str() {
-                        Some("done") => "succeeded",
-                        Some(other) => other,
-                        None => "pending",
-                    }
-                    .to_owned(),
-                    attempts: s["attempts"]
-                        .as_u64()
-                        .and_then(|n| u32::try_from(n).ok())
-                        .unwrap_or(1),
-                    last_error: s["last_error"].as_str().map(str::to_owned),
-                })
-                .collect()
-        })
-        .unwrap_or_default();
+    let steps = j.steps.as_array().map_or_default(|steps| {
+        steps
+            .iter()
+            .map(|s| JobStep {
+                step: s["step"].as_str().unwrap_or_default().to_owned(),
+                state: match s["state"].as_str() {
+                    Some("done") => "succeeded",
+                    Some(other) => other,
+                    None => "pending",
+                }
+                .to_owned(),
+                attempts: s["attempts"]
+                    .as_u64()
+                    .and_then(|n| u32::try_from(n).ok())
+                    .unwrap_or(1),
+                last_error: s["last_error"].as_str().map(str::to_owned),
+            })
+            .collect()
+    });
     JobView {
         pjob_id: j.pjob_id.clone(),
         kind: j.kind.clone(),

@@ -538,8 +538,7 @@ async fn create(api: &PlatformClient, create: &Create) -> anyhow::Result<Outcome
                 let why = api
                     .job(&accepted.pjob_id)
                     .await
-                    .map(|j| serde_json::to_string(&j.steps).unwrap_or_default())
-                    .unwrap_or_default();
+                    .map_or_default(|j| serde_json::to_string(&j.steps).unwrap_or_default());
                 out.code = EXIT_BACKEND;
                 out.stdout = serde_json::to_string_pretty(&view)?;
                 return Ok(out.note(format!("machine.failed: {why}")));

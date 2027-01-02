@@ -743,10 +743,9 @@ async fn repository(
     if located.visibility == Visibility::Public && located.connection.is_none() {
         doc["evidence"]
             .as_array_mut()
-            .map(|e| {
+            .map_or_default(|e| {
                 e.push(json!({ "file": "", "decided": "read anonymously: a public repository needs no connection" }));
-            })
-            .unwrap_or_default();
+            });
     }
     Ok(doc)
 }
@@ -967,7 +966,10 @@ mod tests {
         let site = json!({ "kind": "static", "builder": "static", "port": 8080 });
         assert_eq!(items(&closed, site), ["public_ingress"]);
         // Nothing found asks nothing.
-        assert!(items(&closed, json!({ "kind": null, "port": null })).is_empty());
+        assert_eq!(
+            items(&closed, json!({ "kind": null, "port": null })),
+            Vec::<String>::new()
+        );
     }
 
     /// What is built needs a target that builds when nothing else builds it; an image is run as

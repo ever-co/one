@@ -950,13 +950,11 @@ struct SettingsQuery {
 
 fn env_refs(config: &Value, env: Option<&str>) -> (BTreeMap<String, String>, Value) {
     let flat = |v: Option<&Value>| -> BTreeMap<String, String> {
-        v.and_then(Value::as_object)
-            .map(|m| {
-                m.iter()
-                    .filter_map(|(k, v)| v.as_str().map(|s| (k.clone(), s.to_owned())))
-                    .collect()
-            })
-            .unwrap_or_default()
+        v.and_then(Value::as_object).map_or_default(|m| {
+            m.iter()
+                .filter_map(|(k, v)| v.as_str().map(|s| (k.clone(), s.to_owned())))
+                .collect()
+        })
     };
     let top = flat(config.get("env"));
     let mut environments = serde_json::Map::new();
@@ -1118,8 +1116,7 @@ impl Plugin for CliPlugin {
     fn job_handlers(&self) -> Vec<Arc<dyn JobHandler>> {
         self.deps
             .get()
-            .map(|d| vec![Arc::new(Prune(d.pool.clone())) as Arc<dyn JobHandler>])
-            .unwrap_or_default()
+            .map_or_default(|d| vec![Arc::new(Prune(d.pool.clone())) as Arc<dyn JobHandler>])
     }
 
     fn schedules(&self) -> Vec<Schedule> {

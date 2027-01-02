@@ -266,7 +266,7 @@ fn uri_sans(leaf: &CertificateDer<'_>) -> Option<Vec<String>> {
         cert.subject_alternative_name()
             .ok()
             .flatten()
-            .map(|san| {
+            .map_or_default(|san| {
                 san.value
                     .general_names
                     .iter()
@@ -275,8 +275,7 @@ fn uri_sans(leaf: &CertificateDer<'_>) -> Option<Vec<String>> {
                         _ => None,
                     })
                     .collect()
-            })
-            .unwrap_or_default(),
+            }),
     )
 }
 
@@ -322,7 +321,7 @@ fn peer(certs: Option<&[CertificateDer<'_>]>, trust_domain: &str, env: &str) -> 
         .subject_alternative_name()
         .ok()
         .flatten()
-        .map(|san| {
+        .map_or_default(|san| {
             san.value
                 .general_names
                 .iter()
@@ -331,8 +330,7 @@ fn peer(certs: Option<&[CertificateDer<'_>]>, trust_domain: &str, env: &str) -> 
                     _ => None,
                 })
                 .collect()
-        })
-        .unwrap_or_default();
+        });
     match caller_from_sans(uris.iter().map(String::as_str), trust_domain, env) {
         Ok(identity) => Peer::Caller(identity),
         Err(refusal) => Peer::Refused(refusal.to_string()),

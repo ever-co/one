@@ -279,8 +279,7 @@ impl Owner {
             user,
             cgroup: host
                 .read(&format!("{base}/cgroup"))
-                .map(|text| parse_cgroup(&text))
-                .unwrap_or_default(),
+                .map_or_default(|text| parse_cgroup(&text)),
         }
     }
 
@@ -439,8 +438,7 @@ impl Probe for Listeners {
         let held = holders(host, &inodes);
         let users = host
             .read("/etc/passwd")
-            .map(|text| parse_passwd(&text))
-            .unwrap_or_default();
+            .map_or_default(|text| parse_passwd(&text));
         let mut owners: BTreeMap<u32, Owner> = BTreeMap::new();
         let listens: Vec<Listen> = sockets
             .iter()
@@ -561,8 +559,14 @@ mod tests {
                 socket(Proto::Tcp, "127.0.0.1", 6379, 2003),
             ]
         );
-        assert!(parse_net(HEADER, Proto::Tcp).is_empty());
-        assert!(parse_net("garbage\n0: x y z\n", Proto::Tcp).is_empty());
+        assert_eq!(
+            parse_net(HEADER, Proto::Tcp),
+            [] as [crate::listeners::Socket; 0]
+        );
+        assert_eq!(
+            parse_net("garbage\n0: x y z\n", Proto::Tcp),
+            [] as [crate::listeners::Socket; 0]
+        );
     }
 
     #[test]
@@ -849,7 +853,7 @@ mod tests {
             json!("999"),
             "an unnamed uid stays a number"
         );
-        assert!(redis.links.is_empty());
+        assert_eq!(redis.links, [] as [ever_one_discovery_api::Link; 0]);
         // A socket nobody was found to hold has no owner.
         assert!(
             !find(&items, "listener:udp/0.0.0.0:68")

@@ -337,7 +337,7 @@ mod tests {
         ] {
             assert!(!line.contains(absent), "{absent} in {line}");
         }
-        assert!(run.env.is_empty());
+        assert_eq!(run.env, [] as [(String, ever_one_build_api::Sensitive); 0]);
         job.no_cache = true;
         let fresh = buildpacks(
             &job,

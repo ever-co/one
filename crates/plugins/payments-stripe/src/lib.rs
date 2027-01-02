@@ -314,7 +314,12 @@ impl Stripe {
             sub.get(key)
                 .and_then(Value::as_i64)
                 // Newer API versions moved the period onto the subscription items.
-                .or_else(|| items(sub).first().and_then(|i| i.get(key)).and_then(Value::as_i64))
+                .or_else(|| {
+                    items(sub)
+                        .first()
+                        .and_then(|i| i.get(key))
+                        .and_then(Value::as_i64)
+                })
                 .and_then(|t| OffsetDateTime::from_unix_timestamp(t).ok())
         };
         SubscriptionSnapshot {
@@ -855,7 +860,7 @@ mod tests {
                 "OTHER"
             ]
         );
-        assert!(doubled_prices(&Settings::default()).is_empty());
+        assert_eq!(doubled_prices(&Settings::default()), Vec::<String>::new());
     }
 
     #[test]

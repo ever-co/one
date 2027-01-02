@@ -522,7 +522,7 @@ mod tests {
             file: file.map(Into::into),
             content: content.map(Into::into),
         };
-        assert!(
+        assert_eq!(
             problems(&[
                 ov("a.toml", OverlayOp::Create, None, Some("x")),
                 ov(
@@ -532,8 +532,8 @@ mod tests {
                     None
                 ),
                 ov("c", OverlayOp::Delete, None, None),
-            ])
-            .is_empty()
+            ]),
+            Vec::<(usize, &str, String)>::new()
         );
         let got = problems(&[
             ov("../x", OverlayOp::Create, None, Some("x")),

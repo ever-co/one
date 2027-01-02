@@ -247,11 +247,10 @@ pub fn gateway_config(
     let primary = models
         .get("code")
         .and_then(|l| l.first())
-        .map(|m| {
+        .map_or_default(|m| {
             m.replacen("anthropic/", "ever-anthropic/", 1)
                 .replacen("openai/", "ever-openai/", 1)
-        })
-        .unwrap_or_default();
+        });
     json!({
         "gateway": {
             "mode": "local",
@@ -343,8 +342,9 @@ impl GatewayMapper {
                         summary: data["args"]["command"]
                             .as_str()
                             .or_else(|| data["args"]["path"].as_str())
-                            .map(|c| crate::redact::redact(c).chars().take(120).collect())
-                            .unwrap_or_default(),
+                            .map_or_default(|c| {
+                                crate::redact::redact(c).chars().take(120).collect()
+                            }),
                     }),
                     Some("result" | "end") => out.push(AdapterEvent::ToolResult {
                         name,
@@ -523,11 +523,7 @@ impl OpenClawAdapter {
     pub async fn probe(&self) -> ProbeReport {
         let bin = self.opts.binary.display().to_string();
         let run = |argv: Vec<String>| async move {
-            self.runner
-                .run(&argv)
-                .await
-                .map(|(_, out)| out)
-                .unwrap_or_default()
+            self.runner.run(&argv).await.map_or_default(|(_, out)| out)
         };
         let version = run(vec![bin.clone(), "--version".into()]).await;
         let docker = run(vec![

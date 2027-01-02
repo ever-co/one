@@ -184,7 +184,7 @@ fn parse(raw: &Value, fallback_model: &str) -> Result<ChatResponse, OneError> {
     let tool_calls = message
         .get("tool_calls")
         .and_then(Value::as_array)
-        .map(|calls| {
+        .map_or_default(|calls| {
             calls
                 .iter()
                 .filter_map(|c| {
@@ -201,8 +201,7 @@ fn parse(raw: &Value, fallback_model: &str) -> Result<ChatResponse, OneError> {
                     })
                 })
                 .collect()
-        })
-        .unwrap_or_default();
+        });
     let tokens = |p: &str| {
         raw.pointer(p)
             .and_then(Value::as_u64)

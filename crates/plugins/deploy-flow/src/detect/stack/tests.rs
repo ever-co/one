@@ -45,8 +45,7 @@ fn ports(read: &StackRead, service: &str) -> Vec<(Option<u16>, u16)> {
     read.services
         .iter()
         .find(|s| s.name == service)
-        .map(|s| s.ports.iter().map(|p| (p.published, p.target)).collect())
-        .unwrap_or_default()
+        .map_or_default(|s| s.ports.iter().map(|p| (p.published, p.target)).collect())
 }
 
 /// Which source gave each variable of a service's `ports`.
@@ -54,13 +53,12 @@ fn sources(read: &StackRead, service: &str) -> Vec<(String, Source)> {
     read.services
         .iter()
         .find(|s| s.name == service)
-        .map(|s| {
+        .map_or_default(|s| {
             s.port_variables
                 .iter()
                 .map(|v| (v.variable.clone(), v.source))
                 .collect()
         })
-        .unwrap_or_default()
 }
 
 fn codes(read: &StackRead) -> Vec<(&str, &str, Level)> {
@@ -443,7 +441,10 @@ fn a_stack_file_the_reader_refuses_is_said() {
         None,
         None,
     );
-    assert!(read.services.is_empty());
+    assert_eq!(
+        read.services,
+        Vec::<ever_one_formats::compose::StackService>::new()
+    );
     assert_eq!(
         codes(&read),
         [("stack.unsupported", "compose.yaml", Level::Warning)]
@@ -538,7 +539,10 @@ async fn the_stack_is_read_within_what_is_left_of_the_budget() {
     .await
     .unwrap()
     .unwrap();
-    assert!(spent.services.is_empty());
+    assert_eq!(
+        spent.services,
+        Vec::<ever_one_formats::compose::StackService>::new()
+    );
     assert_eq!(spent.read.files, 0);
     assert!(
         codes(&spent).contains(&("stack.unsupported", "compose.yaml", Level::Warning)),
@@ -648,7 +652,10 @@ fn a_stack_file_refused_for_a_value_never_quotes_it() {
             None,
             None,
         );
-        assert!(read.services.is_empty());
+        assert_eq!(
+            read.services,
+            Vec::<ever_one_formats::compose::StackService>::new()
+        );
         assert_eq!(
             codes(&read),
             [("stack.unsupported", "compose.yaml", Level::Warning)]
@@ -1953,7 +1960,10 @@ fn a_late_primary_keeps_its_ports_past_the_budget() {
             .any(|f| f.subject == "stack" && f.fix.contains("256 KiB")),
         "{said:?}"
     );
-    assert!(ports(&read, "s62").is_empty());
+    assert_eq!(
+        ports(&read, "s62"),
+        Vec::<(std::option::Option<u16>, u16)>::new()
+    );
     assert!(wire(&read).len() < 320 * 1024);
 }
 
@@ -2272,8 +2282,7 @@ services:
         .findings
         .iter()
         .find(|f| f.code == "stack.tmpfs_dropped")
-        .map(|f| f.fix.as_str())
-        .unwrap_or_default();
+        .map_or_default(|f| f.fix.as_str());
     assert!(
         tmpfs.starts_with("2 of the 2 `tmpfs` mounts the service declares are not kept"),
         "{tmpfs}"

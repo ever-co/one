@@ -2988,7 +2988,10 @@ async fn a_push_to_two_bound_resources_starts_one_run_for_its_commit() {
         resources.iter().any(|r| fields["resource"] == r.as_str()),
         "{fields}"
     );
-    assert!(runs_of(&mut alice, &elsewhere).await.is_empty());
+    assert_eq!(
+        runs_of(&mut alice, &elsewhere).await,
+        [] as [serde_json::Value; 0]
+    );
     let changed_paths: Vec<Value> =
         sqlx::query_scalar("SELECT data->'changed_paths' FROM one_outbox WHERE id = ANY($1)")
             .bind(&changed)
@@ -3008,7 +3011,10 @@ async fn a_push_to_two_bound_resources_starts_one_run_for_its_commit() {
             .await
             .unwrap();
     assert_eq!(buckets, 0, "`docs/**` does not");
-    assert!(runs_of(&mut alice, &docs).await.is_empty());
+    assert_eq!(
+        runs_of(&mut alice, &docs).await,
+        [] as [serde_json::Value; 0]
+    );
 
     // The host capped its list: every path.
     let capped = super::sources::push(

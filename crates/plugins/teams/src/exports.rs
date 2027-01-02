@@ -1326,7 +1326,7 @@ mod tests {
             days_to_write(Some(date!(2026 - 11 - 19)), until),
             [date!(2026 - 11 - 20), until]
         );
-        assert!(days_to_write(Some(until), until).is_empty());
+        assert_eq!(days_to_write(Some(until), until), Vec::<time::Date>::new());
         let behind = days_to_write(Some(date!(2026 - 11 - 1)), until);
         assert_eq!(behind.len(), 7);
         assert_eq!(behind[0], date!(2026 - 11 - 2));

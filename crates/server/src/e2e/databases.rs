@@ -498,15 +498,12 @@ async fn a_declared_database_is_placed_as_a_created_one() {
         "{refused}"
     );
     let databases = |listed: &Value| -> Vec<Value> {
-        listed
-            .as_array()
-            .map(|rows| {
-                rows.iter()
-                    .filter(|r| r["kind"] == "database" && r["environment"] == "production")
-                    .cloned()
-                    .collect()
-            })
-            .unwrap_or_default()
+        listed.as_array().map_or_default(|rows| {
+            rows.iter()
+                .filter(|r| r["kind"] == "database" && r["environment"] == "production")
+                .cloned()
+                .collect()
+        })
     };
     let (status, listed) = alice
         .call(

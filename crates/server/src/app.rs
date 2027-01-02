@@ -161,8 +161,7 @@ pub(crate) async fn assemble(config: &Config) -> anyhow::Result<Assembled> {
     // One's convention is dormant, not failed: a listed provider that did not register is said.
     for id in identity_providers
         .as_ref()
-        .map(IdentityProviders::unregistered_offers)
-        .unwrap_or_default()
+        .map_or_default(IdentityProviders::unregistered_offers)
     {
         let env = id.to_uppercase().replace('-', "_");
         tracing::warn!(
@@ -540,7 +539,10 @@ pub(crate) fn build(
         // Never wrap a protocol switch: a compressed 101 stalls every WebSocket frame after it.
         .layer(CompressionLayer::new().compress_when(
             tower_http::compression::predicate::DefaultPredicate::new().and(
-                |status: StatusCode, _: http::Version, _: &http::HeaderMap, _: &http::Extensions| {
+                |status: StatusCode,
+                 _: http::Version,
+                 _: &http::HeaderMap,
+                 _: &http::Extensions| {
                     status != StatusCode::SWITCHING_PROTOCOLS
                 },
             ),

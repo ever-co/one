@@ -584,8 +584,7 @@ impl RolePlan {
             domains
                 .iter()
                 .find(|d| d.plugins.iter().any(|p| p == id))
-                .map(|d| d.name.clone())
-                .unwrap_or_default()
+                .map_or_default(|d| d.name.clone())
         };
         let planned: Vec<PlannedPlugin> = plugins
             .iter()

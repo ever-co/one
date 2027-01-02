@@ -537,7 +537,7 @@ mod tests {
             (1, 500, 512)
         );
         assert!(!d.allow_production_data);
-        assert!(d.problems().is_empty());
+        assert_eq!(d.problems(), Vec::<String>::new());
         // What is written reads back as it was.
         let back: Settings = serde_json::from_value(serde_json::to_value(&d).unwrap()).unwrap();
         assert_eq!(back, d);

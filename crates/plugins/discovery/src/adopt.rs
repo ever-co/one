@@ -259,18 +259,15 @@ async fn chosen(
     let mut by_id: BTreeMap<String, Chosen> = BTreeMap::new();
     for r in &rows {
         let notes: Value = r.try_get("notes").map_err(pg)?;
-        let notes = notes
-            .as_array()
-            .map(|all| {
-                all.iter()
-                    .filter_map(|n| {
-                        n["code"]
-                            .as_str()
-                            .map(|c| (c.to_owned(), n["data"].clone()))
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
+        let notes = notes.as_array().map_or_default(|all| {
+            all.iter()
+                .filter_map(|n| {
+                    n["code"]
+                        .as_str()
+                        .map(|c| (c.to_owned(), n["data"].clone()))
+                })
+                .collect()
+        });
         let id: String = r.try_get("id").map_err(pg)?;
         by_id.insert(
             id.clone(),
@@ -1404,7 +1401,7 @@ mod tests {
         assert_eq!(planned.plan.notes, vec!["backup.unknown"]);
         // Without the source's plugin, nothing can be carried out.
         let off = plan_one(&chosen("stack"), kinds.get("stack"), None, None).unwrap();
-        assert!(off.plan.verbs.is_empty());
+        assert_eq!(off.plan.verbs, [] as [ever_one_discovery_api::Verb; 0]);
         assert!(off.missing.iter().all(|m| m.why == "source_unavailable"));
     }
 
@@ -1428,7 +1425,7 @@ mod tests {
         // Control: the same unit without the note answers to every verb of its kind.
         let free = plan_one(&chosen("unit"), kinds.get("unit"), Some(all), None).unwrap();
         assert_eq!(free.plan.verbs.len(), 6);
-        assert!(free.missing.is_empty());
+        assert_eq!(free.missing, [] as [crate::adopt::Missing; 0]);
         assert!(plan_one(&process, kinds.get("process"), Some(all), None).is_ok());
     }
 
@@ -1581,7 +1578,7 @@ mod tests {
             Some(&[]),
         )
         .unwrap();
-        assert!(off.plan.verbs.is_empty());
+        assert_eq!(off.plan.verbs, [] as [ever_one_discovery_api::Verb; 0]);
         let not_offered: Vec<Verb> = off
             .missing
             .iter()

@@ -128,7 +128,7 @@ pub(crate) async fn new_resource(
     };
     Ok(AccessScope {
         kind: kind.map(str::to_owned),
-        labels: labels_in.map(labels).unwrap_or_default(),
+        labels: labels_in.map_or_default(labels),
         ..of_environment(&project, &env)
     })
 }

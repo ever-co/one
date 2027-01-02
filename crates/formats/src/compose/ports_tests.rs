@@ -290,7 +290,10 @@ fn read_yaml_keeps_only_the_container_port_the_file_writes() {
             .collect();
         assert_eq!(at, ["services.web.ports.0"], "{:?}", read.findings);
         assert!(finding_at(&read, 0).contains("is kept, unpublished"));
-        assert!(read.interpolated.is_empty());
+        assert_eq!(
+            read.interpolated,
+            [] as [crate::compose::interpolate::Interpolated; 0]
+        );
     }
 }
 
@@ -327,7 +330,10 @@ fn a_container_port_the_file_writes_is_kept_unpublished() {
                 "{i}: {message}"
             );
         }
-        assert!(read.interpolated.is_empty());
+        assert_eq!(
+            read.interpolated,
+            [] as [crate::compose::interpolate::Interpolated; 0]
+        );
     }
 }
 
@@ -814,7 +820,10 @@ fn a_required_variable_set_but_empty_is_refused() {
             message.contains("`P` is required and has no value (the file says: set P)"),
             "{message}"
         );
-        assert!(read.interpolated.is_empty());
+        assert_eq!(
+            read.interpolated,
+            [] as [crate::compose::interpolate::Interpolated; 0]
+        );
     }
     // Unset: the sample file, a guess.
     assert_eq!(

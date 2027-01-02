@@ -343,7 +343,10 @@ fn a_mount_the_reader_cannot_read_is_said() {
         .map(|m| m.target.as_str())
         .collect();
     assert_eq!(targets, ["/data"]);
-    assert!(compose.services[1].volumes.is_empty());
+    assert_eq!(
+        compose.services[1].volumes,
+        [] as [crate::compose::VolumeMount; 0]
+    );
     let said: Vec<(&str, FindingKind)> = compose
         .findings
         .iter()

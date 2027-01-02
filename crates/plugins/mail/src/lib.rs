@@ -143,7 +143,7 @@ impl Plugin for MailPlugin {
     async fn init(&self, cx: &PluginContext) -> PluginResult<()> {
         let r = cx.resources();
         let settings = settings(cx.config())?;
-        let public_url = r.get::<PublicUrl>().map(|u| u.0).unwrap_or_default();
+        let public_url = r.get::<PublicUrl>().map_or_default(|u| u.0);
         if settings.capture && !is_loopback(&public_url) {
             return Err(PluginError::config(
                 MANIFEST.id,
@@ -175,8 +175,7 @@ impl Plugin for MailPlugin {
     fn job_handlers(&self) -> Vec<Arc<dyn JobHandler>> {
         self.deps
             .get()
-            .map(|deps| vec![Arc::new(Send(deps.clone())) as Arc<dyn JobHandler>])
-            .unwrap_or_default()
+            .map_or_default(|deps| vec![Arc::new(Send(deps.clone())) as Arc<dyn JobHandler>])
     }
 }
 

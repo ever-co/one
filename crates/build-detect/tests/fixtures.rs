@@ -573,7 +573,7 @@ async fn a_builder_asked_takes_the_rules_place_and_the_port_follows() {
     unavailable(&no_dockerfile, "dockerfile");
     assert!(no_dockerfile.next_actions.contains(&Next::SetBuild));
     let stack = detect("compose-stack", &asked(Builder::Static)).await;
-    assert!(stack.builders.is_empty());
+    assert_eq!(stack.builders, Vec::<ever_one_build_detect::Builder>::new());
     assert_eq!(stack.builder, Some(Builder::Stack));
     assert!(
         stack

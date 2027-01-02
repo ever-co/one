@@ -306,11 +306,13 @@ mod tests {
             .await,
             [("domain.verifiable".to_owned(), CHECK_UNAVAILABLE.to_owned())]
         );
-        assert!(run_with(|| Err(OneError::forbidden("no"))).await.is_empty());
-        assert!(
-            run_with(|| Err(OneError::not_found("workspace")))
-                .await
-                .is_empty()
+        assert_eq!(
+            run_with(|| Err(OneError::forbidden("no"))).await,
+            [] as [(String, String); 0]
+        );
+        assert_eq!(
+            run_with(|| Err(OneError::not_found("workspace"))).await,
+            [] as [(String, String); 0]
         );
     }
 

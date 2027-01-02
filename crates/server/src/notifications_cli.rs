@@ -497,8 +497,7 @@ fn channel_line(c: &Value) -> String {
 fn rule_line(r: &Value) -> String {
     let channels: Vec<&str> = r["channel_ids"]
         .as_array()
-        .map(|a| a.iter().filter_map(Value::as_str).collect())
-        .unwrap_or_default();
+        .map_or_default(|a| a.iter().filter_map(Value::as_str).collect());
     format!(
         "{}  {:<3}  {:<9}  {} -> {}",
         text(r, "id"),
@@ -512,8 +511,7 @@ fn rule_line(r: &Value) -> String {
 fn render(shape: Shape, body: &Value) -> String {
     let all = |f: fn(&Value) -> String| {
         body.as_array()
-            .map(|a| a.iter().map(f).collect::<Vec<_>>().join("\n"))
-            .unwrap_or_default()
+            .map_or_default(|a| a.iter().map(f).collect::<Vec<_>>().join("\n"))
     };
     match shape {
         Shape::Channels => all(channel_line),

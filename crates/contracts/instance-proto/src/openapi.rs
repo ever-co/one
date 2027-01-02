@@ -107,8 +107,7 @@ struct FrameSchemas;
 pub fn frames_v1() -> serde_json::Value {
     let schemas = FrameSchemas::openapi()
         .components
-        .map(|c| serde_json::to_value(c.schemas).unwrap_or_default())
-        .unwrap_or_default();
+        .map_or_default(|c| serde_json::to_value(c.schemas).unwrap_or_default());
     serde_json::json!({
         "title": "Ever One Runtime API link frames (instance-proto)",
         "version": crate::PROTO_VERSION,

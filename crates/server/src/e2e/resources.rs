@@ -100,7 +100,7 @@ async fn projects_get_their_built_in_environments() {
         .execute(pool)
         .await
         .unwrap();
-    assert!(builtins(pool, &id).await.is_empty());
+    assert_eq!(builtins(pool, &id).await, [] as [(String, String, bool); 0]);
     run_job(&app, "resources.backfill").await;
     assert_eq!(builtins(pool, &id).await, want);
     let before: i64 =

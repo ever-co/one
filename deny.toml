@@ -101,10 +101,10 @@ ignore = [
     # moves to 5.1: the only newer one, 0.10.0-pre.0, pins `=5.0.0-pre.1`. In 4.x that backend is
     # compiled only on a nightly compiler (build.rs sets `cfg(nightly)` from the rustc channel, and
     # `backend::vector::ifma` plus every AVX-512 dispatch sit behind it); every One build uses the
-    # pinned stable toolchain (rust-toolchain.toml, CI's `toolchain: "1.98"`, the rust:1.98 images).
+    # pinned stable toolchain (rust-toolchain.toml, CI and the images use the same version).
     # The sealed box besides does X25519 only, the x-only Montgomery ladder the advisory calls
     # unaffected. REMOVE this entry when a crypto_box release on curve25519-dalek 5.1 resolves.
-    { id = "RUSTSEC-2026-0620", reason = "only curve25519-dalek 4.1.3 under crypto_box 0.9.1 is left: its AVX-512 backend compiles on nightly only (One builds on stable 1.98), and the sealed box uses X25519 only, which the advisory calls unaffected" },
+    { id = "RUSTSEC-2026-0620", reason = "only curve25519-dalek 4.1.3 under crypto_box 0.9.1 is left: its AVX-512 backend compiles on nightly only (One builds on stable), and the sealed box uses X25519 only, which the advisory calls unaffected" },
     # `chrono` is unmaintained (no vulnerability, no patched version: "all versions are affected").
     # It is in Ever One once: the schedule contract (`crates/contracts/schedule`, default features
     # off, `std` only) does its calendar and time zone arithmetic with it and `chrono-tz`. Moving

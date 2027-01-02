@@ -756,7 +756,7 @@ mod tests {
             );
             assert_eq!(units.unsupported("unit", verb), IN_A_CONTAINER);
         }
-        assert!(runner.runs().is_empty());
+        assert_eq!(runner.runs(), Vec::<(String, Vec<String>, Duration)>::new());
         // Known-good control: status still answers.
         assert!(
             units
@@ -964,7 +964,7 @@ mod tests {
                 .await,
             Err(ActError::Unsupported(_))
         ));
-        assert!(bare.runs().is_empty());
+        assert_eq!(bare.runs(), Vec::<(String, Vec<String>, Duration)>::new());
         std::fs::remove_dir_all(&root).unwrap();
     }
 
@@ -1034,7 +1034,7 @@ mod tests {
                 "{verb:?}"
             );
         }
-        assert!(runner.runs().is_empty());
+        assert_eq!(runner.runs(), Vec::<(String, Vec<String>, Duration)>::new());
         // Control: a person's service is admitted and acted on.
         let shop = ever_one_discovery_api::Item::new("unit", "shop.service", "shop");
         assert_eq!(units.admit(&unit("shop.service"), &shop), Ok(()));
@@ -1064,7 +1064,7 @@ mod tests {
                 "not attempted: the command's time ran out"
             ))
         );
-        assert!(runner.runs().is_empty());
+        assert_eq!(runner.runs(), Vec::new());
         // With 100 s left the program gets less than that, not its full 120 s.
         let later = Some(std::time::Instant::now() + Duration::from_secs(100));
         units

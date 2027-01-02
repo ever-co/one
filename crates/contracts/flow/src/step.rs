@@ -1211,7 +1211,7 @@ mod tests {
                 "{spec:?}"
             );
         }
-        assert!(steps.ids().is_empty());
+        assert_eq!(steps.ids(), [] as [&str; 0]);
     }
 
     #[test]

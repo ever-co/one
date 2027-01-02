@@ -975,8 +975,7 @@ impl FakeEngine {
         self.state()
             .joined
             .get(name)
-            .map(|on| on.iter().map(|(c, a)| (c.clone(), a.clone())).collect())
-            .unwrap_or_default()
+            .map_or_default(|on| on.iter().map(|(c, a)| (c.clone(), a.clone())).collect())
     }
 
     /// The spec a container was created with.

@@ -400,35 +400,30 @@ impl Plugin for FlowsPlugin {
     }
 
     fn actions(&self) -> Vec<Arc<dyn Action>> {
-        self.deps.get().map(actions::all).unwrap_or_default()
+        self.deps.get().map_or_default(actions::all)
     }
 
     fn programs(&self) -> Vec<Arc<dyn ProgramDefinition>> {
-        self.deps
-            .get()
-            .map(|d| {
-                vec![
-                    ever_one_programs::contribute(run::RunProgram(d.clone())),
-                    ever_one_programs::contribute(watch::WatchProgram(d.clone())),
-                    ever_one_programs::contribute(triggers::FireProgram(d.clone())),
-                    ever_one_programs::contribute(inbox::InboxProgram(d.clone())),
-                ]
-            })
-            .unwrap_or_default()
+        self.deps.get().map_or_default(|d| {
+            vec![
+                ever_one_programs::contribute(run::RunProgram(d.clone())),
+                ever_one_programs::contribute(watch::WatchProgram(d.clone())),
+                ever_one_programs::contribute(triggers::FireProgram(d.clone())),
+                ever_one_programs::contribute(inbox::InboxProgram(d.clone())),
+            ]
+        })
     }
 
     fn event_consumers(&self) -> Vec<Arc<dyn EventConsumer>> {
-        self.deps
-            .get()
-            .map(|d| vec![Arc::new(triggers::TriggerConsumer(d.clone())) as Arc<dyn EventConsumer>])
-            .unwrap_or_default()
+        self.deps.get().map_or_default(|d| {
+            vec![Arc::new(triggers::TriggerConsumer(d.clone())) as Arc<dyn EventConsumer>]
+        })
     }
 
     fn job_handlers(&self) -> Vec<Arc<dyn JobHandler>> {
         self.deps
             .get()
-            .map(|d| vec![Arc::new(schedule::Due(d.clone())) as Arc<dyn JobHandler>])
-            .unwrap_or_default()
+            .map_or_default(|d| vec![Arc::new(schedule::Due(d.clone())) as Arc<dyn JobHandler>])
     }
 
     fn schedules(&self) -> Vec<Schedule> {

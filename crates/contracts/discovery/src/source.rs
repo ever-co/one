@@ -512,7 +512,7 @@ mod tests {
             source.scan(workspace, "two", &ScanRequest::default()).await,
             Err(SourceError::NotFound)
         );
-        assert!(source.verbs("unit").is_empty());
+        assert_eq!(source.verbs("unit"), [] as [crate::adopt::Verb; 0]);
         assert_eq!(source.verbs_note("unit"), None, "nothing to say by default");
         let action = Action::new("unit:a", Verb::Restart, serde_json::Value::Null);
         assert!(matches!(
@@ -533,7 +533,7 @@ mod tests {
                 .not_offered("unit", Verb::Stop, "")
                 .contains("`stop` on a unit")
         );
-        assert!(source.online_events().is_empty());
+        assert_eq!(source.online_events(), [] as [&str; 0]);
         assert_eq!(
             source.scan_period(),
             None,

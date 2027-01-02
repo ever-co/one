@@ -393,8 +393,7 @@ async fn engine_call(socket: &Path, method: &str, path: &str) -> Option<(u16, St
     let status = text.split_whitespace().nth(1)?.parse().ok()?;
     let body = text
         .split_once("\r\n\r\n")
-        .map(|(_, b)| b.to_owned())
-        .unwrap_or_default();
+        .map_or_default(|(_, b)| b.to_owned());
     Some((status, body))
 }
 

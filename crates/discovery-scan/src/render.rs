@@ -153,7 +153,7 @@ pub fn table(inventory: &Inventory, kinds: &ItemKinds) -> String {
         }
         let spec = kinds.get(id);
         let title = spec.map_or(id, |spec| spec.plural);
-        let summary = spec.map(|spec| spec.summary).unwrap_or_default();
+        let summary = spec.map_or_default(|spec| spec.summary);
         group(&mut out, title, summary, &rows);
     }
 

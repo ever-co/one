@@ -228,10 +228,9 @@ mod tests {
                                "properties": { "image": { "type": "string" } } });
         compose(&mut kind).unwrap();
         let schema = Schema::compile(kind.clone()).unwrap();
-        assert!(
-            schema
-                .validate(&json!({ "image": "x", "source": { "kind": "none" } }))
-                .is_empty()
+        assert_eq!(
+            schema.validate(&json!({ "image": "x", "source": { "kind": "none" } })),
+            [] as [crate::schema::Problem; 0]
         );
         let bad = schema.validate(&json!({ "source": { "kind": "git" } }));
         assert!(

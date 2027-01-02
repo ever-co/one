@@ -245,8 +245,7 @@ pub mod decode {
                         inner
                             .iter()
                             .find(|(f, _, _)| *f == n)
-                            .map(|(_, _, b)| String::from_utf8_lossy(b).into_owned())
-                            .unwrap_or_default()
+                            .map_or_default(|(_, _, b)| String::from_utf8_lossy(b).into_owned())
                     };
                     series.labels.insert(text(1), text(2));
                 } else if field == 2 {

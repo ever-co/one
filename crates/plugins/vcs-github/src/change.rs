@@ -33,14 +33,11 @@ pub(crate) struct Writer {
 
 /// A stable spelling of a permission set, for a token cache key.
 fn permission_key(permissions: &Value) -> String {
-    let mut parts: Vec<String> = permissions
-        .as_object()
-        .map(|m| {
-            m.iter()
-                .map(|(k, v)| format!("{k}={}", v.as_str().unwrap_or("")))
-                .collect()
-        })
-        .unwrap_or_default();
+    let mut parts: Vec<String> = permissions.as_object().map_or_default(|m| {
+        m.iter()
+            .map(|(k, v)| format!("{k}={}", v.as_str().unwrap_or("")))
+            .collect()
+    });
     parts.sort();
     parts.join(",")
 }

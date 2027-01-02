@@ -588,7 +588,7 @@ mod tests {
                 copy.bound_to("discovery"),
                 copy.bound_as_provider("discovery"),
             ] {
-                let again = again.err().map(|e| e.to_string()).unwrap_or_default();
+                let again = again.err().map_or_default(|e| e.to_string());
                 assert!(again.contains("not-the-root"), "{again}");
             }
         }

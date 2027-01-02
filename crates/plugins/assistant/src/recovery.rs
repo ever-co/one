@@ -97,9 +97,7 @@ impl Parked {
     pub(crate) fn take(&self, conversation: &str, account: AccountId) -> Vec<ShownOnce> {
         let mut all = self.waiting();
         if all.get(conversation).is_some_and(|w| w.account == account) {
-            all.remove(conversation)
-                .map(|w| w.shown)
-                .unwrap_or_default()
+            all.remove(conversation).map_or_default(|w| w.shown)
         } else {
             Vec::new()
         }
@@ -493,7 +491,10 @@ mod tests {
         );
         // Nothing claimed, nothing answered.
         let waiting = vec![kept(Role::Assistant, "awaiting_confirmation", &["a"], None)];
-        assert!(swept_answers(&waiting, &shows).is_empty());
+        assert_eq!(
+            swept_answers(&waiting, &shows),
+            Vec::<(String, &str)>::new()
+        );
         assert!(NO_ANSWER_SHOWN.starts_with(NO_ANSWER));
         assert!(NO_ANSWER_SHOWN.ends_with(ever_one_plugin_api::actions::SHOWN_ONCE));
     }

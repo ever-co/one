@@ -142,7 +142,7 @@ async fn a_task_runs_to_done_with_meter_transitions_and_heartbeats() {
         .last()
         .unwrap();
     assert_eq!(diary.tasks[0].state_at_end, "done");
-    assert!(diary.operator_notes.is_empty());
+    assert_eq!(diary.operator_notes, Vec::<serde_json::Value>::new());
     assert_eq!(
         h.task_state("t1").await,
         None,

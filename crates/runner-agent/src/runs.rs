@@ -677,8 +677,7 @@ impl Runs {
             .engine
             .logs(id, None, Some(lines))
             .await
-            .map(|l| l.into_iter().map(|l| l.text).collect::<Vec<_>>().join("\n"))
-            .unwrap_or_default();
+            .map_or_default(|l| l.into_iter().map(|l| l.text).collect::<Vec<_>>().join("\n"));
         let _ = self.engine.remove(id).await;
         let scratch = self.end(key, exit_code, stopped, oom, &output);
         if let Some(dir) = scratch {

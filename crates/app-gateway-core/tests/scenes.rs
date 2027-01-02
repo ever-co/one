@@ -70,7 +70,7 @@ fn the_store_never_learns_a_secret() {
         .filter(|line| line.starts_with(r#"{"needs""#))
         .collect();
     let secrets: Vec<&String> = w.jar.values().collect();
-    assert!(!asked.is_empty());
+    assert_ne!(asked, [] as [&str; 0]);
     for secret in secrets {
         assert!(
             asked.iter().all(|line| !line.contains(secret.as_str())),

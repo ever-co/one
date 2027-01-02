@@ -673,7 +673,7 @@ async fn oauth_authorize(
     State(s): State<Standin>,
     Query(q): Query<BTreeMap<String, String>>,
 ) -> Response {
-    let field = |k: &str| q.get(k).map(String::as_str).unwrap_or_default();
+    let field = |k: &str| q.get(k).map_or_default(String::as_str);
     if field("client_id") != OAUTH_CLIENT {
         return oauth_error("unauthorized_client", "unknown client");
     }
@@ -723,7 +723,7 @@ fn challenge_of(verifier: &str) -> String {
 /// a grant. Refresh tokens rotate: the one used is spent.
 async fn oauth_token(State(s): State<Standin>, body: Bytes) -> Response {
     let form: BTreeMap<String, String> = url::form_urlencoded::parse(&body).into_owned().collect();
-    let field = |k: &str| form.get(k).map(String::as_str).unwrap_or_default();
+    let field = |k: &str| form.get(k).map_or_default(String::as_str);
     if field("client_id") != OAUTH_CLIENT || field("client_secret") != OAUTH_SECRET {
         return oauth_error("invalid_client", "client authentication failed");
     }

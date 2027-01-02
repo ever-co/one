@@ -852,11 +852,7 @@ mod tests {
             let port: SocketAddr = away.parse().expect("an address");
             let refused = LinkTo::read(&format!("port:{away}"));
             assert_eq!(refused, Err(LinkToError::NotLoopback(port)), "{away}");
-            let said = refused
-                .err()
-                .as_ref()
-                .map(ToString::to_string)
-                .unwrap_or_default();
+            let said = refused.err().as_ref().map_or_default(ToString::to_string);
             assert!(said.contains("loopback"), "{said}");
         }
         for not_one in [

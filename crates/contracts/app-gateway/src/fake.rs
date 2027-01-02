@@ -424,7 +424,7 @@ mod tests {
         missing(AppProbes::new().get().err());
         missing(GatewayControls::new().get().err());
         assert!(GatewayHosts::new().get(KIND).is_none());
-        assert!(GatewayHosts::new().kinds().is_empty());
+        assert_eq!(GatewayHosts::new().kinds(), [] as [&str; 0]);
         assert!(GatewayLinks::new().get(Form::Server).is_none());
         let services = GatewayServices::new();
         assert_eq!(
@@ -450,7 +450,7 @@ mod tests {
         assert!(hosts.bound_to("other").unwrap().register(fake()).is_err());
         let node = hosts.bound_as_provider("target-node", &["node"]).unwrap();
         assert!(node.register(fake()).is_err(), "a kind of somebody else");
-        assert!(hosts.kinds().is_empty());
+        assert_eq!(hosts.kinds(), [] as [&str; 0]);
         let links = GatewayLinks::new();
         assert!(links.bound_to("other").unwrap().register(fake()).is_err());
         let own = links

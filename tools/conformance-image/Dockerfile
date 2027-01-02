@@ -2,7 +2,7 @@
 #   docker build --build-arg BUILD=v1 -t <registry>/conformance:v1 tools/conformance-image
 # Two builds (`BUILD=v1`, `BUILD=v2`) differ only in a variable, so they have two digests: the
 # suite's "update the image" goes from one to the other.
-ARG RUST_IMAGE=rust:1.98-alpine
+ARG RUST_IMAGE=rust:1.101.0-alpine
 
 FROM ${RUST_IMAGE} AS build
 WORKDIR /src

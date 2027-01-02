@@ -298,12 +298,12 @@ mod tests {
         // Only a role's confidence moved: not a change (the fingerprint ignores it too).
         let mut sure = dropped.clone();
         sure.role.as_mut().unwrap().confidence = 99;
-        assert!(changed_facts(&facts_of(&dropped), &sure).is_empty());
+        assert_eq!(changed_facts(&facts_of(&dropped), &sure), [] as [String; 0]);
         // Link order is not a change.
         let two = web().link(rel::JOINS, "network:a");
         let mut swapped = two.clone();
         swapped.links.reverse();
-        assert!(changed_facts(&facts_of(&two), &swapped).is_empty());
+        assert_eq!(changed_facts(&facts_of(&two), &swapped), [] as [String; 0]);
     }
 
     #[test]
@@ -465,7 +465,7 @@ mod tests {
                 .iter()
                 .all(|(s, id)| *s == Seen::Found && id.is_none())
         );
-        assert!(first.missing.is_empty());
+        assert_eq!(first.missing, [] as [(String, crate::compare::Aging); 0]);
     }
 
     #[test]

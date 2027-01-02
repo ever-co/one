@@ -239,7 +239,7 @@ fn on_a_node(w: &mut World) {
             .collect::<Vec<_>>()
     };
     assert_eq!(routes(Reach::Node, w), ["app_notes"]);
-    assert!(routes(Reach::Machine, w).is_empty());
+    assert_eq!(routes(Reach::Machine, w), [] as [String; 0]);
 }
 
 /// Mode `headers`: the names the app trusts are the gateway's, in every spelling.
@@ -705,7 +705,10 @@ fn answers(w: &mut World) {
     );
     // A public route gets nothing added.
     let got = w.passes(Ask::get(&https(NOTES, "/share/a")));
-    assert!(w.answered(&got.rules, &Fields::new()).is_empty());
+    assert_eq!(
+        w.answered(&got.rules, &Fields::new()),
+        [] as [(String, ever_one_app_gateway_core::FieldValue); 0]
+    );
     // An app that gives no answer.
     for (what, status, code) in [
         (Trouble::Unreachable, 502, "app_unreachable"),

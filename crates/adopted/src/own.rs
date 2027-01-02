@@ -132,9 +132,15 @@ mod tests {
             vec![ID.to_owned()]
         );
         // Too short, too long, or upper case: not an id.
-        assert!(ids_in(&format!("docker/{}", &ID[..63])).is_empty());
-        assert!(ids_in(&format!("docker/{ID}a")).is_empty());
-        assert!(ids_in(&format!("docker/{}", ID.to_uppercase())).is_empty());
+        assert_eq!(
+            ids_in(&format!("docker/{}", &ID[..63])),
+            Vec::<String>::new()
+        );
+        assert_eq!(ids_in(&format!("docker/{ID}a")), Vec::<String>::new());
+        assert_eq!(
+            ids_in(&format!("docker/{}", ID.to_uppercase())),
+            Vec::<String>::new()
+        );
         assert!(full_id(ID) && !full_id(&ID[..12]));
     }
 

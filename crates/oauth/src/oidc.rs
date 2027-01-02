@@ -142,14 +142,13 @@ pub fn metadata_from(
     let signing_algs = doc
         .get("id_token_signing_alg_values_supported")
         .and_then(Value::as_array)
-        .map(|a| {
+        .map_or_default(|a| {
             a.iter()
                 .filter_map(Value::as_str)
                 .filter(|alg| !alg.eq_ignore_ascii_case("none"))
                 .map(str::to_owned)
                 .collect()
-        })
-        .unwrap_or_default();
+        });
     Ok(Metadata {
         issuer: issuer.to_owned(),
         authorization_endpoint,

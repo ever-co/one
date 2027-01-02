@@ -248,9 +248,10 @@ impl RunMessage {
                 note,
             } => format!(
                 "Action {action_id} was {status}.{}",
-                note.as_deref()
-                    .map(|n| format!(" Note: {}", Untrusted::new(n.to_owned()).wrap("approver")))
-                    .unwrap_or_default()
+                note.as_deref().map_or_default(|n| format!(
+                    " Note: {}",
+                    Untrusted::new(n.to_owned()).wrap("approver")
+                ))
             ),
         }
     }

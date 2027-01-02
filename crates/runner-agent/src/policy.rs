@@ -44,8 +44,7 @@ impl Policy {
             .read()
             .unwrap_or_else(PoisonError::into_inner)
             .as_ref()
-            .map(|p| p.policy.clone())
-            .unwrap_or_default()
+            .map_or_default(|p| p.policy.clone())
     }
 
     /// The hash of the policy One pushed, reported at `hello`; `None` before One pushed one.

@@ -583,8 +583,7 @@ async fn resume_check(deps: &Deps, cx: &ActionContext, id: &str) -> Result<(), O
     }
     let needed = store::version(&mut conn, id, workflow.current_version)
         .await?
-        .map(|v| v.permissions)
-        .unwrap_or_default();
+        .map_or_default(|v| v.permissions);
     drop(conn);
     let held = crate::check::permissions_of(deps, &cx.principal, cx.workspace).await?;
     let missing: Vec<String> = needed
@@ -755,9 +754,7 @@ async fn templates(
             continue;
         }
         let stored: Value = row.try_get("document").map_err(pg)?;
-        let needs = doc::from_value(&stored)
-            .map(|d| template::needs(&d, &kinds))
-            .unwrap_or_default();
+        let needs = doc::from_value(&stored).map_or_default(|d| template::needs(&d, &kinds));
         let id: String = row.try_get("id").map_err(pg)?;
         let name: String = row.try_get("name").map_err(pg)?;
         out.push(json!({

@@ -166,8 +166,7 @@ fn request_hash<'a>(
         .and_then(|map| map.remove("port_values"))
         .as_ref()
         .and_then(Value::as_object)
-        .map(|given| given.keys().cloned().collect())
-        .unwrap_or_default();
+        .map_or_default(|given| given.keys().cloned().collect());
     let mut doc = json!({ "input": input, "plan_hash": confirmed, "values": names });
     if !port_names.is_empty() {
         doc["port_values"] = json!(port_names);
@@ -399,7 +398,7 @@ async fn replay(
 /// what the creator holds (`held`). Placement whenever the plan makes a resource, with or without a
 /// target (the environment's default placement).
 fn needed_permissions(operations: &Value, held: impl IntoIterator<Item = String>) -> Vec<String> {
-    let ops = operations.as_array().map(Vec::as_slice).unwrap_or_default();
+    let ops = operations.as_array().map_or_default(Vec::as_slice);
     let places = plan::makes_resources(
         ops.iter()
             .map(|o| (o["action"].as_str(), o["reuse"] == true)),

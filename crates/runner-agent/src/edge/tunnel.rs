@@ -40,8 +40,7 @@ impl EdgePorts for super::Edge {
             .provider()
             .served()
             .await
-            .map(|s| s.settings)
-            .unwrap_or_default();
+            .map_or_default(|s| s.settings);
         match which {
             TunnelPort::Http => settings.http_port,
             TunnelPort::Https => settings.https_port,

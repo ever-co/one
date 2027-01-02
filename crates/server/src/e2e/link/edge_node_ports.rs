@@ -225,7 +225,10 @@ async fn layer4_routes_get_node_ports_of_their_own() {
             .contains("layer-4 route `sql`: this server's edge has no layer-4 module"),
         "{refused}"
     );
-    assert!(held(pool, &target_id).await.is_empty());
+    assert_eq!(
+        held(pool, &target_id).await,
+        [] as [(String, String, i32); 0]
+    );
 
     // An edge with the module (as its agent reports it, `extra.edge.modules`).
     target.capabilities.edge_modules = vec!["layer4".to_owned()];

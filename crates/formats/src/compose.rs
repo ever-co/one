@@ -394,12 +394,11 @@ fn read_yaml_in(text: &str, ask: Ask<'_>) -> Result<Compose, ReadError> {
     let order: Vec<String> = yaml
         .get("services")
         .and_then(serde_norway::Value::as_mapping)
-        .map(|m| {
+        .map_or_default(|m| {
             m.keys()
                 .filter_map(|k| k.as_str().map(str::to_owned))
                 .collect()
-        })
-        .unwrap_or_default();
+        });
     let json = serde_json::to_value(&yaml).map_err(|e| {
         let why = e.to_string();
         ReadError::Syntax(if why.contains("key must be a string") {
@@ -776,11 +775,10 @@ fn read_service(name: &str, keys: &mut Keys<'_>) -> Service {
     }
     let exposed = keys.take("expose");
     s.expose = exposed
-        .map(|v| match v {
+        .map_or_default(|v| match v {
             Value::Array(items) => items.iter().map(scalar).collect(),
             other => vec![scalar(other)],
         })
-        .unwrap_or_default()
         .into_iter()
         .filter_map(|p| p?.split('/').next()?.parse().ok())
         .collect();
@@ -1112,7 +1110,7 @@ fn read_build(keys: &mut Keys<'_>) -> Build {
 fn command(v: &Value) -> Vec<String> {
     match v {
         Value::Array(items) => items.iter().filter_map(scalar).collect(),
-        other => scalar(other).map(|s| split_words(&s)).unwrap_or_default(),
+        other => scalar(other).map_or_default(|s| split_words(&s)),
     }
 }
 
@@ -1305,9 +1303,7 @@ fn healthcheck(keys: &mut Keys<'_>) -> Healthcheck {
                 _ => words,
             }
         }
-        Some(other) => scalar(other)
-            .map(|s| vec!["sh".into(), "-c".into(), s])
-            .unwrap_or_default(),
+        Some(other) => scalar(other).map_or_default(|s| vec!["sh".into(), "-c".into(), s]),
         None => Vec::new(),
     };
     out.test = test;

@@ -68,8 +68,7 @@ impl Recorded {
                         .as_str()
                         .unwrap()
                         .split_once('~')
-                        .map(|(_, s)| s.to_owned())
-                        .unwrap_or_default(),
+                        .map_or_default(|(_, s)| s.to_owned()),
                     r["hosts"]
                         .as_array()
                         .unwrap()

@@ -659,8 +659,7 @@ impl RuntimeAdapter for ClaudeCodeAdapter {
         let workdir = spec.workdir.clone();
         let repo = workdir
             .file_name()
-            .map(|n| n.to_string_lossy().replace("__", "/"))
-            .unwrap_or_default();
+            .map_or_default(|n| n.to_string_lossy().replace("__", "/"));
         tokio::spawn(async move {
             let mut parser = StreamParser::default();
             let mut head = head_of(&*launcher, &workdir).await;

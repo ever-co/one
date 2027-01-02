@@ -314,8 +314,7 @@ async fn read_journal(place: &Place) -> Result<Journal, TargetError> {
     Ok(Journal {
         keys: data["keys"]
             .as_str()
-            .map(|k| k.lines().map(str::to_owned).collect())
-            .unwrap_or_default(),
+            .map_or_default(|k| k.lines().map(str::to_owned).collect()),
         workload: data["workload"]
             .as_str()
             .filter(|w| !w.is_empty())
@@ -327,20 +326,17 @@ async fn read_journal(place: &Place) -> Result<Journal, TargetError> {
         } else {
             data["inventory"].as_str().map(parse_inventory)
         },
-        env_secrets: data["env_secrets"]
-            .as_str()
-            .map(|lines| {
-                lines
-                    .lines()
-                    .map(|l| {
-                        l.split(',')
-                            .filter(|n| !n.is_empty())
-                            .map(str::to_owned)
-                            .collect()
-                    })
-                    .collect()
-            })
-            .unwrap_or_default(),
+        env_secrets: data["env_secrets"].as_str().map_or_default(|lines| {
+            lines
+                .lines()
+                .map(|l| {
+                    l.split(',')
+                        .filter(|n| !n.is_empty())
+                        .map(str::to_owned)
+                        .collect()
+                })
+                .collect()
+        }),
     })
 }
 
@@ -565,8 +561,7 @@ async fn clusters_here(
             )
             .await,
     )
-    .map(|l| l.items)
-    .unwrap_or_default();
+    .map_or_default(|l| l.items);
     listed
         .into_iter()
         .filter(|c| !is_this(c))
@@ -822,14 +817,11 @@ async fn api_server_addresses(place: &Place) -> Result<Vec<(String, u16)>, Targe
     .ok_or_else(|| {
         TargetError::Invalid("the cluster has no `kubernetes` EndpointSlice in `default`".into())
     })?;
-    let ports: Vec<u16> = slice["ports"]
-        .as_array()
-        .map(|p| {
-            p.iter()
-                .filter_map(|p| p["port"].as_u64().and_then(|n| u16::try_from(n).ok()))
-                .collect()
-        })
-        .unwrap_or_default();
+    let ports: Vec<u16> = slice["ports"].as_array().map_or_default(|p| {
+        p.iter()
+            .filter_map(|p| p["port"].as_u64().and_then(|n| u16::try_from(n).ok()))
+            .collect()
+    });
     let mut out = Vec::new();
     for endpoint in slice["endpoints"].as_array().into_iter().flatten() {
         for address in endpoint["addresses"].as_array().into_iter().flatten() {

@@ -44,9 +44,8 @@ pub(crate) enum Check {
 /// (predefined values aside: they follow the release, not the configuration).
 fn differing(release: &Workload, config: &ResolvedConfig) -> Vec<String> {
     let process = release.processes.first();
-    let was: BTreeMap<&str, &EnvVar> = process
-        .map(|p| p.env.iter().map(|v| (v.name.as_str(), v)).collect())
-        .unwrap_or_default();
+    let was: BTreeMap<&str, &EnvVar> =
+        process.map_or_default(|p| p.env.iter().map(|v| (v.name.as_str(), v)).collect());
     let now: BTreeMap<String, EnvVar> = config
         .env
         .iter()
@@ -66,9 +65,8 @@ fn differing(release: &Workload, config: &ResolvedConfig) -> Vec<String> {
             names.insert((*name).to_owned());
         }
     }
-    let was_files: BTreeMap<&str, &FileMount> = process
-        .map(|p| p.files.iter().map(|f| (f.mount_path.as_str(), f)).collect())
-        .unwrap_or_default();
+    let was_files: BTreeMap<&str, &FileMount> =
+        process.map_or_default(|p| p.files.iter().map(|f| (f.mount_path.as_str(), f)).collect());
     let now_files: BTreeMap<String, (String, FileMount)> = config
         .files
         .iter()

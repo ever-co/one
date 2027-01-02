@@ -1,7 +1,7 @@
 # The agent runtime's container e2e (Ever One spec 016 decision 33, A5-11): the pinned runtimes
 # (versions.lock.toml), offline from any model — the fakes answer every call. Used for the local run
 # and by .github/workflows/instance-agent-e2e.yml. Not a product image.
-FROM rust:1.98-bookworm
+FROM rust:1.101.0-bookworm
 
 ARG NODE_VERSION=26.12.1
 ARG CLAUDE_CODE_VERSION=2.1.302

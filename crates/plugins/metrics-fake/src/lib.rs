@@ -403,7 +403,10 @@ mod tests {
         };
         assert_eq!(store.top(&wide).await.unwrap()[0].key, "/c");
         store.delete_workspace(mine).await.unwrap();
-        assert!(store.top(&wide).await.unwrap().is_empty());
+        assert_eq!(
+            store.top(&wide).await.unwrap(),
+            Vec::<ever_one_metrics_api::TopRow>::new()
+        );
     }
 
     #[tokio::test]

@@ -81,12 +81,7 @@ impl Supervisor {
         };
         let gate = live.gate.clone();
         let env = target["env"].as_str().map(str::to_owned);
-        let policy = self
-            .d
-            .release
-            .as_ref()
-            .map(|r| r.policy.clone())
-            .unwrap_or_default();
+        let policy = self.d.release.as_ref().map_or_default(|r| r.policy.clone());
         let verdict = classify(kind, env.as_deref(), &policy, &gate);
         let action_id = format!("act_{}", ulid::Ulid::new());
         let mode = gate.effective_mode().to_owned();

@@ -236,7 +236,10 @@ async fn a_fleet_target_proposes_the_registered_apps_render() {
         propose(kept_row, shop.clone(), "fleet:6").await,
         "apps/acme-shop-dev: exists",
     );
-    assert!(fake.fake().change_requests(&kept_ref).is_empty());
+    assert_eq!(
+        fake.fake().change_requests(&kept_ref),
+        [] as [ever_one_vcs_api::PullRequestInfo; 0]
+    );
 }
 
 /// Production is pinned by digest (spec 021): a release onto a `fleet-v1` target keeps the digest
@@ -320,7 +323,10 @@ async fn a_production_release_keeps_the_digest_the_fleet_pins() {
         adapter.plan(&cx, &bare_row, &workload, &observed).await,
         "production images are pinned by digest",
     );
-    assert!(fake.fake().change_requests(&bare_ref).is_empty());
+    assert_eq!(
+        fake.fake().change_requests(&bare_ref),
+        [] as [ever_one_vcs_api::PullRequestInfo; 0]
+    );
 
     let observed = adapter.observe(&cx, &kept_row, &shop).await.unwrap();
     let plan = adapter

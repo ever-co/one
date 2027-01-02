@@ -1187,6 +1187,9 @@ mod tests {
             plain("/etc/app/feature-flags.json", "{}"),
         ];
         assert_eq!(with_config_files(Vec::new(), config.clone()), config);
-        assert!(with_config_files(Vec::new(), Vec::new()).is_empty());
+        assert_eq!(
+            with_config_files(Vec::new(), Vec::new()),
+            Vec::<ever_one_deploy_api::workload::FileMount>::new()
+        );
     }
 }

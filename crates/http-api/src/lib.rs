@@ -101,7 +101,7 @@ impl PublicUrl {
         let Some(host) = url.host_str() else {
             return "(not a URL with a host)".to_owned();
         };
-        let port = url.port().map(|p| format!(":{p}")).unwrap_or_default();
+        let port = url.port().map_or_default(|p| format!(":{p}"));
         let userinfo = if url.username().is_empty() && url.password().is_none() {
             ""
         } else {

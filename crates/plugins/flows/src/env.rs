@@ -1688,7 +1688,7 @@ mod tests {
         assert_eq!(kept, [WITHHELD]);
         // Control: nothing logged, nothing written.
         let (none, _) = capped(0, &[], &LogFilter::withheld());
-        assert!(none.is_empty());
+        assert_eq!(none, Vec::<String>::new());
     }
 
     /// A step's filter hides the workspace's values, kept apart and shared, and its
@@ -1942,7 +1942,7 @@ mod tests {
     impl Holding {
         /// How many times each secret was read, by address.
         fn reads(&self) -> std::collections::BTreeMap<String, usize> {
-            self.0.lock().map(|reads| reads.clone()).unwrap_or_default()
+            self.0.lock().map_or_default(|reads| reads.clone())
         }
     }
 

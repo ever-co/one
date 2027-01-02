@@ -587,6 +587,6 @@ mod tests {
         let rescans = Rescans::new(counted.clone(), 6);
         rescans.changed(place(WorkspaceId::new(), "tgt_1"));
         tokio::time::sleep(Duration::from_mins(1)).await;
-        assert!(counted.of("tgt_1").is_empty());
+        assert_eq!(counted.of("tgt_1"), [] as [tokio::time::Instant; 0]);
     }
 }

@@ -46,7 +46,10 @@ async fn a_local_writer_completes_through_the_plans_path() {
         10
     );
     assert_eq!(dest.head("a/b.tar.zst.age").await.unwrap(), Some(10));
-    assert!(dest.list_incomplete_uploads("").await.unwrap().is_empty());
+    assert_eq!(
+        dest.list_incomplete_uploads("").await.unwrap(),
+        Vec::<ever_one_backup_api::IncompleteUpload>::new()
+    );
     let listed = dest.list("").await.unwrap();
     assert_eq!(listed.len(), 1, "{listed:?}");
 }

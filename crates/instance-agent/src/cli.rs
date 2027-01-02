@@ -531,8 +531,7 @@ pub async fn attach(
     let me = nix::unistd::User::from_uid(nix::unistd::getuid())
         .ok()
         .flatten()
-        .map(|u| u.name)
-        .unwrap_or_default();
+        .map_or_default(|u| u.name);
     let command = check_grant(&grant, under_sudo)
         .and_then(|()| match &grant.recording {
             Some(base) if under_sudo => check_recording_files(base),

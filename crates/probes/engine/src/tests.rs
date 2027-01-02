@@ -502,7 +502,10 @@ async fn a_compose_project_is_one_stack_its_containers_are_part_of() {
             vec!["stack:shop".to_owned()]
         );
     }
-    assert!(links(find(&items, "container:legacy-site"), rel::PART_OF).is_empty());
+    assert_eq!(
+        links(find(&items, "container:legacy-site"), rel::PART_OF),
+        Vec::<String>::new()
+    );
     assert_eq!(
         items
             .iter()
@@ -714,13 +717,19 @@ fn a_disabled_container_declares_no_router() {
         "traefik.enable": "false",
         "traefik.http.routers.app.rule": "Host(`app.example.com`)",
     });
-    assert!(routes_of(&labels, &["80/tcp"]).is_empty());
+    assert_eq!(
+        routes_of(&labels, &["80/tcp"]),
+        Vec::<ever_one_discovery_api::Item>::new()
+    );
     let enabled = json!({"traefik.enable": "true", "traefik.http.routers.app.rule": "Host(`app.example.com`)", "traefik.http.routers.app.tls": "true"});
     let sites = routes_of(&enabled, &["80/tcp"]);
     assert_eq!(sites.len(), 1);
     assert_eq!(sites[0].attrs["tls"], true);
     // A router without a rule is not a route this refiner can read.
-    assert!(routes_of(&json!({"traefik.http.routers.app.entrypoints": "web"}), &[]).is_empty());
+    assert_eq!(
+        routes_of(&json!({"traefik.http.routers.app.entrypoints": "web"}), &[]),
+        Vec::<ever_one_discovery_api::Item>::new()
+    );
 }
 
 #[test]
@@ -810,7 +819,7 @@ async fn a_scan_through_the_fake_engine_is_a_valid_inventory() {
     expected.sort_unstable();
     assert_eq!(keys, expected);
     for item in &inventory.items {
-        assert!(!item.fingerprint.is_empty());
+        assert_ne!(item.fingerprint, "");
         assert!(item.probe == "engine", "{}", item.key);
     }
     let db = inventory.item("container:shop-db-1").unwrap();

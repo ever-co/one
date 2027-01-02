@@ -285,7 +285,10 @@ mod tests {
 
     #[tokio::test]
     async fn disabled_by_default_registers_nothing() {
-        assert!(boot(Value::Null).await.list().is_empty());
+        assert_eq!(
+            boot(Value::Null).await.list(),
+            Vec::<ever_one_provisioner_api::BackendInfo>::new()
+        );
     }
 
     #[tokio::test]

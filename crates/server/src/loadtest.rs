@@ -312,7 +312,7 @@ async fn measure(config: Config, opts: Options) -> anyhow::Result<i32> {
         writeln!(stdout, "{}", serde_json::to_string(o)?)?;
     }
     if let Some(mode) = opts.db_roles {
-        let peaks = peaks.lock().map(|p| p.clone()).unwrap_or_default();
+        let peaks = peaks.lock().map_or_default(|p| p.clone());
         writeln!(
             stdout,
             "{}",

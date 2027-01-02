@@ -347,7 +347,10 @@ mod tests {
         let jumped = noted(Some(&[expiring(15)]), &[expiring(2)]);
         assert_eq!((jumped[0].from_stage, jumped[0].stage), (Some(21), Some(3)));
         // Days that rose (a clock gone back) write nothing.
-        assert!(noted(Some(&[expiring(2)]), &[expiring(9)]).is_empty());
+        assert_eq!(
+            noted(Some(&[expiring(2)]), &[expiring(9)]),
+            [] as [crate::noted::Noted; 0]
+        );
         // Cleared, then back: new again.
         assert!(noted(Some(&[]), &[expiring(5)])[0].from_stage.is_none());
     }
@@ -392,8 +395,14 @@ mod tests {
             1,
             "info to warning appears too"
         );
-        assert!(noted(Some(&[health(Level::Critical)]), &[health(Level::Warning)]).is_empty());
-        assert!(noted(Some(&[health(Level::Warning)]), &[health(Level::Warning)]).is_empty());
+        assert_eq!(
+            noted(Some(&[health(Level::Critical)]), &[health(Level::Warning)]),
+            [] as [crate::noted::Noted; 0]
+        );
+        assert_eq!(
+            noted(Some(&[health(Level::Warning)]), &[health(Level::Warning)]),
+            [] as [crate::noted::Noted; 0]
+        );
         // A certificate that rises within its stage appears; it keeps its stage, with none before.
         let mut ended = expiring(12);
         ended.level = Level::Critical;
@@ -416,7 +425,7 @@ mod tests {
         let codes: Vec<String> = noted(None, &now).into_iter().map(|n| n.code).collect();
         assert_eq!(codes, ["restart.none", "certificate.expired"]);
         // Control: kept codes are not noted again.
-        assert!(noted(Some(&now), &now).is_empty());
+        assert_eq!(noted(Some(&now), &now), [] as [crate::noted::Noted; 0]);
     }
 
     /// The verdict changes nothing told. A `port.public` that now carries its verdict, one that
@@ -428,12 +437,21 @@ mod tests {
         let unknown = bare.clone().with("exposure", "unknown");
         let public = bare.clone().with("exposure", "public");
         let one = std::slice::from_ref;
-        assert!(noted(Some(one(&bare)), one(&unknown)).is_empty());
-        assert!(noted(Some(&[]), one(&unknown)).is_empty());
+        assert_eq!(
+            noted(Some(one(&bare)), one(&unknown)),
+            [] as [crate::noted::Noted; 0]
+        );
+        assert_eq!(
+            noted(Some(&[]), one(&unknown)),
+            [] as [crate::noted::Noted; 0]
+        );
         // Code and level are compared, not the verdict: today `unknown` to `public` notes
         // nothing. The reader's change must tell it.
-        assert!(noted(Some(one(&unknown)), one(&public)).is_empty());
-        assert!(noted(Some(&[bare]), &[]).is_empty());
+        assert_eq!(
+            noted(Some(one(&unknown)), one(&public)),
+            [] as [crate::noted::Noted; 0]
+        );
+        assert_eq!(noted(Some(&[bare]), &[]), [] as [crate::noted::Noted; 0]);
         let codes: Vec<String> = noted(
             Some(&[]),
             &[public, Note::new("restart.none", Level::Warning)],
@@ -452,8 +470,11 @@ mod tests {
             Note::new("certificate.expired", Level::Critical),
             expiring(3),
         ];
-        assert!(of_item(true, None, &now).is_empty());
-        assert!(of_item(true, Some(&[]), &now).is_empty());
+        assert_eq!(of_item(true, None, &now), [] as [crate::noted::Noted; 0]);
+        assert_eq!(
+            of_item(true, Some(&[]), &now),
+            [] as [crate::noted::Noted; 0]
+        );
         assert_eq!(of_item(false, None, &now).len(), 2);
     }
 

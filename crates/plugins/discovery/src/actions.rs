@@ -99,14 +99,11 @@ fn limit(input: &Value) -> i64 {
 }
 
 fn ids_of(input: &Value) -> Vec<String> {
-    input["items"]
-        .as_array()
-        .map(|all| {
-            all.iter()
-                .filter_map(|v| v.as_str().map(str::to_owned))
-                .collect()
-        })
-        .unwrap_or_default()
+    input["items"].as_array().map_or_default(|all| {
+        all.iter()
+            .filter_map(|v| v.as_str().map(str::to_owned))
+            .collect()
+    })
 }
 
 action!(

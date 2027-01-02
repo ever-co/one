@@ -465,8 +465,7 @@ impl Bitbucket {
             .get(cx, "/repositories", &member)
             .await?
             .as_ref()
-            .map(|v| values(v).cloned().collect())
-            .unwrap_or_default();
+            .map_or_default(|v| values(v).cloned().collect());
         if !found.is_empty() {
             return Ok(found);
         }
@@ -904,9 +903,7 @@ impl VcsProvider for Bitbucket {
         }
         Ok(KeyRef {
             external_id: answer.get("id").map(ToString::to_string),
-            fingerprint: HostKey::from_openssh(public_key)
-                .map(|k| k.fingerprint)
-                .unwrap_or_default(),
+            fingerprint: HostKey::from_openssh(public_key).map_or_default(|k| k.fingerprint),
         })
     }
 

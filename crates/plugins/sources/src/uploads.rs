@@ -787,8 +787,7 @@ pub(crate) async fn build_source(
             u.status,
             u.refused_reason
                 .as_deref()
-                .map(|r| format!(" ({r})"))
-                .unwrap_or_default()
+                .map_or_default(|r| format!(" ({r})"))
         )));
     }
     let n = |v: Option<i64>| v.and_then(|v| u64::try_from(v).ok()).unwrap_or_default();

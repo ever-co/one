@@ -134,9 +134,7 @@ fn program_of(name: String, values: &[(String, String)]) -> Program {
         directory: get("directory").and_then(|d| some_text(d, MAX_TEXT)),
         user: get("user").and_then(|u| some_text(u, MAX_TEXT)),
         autostart: get("autostart").is_none_or(truthy),
-        environment: get("environment")
-            .map(split_environment)
-            .unwrap_or_default(),
+        environment: get("environment").map_or_default(split_environment),
     }
 }
 
@@ -204,8 +202,7 @@ pub(crate) fn parse_pm2_dump(text: &str) -> Vec<Pm2App> {
             let env: Vec<Value> = app
                 .get("env")
                 .and_then(Value::as_object)
-                .map(|env| redact::variables(env.keys().map(String::as_str), MAX_ENV))
-                .unwrap_or_default();
+                .map_or_default(|env| redact::variables(env.keys().map(String::as_str), MAX_ENV));
             Some(Pm2App {
                 name: app
                     .get("name")
@@ -379,7 +376,10 @@ mod tests {
                 },
             ]
         );
-        assert!(parse_supervisor("[supervisord]\nnodaemon=true\n").is_empty());
+        assert_eq!(
+            parse_supervisor("[supervisord]\nnodaemon=true\n"),
+            [] as [crate::managed::Program; 0]
+        );
     }
 
     #[test]
@@ -388,7 +388,7 @@ mod tests {
             split_environment("A=\"1,2\",B='x,y', C=3,"),
             vec!["A=\"1,2\"", "B='x,y'", "C=3"]
         );
-        assert!(split_environment("").is_empty());
+        assert_eq!(split_environment(""), [] as [String; 0]);
     }
 
     const PM2: &str = r#"[
@@ -427,8 +427,14 @@ mod tests {
         );
         assert_eq!(apps[1].instances, Some(json!("max")));
         assert!(!format!("{apps:?}").contains("hunter2"));
-        assert!(parse_pm2_dump("{\"name\": \"x\"}").is_empty());
-        assert!(parse_pm2_dump("not json").is_empty());
+        assert_eq!(
+            parse_pm2_dump("{\"name\": \"x\"}"),
+            [] as [crate::managed::Pm2App; 0]
+        );
+        assert_eq!(
+            parse_pm2_dump("not json"),
+            [] as [crate::managed::Pm2App; 0]
+        );
     }
 
     fn find<'a>(items: &'a [Item], key: &str) -> &'a Item {

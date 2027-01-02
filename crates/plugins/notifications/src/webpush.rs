@@ -277,12 +277,7 @@ pub(crate) async fn subscribe_for(
         .channels
         .get(KIND)
         .ok_or_else(|| ApiError::not_configured("Web Push is not set up on this installation"))?;
-    let label = body
-        .label
-        .as_deref()
-        .map(str::trim)
-        .unwrap_or_default()
-        .to_owned();
+    let label = body.label.as_deref().map_or_default(str::trim).to_owned();
     let floor = body.min_severity.unwrap_or_else(|| "critical".into());
     let resolved = ResolvedConfig {
         config: json!({ "endpoint": body.endpoint, "min_severity": floor, "label": label }),

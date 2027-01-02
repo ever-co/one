@@ -255,8 +255,7 @@ impl Plugin for NotificationsPlugin {
         let _ = self.pool.set(r.require::<PgPool>(MANIFEST.id)?);
         let console_url = r
             .get::<PublicUrl>()
-            .map(|u| u.0.trim_end_matches('/').to_owned())
-            .unwrap_or_default();
+            .map_or_default(|u| u.0.trim_end_matches('/').to_owned());
         let render_cx = ever_one_notify_api::RenderCx {
             instance_name: "Ever One".into(),
             console_url,
@@ -575,13 +574,12 @@ impl Inbox {
             let mut accounts: Vec<AccountId> = data
                 .get("account_ids")
                 .and_then(serde_json::Value::as_array)
-                .map(|ids| {
+                .map_or_default(|ids| {
                     ids.iter()
                         .filter_map(serde_json::Value::as_str)
                         .filter_map(|id| id.parse().ok())
                         .collect()
-                })
-                .unwrap_or_default();
+                });
             if let Some(single) = str_field(data, "account_id").and_then(|id| id.parse().ok()) {
                 accounts.push(single);
             }

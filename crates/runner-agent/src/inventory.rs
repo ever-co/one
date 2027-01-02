@@ -273,7 +273,10 @@ mod tests {
         let ask = |known: &str| serde_json::json!({ "known": known });
         let same = page_of(handler.handle(&command("k2", ask(&held))).await);
         assert!(same.inventory.unchanged, "{same:?}");
-        assert!(same.inventory.items.is_empty());
+        assert_eq!(
+            same.inventory.items,
+            [] as [ever_one_discovery_api::Item; 0]
+        );
         assert_eq!((same.total, same.next), (0, None), "one page");
         assert_eq!(same.inventory.scanned_at_ms, 1, "the header is this scan's");
 

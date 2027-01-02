@@ -623,11 +623,7 @@ async fn helper_dump(request: &RunRequest) -> Option<RunStatus> {
     if !helper {
         return None;
     }
-    let stdin = request
-        .stdin
-        .as_ref()
-        .map(|s| s.0.clone())
-        .unwrap_or_default();
+    let stdin = request.stdin.as_ref().map_or_default(|s| s.0.clone());
     let started = now_ms();
     let outcome = tokio::task::spawn_blocking(move || ever_one_backup_helper::fake::dump(&stdin))
         .await
@@ -818,8 +814,7 @@ impl WorkloadFake {
     pub fn runs(&self, target: &str) -> Vec<FakeRun> {
         self.lock()
             .get(target)
-            .map(|s| s.runs.values().cloned().collect())
-            .unwrap_or_default()
+            .map_or_default(|s| s.runs.values().cloned().collect())
     }
 
     /// The jobs of `resource` a target was last told are suspended (spec 040), if it was told.
@@ -835,8 +830,7 @@ impl WorkloadFake {
     pub fn server_tasks(&self, target: &str) -> Vec<String> {
         self.lock()
             .get(target)
-            .map(|s| s.server_tasks.iter().map(|(_, t)| t.clone()).collect())
-            .unwrap_or_default()
+            .map_or_default(|s| s.server_tasks.iter().map(|(_, t)| t.clone()).collect())
     }
 
     /// Makes the server task `task` on `target` fail with `why` from now on (`None`: succeed).
@@ -873,10 +867,7 @@ impl WorkloadFake {
     /// What a target was asked and what it changed.
     #[must_use]
     pub fn effects(&self, target: &str) -> Effects {
-        self.lock()
-            .get(target)
-            .map(|s| s.effects)
-            .unwrap_or_default()
+        self.lock().get(target).map_or_default(|s| s.effects)
     }
 
     /// The image digest answering for `process` right now: the new definition once it is ready,
@@ -1327,8 +1318,7 @@ impl WorkloadTarget for WorkloadFake {
             (None, None) => request
                 .host_as
                 .as_ref()
-                .map(|user| format!("host:{user}"))
-                .unwrap_or_default(),
+                .map_or_default(|user| format!("host:{user}")),
         };
         state.runs.insert(
             key.as_str().to_owned(),

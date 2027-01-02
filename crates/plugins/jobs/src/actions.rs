@@ -497,14 +497,11 @@ async fn start_as(
         process,
         subject,
     } = placed(deps, cx, input).await?;
-    let command: Vec<String> = input["command"]
-        .as_array()
-        .map(|a| {
-            a.iter()
-                .filter_map(|v| v.as_str().map(str::to_owned))
-                .collect()
-        })
-        .unwrap_or_default();
+    let command: Vec<String> = input["command"].as_array().map_or_default(|a| {
+        a.iter()
+            .filter_map(|v| v.as_str().map(str::to_owned))
+            .collect()
+    });
     let deadline_s = u32_of(input, "timeout_s").unwrap_or(DEFAULT_RUN_DEADLINE_S);
     let key = input["key"].as_str();
     let mut tx = deps.pool.begin().await.map_err(store::pg)?;

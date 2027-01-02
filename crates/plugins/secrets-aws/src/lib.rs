@@ -227,8 +227,7 @@ impl AwsManager {
         // `__type` is `Namespace#Name` or `Name`.
         let kind = answer["__type"]
             .as_str()
-            .map(|t| t.rsplit('#').next().unwrap_or(t).to_owned())
-            .unwrap_or_default();
+            .map_or_default(|t| t.rsplit('#').next().unwrap_or(t).to_owned());
         match kind.as_str() {
             "ResourceNotFoundException" | "ParameterNotFound" | "ParameterVersionNotFound" => {
                 Err(not_found("no such secret, or no such version of it"))

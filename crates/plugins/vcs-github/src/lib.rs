@@ -1800,8 +1800,7 @@ fn parse_push(payload: &Value, delivery: &str) -> Option<ever_one_vcs_api::Push>
         host: "github".into(),
         installation: payload
             .pointer("/installation/id")
-            .map(ToString::to_string)
-            .unwrap_or_default(),
+            .map_or_default(ToString::to_string),
         owner: payload
             .pointer("/repository/owner/login")
             .or_else(|| payload.pointer("/repository/owner/name"))?
@@ -1826,7 +1825,7 @@ fn parse_installation(payload: &Value) -> Option<InstallationChange> {
         .get("repositories")
         .or_else(|| payload.get("repositories_added"))
         .and_then(Value::as_array)
-        .map(|list| {
+        .map_or_default(|list| {
             list.iter()
                 .filter_map(|r| {
                     let full = r.get("full_name")?.as_str()?;
@@ -1834,8 +1833,7 @@ fn parse_installation(payload: &Value) -> Option<InstallationChange> {
                     Some((owner.to_owned(), repo.to_owned()))
                 })
                 .collect()
-        })
-        .unwrap_or_default();
+        });
     Some(InstallationChange {
         host: "github".into(),
         installation: payload.pointer("/installation/id")?.to_string(),

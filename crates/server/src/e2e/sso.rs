@@ -471,7 +471,7 @@ async fn sso_config_secrets_are_write_only_and_sealed() {
             .fetch_all(app.inspect())
             .await
             .unwrap();
-    assert!(!audit.is_empty());
+    assert_ne!(audit, [] as [String; 0]);
     let events: Vec<String> =
         sqlx::query_scalar("SELECT data::text FROM one_outbox WHERE topic = $1")
             .bind(format!("team:{}", t.id))

@@ -547,8 +547,7 @@ impl InPlaceSet {
     pub fn probes(&self, kind: &str) -> Vec<&'static str> {
         self.by_kind
             .get(kind)
-            .map(|provider| provider.probes())
-            .unwrap_or_default()
+            .map_or_default(|provider| provider.probes())
     }
 
     /// The kinds some provider acts on, sorted.
@@ -562,8 +561,7 @@ impl InPlaceSet {
     pub fn verbs(&self, kind: &str) -> Vec<Verb> {
         self.by_kind
             .get(kind)
-            .map(|provider| provider.verbs(kind))
-            .unwrap_or_default()
+            .map_or_default(|provider| provider.verbs(kind))
     }
 }
 
@@ -1101,7 +1099,7 @@ mod tests {
             assert_eq!(who, json!("other"));
             assert!(set.provider("site").is_none());
             assert_eq!(set.verbs("unit"), vec![Verb::Status]);
-            assert!(set.verbs("site").is_empty());
+            assert_eq!(set.verbs("site"), [] as [crate::adopt::Verb; 0]);
             let merged = InPlaceSet::new()
                 .with(Arc::new(Fixed(&["site"], "web")))
                 .merge(set.clone());
@@ -1213,7 +1211,10 @@ mod tests {
             let bytes: usize = tail.lines.iter().map(String::len).sum();
             assert!(bytes <= MAX_LOG_BYTES && tail.truncated);
             assert!(tail.lines.last().unwrap().starts_with("1999"));
-            assert!(LogsAnswer::tail(["x".to_owned()], 0).lines.is_empty());
+            assert_eq!(
+                LogsAnswer::tail(["x".to_owned()], 0).lines,
+                [] as [String; 0]
+            );
         }
 
         #[test]

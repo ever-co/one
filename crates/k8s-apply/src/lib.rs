@@ -674,7 +674,7 @@ mod tests {
         assert_eq!(call.method, Method::DELETE);
         assert_eq!(call.query, None);
         assert_eq!(call.content_type, None);
-        assert!(call.body.is_empty());
+        assert_eq!(call.body, Vec::<u8>::new());
 
         fake.answer_with(|_| Some((StatusCode::NOT_FOUND, json!({ "kind": "Status" }))));
         kube.delete(path).await.unwrap();
@@ -806,12 +806,12 @@ mod tests {
         assert!(matches!(error, Err(KubeError::Invalid(_))), "{error:?}");
         // The control: an empty list is a list.
         fake.answer_with(|_| Some((StatusCode::OK, json!({ "items": [], "metadata": {} }))));
-        assert!(
+        assert_eq!(
             kube.list("/apis/apps/v1/deployments", "", 10)
                 .await
                 .unwrap()
-                .items
-                .is_empty()
+                .items,
+            Vec::<serde_json::Value>::new()
         );
 
         // A server that answers `continue` forever: cut after a bounded number of pages.

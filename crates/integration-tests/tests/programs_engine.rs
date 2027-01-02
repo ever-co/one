@@ -1279,12 +1279,9 @@ async fn several_programs_are_read_at_once_each_as_it_reads_alone() {
         (ended_of(&ended), ended_of(&going)),
         (Some(true), Some(false))
     );
-    assert!(
-        starter
-            .get_many(&mut conn, workspace, &[])
-            .await
-            .unwrap()
-            .is_empty()
+    assert_eq!(
+        starter.get_many(&mut conn, workspace, &[]).await.unwrap(),
+        Vec::<ever_one_programs::ProgramView>::new()
     );
 }
 

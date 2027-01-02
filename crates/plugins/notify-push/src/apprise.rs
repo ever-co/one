@@ -85,7 +85,7 @@ impl NotifyChannel for Apprise {
     fn validate(&self, config: &ResolvedConfig) -> Result<(), String> {
         send::server(&self.reach, config)?;
         let key = config.text("key");
-        let urls = config.secret("urls").map(str::trim).unwrap_or_default();
+        let urls = config.secret("urls").map_or_default(str::trim);
         match (key, urls.is_empty()) {
             (Some(key), true) if valid_word(key) => {}
             (Some(_), true) => {

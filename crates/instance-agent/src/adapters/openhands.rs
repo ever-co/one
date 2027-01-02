@@ -167,8 +167,7 @@ impl EventMapper {
                 let summary = args["path"]
                     .as_str()
                     .or_else(|| args["command"].as_str())
-                    .map(|c| crate::redact::redact(c).chars().take(120).collect())
-                    .unwrap_or_default();
+                    .map_or_default(|c| crate::redact::redact(c).chars().take(120).collect());
                 if let Some(id) = v["id"].as_str() {
                     self.pending.insert(id.to_owned(), (tool.clone(), args));
                 }

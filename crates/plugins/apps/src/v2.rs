@@ -73,13 +73,12 @@ pub fn check_any(doc: &Value) -> Result<Checked, Vec<Problem>> {
 fn custom_keys(doc: &Value) -> Vec<String> {
     doc.get("env")
         .and_then(Value::as_object)
-        .map(|env| {
+        .map_or_default(|env| {
             env.keys()
                 .filter(|k| !["all", "dev", "stage", "prod"].contains(&k.as_str()))
                 .cloned()
                 .collect()
         })
-        .unwrap_or_default()
 }
 
 fn str_of<'a>(v: &'a Value, key: &str) -> Option<&'a str> {
@@ -103,8 +102,7 @@ fn check_v2(doc: &Value) -> Result<(), Vec<Problem>> {
     let images: BTreeSet<&str> = doc
         .get("images")
         .and_then(Value::as_object)
-        .map(|m| m.keys().map(String::as_str).collect())
-        .unwrap_or_default();
+        .map_or_default(|m| m.keys().map(String::as_str).collect());
     let volumes: BTreeSet<&str> = array(doc, "volumes")
         .iter()
         .filter_map(|v| str_of(v, "name"))
@@ -225,14 +223,12 @@ fn check_v2(doc: &Value) -> Result<(), Vec<Problem>> {
     // `args`, or to a job's `command` (anyone who can read the resource or its release reads its
     // arguments). The messages never quote the value.
     let argv = |v: &Value| -> Vec<String> {
-        v.as_array()
-            .map(|a| {
-                a.iter()
-                    .filter_map(Value::as_str)
-                    .map(str::to_owned)
-                    .collect()
-            })
-            .unwrap_or_default()
+        v.as_array().map_or_default(|a| {
+            a.iter()
+                .filter_map(Value::as_str)
+                .map(str::to_owned)
+                .collect()
+        })
     };
     for (part, fields) in [
         ("processes", &["command", "args"][..]),
@@ -552,8 +548,7 @@ fn app_spec(doc: &Value, key: &str, group: &str, members: &[usize], first: bool)
     }
     let secrets: Map<String, Value> = doc
         .get("secrets")
-        .map(|s| array(s, "keys"))
-        .unwrap_or_default()
+        .map_or_default(|s| array(s, "keys"))
         .iter()
         .filter_map(Value::as_str)
         .map(|k| (k.to_owned(), Value::from(k)))
@@ -607,15 +602,12 @@ fn app_spec(doc: &Value, key: &str, group: &str, members: &[usize], first: bool)
         ),
     );
     if first {
-        let top: Map<String, Value> = doc
-            .as_object()
-            .map(|m| {
-                m.iter()
-                    .filter(|(k, _)| !RESOURCE_PARTS.contains(&k.as_str()))
-                    .map(|(k, v)| (k.clone(), v.clone()))
-                    .collect()
-            })
-            .unwrap_or_default();
+        let top: Map<String, Value> = doc.as_object().map_or_default(|m| {
+            m.iter()
+                .filter(|(k, _)| !RESOURCE_PARTS.contains(&k.as_str()))
+                .map(|(k, v)| (k.clone(), v.clone()))
+                .collect()
+        });
         kept.insert("top".into(), Value::Object(top));
     }
     spec.insert(
@@ -807,10 +799,7 @@ fn reassemble(id: &str, resources: &[&ExistingResource]) -> Result<Value, Vec<Pr
         );
     }
     // One environment's volumes, jobs and databases (each declares the same), in order.
-    let first_env = apps
-        .first()
-        .map(|a| a.environment.clone())
-        .unwrap_or_default();
+    let first_env = apps.first().map_or_default(|a| a.environment.clone());
     let part = |kind: &str, label: &str, entry: &dyn Fn(&ExistingResource) -> Value| {
         let mut found: Vec<&&ExistingResource> = resources
             .iter()
@@ -874,10 +863,7 @@ fn synthesize(project: &str, resources: &[&ExistingResource]) -> Value {
     let env = if resources.iter().any(|r| r.environment == "production") {
         "production".to_owned()
     } else {
-        resources
-            .first()
-            .map(|r| r.environment.clone())
-            .unwrap_or_default()
+        resources.first().map_or_default(|r| r.environment.clone())
     };
     for r in resources.iter().filter(|r| r.environment == env) {
         match r.kind.as_str() {
@@ -1212,7 +1198,10 @@ mod tests {
                 .all(|p| !p.message.contains("sk_live_abc123")),
             "{problems:?}"
         );
-        assert!(!problems.is_empty());
+        assert_ne!(
+            problems,
+            Vec::<ever_one_resources_api::schema::Problem>::new()
+        );
     }
 
     /// Version 2 keeps version 1's command-line rule too. A secret given

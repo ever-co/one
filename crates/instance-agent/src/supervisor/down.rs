@@ -212,8 +212,7 @@ impl Supervisor {
                             message.render(),
                             r.note
                                 .clone()
-                                .map(|n| Untrusted::new(n).wrap("approver"))
-                                .unwrap_or_default()
+                                .map_or_default(|n| Untrusted::new(n).wrap("approver"))
                         ),
                         kind: "feedback".into(),
                     };
@@ -385,11 +384,7 @@ impl Supervisor {
                         .render();
                         self.queue_message(t, text, None).await?;
                     }
-                    let state = self
-                        .tasks
-                        .get(t)
-                        .map(|r| r.state.clone())
-                        .unwrap_or_default();
+                    let state = self.tasks.get(t).map_or_default(|r| r.state.clone());
                     let idle = self.live.get(t).is_some_and(|l| l.run_id.is_none());
                     if matches!(
                         state.as_str(),

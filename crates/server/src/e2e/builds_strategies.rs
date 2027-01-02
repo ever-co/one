@@ -702,7 +702,10 @@ async fn eject_refuses_a_static_site_whose_repository_has_a_dockerfile() {
         refused.to_string().contains("is in the repository already"),
         "{refused}"
     );
-    assert!(host.change_requests(&repo_ref).is_empty());
+    assert_eq!(
+        host.change_requests(&repo_ref),
+        [] as [ever_one_vcs_api::PullRequestInfo; 0]
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -1032,5 +1035,8 @@ async fn a_stack_builds_each_context_once_in_parallel_and_pins_what_it_pulls() {
     .await;
     assert_eq!(again["status"], "succeeded", "{again}");
     assert_eq!(again["images"], *images);
-    assert!(parts_of(&app, again_id).await.is_empty());
+    assert_eq!(
+        parts_of(&app, again_id).await,
+        [] as [(String, String, Vec<String>); 0]
+    );
 }

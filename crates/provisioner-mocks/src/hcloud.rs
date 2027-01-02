@@ -469,8 +469,7 @@ type Q = Query<BTreeMap<String, String>>;
 async fn locations() -> Response {
     let locs: Vec<Value> = datacenters()
         .as_array()
-        .map(|a| a.iter().map(|d| d["location"].clone()).collect())
-        .unwrap_or_default();
+        .map_or_default(|a| a.iter().map(|d| d["location"].clone()).collect());
     ok(StatusCode::OK, json!({ "locations": locs }))
 }
 
@@ -487,14 +486,11 @@ async fn pricing() -> Response {
         .iter()
         .map(|l| json!({ "location": l, "price_hourly": { "net": "0.0008", "gross": "0.0010" }, "price_monthly": { "net": "0.5000", "gross": "0.5950" } }))
         .collect();
-    let types: Vec<Value> = server_types()
-        .as_array()
-        .map(|a| {
-            a.iter()
-                .map(|t| json!({ "id": t["id"], "name": t["name"], "prices": t["prices"] }))
-                .collect()
-        })
-        .unwrap_or_default();
+    let types: Vec<Value> = server_types().as_array().map_or_default(|a| {
+        a.iter()
+            .map(|t| json!({ "id": t["id"], "name": t["name"], "prices": t["prices"] }))
+            .collect()
+    });
     ok(
         StatusCode::OK,
         json!({ "pricing": { "currency": "EUR", "vat_rate": "19.00",
@@ -589,8 +585,7 @@ async fn create_server(State(mock): State<Mock>, body: Bytes) -> Response {
     }
     let volume_ids: Vec<u64> = b["volumes"]
         .as_array()
-        .map(|a| a.iter().filter_map(Value::as_u64).collect())
-        .unwrap_or_default();
+        .map_or_default(|a| a.iter().filter_map(Value::as_u64).collect());
     for v in &volume_ids {
         match st.volumes.get(v) {
             None => return error(404, "not_found", "volume not found"),

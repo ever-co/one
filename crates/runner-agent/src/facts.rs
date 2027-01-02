@@ -301,7 +301,13 @@ fn data_mounts(mounts: &str) -> Vec<(String, String, String)> {
                 && !mount.contains("/containers/")
                 && !mount.contains("/kubelet/"))
             // `/proc/mounts` writes a space in a path as `\040`.
-            .then(|| (device.to_owned(), mount.replace("\\040", " "), fs.to_owned()))
+            .then(|| {
+                (
+                    device.to_owned(),
+                    mount.replace("\\040", " "),
+                    fs.to_owned(),
+                )
+            })
         })
         .collect()
 }

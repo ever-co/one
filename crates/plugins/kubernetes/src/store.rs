@@ -75,13 +75,11 @@ const COLUMNS: &str = "target_id, workspace_id, name, mode, api_server, api_host
 
 fn cluster(r: &sqlx::postgres::PgRow) -> Result<Cluster, sqlx::Error> {
     let names = |v: &Value| -> Vec<String> {
-        v.as_array()
-            .map(|a| {
-                a.iter()
-                    .filter_map(|v| v.as_str().map(str::to_owned))
-                    .collect()
-            })
-            .unwrap_or_default()
+        v.as_array().map_or_default(|a| {
+            a.iter()
+                .filter_map(|v| v.as_str().map(str::to_owned))
+                .collect()
+        })
     };
     let namespaces: Value = r.try_get("precreated_namespaces")?;
     let ingress_namespaces: Value = r.try_get("ingress_namespaces")?;
@@ -110,14 +108,11 @@ fn cluster(r: &sqlx::postgres::PgRow) -> Result<Cluster, sqlx::Error> {
         cluster_issuer: r.try_get("cluster_issuer")?,
         tls_mode: r.try_get("tls_mode")?,
         egress_allow: names(&egress_allow),
-        node_selector: node_selector
-            .as_object()
-            .map(|m| {
-                m.iter()
-                    .filter_map(|(k, v)| v.as_str().map(|v| (k.clone(), v.to_owned())))
-                    .collect()
-            })
-            .unwrap_or_default(),
+        node_selector: node_selector.as_object().map_or_default(|m| {
+            m.iter()
+                .filter_map(|(k, v)| v.as_str().map(|v| (k.clone(), v.to_owned())))
+                .collect()
+        }),
         tolerations: tolerations.as_array().cloned().unwrap_or_default(),
         quota_enabled: r.try_get("quota_enabled")?,
         limit_range_enabled: r.try_get("limit_range_enabled")?,

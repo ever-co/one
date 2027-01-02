@@ -193,15 +193,11 @@ impl Distribution {
                 .await?;
             }
         } else {
-            let config = json
-                .get("config")
-                .map(std::slice::from_ref)
-                .unwrap_or_default();
+            let config = json.get("config").map_or_default(std::slice::from_ref);
             let layers = json
                 .get("layers")
                 .and_then(Value::as_array)
-                .map(Vec::as_slice)
-                .unwrap_or_default();
+                .map_or_default(Vec::as_slice);
             for blob in config.iter().chain(layers) {
                 if let Some(d) = blob
                     .get("digest")
@@ -218,15 +214,13 @@ impl Distribution {
 
 /// The digests an index's `manifests` name.
 fn descriptors(list: Option<&Value>) -> Vec<Digest> {
-    list.and_then(Value::as_array)
-        .map(|entries| {
-            entries
-                .iter()
-                .filter_map(|e| e.get("digest").and_then(Value::as_str))
-                .filter_map(|d| d.parse::<Digest>().ok())
-                .collect()
-        })
-        .unwrap_or_default()
+    list.and_then(Value::as_array).map_or_default(|entries| {
+        entries
+            .iter()
+            .filter_map(|e| e.get("digest").and_then(Value::as_str))
+            .filter_map(|d| d.parse::<Digest>().ok())
+            .collect()
+    })
 }
 
 /// The platforms of an index's images (attestation manifests left out).
@@ -262,13 +256,11 @@ fn platform_of(v: &Value) -> Option<Platform> {
 
 /// A manifest's annotations (string values only).
 fn annotations(v: Option<&Value>) -> BTreeMap<String, String> {
-    v.and_then(Value::as_object)
-        .map(|map| {
-            map.iter()
-                .filter_map(|(k, v)| v.as_str().map(|v| (k.clone(), v.to_owned())))
-                .collect()
-        })
-        .unwrap_or_default()
+    v.and_then(Value::as_object).map_or_default(|map| {
+        map.iter()
+            .filter_map(|(k, v)| v.as_str().map(|v| (k.clone(), v.to_owned())))
+            .collect()
+    })
 }
 
 /// What a reference names in its repository: its digest, else its tag.
@@ -369,7 +361,7 @@ impl ImageRegistry for Distribution {
         Ok(index
             .get("manifests")
             .and_then(Value::as_array)
-            .map(|entries| {
+            .map_or_default(|entries| {
                 entries
                     .iter()
                     .filter_map(|e| {
@@ -385,8 +377,7 @@ impl ImageRegistry for Distribution {
                         })
                     })
                     .collect()
-            })
-            .unwrap_or_default())
+            }))
     }
 
     async fn push_artifact(
@@ -447,8 +438,7 @@ impl ImageRegistry for Distribution {
         let entries = json
             .get("layers")
             .and_then(Value::as_array)
-            .map(Vec::as_slice)
-            .unwrap_or_default();
+            .map_or_default(Vec::as_slice);
         if entries.len() > LAYERS_MAX {
             return Err(RegistryError::Failed(format!(
                 "{repository}@{digest} has more than {LAYERS_MAX} layers"
