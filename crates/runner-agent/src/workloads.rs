@@ -68,6 +68,11 @@ pub enum ApplyError {
     /// schedule or zone is refused. Nothing of the state was applied.
     #[error("{0}")]
     Job(String),
+    /// Two processes would take one container name (spec 026 / H05 decision 5: a resource id
+    /// belongs to one environment): two of the state, or one of a scoped state and one another
+    /// scope holds. Nothing of the state was applied.
+    #[error("{0}")]
+    Names(String),
 }
 
 /// Whether the process key `key` (`<resource>/<process>` or `<environment>/<resource>/<process>`)
@@ -298,6 +303,34 @@ fn covers(scope: Option<&[String]>, labels: &BTreeMap<String, String>) -> bool {
 
 fn in_scope(scope: Option<&[String]>, process: &ProcessSpec) -> bool {
     scope.is_none_or(|keys| keys.contains(&process.scope()))
+}
+
+/// Why `desired` cannot be applied by its names, if it cannot (spec 026 / H05 decision 5): a
+/// container name two of its processes would take, or one of them and one of `kept` that another
+/// scope holds (outside a scoped state's scope; a whole state replaces them all).
+fn name_taken(desired: &NodeState, kept: &[ProcessSpec]) -> Option<String> {
+    let scope = desired.scope.as_deref();
+    let mut taken: BTreeMap<String, &ProcessSpec> = kept
+        .iter()
+        .filter(|p| scope.is_some() && !in_scope(scope, p))
+        .flat_map(|p| (0..p.replicas).map(move |r| (p.container_name(r), p)))
+        .collect();
+    for p in &desired.processes {
+        for replica in 0..p.replicas {
+            let name = p.container_name(replica);
+            if let Some(other) = taken.insert(name.clone(), p) {
+                return Some(format!(
+                    "`{name}` would name a replica of `{}/{}` and one of `{}/{}`: two processes \
+                     on a server cannot take one container name",
+                    other.scope(),
+                    other.process,
+                    p.scope(),
+                    p.process
+                ));
+            }
+        }
+    }
+    None
 }
 
 /// Why `job` cannot fire on this node, if it cannot: what [`JobSpec::problems`] says, a process
@@ -702,7 +735,8 @@ impl Workloads {
     ///
     /// # Errors
     /// [`ApplyError::Stale`] for an older generation (nothing changes);
-    /// [`ApplyError::OutOfScope`] for a process outside the state's scope; the engine's.
+    /// [`ApplyError::OutOfScope`] for a process outside the state's scope;
+    /// [`ApplyError::Names`] when two processes would take one name; the engine's.
     pub async fn apply(&self, desired: &NodeState) -> Result<NodePlan, ApplyError> {
         let scope = desired.scope.as_deref();
         if let Some(p) = desired.processes.iter().find(|p| !in_scope(scope, p)) {
@@ -723,6 +757,9 @@ impl Workloads {
                 got: desired.generation,
                 last: floor,
             });
+        }
+        if let Some(why) = name_taken(desired, &kept.desired) {
+            return Err(ApplyError::Names(why));
         }
         let mut plan = self.plan_from(desired, &kept).await?;
         self.create_networks(desired, &plan).await?;
@@ -3109,7 +3146,7 @@ impl CommandHandler for Apply {
                 ErrorCode::CONFLICT,
                 format!("generation {got} is older than {last}, the last one applied"),
             ),
-            Err(e @ (ApplyError::OutOfScope(_) | ApplyError::Job(_))) => {
+            Err(e @ (ApplyError::OutOfScope(_) | ApplyError::Job(_) | ApplyError::Names(_))) => {
                 Outcome::error(ErrorCode::INVALID, e.to_string())
             }
             Err(e @ (ApplyError::Secret(_) | ApplyError::Volume(_))) => {
@@ -3567,6 +3604,96 @@ mod tests {
                 .unwrap(),
             [staging.container_name(0), staging.container_name(1)]
         );
+    }
+
+    /// Each managed container the node holds: its name, environment and state.
+    async fn seen(w: &Workloads) -> Vec<(String, String, String)> {
+        let observed = w.observe(None).await.unwrap();
+        observed
+            .containers
+            .iter()
+            .map(|c| (c.name.clone(), c.environment.clone(), c.state.clone()))
+            .collect()
+    }
+
+    /// Spec 026 / H05 decision 5: two processes never take one container name. A state in which
+    /// two do (here the same release of one resource id in two environments), whole, or scoped
+    /// against what another scope holds, is refused before anything changes, and the refusal
+    /// names the container and both processes.
+    #[tokio::test]
+    async fn two_processes_that_take_one_name_are_refused_before_anything_changes() {
+        let engine = Arc::new(FakeEngine::new());
+        let w = Workloads::new(engine.clone(), None);
+        let prod = process("res_a", "rel_1", "prod", 1);
+        let staging = process("res_a", "rel_1", "staging", 1);
+        let name = prod.container_name(0);
+        assert_eq!(staging.container_name(0), name);
+
+        // Whole: nothing of it is created, and the refusal says who takes the name.
+        let refused = w
+            .apply(&state(1, vec![prod.clone(), staging.clone()]))
+            .await
+            .unwrap_err();
+        let ApplyError::Names(why) = &refused else {
+            panic!("{refused:?}");
+        };
+        for part in [name.as_str(), "prod/res_a/web", "staging/res_a/web"] {
+            assert!(why.contains(part), "{why}");
+        }
+        assert!(seen(&w).await.is_empty());
+
+        // Scoped: prod runs; staging's scoped state would take prod's name.
+        w.apply(&scoped(2, &["prod/res_a"], vec![prod]))
+            .await
+            .unwrap();
+        let running = seen(&w).await;
+        assert_eq!(running.len(), 1);
+        let refused = w
+            .apply(&scoped(3, &["staging/res_a"], vec![staging]))
+            .await
+            .unwrap_err();
+        assert!(matches!(refused, ApplyError::Names(_)), "{refused:?}");
+        assert_eq!(seen(&w).await, running);
+
+        // A resource id of staging's own takes a name of its own.
+        let own = process("res_s", "rel_1", "staging", 1);
+        w.apply(&scoped(4, &["staging/res_s"], vec![own]))
+            .await
+            .unwrap();
+        assert_eq!(seen(&w).await.len(), 2);
+    }
+
+    /// An agent before this check could keep such a pair: a whole state's first apply failed at
+    /// the second container, and the same state sent again found the name held. What it kept stops
+    /// no other scope and not the end of one of the two; only a state that takes the name again
+    /// is refused.
+    #[tokio::test]
+    async fn a_pair_kept_from_before_the_check_stops_no_other_scope() {
+        let w = Workloads::new(Arc::new(FakeEngine::new()), None);
+        let prod = process("res_a", "rel_1", "prod", 1);
+        let staging = process("res_a", "rel_1", "staging", 1);
+        let other = process("res_b", "rel_1", "prod", 1);
+        w.apply(&scoped(1, &["prod/res_a"], vec![prod.clone()]))
+            .await
+            .unwrap();
+        w.kept.lock().await.desired.push(staging);
+
+        w.apply(&scoped(2, &["prod/res_b"], vec![other]))
+            .await
+            .unwrap();
+        let refused = w
+            .apply(&scoped(3, &["prod/res_a"], vec![prod.clone()]))
+            .await
+            .unwrap_err();
+        assert!(matches!(refused, ApplyError::Names(_)), "{refused:?}");
+
+        w.apply(&scoped(4, &["staging/res_a"], vec![]))
+            .await
+            .unwrap();
+        w.apply(&scoped(5, &["prod/res_a"], vec![prod]))
+            .await
+            .unwrap();
+        assert_eq!(seen(&w).await.len(), 2);
     }
 
     fn scoped(generation: u64, scope: &[&str], processes: Vec<ProcessSpec>) -> NodeState {
