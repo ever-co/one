@@ -21,8 +21,19 @@ ever-one-app-document = { workspace = true }
 ever-one-vcs-api = { workspace = true }
 ever-one-deploy-api = { workspace = true }
 ever-one-resources-api = { workspace = true }
+ever-one-secrets-api = { workspace = true }
 ever-one-notify-api = { workspace = true }
+# The value written is audited (decision 58); a commit needs the right to the repository (57).
+ever-one-audit = { workspace = true }
+ever-one-tenancy = { workspace = true }
+# The published schema is a route of the plugin's own (decision 8).
+axum = { workspace = true }
+ever-one-http-api = { workspace = true }
 async-trait = { workspace = true }
 serde_json = { workspace = true }
 sqlx = { workspace = true }
 tracing = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt", "macros"] }
+tower = { workspace = true, features = ["util"] }

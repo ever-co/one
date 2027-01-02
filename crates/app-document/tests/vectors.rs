@@ -4,7 +4,9 @@
 //!   path), or a value that nests that many levels;
 //! - `spec/app-spec/vectors/documents.json`: each document, written as text, gives its issues;
 //! - `spec/app-capability/vectors/comparisons.json`: each document, written as text, compares with
-//!   its target as the vector says.
+//!   its target as the vector says;
+//! - `spec/app-spec/vectors/patch.json`: each change writes exactly the text of its row, or is refused
+//!   with its code (spec 089 decision 28).
 
 #![allow(
     clippy::unwrap_used,
@@ -13,8 +15,8 @@
 )]
 
 use ever_one_app_document::{
-    AppFacts, AppPlace, CapabilityReport, ComparisonOptions, ResolvedNeed, compare_with_target,
-    export, read, read_with,
+    AppFacts, AppPlace, CapabilityReport, Change, ComparisonOptions, ResolvedNeed,
+    compare_with_target, export, patch, read, read_with,
 };
 use serde::Deserialize;
 use serde_json::Value;
@@ -324,6 +326,57 @@ fn every_comparison_row_compares_through_the_text() {
         wrong.is_empty(),
         "{} of 196 rows differ:\n{}",
         wrong.len(),
+        wrong.join("\n")
+    );
+}
+
+/// The patch rows: the text written, or the refusal. A document with CRLF line ends keeps them on the
+/// lines One adds (S1 §8: line ends stay), where the rows, taken from another writer, end them with
+/// a line feed alone: those rows are compared with their line ends made CRLF.
+#[test]
+fn every_patch_row_writes_the_text_the_vector_says() {
+    let vectors = vectors("spec/app-spec/vectors/patch.json");
+    let documents = vectors["documents"].as_object().expect("documents");
+    let rows = vectors["rows"].as_array().expect("rows");
+    assert_eq!(rows.len(), 239);
+    let mut wrong = Vec::new();
+    for row in rows {
+        let name = row["document"].as_str().expect("document");
+        let text = documents[name].as_str().expect("a text");
+        let steps = row["path"].as_array().expect("path");
+        let path = steps.iter().fold(String::new(), |mut path, step| {
+            let step = step.as_str().expect("a step");
+            path.push('/');
+            path.push_str(&step.replace('~', "~0").replace('/', "~1"));
+            path
+        });
+        let change = Change {
+            path: path.clone(),
+            value: Some(row["value"].clone()),
+            was: None,
+        };
+        let got = patch(text, &change);
+        let right = match (row.get("refused").and_then(Value::as_str), &got) {
+            (Some(code), Err(refused)) => refused.as_str() == code,
+            (None, Ok(written)) => {
+                let wanted = row["written"].as_str().expect("written");
+                if text.contains("\r\n") {
+                    *written == wanted.replace("\r\n", "\n").replace('\n', "\r\n")
+                } else {
+                    written == wanted
+                }
+            }
+            _ => false,
+        };
+        if !right {
+            wrong.push(format!("{name} {path} ({}): {got:?}", row["note"]));
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "{} of {} rows differ:\n{}",
+        wrong.len(),
+        rows.len(),
         wrong.join("\n")
     );
 }

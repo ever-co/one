@@ -717,3 +717,362 @@ async fn switched_off_it_answers_feature_off_and_holds_what_is_in_force() {
             .unwrap();
     assert_eq!(rows, 1, "nothing was read");
 }
+
+/// A document with comments, to see that a change keeps the rest of its text.
+const EDITED: &str = "# The shop\nkind: app\nname: shop   # never renamed\nspec:\n  appSpecVersion: 2\n  x-note: none   # what it is for\n  x-other: none\n";
+
+/// Calls `app-document.<name>` with `input`.
+async fn act(client: &mut Client, name: &str, input: Value) -> (StatusCode, Value) {
+    client
+        .call(
+            Method::POST,
+            &format!("/v1/actions/app-document.{name}"),
+            Some(json!({ "input": input })),
+        )
+        .await
+}
+
+/// A-H68-15 (T16): two changes of different values made on the same commit are both committed,
+/// the second made again on the text the first wrote; the same value changed meanwhile is asked
+/// of the person (`moved`), and nothing is written; a protected branch gets a pull request and
+/// stays as it was. Every commit names its parent and the host refuses one that is not a
+/// fast-forward: nothing is pushed by force.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_value_changed_on_the_screen_is_one_commit_or_a_pull_request() {
+    let Some(app) = app().await else { return };
+    let (mut alice, slug, target) = owner_project_target(&app, "edit").await;
+    let con = connect_fake(&mut alice).await;
+    let repo = format!("edit-{}", tag());
+    let fake = ever_one_plugin_vcs_fake::scripted::FakeHost::new();
+    let host = fake.fake();
+    let at = host
+        .create_with("fake-org", &repo, &[(DOCUMENT, EDITED)])
+        .expect("a fresh repository");
+    let source = json!({ "kind": "git", "connection": con, "repo": format!("fake-org/{repo}"),
+                         "ref": { "branch": "main" } });
+    let web = placed(
+        &mut alice,
+        &slug,
+        "web",
+        json!({ "source": source }),
+        &target,
+    )
+    .await;
+    let web = web["id"].as_str().unwrap().to_owned();
+    app.drain_consumers().await;
+    let read_at = push(&mut alice, &repo, json!({ "a.txt": "a" }), "feat: a").await;
+    app.drain_consumers().await;
+    let commits = host.commit_count(&at);
+
+    // Two changes read at the same commit, of different values: both are there.
+    let (status, first) = act(
+        &mut alice,
+        "update",
+        json!({ "resource": web, "path": "/spec/x-note", "value": "first", "based_on": read_at }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{first}");
+    assert_eq!(first["state"], "committed", "{first}");
+    assert_eq!(first["branch"], "main", "{first}");
+    assert_eq!(first["parent"], read_at.as_str(), "{first}");
+    let (status, second) = act(
+        &mut alice,
+        "update",
+        json!({ "resource": web, "path": "/spec/x-other", "value": "second", "based_on": read_at }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{second}");
+    assert_eq!(second["state"], "committed", "{second}");
+    assert_eq!(
+        second["parent"], first["commit"],
+        "made on the first one: {second}"
+    );
+    let text = host.files_at(&at, "main")[DOCUMENT].clone();
+    assert_eq!(
+        text,
+        EDITED
+            .replace("x-note: none", "x-note: first")
+            .replace("x-other: none", "x-other: second"),
+        "both values, and the rest of the text as it was"
+    );
+    assert_eq!(host.commit_count(&at), commits + 2);
+
+    // The same value, read at the same commit: the person is asked, nothing is written.
+    let (status, asked) = act(
+        &mut alice,
+        "update",
+        json!({ "resource": web, "path": "/spec/x-note", "value": "third", "based_on": read_at }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{asked}");
+    assert!(
+        asked["detail"]
+            .as_str()
+            .is_some_and(|d| d.starts_with("moved: `/spec/x-note`") && d.contains("\"first\"")),
+        "{asked}"
+    );
+    assert_eq!(host.commit_count(&at), commits + 2);
+
+    // A branch says nothing of what the person read: only a commit's full id does.
+    let (status, refused) = act(
+        &mut alice,
+        "update",
+        json!({ "resource": web, "path": "/spec/x-note", "value": "third", "based_on": "main" }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
+    assert_eq!(host.commit_count(&at), commits + 2);
+
+    // A protected branch: a pull request, and the branch stays.
+    host.protect(&at, "main").unwrap();
+    let head = second["commit"].as_str().unwrap().to_owned();
+    let (status, proposed) = act(
+        &mut alice,
+        "update",
+        json!({ "resource": web, "path": "/spec/x-note", "value": "fourth", "based_on": head }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{proposed}");
+    assert_eq!(proposed["state"], "pull_request", "{proposed}");
+    assert_eq!(proposed["into"], "main", "{proposed}");
+    let branch = proposed["branch"].as_str().unwrap().to_owned();
+    assert!(
+        branch.starts_with(&format!("ever/app-document-{}-", &head[..12])),
+        "{branch}"
+    );
+    assert_eq!(
+        host.files_at(&at, "main")[DOCUMENT],
+        text,
+        "main is as it was"
+    );
+    assert!(host.files_at(&at, &branch)[DOCUMENT].contains("x-note: fourth   # what it is for"));
+    let requests = host.change_requests(&at);
+    assert_eq!(requests.len(), 1, "{requests:?}");
+    assert_eq!(requests[0].head_ref, branch);
+    assert_eq!(requests[0].base_ref, "main");
+    assert_eq!(
+        proposed["change_request"]["number"].as_u64(),
+        Some(requests[0].number)
+    );
+
+    // Audited by its path, never by its value.
+    let written: Vec<Value> = sqlx::query_scalar(
+        "SELECT data FROM one_audit WHERE action = 'app_document.value_written' AND target = $1
+          ORDER BY at, id",
+    )
+    .bind(&web)
+    .fetch_all(app.inspect())
+    .await
+    .unwrap();
+    assert_eq!(written.len(), 3, "{written:?}");
+    assert!(written.iter().all(|d| d["path"].is_string()), "{written:?}");
+    let all = Value::Array(written).to_string();
+    assert!(!all.contains("first") && !all.contains("fourth"), "{all}");
+}
+
+/// Decision 29: an app without a repository keeps its document in One, every version of it, and
+/// the same writer changes it: a change is the next version, made on the version it names; a
+/// change of the same value since is asked of the person. Its first version comes from an accepted
+/// draft (decision 31, a later task): written here as that will write it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_app_without_a_repository_keeps_its_document_in_one() {
+    let Some(app) = app().await else { return };
+    let (mut alice, slug, target) = owner_project_target(&app, "kept").await;
+    let notes = placed(
+        &mut alice,
+        &slug,
+        "notes",
+        json!({ "image": "registry.ever.test/notes:1" }),
+        &target,
+    )
+    .await;
+    let notes = notes["id"].as_str().unwrap().to_owned();
+    sqlx::query(
+        "INSERT INTO p_app_document.inline (workspace_id, resource_id, version, body, hash, author)
+         SELECT workspace_id, id, 1, $2, 'h1', 'acc_draft' FROM p_resources.resources WHERE id = $1",
+    )
+    .bind(&notes)
+    .bind(EDITED)
+    .execute(app.inspect())
+    .await
+    .unwrap();
+
+    let (status, changed) = act(
+        &mut alice,
+        "update",
+        json!({ "resource": notes, "path": "/spec/x-note", "value": "first", "based_on": 1 }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{changed}");
+    assert_eq!(changed["state"], "kept", "{changed}");
+    assert_eq!(changed["version"], 2, "{changed}");
+    assert_eq!(changed["based_on"], 1, "{changed}");
+    // Another value, changed on version 1 too: made again on version 2.
+    let (status, other) = act(
+        &mut alice,
+        "update",
+        json!({ "resource": notes, "path": "/spec/x-other", "value": "second", "based_on": "1" }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{other}");
+    assert_eq!(other["version"], 3, "{other}");
+    assert_eq!(other["based_on"], 2, "{other}");
+    // The same value, changed on version 1 too: asked, and nothing is kept.
+    let (status, asked) = act(
+        &mut alice,
+        "update",
+        json!({ "resource": notes, "path": "/spec/x-note", "value": "third", "based_on": 1 }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{asked}");
+    assert!(
+        asked["detail"]
+            .as_str()
+            .is_some_and(|d| d.starts_with("moved: ")),
+        "{asked}"
+    );
+    // A pull request is for a repository.
+    let (status, refused) = act(
+        &mut alice,
+        "update",
+        json!({ "resource": notes, "path": "/spec/x-note", "value": "fourth", "based_on": 3,
+                "pull_request": true }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
+
+    let shown = documents(&mut alice, &notes).await;
+    let versions: Vec<i64> = shown["kept"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|v| v["version"].as_i64())
+        .collect();
+    assert_eq!(versions, [3, 2, 1], "{shown}");
+    let text: String = sqlx::query_scalar(
+        "SELECT body FROM p_app_document.inline WHERE resource_id = $1 AND version = 3",
+    )
+    .bind(&notes)
+    .fetch_one(app.inspect())
+    .await
+    .unwrap();
+    assert_eq!(
+        text,
+        EDITED
+            .replace("x-note: none", "x-note: first")
+            .replace("x-other: none", "x-other: second")
+    );
+
+    // Each version has its entry in the audit log, written with it.
+    let written: Vec<Value> = sqlx::query_scalar(
+        "SELECT data FROM one_audit WHERE action = 'app_document.value_written' AND target = $1
+          ORDER BY at, id",
+    )
+    .bind(&notes)
+    .fetch_all(app.inspect())
+    .await
+    .unwrap();
+    assert_eq!(
+        written,
+        [
+            json!({ "path": "/spec/x-note", "state": "kept", "version": 2, "based_on": 1 }),
+            json!({ "path": "/spec/x-other", "state": "kept", "version": 3, "based_on": 2 }),
+        ]
+    );
+
+    // The app is purged: what One kept of it goes with it.
+    let workspace: String =
+        sqlx::query_scalar("SELECT workspace_id FROM p_resources.resources WHERE id = $1")
+            .bind(&notes)
+            .fetch_one(app.inspect())
+            .await
+            .unwrap();
+    let purged = Event::new(
+        "01J9W6ZZZZZZZZZZZZZZZZZZZZ".parse().expect("an event id"),
+        1,
+        format!("resources:{workspace}"),
+        "resource.purged",
+        time::OffsetDateTime::now_utc(),
+        json!({ "id": notes }),
+    );
+    hand(&app, "app-document.on_purge", &purged).await;
+    let left: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM p_app_document.inline WHERE resource_id = $1")
+            .bind(&notes)
+            .fetch_one(app.inspect())
+            .await
+            .unwrap();
+    assert_eq!(left, 0);
+}
+
+/// Decision 8 (T17): the published schema answers anyone, without a session: the shared bytes,
+/// a fixed type and a cache header, nothing from the request; `app-document.schema` names where.
+/// The editor's check reads a text as a push's is read: an unknown key at its line and column,
+/// with the fix as a change of the text.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_schema_is_published_and_the_editor_checks_the_text_as_a_push_is_read() {
+    let Some(app) = app().await else { return };
+    let mut anonymous = app.client();
+    let (status, headers, body) = anonymous
+        .call_raw(
+            Method::GET,
+            "/v1/app-document/schema/2.json?workspace=ws_x",
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        headers[axum::http::header::CONTENT_TYPE],
+        "application/schema+json"
+    );
+    assert_eq!(
+        headers[axum::http::header::CACHE_CONTROL],
+        "public, max-age=3600"
+    );
+    let schema: Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(schema["title"], "App document, version 2", "{schema}");
+
+    let mut alice = app.sign_in(&unique("doc-check")).await;
+    let (status, named) = act(&mut alice, "schema", json!({})).await;
+    assert_eq!(status, StatusCode::OK, "{named}");
+    assert_eq!(named["url"], "/v1/app-document/schema/2.json", "{named}");
+    assert_eq!(named["schema"], schema, "the same schema");
+
+    let text =
+        "kind: app\nname: notes\nspec:\n  appSpecVersion: 2\n  runtim:\n    form: container\n";
+    let (status, checked) = act(&mut alice, "check", json!({ "text": text })).await;
+    assert_eq!(status, StatusCode::OK, "{checked}");
+    assert_eq!(checked["version"], 2, "{checked}");
+    let issue = checked["issues"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["path"] == "/spec/runtim")
+        .unwrap_or_else(|| panic!("{checked}"))
+        .clone();
+    assert_eq!(issue["code"], "unknown_field", "{issue}");
+    assert_eq!(
+        (issue["line"].as_u64(), issue["column"].as_u64()),
+        (Some(5), Some(3)),
+        "{issue}"
+    );
+    let (start, end) = (
+        usize::try_from(issue["fix"]["start"].as_u64().unwrap()).unwrap(),
+        usize::try_from(issue["fix"]["end"].as_u64().unwrap()).unwrap(),
+    );
+    let fixed = format!(
+        "{}{}{}",
+        &text[..start],
+        issue["fix"]["text"].as_str().unwrap(),
+        &text[end..]
+    );
+    assert_eq!(fixed, text.replace("runtim:", "runtime:"), "{issue}");
+    // Nothing is stored: the check is of the text alone.
+    let stored: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM p_app_document.documents WHERE hash = $1")
+            .bind(checked["hash"].as_str().unwrap())
+            .fetch_one(app.inspect())
+            .await
+            .unwrap();
+    assert_eq!(stored, 0);
+}

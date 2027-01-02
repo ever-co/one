@@ -1526,6 +1526,7 @@ version = "0.1.0"
 dependencies = [
  "ever-app-capability",
  "ever-app-spec",
+ "ever-one-secrets-api",
  "ever-one-yaml",
  "hex",
  "serde",
@@ -1611,6 +1612,20 @@ dependencies = [
  "tracing-subscriber",
  "ulid",
  "zeroize",
+]
+
+[[package]]
+name = "ever-one-app-package"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "ever-app-package",
+ "ever-one-app-document",
+ "ever-one-secrets-api",
+ "hex",
+ "serde",
+ "serde_json",
+ "sha2",
 ]
 
 [[package]]
@@ -2562,17 +2577,24 @@ name = "ever-one-plugin-app-document"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "axum",
  "ever-one-app-document",
+ "ever-one-audit",
  "ever-one-core",
  "ever-one-db",
  "ever-one-deploy-api",
+ "ever-one-http-api",
  "ever-one-notify-api",
  "ever-one-plugin-api",
  "ever-one-resources-api",
+ "ever-one-secrets-api",
+ "ever-one-tenancy",
  "ever-one-vcs-api",
  "ever-one-yaml",
  "serde_json",
  "sqlx",
+ "tokio",
+ "tower",
  "tracing",
 ]
 
@@ -5438,6 +5460,7 @@ dependencies = [
  "ever-one-account-api",
  "ever-one-adopted",
  "ever-one-analytics-api",
+ "ever-one-app-document",
  "ever-one-audit",
  "ever-one-auth",
  "ever-one-backup-api",

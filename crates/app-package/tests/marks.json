@@ -1,0 +1,526 @@
+{
+  "about": "Marks of S6 §2.3 (spec 089 / H68 decision 40, T20): each case's files with their declared marks. Without `values`, the build's check gives `issues`; with them, an installation's fill gives `issues`, or, with none, `filled`: each file a mark stood in, filled. A file's place is its part and its path. An issue's line is null for the file as a whole.",
+  "cases": [
+    {
+      "name": "a declared mark inside a string passes",
+      "files": {
+        "worker/index.js": "const a = 1;\nexport const api = \"@@EVER:API@@\";\n"
+      },
+      "marks": [
+        {
+          "name": "API",
+          "file": "worker/index.js",
+          "context": "script"
+        }
+      ],
+      "issues": []
+    },
+    {
+      "name": "an undeclared mark stops the build at its line",
+      "files": {
+        "worker/index.js": "const a = \"@@EVER:API@@\";\nconst b = \"@@EVER:OTHER@@\";\n"
+      },
+      "marks": [
+        {
+          "name": "API",
+          "file": "worker/index.js",
+          "context": "script"
+        }
+      ],
+      "issues": [
+        {
+          "code": "mark_undeclared",
+          "file": "worker/index.js",
+          "line": 2
+        }
+      ]
+    },
+    {
+      "name": "a @@EVER: that is no mark is undeclared",
+      "files": {
+        "assets/a.txt": "@@EVER:lower@@ @@EVER:A\n"
+      },
+      "marks": [
+        {
+          "name": "A",
+          "file": "assets/a.txt",
+          "context": "plain"
+        }
+      ],
+      "issues": [
+        {
+          "code": "mark_undeclared",
+          "file": "assets/a.txt",
+          "line": 1
+        },
+        {
+          "code": "mark_undeclared",
+          "file": "assets/a.txt",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "a mark in a migration is never filled",
+      "files": {
+        "migrations/db/0001.sql": "-- @@EVER:A@@\n"
+      },
+      "marks": [],
+      "issues": [
+        {
+          "code": "mark_undeclared",
+          "file": "migrations/db/0001.sql",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "a script mark in code",
+      "files": {
+        "worker/index.js": "const x = @@EVER:X@@;\n"
+      },
+      "marks": [
+        {
+          "name": "X",
+          "file": "worker/index.js",
+          "context": "script"
+        }
+      ],
+      "issues": [
+        {
+          "code": "mark_unsafe_place",
+          "file": "worker/index.js",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "an html mark in an unquoted attribute",
+      "files": {
+        "assets/index.html": "<p>\n<div class=@@EVER:X@@>a</div>\n"
+      },
+      "marks": [
+        {
+          "name": "X",
+          "file": "assets/index.html",
+          "context": "html"
+        }
+      ],
+      "issues": [
+        {
+          "code": "mark_unsafe_place",
+          "file": "assets/index.html",
+          "line": 2
+        }
+      ]
+    },
+    {
+      "name": "an html mark inside a script element",
+      "files": {
+        "assets/index.html": "<script>var a = \"@@EVER:X@@\";</script>\n"
+      },
+      "marks": [
+        {
+          "name": "X",
+          "file": "assets/index.html",
+          "context": "html"
+        }
+      ],
+      "issues": [
+        {
+          "code": "mark_unsafe_place",
+          "file": "assets/index.html",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "a plain mark in a script file",
+      "files": {
+        "worker/index.js": "const a = \"@@EVER:X@@\";\n"
+      },
+      "marks": [
+        {
+          "name": "X",
+          "file": "worker/index.js",
+          "context": "plain"
+        }
+      ],
+      "issues": [
+        {
+          "code": "mark_unsafe_place",
+          "file": "worker/index.js",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "a mark in a file named with its hash",
+      "files": {
+        "assets/app.dad3e453.js": "export const api = \"@@EVER:API@@\";\n"
+      },
+      "marks": [
+        {
+          "name": "API",
+          "file": "assets/app.dad3e453.js",
+          "context": "script"
+        }
+      ],
+      "issues": [
+        {
+          "code": "mark_in_hashed_file",
+          "file": "assets/app.dad3e453.js",
+          "line": null
+        }
+      ]
+    },
+    {
+      "name": "a mark in a file whose integrity value stands in the package",
+      "files": {
+        "assets/main.js": "export const api = \"@@EVER:API@@\";\n",
+        "assets/index.html": "<script src=\"/main.js\" integrity=\"sha384-Mc7d4OAGZ3MxbG+l7H0kt5BdZ4tACjvJ4fpK1KAWE72ap2p5YZWlvfAPJJ3Det5P\"></script>\n"
+      },
+      "marks": [
+        {
+          "name": "API",
+          "file": "assets/main.js",
+          "context": "script"
+        }
+      ],
+      "issues": [
+        {
+          "code": "mark_in_hashed_file",
+          "file": "assets/main.js",
+          "line": null
+        }
+      ]
+    },
+    {
+      "name": "a script mark in a tagged template",
+      "files": {
+        "worker/index.js": "const p = html`<p>@@EVER:X@@</p>`;\n"
+      },
+      "marks": [
+        {
+          "name": "X",
+          "file": "worker/index.js",
+          "context": "script"
+        }
+      ],
+      "issues": [
+        {
+          "code": "mark_unsafe_place",
+          "file": "worker/index.js",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "a script mark in an untagged template",
+      "files": {
+        "worker/index.js": "const p = `<p>@@EVER:X@@</p>`;\n"
+      },
+      "marks": [
+        {
+          "name": "X",
+          "file": "worker/index.js",
+          "context": "script"
+        }
+      ],
+      "issues": []
+    },
+    {
+      "name": "a regular expression after if (…) holds a quote",
+      "files": {
+        "worker/index.js": "if (a) /\"/.test(s) ? f(@@EVER:X@@) : 0; //\"\n"
+      },
+      "marks": [
+        {
+          "name": "X",
+          "file": "worker/index.js",
+          "context": "script"
+        }
+      ],
+      "issues": [
+        {
+          "code": "mark_unsafe_place",
+          "file": "worker/index.js",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "an html mark that starts a URL",
+      "files": {
+        "assets/index.html": "<a href=\"@@EVER:X@@\">a</a>\n<a href=\"https://@@EVER:X@@/\">b</a>\n"
+      },
+      "marks": [
+        {
+          "name": "X",
+          "file": "assets/index.html",
+          "context": "html"
+        }
+      ],
+      "issues": [
+        {
+          "code": "mark_unsafe_place",
+          "file": "assets/index.html",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "an html mark in srcdoc",
+      "files": {
+        "assets/index.html": "<iframe srcdoc=\"<p>@@EVER:X@@</p>\"></iframe>\n"
+      },
+      "marks": [
+        {
+          "name": "X",
+          "file": "assets/index.html",
+          "context": "html"
+        }
+      ],
+      "issues": [
+        {
+          "code": "mark_unsafe_place",
+          "file": "assets/index.html",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "a plain mark in a CSS file",
+      "files": {
+        "assets/site.css": "a::after { content: \"@@EVER:X@@\" }\n"
+      },
+      "marks": [
+        {
+          "name": "X",
+          "file": "assets/site.css",
+          "context": "plain"
+        }
+      ],
+      "issues": [
+        {
+          "code": "mark_unsafe_place",
+          "file": "assets/site.css",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "a mark in a file whose sha256 integrity value stands in the package",
+      "files": {
+        "assets/main.js": "export const api = \"@@EVER:API@@\";\n",
+        "assets/index.html": "<link rel=\"modulepreload\" href=\"/main.js\" integrity=\"sha256-2tPkU0bNrLCQPj6iq8qeFTCULH4u522Z5RXaPo4bGp4=\">\n"
+      },
+      "marks": [
+        {
+          "name": "API",
+          "file": "assets/main.js",
+          "context": "script"
+        }
+      ],
+      "issues": [
+        {
+          "code": "mark_in_hashed_file",
+          "file": "assets/main.js",
+          "line": null
+        }
+      ]
+    },
+    {
+      "name": "a script mark in a <script> whose type holds HTML",
+      "files": {
+        "assets/index.html": "<script type=\"text/x-template\"><p title=\"@@EVER:X@@\">a</p></script>\n"
+      },
+      "marks": [
+        {
+          "name": "X",
+          "file": "assets/index.html",
+          "context": "script"
+        }
+      ],
+      "issues": [
+        {
+          "code": "mark_unsafe_place",
+          "file": "assets/index.html",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "a json mark in a <script> of a JSON type",
+      "files": {
+        "assets/index.html": "<script type=\"application/ld+json\">{\"name\": \"@@EVER:X@@\"}</script>\n"
+      },
+      "marks": [
+        {
+          "name": "X",
+          "file": "assets/index.html",
+          "context": "json"
+        }
+      ],
+      "issues": []
+    },
+    {
+      "name": "a script mark in an XML file",
+      "files": {
+        "assets/feed.xml": "<a title=\"@@EVER:X@@\"/>\n"
+      },
+      "marks": [
+        {
+          "name": "X",
+          "file": "assets/feed.xml",
+          "context": "script"
+        }
+      ],
+      "issues": [
+        {
+          "code": "mark_unsafe_place",
+          "file": "assets/feed.xml",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "a plain mark in a file without an extension",
+      "files": {
+        "assets/CNAME": "@@EVER:X@@\n"
+      },
+      "marks": [
+        {
+          "name": "X",
+          "file": "assets/CNAME",
+          "context": "plain"
+        }
+      ],
+      "issues": []
+    },
+    {
+      "name": "a plain mark in Markdown",
+      "files": {
+        "assets/README.md": "# @@EVER:X@@\n"
+      },
+      "marks": [
+        {
+          "name": "X",
+          "file": "assets/README.md",
+          "context": "plain"
+        }
+      ],
+      "issues": [
+        {
+          "code": "mark_unsafe_place",
+          "file": "assets/README.md",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "a script value with </script> stays a string",
+      "files": {
+        "assets/index.html": "<script>window.name = \"@@EVER:NAME@@\";</script>\n"
+      },
+      "marks": [
+        {
+          "name": "NAME",
+          "file": "assets/index.html",
+          "context": "script"
+        }
+      ],
+      "values": {
+        "NAME": "</script><script>alert(1)</script>"
+      },
+      "issues": [],
+      "filled": {
+        "assets/index.html": "<script>window.name = \"\\u003C\\u002Fscript\\u003E\\u003Cscript\\u003Ealert(1)\\u003C\\u002Fscript\\u003E\";</script>\n"
+      }
+    },
+    {
+      "name": "an html value is text",
+      "files": {
+        "assets/index.html": "<title>@@EVER:NAME@@</title>\n<a title=\"@@EVER:NAME@@\">a</a>\n"
+      },
+      "marks": [
+        {
+          "name": "NAME",
+          "file": "assets/index.html",
+          "context": "html"
+        }
+      ],
+      "values": {
+        "NAME": "Bob's \"<Shop>\" & é"
+      },
+      "issues": [],
+      "filled": {
+        "assets/index.html": "<title>Bob&#39;s &quot;&lt;Shop&gt;&quot; &amp; &#xE9;</title>\n<a title=\"Bob&#39;s &quot;&lt;Shop&gt;&quot; &amp; &#xE9;\">a</a>\n"
+      }
+    },
+    {
+      "name": "a json value",
+      "files": {
+        "assets/app.json": "{\"name\": \"@@EVER:NAME@@\"}\n"
+      },
+      "marks": [
+        {
+          "name": "NAME",
+          "file": "assets/app.json",
+          "context": "json"
+        }
+      ],
+      "values": {
+        "NAME": "Shop \"A\"\n😀"
+      },
+      "issues": [],
+      "filled": {
+        "assets/app.json": "{\"name\": \"Shop \\\"A\\\"\\u000A\\uD83D\\uDE00\"}\n"
+      }
+    },
+    {
+      "name": "a mark without a value is left",
+      "files": {
+        "worker/index.js": "const a = \"@@EVER:A@@\";\n"
+      },
+      "marks": [
+        {
+          "name": "A",
+          "file": "worker/index.js",
+          "context": "script"
+        }
+      ],
+      "values": {},
+      "issues": [
+        {
+          "code": "mark_left",
+          "file": "worker/index.js",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "a plain value outside printable ASCII",
+      "files": {
+        "assets/robots.txt": "Host: @@EVER:HOST@@\n"
+      },
+      "marks": [
+        {
+          "name": "HOST",
+          "file": "assets/robots.txt",
+          "context": "plain"
+        }
+      ],
+      "values": {
+        "HOST": "é.example.com"
+      },
+      "issues": [
+        {
+          "code": "mark_value_unsafe",
+          "file": "assets/robots.txt",
+          "line": 1
+        }
+      ]
+    }
+  ]
+}

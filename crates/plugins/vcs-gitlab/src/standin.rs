@@ -62,6 +62,8 @@ struct Extra {
     next: i64,
     /// The merge commit of each merged merge request, by (project id, iid).
     merges: BTreeMap<(u64, u64), String>,
+    /// A commit someone else makes just before the next one is taken: branch, path, content.
+    race: Option<(String, String, String)>,
 }
 
 /// The stand-in's state.
@@ -165,6 +167,12 @@ impl Standin {
                     .collect::<Vec<_>>()
             })
             .collect()
+    }
+
+    /// Someone else writes `content` to `path` on `branch` once the next commit has been asked for
+    /// and before it is taken: a push between a caller's read and its write.
+    pub fn race(&self, branch: &str, path: &str, content: &str) {
+        self.with(|e| e.race = Some((branch.into(), path.into(), content.into())));
     }
 
     /// The id of the user `username`, made on first use.
@@ -311,23 +319,44 @@ fn tree(r: &MemRepo, query: &BTreeMap<String, String>) -> Response {
     Json(Value::Array(list)).into_response()
 }
 
+/// The last commit up to `sha` that changed `path`.
+fn last_commit_of(r: &MemRepo, sha: &str, path: &str) -> String {
+    let content = |sha: &str| r.commit(sha).and_then(|c| c.files.get(path));
+    let mut at = sha.to_owned();
+    while let Some(parent) = r.commit(&at).and_then(|c| c.parent.clone()) {
+        if content(&parent) != content(&at) {
+            break;
+        }
+        at = parent;
+    }
+    at
+}
+
 fn file(r: &MemRepo, path: &str, query: &BTreeMap<String, String>) -> Response {
     let (path, raw) = match path.strip_suffix("/raw") {
         Some(path) => (path, true),
         None => (path, false),
     };
-    let Some(content) = query
+    let Some((sha, content)) = query
         .get("ref")
         .and_then(|at| r.resolve(at))
-        .and_then(|sha| r.blob(&sha, path).map(str::to_owned))
+        .and_then(|sha| {
+            r.blob(&sha, path)
+                .map(str::to_owned)
+                .map(|text| (sha, text))
+        })
     else {
         return not_found();
     };
+    let last = last_commit_of(r, &sha, path);
     if raw {
         return content.into_response();
     }
     (
-        [("x-gitlab-size", content.len().to_string())],
+        [
+            ("x-gitlab-size", content.len().to_string()),
+            ("x-gitlab-last-commit-id", last.clone()),
+        ],
         Json(json!({
             "file_name": path.rsplit('/').next().unwrap_or(path),
             "file_path": path,
@@ -335,7 +364,7 @@ fn file(r: &MemRepo, path: &str, query: &BTreeMap<String, String>) -> Response {
             "encoding": "base64",
             "content": STANDARD.encode(&content),
             "blob_id": format!("{:040x}", content.len()),
-            "last_commit_id": r.resolve(&r.default_branch).unwrap_or_default(),
+            "last_commit_id": last,
         })),
     )
         .into_response()
@@ -418,9 +447,19 @@ fn new_branch(s: &Standin, r: &MemRepo, query: &BTreeMap<String, String>) -> Res
 }
 
 /// `POST repository/commits`: one commit on an existing branch, each action checked as GitLab
-/// checks it (create a new path, update or delete an existing one). Only a Maintainer commits
-/// to the default branch, as a protected branch allows.
+/// checks it (create a new path, update or delete an existing one, whose last commit is still the
+/// action's `last_commit_id` when it names one). Only a Maintainer commits to the default branch,
+/// as a protected branch allows.
 fn new_commit(s: &Standin, who: Caller, r: &MemRepo, body: &Value) -> Response {
+    let raced = s
+        .with(|e| e.race.take())
+        .and_then(|(branch, path, content)| {
+            let changes = [(path.as_str(), Some(content.as_str()))];
+            s.host
+                .commit(&r.owner, &r.name, &branch, &changes, "someone else's")?;
+            s.host.repo(&r.owner, &r.name)
+        });
+    let r = raced.as_ref().unwrap_or(r);
     let branch = body.get("branch").and_then(Value::as_str).unwrap_or("");
     let Some(head) = r.branches.get(branch) else {
         return bad_request("You can only create or edit files when you are on a branch");
@@ -438,6 +477,12 @@ fn new_commit(s: &Standin, who: Caller, r: &MemRepo, body: &Value) -> Response {
     {
         let path = a.get("file_path").and_then(Value::as_str).unwrap_or("");
         let content = a.get("content").and_then(Value::as_str).map(str::to_owned);
+        let known = a.get("last_commit_id").and_then(Value::as_str);
+        if files.contains_key(path) && known.is_some_and(|k| k != last_commit_of(r, head, path)) {
+            return bad_request(&format!(
+                "The file has changed since you started editing it: {path}"
+            ));
+        }
         match (
             a.get("action").and_then(Value::as_str),
             files.contains_key(path),
@@ -1271,6 +1316,47 @@ mod tests {
             .create_branch(&as_who(Credential::None), &repo, "ever-one/r2", &main)
             .await;
         assert!(matches!(none, Err(OneError::Forbidden(_))), "{none:?}");
+    }
+
+    /// A push between the read of the branch and the commit: a file it changed is not written
+    /// over, and a file it did not touch is written on top of it.
+    #[tokio::test]
+    async fn a_file_someone_else_changed_meanwhile_is_not_written_over() {
+        use ever_one_vcs_api::FileChange;
+
+        let host = GitLabHost::start().await;
+        let p = host.provider();
+        let files = [("app.yml", "name: shop\n"), ("notes.txt", "n\n")];
+        for (name, theirs, content, taken) in [
+            ("same", "app.yml", Some("name: mine\n"), false),
+            ("taken-out", "app.yml", None, false),
+            ("other", "notes.txt", Some("name: mine\n"), true),
+        ] {
+            let repo = host.create_repo(name, &files).await.unwrap();
+            let main = p
+                .resolve_ref(&host.cx(), &repo, "main")
+                .await
+                .unwrap()
+                .unwrap();
+            host.standin.race("main", theirs, "name: theirs\n");
+            let change = FileChange {
+                path: "app.yml".into(),
+                content: content.map(str::to_owned),
+            };
+            let done = p
+                .commit_files(&host.cx(), &repo, "main", &main, &[change], "mine")
+                .await;
+            let at = host.standin.host.repo(GROUP, name).unwrap();
+            let now = at.commit(&at.branches["main"]).unwrap();
+            assert_eq!(now.files[theirs], "name: theirs\n", "{name}: {done:?}");
+            if taken {
+                assert_eq!(now.sha, done.unwrap());
+                assert_eq!(now.files["app.yml"], "name: mine\n");
+            } else {
+                assert!(matches!(done, Err(OneError::Conflict(_))), "{done:?}");
+                assert_eq!(at.commits.len(), 2, "theirs only");
+            }
+        }
     }
 
     /// Decision 8 and A-H08-6: a deploy token is `read_repository` for that one project; clones

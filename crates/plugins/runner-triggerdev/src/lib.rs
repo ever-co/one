@@ -3,7 +3,8 @@
 //! Triggers the task `ever-one-runner` (config `task`) with `{ env }` as the payload and the job
 //! ref as the idempotency key; the Trigger task executes `ever-one runner` with exactly that
 //! environment (a reference task ships in `deploy/triggerdev/`). Status maps Trigger run states (an
-//! API error is an error, never an ended run); ending cancels the run. Config
+//! API error is an error, never an ended run); ending cancels the run (an API error is an error
+//! here too, never a stopped run). Config
 //! `{ "secret_key", "api", "task" }` or `ONE_TRIGGER_SECRET_KEY`, `ONE_TRIGGER_API` (default
 //! `https://api.trigger.dev`). Without a key it is dormant.
 //!
@@ -92,6 +93,17 @@ fn read_run(
         .ok_or_else(|| upstream("no run status in the response"))
 }
 
+/// The cancel API's answer → whether the run is stopped. Cancelling a run that has finished is a
+/// success there, so any other answer (a rotated key, a run it cannot find, a rate limit) says
+/// nothing stopped, and is an error.
+fn read_cancel(http: reqwest::StatusCode, body: &Value) -> Result<(), OneError> {
+    if http.is_success() {
+        Ok(())
+    } else {
+        Err(upstream(format!("cancel run: {http} {body}")))
+    }
+}
+
 #[async_trait]
 impl Runner for Trigger {
     fn id(&self) -> &'static str {
@@ -139,14 +151,16 @@ impl Runner for Trigger {
     }
 
     async fn end(&self, id: &str, _reason: EndedReason) -> Result<(), OneError> {
-        let _ = self
+        let response = self
             .http
             .post(format!("{}/api/v2/runs/{id}/cancel", self.api))
             .bearer_auth(&self.key)
             .send()
             .await
             .map_err(upstream)?;
-        Ok(())
+        let http = response.status();
+        let body: Value = response.json().await.unwrap_or(Value::Null);
+        read_cancel(http, &body)
     }
 }
 
@@ -221,7 +235,7 @@ mod tests {
     use reqwest::StatusCode;
     use serde_json::json;
 
-    use super::{map_status, read_run};
+    use super::{map_status, read_cancel, read_run};
 
     #[test]
     fn trigger_states_map_like_labs() {
@@ -295,6 +309,22 @@ mod tests {
             (StatusCode::OK, json!({ "status": 7 })),
         ] {
             assert!(read_run(http, &body).is_err(), "{http} {body}");
+        }
+    }
+
+    #[test]
+    fn a_run_the_api_did_not_cancel_is_not_stopped() {
+        assert!(read_cancel(StatusCode::OK, &json!({ "id": "run_1" })).is_ok());
+        for http in [
+            StatusCode::UNAUTHORIZED,
+            StatusCode::NOT_FOUND,
+            StatusCode::TOO_MANY_REQUESTS,
+            StatusCode::BAD_GATEWAY,
+        ] {
+            assert!(
+                read_cancel(http, &json!({ "error": "no" })).is_err(),
+                "{http}"
+            );
         }
     }
 }

@@ -12,7 +12,7 @@ use sqlx::Row as _;
 /// Rows kept per resource besides the one in force (decision 60).
 const KEEP: i64 = 200;
 
-fn pg(e: sqlx::Error) -> OneError {
+pub(crate) fn pg(e: sqlx::Error) -> OneError {
     OneError::from(DbError::sql(e))
 }
 

@@ -2,10 +2,12 @@
 //! One proposes there, with the connection's token (it needs at least Developer on the project).
 //!
 //! - A proposal is **one commit** through the commits API, whose actions create, update or delete
-//!   each file. GitLab's commits API cannot be told which parent to expect (its `last_commit_id`
-//!   is a file's last commit, not the branch's), so the branch is read first and a branch that is
-//!   no longer at the parent the caller saw is refused before anything is written. The commit is
-//!   always on top of the branch: never a force-push.
+//!   each file. GitLab's commits API cannot be told which parent to expect, so the branch is read
+//!   first and a branch that is no longer at the parent the caller saw is refused before anything
+//!   is written. For a push between that read and the commit, each action names the last commit of
+//!   its file at that parent (`last_commit_id`): GitLab refuses the commit when the file changed
+//!   since, and a push to other files stays below it. The commit is always on top of the branch:
+//!   never a force-push.
 //! - Change requests are merge requests. Closing one adds a note first (why: "superseded by
 //!   !N"); a merge is GitLab's own, refused as a conflict when GitLab will not merge it (draft,
 //!   pipeline, conflicts, approvals, already merged).
@@ -124,14 +126,14 @@ impl GitLab {
         }
     }
 
-    /// Whether `path` exists at commit `sha`.
-    async fn file_exists(
+    /// The last commit up to `sha` that changed `path`; `None` when there is no such file at `sha`.
+    async fn last_commit_of(
         &self,
         token: &str,
         repo: &RepoRef,
         sha: &str,
         path: &str,
-    ) -> Result<bool, OneError> {
+    ) -> Result<Option<String>, OneError> {
         let at = format!(
             "/projects/{}/repository/files/{}",
             project_path(repo),
@@ -143,8 +145,13 @@ impl GitLab {
             .raw(token, Method::HEAD, &at, &[("ref", sha)])
             .await?;
         match response.status().as_u16() {
-            200 => Ok(true),
-            404 => Ok(false),
+            200 => response
+                .headers()
+                .get("x-gitlab-last-commit-id")
+                .and_then(|id| id.to_str().ok())
+                .map(|id| Some(id.to_owned()))
+                .ok_or_else(|| upstream(format!("GitLab named no last commit of `{path}`"))),
+            404 => Ok(None),
             s => Err(upstream(format!("{s} looking for `{path}`"))),
         }
     }
@@ -220,19 +227,21 @@ impl GitLab {
         }
         let mut actions = Vec::with_capacity(files.len());
         for file in files {
-            let action = match &file.content {
-                None => json!({ "action": "delete", "file_path": file.path }),
-                Some(content) => {
-                    if self
-                        .file_exists(&token, repo, parent_sha, &file.path)
-                        .await?
-                    {
-                        json!({ "action": "update", "file_path": file.path, "content": content })
-                    } else {
-                        json!({ "action": "create", "file_path": file.path, "content": content })
-                    }
-                }
+            let last = self
+                .last_commit_of(&token, repo, parent_sha, &file.path)
+                .await?;
+            let name = match (&file.content, &last) {
+                (None, _) => "delete",
+                (Some(_), Some(_)) => "update",
+                (Some(_), None) => "create",
             };
+            let mut action = json!({ "action": name, "file_path": file.path });
+            if let Some(content) = &file.content {
+                action["content"] = json!(content);
+            }
+            if let Some(last) = last {
+                action["last_commit_id"] = json!(last);
+            }
             actions.push(action);
         }
         let body = json!({ "branch": branch, "commit_message": message, "actions": actions });
