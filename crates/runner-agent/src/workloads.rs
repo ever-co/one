@@ -729,8 +729,12 @@ impl Workloads {
     /// it is not on, by the process's name, and disconnects it from those of One it no longer
     /// joins, with no restart (spec 089 / H68 decision 12: a process joins or leaves its app's
     /// network, and a database made for the app is never replaced for it). A replica of an earlier
-    /// definition still serving is moved too.
-    async fn join_app_networks(&self, desired: &NodeState) -> Result<(), ApplyError> {
+    /// definition still serving is moved too. The answer: the running ones that joined their app's
+    /// network again by more names ([`Workloads::answer_by_app_names`]).
+    async fn join_app_networks(
+        &self,
+        desired: &NodeState,
+    ) -> Result<Vec<ever_one_node_proto::runtime::Rejoined>, ApplyError> {
         let scope = desired.scope.as_deref();
         let ours: BTreeSet<String> = self
             .engine
@@ -741,6 +745,7 @@ impl Workloads {
             .map(|n| n.name)
             .collect();
         let containers = self.engine.containers().await?;
+        let mut out = Vec::new();
         for c in containers
             .iter()
             .filter(|c| managed(&c.labels) && covers(scope, &c.labels))
@@ -764,8 +769,55 @@ impl Workloads {
             {
                 self.engine.disconnect(&c.id, network).await?;
             }
+            out.extend(self.answer_by_app_names(c, p).await?);
         }
-        Ok(())
+        Ok(out)
+    }
+
+    /// Makes running container `c` of `p`, on its app's own network already, answer there by its
+    /// process's more names ([`ProcessSpec::app_aliases`]) where it does not yet (spec 089 / H68
+    /// decision 12: it joined before them, or by an agent that predates them). It leaves the
+    /// network and joins it again by them, at its address, with no restart and under
+    /// [`Workloads::address_turn`], as [`Workloads::answer_by_hosts`] does on its own network. A
+    /// name it no longer answers by stays until the container is replaced, as there.
+    async fn answer_by_app_names(
+        &self,
+        c: &Container,
+        p: &ProcessSpec,
+    ) -> Result<Option<ever_one_node_proto::runtime::Rejoined>, ApplyError> {
+        let Some(app) = p.app_network() else {
+            return Ok(None);
+        };
+        if p.app_aliases.is_empty()
+            || c.state != "running"
+            || app == p.home_network()
+            || !c.networks.contains(&app)
+        {
+            return Ok(None);
+        }
+        let on = self.engine.inspect(&c.id, &app).await?.aliases;
+        if p.app_aliases.iter().all(|a| on.contains(a)) {
+            return Ok(None);
+        }
+        let turn = self.address_turn().await;
+        let moved = self
+            .engine
+            .rejoin(&c.id, &app, &aliases_on(p, &app))
+            .await?;
+        drop(turn);
+        if let Some(address) = &moved {
+            tracing::warn!(
+                container = %c.name,
+                network = %app,
+                address = %address,
+                "workloads: a replica rejoined its app's network at another address"
+            );
+        }
+        Ok(Some(ever_one_node_proto::runtime::Rejoined {
+            container: c.name.clone(),
+            network: app,
+            new_address: moved,
+        }))
     }
 
     /// Removes the networks `plan` names, each only once nothing is on it (spec 089 / H68 decision
@@ -846,7 +898,8 @@ impl Workloads {
         Self::record_rollouts(&mut kept, desired, &plan, &containers, |c, p| {
             self.of_process(c, p)
         });
-        self.join_app_networks(desired).await?;
+        let renamed = self.join_app_networks(desired).await?;
+        plan.rejoined.extend(renamed);
         self.remove_networks(&plan).await?;
         kept.images.extend(
             desired
@@ -3272,7 +3325,8 @@ mod tests {
     use std::sync::Arc;
 
     use ever_one_node_proto::runtime::{
-        NodeObserved, NodeState, ProcessSpec, RolloutSpec, RolloutStatus, Strategy, network_name,
+        NodeObserved, NodeState, ProcessSpec, RolloutSpec, RolloutStatus, Strategy,
+        app_network_name, network_name,
     };
 
     use super::{ApplyError, ProcessSpecExt, Workloads};
@@ -3525,6 +3579,82 @@ mod tests {
         assert_eq!(said.new_address, now.ip);
         assert_eq!(now.aliases, ["web", host.as_str(), "shop.prod.internal"]);
         assert_eq!(ids(&engine).await, first, "no replica was replaced");
+    }
+
+    /// Spec 089 / H68 decision 12: a replica on its app's own network already (it joined before
+    /// its more names, or by an older agent) answers there by them once they come, at its address
+    /// and with no restart, and only once; on its environment's network nothing changes.
+    #[tokio::test]
+    async fn a_replica_on_its_apps_network_answers_by_its_more_names_without_a_restart() {
+        use crate::engine::Engine as _;
+
+        let engine = Arc::new(FakeEngine::new());
+        let w = Workloads::new(engine.clone(), None);
+        let app = app_network_name("prj_1", "prod", "shop");
+        let mut db = process("res_db", "rel_1", "prod", 1);
+        db.process = "db".into();
+        db.extra_networks = vec![app.clone()];
+        w.apply(&state(1, vec![db.clone()])).await.unwrap();
+        let name = db.container_name(0);
+        let id = engine
+            .containers()
+            .await
+            .unwrap()
+            .into_iter()
+            .find(|c| c.name == name)
+            .unwrap()
+            .id;
+        assert_eq!(engine.inspect(&id, &app).await.unwrap().aliases, ["db"]);
+        let _ = engine.take_calls();
+
+        let host = "shop-db.prod.internal".to_owned();
+        let mut named = db.clone();
+        named.app_aliases = vec![host.clone()];
+        let plan = w.apply(&state(2, vec![named.clone()])).await.unwrap();
+        assert!(plan.create.is_empty() && plan.remove.is_empty(), "{plan:?}");
+        let rejoined: Vec<(&str, &str, Option<&str>)> = plan
+            .rejoined
+            .iter()
+            .map(|r| {
+                (
+                    r.container.as_str(),
+                    r.network.as_str(),
+                    r.new_address.as_deref(),
+                )
+            })
+            .collect();
+        assert_eq!(rejoined, [(name.as_str(), app.as_str(), None)]);
+        let calls = engine.take_calls();
+        let changes: Vec<&String> = calls
+            .iter()
+            .filter(|c| {
+                [
+                    "create ",
+                    "remove ",
+                    "stop ",
+                    "start ",
+                    "connect ",
+                    "disconnect ",
+                    "rejoin ",
+                ]
+                .iter()
+                .any(|verb| c.starts_with(verb))
+            })
+            .collect();
+        assert_eq!(changes, [&format!("rejoin {name} on {app} as db, {host}")]);
+        assert_eq!(
+            engine.inspect(&id, &app).await.unwrap().aliases,
+            ["db", host.as_str()]
+        );
+        assert_eq!(
+            engine.inspect(&id, &db.network).await.unwrap().aliases,
+            ["db"]
+        );
+
+        // Nothing to do again.
+        let again = w.apply(&state(2, vec![named])).await.unwrap();
+        assert!(again.is_empty(), "{again:?}");
+        assert!(engine.take_calls().is_empty());
     }
 
     /// A-H05-7: an older generation is refused and changes nothing; the generation survives a

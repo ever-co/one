@@ -1311,15 +1311,18 @@ impl WorkloadTarget for NodeTarget {
         for host in refused {
             tracing::info!(subject = %plan.subject.key(), %host, "edge: a host is not served");
         }
-        // Spec 026 / H05 decision 5: a replica the node moved to a new address to answer on its
-        // host (the engine refused its old one), as the node's plan says.
+        // Spec 026 / H05 decision 5: a replica the node moved to a new address to answer by more
+        // names (the engine refused its old one), as the node's plan says: on its own network by
+        // its host, or on its app's network by the names the app reaches it by (spec 089 / H68
+        // decision 12).
         let node: NodePlan = serde_json::from_value(value["plan"].clone()).unwrap_or_default();
         for r in node.rejoined.iter().filter(|r| r.new_address.is_some()) {
             tracing::warn!(
                 subject = %plan.subject.key(),
                 container = %r.container,
+                network = %r.network,
                 address = r.new_address.as_deref().unwrap_or_default(),
-                "target-node: a replica answers on its host at a new address"
+                "target-node: a replica answers by more names at a new address"
             );
         }
         Ok(Applied {
