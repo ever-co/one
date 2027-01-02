@@ -1,0 +1,521 @@
+//! A-H68-14 (spec 089 decisions 27 and 28): 200 changes generated on 40 documents with comments,
+//! each written into the text as it stands. The text outside the changed node stays byte for byte:
+//! a value written in its place changes its own line only, a block text its own lines, a new key or
+//! item adds whole lines and takes nothing away, a key taken out takes its whole lines (with the
+//! comment right above it) and adds nothing. The new text reads to the data wanted.
+
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    reason = "a failed unwrap is the test failing"
+)]
+
+use ever_one_app_document::{Change, PatchRefused, patch, read};
+use serde_json::{Value, json};
+
+/// A small generator, the same on every machine.
+struct Dice(u64);
+
+impl Dice {
+    fn roll(&mut self) -> u64 {
+        let mut x = self.0;
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        self.0 = x;
+        x
+    }
+
+    fn below(&mut self, n: usize) -> usize {
+        let n = u64::try_from(n).unwrap();
+        usize::try_from(self.roll() % n).unwrap()
+    }
+
+    fn pick<'a, T>(&mut self, from: &'a [T]) -> &'a T {
+        &from[self.below(from.len())]
+    }
+}
+
+/// How much of the text a change may touch.
+#[derive(Clone, Copy, Debug)]
+enum Reach {
+    /// The line of the value.
+    Line,
+    /// The lines of a block text.
+    Lines,
+    /// Whole lines added, nothing taken.
+    Added,
+    /// Whole lines taken, nothing added.
+    Taken,
+}
+
+/// Texts that read in many ways when written bare, and others.
+const TEXTS: &[&str] = &[
+    "plain text",
+    "yes",
+    "123",
+    "a: b",
+    "# x",
+    "",
+    "null",
+    " lead",
+    "two\nlines",
+    "\u{e9}t\u{e9}",
+    "*star",
+    "- dash",
+    "it's",
+    "\"q\"",
+    "@at",
+    "true",
+    "1.5",
+    "with, comma",
+    "[bracket]",
+    "tail:",
+];
+
+const BLOCK_TEXTS: &[&str] = &[
+    "Hi,\nthere\n",
+    "one\ntwo",
+    "a\n\nb\n",
+    "x\ny\n\n",
+    "# not a comment\n  indented\n",
+];
+
+/// A document with comments on lines and above keys, flow blocks and lists, a list of blocks, a
+/// block text, and a trailing comment: its indentation, line ends and byte order mark vary.
+fn document(n: usize, dice: &mut Dice) -> String {
+    let unit = *dice.pick(&["  ", "    "]);
+    let twice = unit.repeat(2);
+    let eol = *dice.pick(&["\n", "\n", "\r\n"]);
+    let bom = if dice.below(6) == 0 { "\u{feff}" } else { "" };
+    let mut lines = vec![
+        format!("{bom}# document {n}, with comments"),
+        "version: 2   # the file format".to_owned(),
+        "kind: app".to_owned(),
+        format!("name: app-{n}  # never renamed"),
+        "spec:".to_owned(),
+        format!("{unit}kind: app"),
+        format!("{unit}appSpecVersion: 2"),
+    ];
+    if dice.below(2) == 0 {
+        lines.push(format!("{unit}# the title"));
+    }
+    lines.extend([
+        format!("{unit}title: 'Title {n}'"),
+        format!("{unit}display: {{ name: App {n}, summary: \"Summary of {n}\" }}"),
+        format!("{unit}build:"),
+        format!("{twice}strategy: auto"),
+        format!("{twice}command: npm run build-{n}   # one command"),
+        format!("{unit}needs:"),
+        format!("{twice}- name: need-0   # the first"),
+        format!("{twice}  type: sql"),
+        format!("{twice}- name: need-1"),
+        format!("{twice}  type: files"),
+        format!("{unit}env:"),
+        format!("{twice}- name: GREETING"),
+        format!("{twice}  value: |"),
+        format!("{twice}    Hello,"),
+        format!("{twice}    world {n}"),
+        format!("{unit}x-list: [1, 2, 3]"),
+        format!("{unit}x-after: last   # the end"),
+        "# trailing comment".to_owned(),
+    ]);
+    let mut text = lines.join(eol);
+    text.push_str(eol);
+    text
+}
+
+/// One change, and how much of the text it may touch.
+fn generated(dice: &mut Dice, k: usize) -> (Reach, Change) {
+    let set = |path: &str, value: Value| Change {
+        path: path.to_owned(),
+        value: Some(value),
+        was: None,
+    };
+    let text = |dice: &mut Dice| -> Value {
+        match dice.below(5) {
+            0 => json!(dice.below(1000)),
+            1 => json!(dice.below(2) == 0),
+            _ => json!(*dice.pick(TEXTS)),
+        }
+    };
+    match dice.below(16) {
+        0..=5 => {
+            let path = *dice.pick(&[
+                "/name",
+                "/spec/title",
+                "/spec/display/name",
+                "/spec/display/summary",
+                "/spec/build/command",
+                "/spec/build/strategy",
+                "/spec/needs/0/name",
+                "/spec/needs/1/type",
+                "/spec/x-after",
+                "/spec/x-list/1",
+            ]);
+            (Reach::Line, set(path, text(dice)))
+        }
+        6 | 7 => (
+            Reach::Lines,
+            set("/spec/env/0/value", json!(*dice.pick(BLOCK_TEXTS))),
+        ),
+        8 => (
+            Reach::Added,
+            set(
+                &format!("/spec/x-new-{k}"),
+                json!({ "a": 1, "b": [1, 2], "c": { "d": "e f" } }),
+            ),
+        ),
+        9 => (Reach::Added, set(&format!("/spec/build/x-{k}"), text(dice))),
+        10 => (Reach::Added, set("/spec/needs/0/x-note", text(dice))),
+        11 => (
+            Reach::Added,
+            set(
+                "/spec/needs/2",
+                json!({ "name": "need-2", "type": "files" }),
+            ),
+        ),
+        12 => (Reach::Added, set("/x-root", text(dice))),
+        13 => (Reach::Line, set("/spec/x-list/3", text(dice))),
+        _ => {
+            let (reach, path) = *dice.pick(&[
+                (Reach::Taken, "/spec/title"),
+                (Reach::Taken, "/spec/build/command"),
+                (Reach::Taken, "/spec/needs/1"),
+                (Reach::Taken, "/spec/x-after"),
+                (Reach::Line, "/spec/display/summary"),
+                (Reach::Line, "/spec/x-list/0"),
+            ]);
+            let change = Change {
+                path: path.to_owned(),
+                value: None,
+                was: None,
+            };
+            (reach, change)
+        }
+    }
+}
+
+/// `data` with the change made.
+fn changed(mut data: Value, change: &Change) -> Value {
+    let (above, last) = change.path.rsplit_once('/').unwrap();
+    let parent = data.pointer_mut(above).unwrap();
+    match (parent, &change.value) {
+        (Value::Object(entries), Some(value)) => {
+            entries.insert(last.to_owned(), value.clone());
+        }
+        (Value::Object(entries), None) => {
+            entries.remove(last);
+        }
+        (Value::Array(items), Some(value)) => {
+            let at: usize = last.parse().unwrap();
+            if at == items.len() {
+                items.push(value.clone());
+            } else {
+                items[at] = value.clone();
+            }
+        }
+        (Value::Array(items), None) => {
+            items.remove(last.parse::<usize>().unwrap());
+        }
+        _ => panic!("no place for {}", change.path),
+    }
+    data
+}
+
+/// Where each line of `text` starts, and its end.
+fn starts(text: &str) -> Vec<usize> {
+    let mut all: Vec<usize> = std::iter::once(0)
+        .chain(text.match_indices('\n').map(|(at, _)| at + 1))
+        .collect();
+    all.dedup();
+    all
+}
+
+/// Whether `longer` is `shorter` with whole lines put in at one line start.
+fn lines_put_in(shorter: &str, longer: &str) -> bool {
+    let Some(grown) = longer.len().checked_sub(shorter.len()) else {
+        return false;
+    };
+    grown > 0
+        && starts(shorter).into_iter().any(|at| {
+            longer.get(..at) == shorter.get(..at)
+                && longer.get(at + grown..) == shorter.get(at..)
+                && longer
+                    .get(at..at + grown)
+                    .is_some_and(|put| put.ends_with('\n'))
+        })
+}
+
+/// Whether the change kept to its reach.
+fn kept_to(reach: Reach, before: &str, after: &str) -> Result<(), String> {
+    let old: Vec<&str> = before.split_inclusive('\n').collect();
+    let new: Vec<&str> = after.split_inclusive('\n').collect();
+    let same_head = old.iter().zip(&new).take_while(|(a, b)| a == b).count();
+    let same_tail = old
+        .iter()
+        .rev()
+        .zip(new.iter().rev())
+        .take_while(|(a, b)| a == b)
+        .count()
+        .min(old.len().min(new.len()) - same_head);
+    let touched = &old[same_head..old.len() - same_tail];
+    let right = match reach {
+        Reach::Line => old.len() == new.len() && touched.len() == 1,
+        Reach::Lines => touched
+            .iter()
+            .all(|line| !line.contains('#') && !line.contains("name:") && !line.contains("x-list")),
+        Reach::Added => lines_put_in(before, after),
+        Reach::Taken => lines_put_in(after, before),
+    };
+    if right {
+        Ok(())
+    } else {
+        Err(format!("{reach:?} touched {touched:?}"))
+    }
+}
+
+#[test]
+fn generated_changes_keep_the_text_outside_their_node() {
+    let mut dice = Dice(0x5eed_0089_0014_cafe);
+    let mut wrong = Vec::new();
+    let mut made = 0;
+    for n in 0..40 {
+        let before = document(n, &mut dice);
+        let data = read(&before).value.expect("the document reads");
+        for k in 0..5 {
+            let (reach, change) = generated(&mut dice, k);
+            made += 1;
+            let after = match patch(&before, &change) {
+                Ok(after) => after,
+                Err(refused) => {
+                    wrong.push(format!("{n}/{k} {change:?}: refused {refused}"));
+                    continue;
+                }
+            };
+            let wanted = changed(data.clone(), &change);
+            if read(&after).value.as_ref() != Some(&wanted) {
+                wrong.push(format!("{n}/{k} {change:?}: reads to other data:\n{after}"));
+                continue;
+            }
+            if after != before
+                && let Err(why) = kept_to(reach, &before, &after)
+            {
+                wrong.push(format!("{n}/{k} {change:?}: {why}"));
+            }
+        }
+    }
+    assert_eq!(made, 200);
+    assert!(
+        wrong.is_empty(),
+        "{} of 200 changes:\n{}",
+        wrong.len(),
+        wrong.join("\n")
+    );
+}
+
+/// Decision 28: through an alias the change is refused, and at the alias itself; at the anchor it is
+/// written, and the alias follows; a change against a value that moved is refused; a list's place
+/// past its end is none. Anchors are read from version 2 on: a text of version 1 that holds one is
+/// refused as a whole, so no place in it can be found.
+#[test]
+fn aliases_anchors_and_moved_values() {
+    let head = "spec:\n  appSpecVersion: 2\n";
+    let text = &format!("{head}base: &b\n  retries: 3\ncopy: *b\nlist: [1]\n");
+    let at = |path: &str, value: Value| Change {
+        path: path.to_owned(),
+        value: Some(value),
+        was: None,
+    };
+    assert_eq!(
+        patch(text, &at("/copy/retries", json!(4))),
+        Err(PatchRefused::AliasedValue)
+    );
+    assert_eq!(
+        patch(text, &at("/copy", json!(4))),
+        Err(PatchRefused::AliasedValue)
+    );
+    assert_eq!(
+        patch(text, &at("/copy", json!({ "retries": 4 }))),
+        Err(PatchRefused::AliasedValue)
+    );
+    assert_eq!(
+        patch(
+            "base: &b\n  retries: 3\ncopy: *b\n",
+            &at("/copy/retries", json!(4))
+        ),
+        Err(PatchRefused::Unreadable)
+    );
+    let written = patch(text, &at("/base/retries", json!(4))).unwrap();
+    assert_eq!(
+        written,
+        format!("{head}base: &b\n  retries: 4\ncopy: *b\nlist: [1]\n")
+    );
+    // Taking the alias out changes no other place.
+    let without = Change {
+        path: "/copy".to_owned(),
+        value: None,
+        was: None,
+    };
+    assert_eq!(
+        patch(text, &without).unwrap(),
+        format!("{head}base: &b\n  retries: 3\nlist: [1]\n")
+    );
+    let moved = Change {
+        was: Some(json!(2)),
+        ..at("/base/retries", json!(5))
+    };
+    assert_eq!(patch(text, &moved), Err(PatchRefused::Moved));
+    let kept = Change {
+        was: Some(json!(3)),
+        ..at("/base/retries", json!(5))
+    };
+    assert!(patch(text, &kept).unwrap().contains("retries: 5"));
+    assert_eq!(
+        patch(text, &at("/list/2", json!(3))),
+        Err(PatchRefused::NoPlace)
+    );
+    assert_eq!(
+        patch(text, &at("/base/retries/deeper", json!(1))),
+        Err(PatchRefused::NoPlace)
+    );
+    assert_eq!(
+        patch("a: [\n", &at("/a", json!(1))),
+        Err(PatchRefused::Unreadable)
+    );
+    // The last key of a block taken out leaves it written `{}`.
+    assert_eq!(
+        patch(
+            "a:\n  b: 1\nc: 2\n",
+            &Change {
+                path: "/a/b".to_owned(),
+                value: None,
+                was: None,
+            }
+        )
+        .unwrap(),
+        "a: {}\nc: 2\n"
+    );
+}
+
+/// Decision 27: a text with line breaks written at a block text reads back to exactly that text,
+/// whatever its last line breaks, its first blank or the blank lines after the block; with LF or
+/// CRLF line ends and either indentation. Each is written as a literal block where one reads back
+/// to it, and double-quoted otherwise; the lines around the block stay as they were.
+#[test]
+fn texts_with_line_breaks_read_back_as_written() {
+    let values = [
+        "Hi,\nthere\n",
+        "one\ntwo",
+        "a\n\nb\n",
+        "x\ny\n\n",
+        "# not a comment\n  indented\n",
+        " lead\nline\n",
+        "trailing \nspace\n",
+        "tab\t\nend",
+        "\n\nafter breaks\n",
+        "one\n",
+    ];
+    for unit in ["  ", "    "] {
+        for eol in ["\n", "\r\n"] {
+            for blank in ["", eol] {
+                let lines = [
+                    "spec:".to_owned(),
+                    format!("{unit}appSpecVersion: 2"),
+                    format!("{unit}env:"),
+                    format!("{unit}{unit}- name: GREETING"),
+                    format!("{unit}{unit}  value: |"),
+                    format!("{unit}{unit}    Hello,"),
+                    format!("{unit}{unit}    world"),
+                    format!("{blank}{unit}x-after: last   # the end"),
+                ];
+                let mut before = lines.join(eol);
+                before.push_str(eol);
+                for value in values {
+                    let change = Change {
+                        path: "/spec/env/0/value".to_owned(),
+                        value: Some(json!(value)),
+                        was: None,
+                    };
+                    let after_text = patch(&before, &change)
+                        .unwrap_or_else(|refused| panic!("{value:?} in {before:?}: {refused}"));
+                    let read_back = read(&after_text).value.expect("the text reads");
+                    assert_eq!(
+                        read_back.pointer("/spec/env/0/value"),
+                        Some(&json!(value)),
+                        "{value:?} written as {after_text:?}"
+                    );
+                    let head = before.find("value:").unwrap();
+                    assert_eq!(after_text.get(..head), before.get(..head), "{after_text:?}");
+                    let tail = before.find("x-after").unwrap();
+                    assert!(
+                        after_text.ends_with(&before[line_of(&before, tail)..]),
+                        "{after_text:?}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// Where the line of `at` starts.
+fn line_of(text: &str, at: usize) -> usize {
+    text[..at].rfind('\n').map_or(0, |found| found + 1)
+}
+
+/// Decision 27: the header of a block text is found past what only looks like one (a quoted key
+/// that holds ` |` or ` >`, a comment that holds a pipe), and a block with an indentation indicator
+/// is read and written over whole. Each change reads back to exactly its text, and the lines before
+/// the key and after the block stay as they were.
+#[test]
+fn block_text_headers_are_found_past_what_looks_like_one() {
+    let head = "spec:\n  appSpecVersion: 2\nx-notes:\n";
+    let tail = "x-after: last   # the end\n";
+    let cases = [
+        (
+            "  \"a |b\": |\n    Hello,\n    world\n",
+            "/x-notes/a |b",
+            "Hello,\nworld\n",
+        ),
+        (
+            "  'x > y': >-\n    folded\n    text\n",
+            "/x-notes/x > y",
+            "folded text",
+        ),
+        (
+            "  value: | # a | b\n    Hello,\n    world\n",
+            "/x-notes/value",
+            "Hello,\nworld\n",
+        ),
+        (
+            "  value: |2\n      indented first\n    second\n",
+            "/x-notes/value",
+            "  indented first\nsecond\n",
+        ),
+    ];
+    for (block, path, was) in cases {
+        for eol in ["\n", "\r\n"] {
+            let before = format!("{head}{block}{tail}").replace('\n', eol);
+            let read_before = read(&before).value.expect("the text reads");
+            assert_eq!(read_before.pointer(path), Some(&json!(was)), "{before:?}");
+            for value in ["new\ntext\n", "one\ntwo", "  lead\nline\n", "x\ny\n\n"] {
+                let change = Change {
+                    path: path.to_owned(),
+                    value: Some(json!(value)),
+                    was: None,
+                };
+                let after = patch(&before, &change)
+                    .unwrap_or_else(|refused| panic!("{value:?} in {before:?}: {refused}"));
+                let read_back = read(&after).value.expect("the text reads");
+                assert_eq!(read_back.pointer(path), Some(&json!(value)), "{after:?}");
+                let kept = head.replace('\n', eol);
+                assert!(after.starts_with(&kept), "{after:?}");
+                assert!(after.ends_with(&tail.replace('\n', eol)), "{after:?}");
+                // Written as a literal block, the header keeps its comment.
+                if block.contains('#') && matches!(value, "new\ntext\n" | "one\ntwo") {
+                    assert!(after.contains("# a | b"), "{after:?}");
+                }
+            }
+        }
+    }
+}

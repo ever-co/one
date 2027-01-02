@@ -7,7 +7,9 @@
 //! (`ever-co/primitives`, pinned in the workspace): what both products must judge alike is written
 //! once there. This crate joins their issues to lines, adds One's own codes ([`OneCode`]), turns a
 //! fix into a change of the text that is read again before it is offered, and exports a reading as
-//! JSON in one canonical form ([`export`]) so that two readers can be compared byte for byte.
+//! JSON in one canonical form ([`export`]) so that two readers can be compared byte for byte. [`patch`]
+//! writes one change of the data into the text as its smallest change (decision 28): a value
+//! through an alias is refused, and the text written is read again before it is given.
 
 #![cfg_attr(
     test,
@@ -20,6 +22,7 @@
 
 mod export;
 mod fix;
+mod patch;
 mod text;
 
 pub use ever_app_capability::{
@@ -29,6 +32,7 @@ pub use ever_app_spec::{
     AppDocument, AppFacts, AppFix, AppIssueCode, AppIssueLevel, AppParam, AppPlace,
 };
 pub use export::export;
+pub use patch::{Change, PatchRefused, patch};
 pub use text::Reading;
 
 use ever_app_spec::{AppIssue, app_spec_version_of, check_document, read_document};

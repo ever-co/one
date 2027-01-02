@@ -111,6 +111,9 @@ pub(crate) struct Spot {
     pub(crate) end: Option<usize>,
     /// Whether it stands in a flow collection, or is one.
     pub(crate) flow: bool,
+    /// Whether it is an alias of an anchor's value (spec 089 / H68 decision 28: the writer refuses
+    /// a change through it).
+    pub(crate) alias: bool,
 }
 
 /// What the step read.
@@ -118,6 +121,9 @@ pub(crate) struct Tree {
     pub(crate) value: Value,
     pub(crate) reading: Reading,
     pub(crate) spots: Spots,
+    /// Each alias that stands for a value, by its path, with the path of its anchor's value, in the
+    /// order of the text (spec 089 / H68 decision 28: a change at an anchor reaches them).
+    pub(crate) repeats: Vec<(String, String)>,
 }
 
 /// Where each value stands, in the shape of the value: no path is written down while the text is
@@ -568,6 +574,9 @@ struct Builder<'t> {
     /// Each anchor's value and the nodes it makes, and the anchors whose value is still open.
     anchors: HashMap<usize, (Anchored, u64)>,
     unfinished: HashSet<usize>,
+    /// Where each anchor's value stands, and each alias with the anchor it repeats.
+    anchored_at: HashMap<usize, String>,
+    repeats: Vec<(String, String)>,
     aliases: u32,
     made: u64,
     /// Where the root stands.
@@ -603,6 +612,8 @@ fn build(text: &str, read: &str, swaps: &Swaps, reading: Reading) -> Built {
         root: None,
         anchors: HashMap::new(),
         unfinished: HashSet::new(),
+        anchored_at: HashMap::new(),
+        repeats: Vec::new(),
         aliases: 0,
         made: 0,
         spots: Spots::default(),
@@ -638,6 +649,7 @@ fn build(text: &str, read: &str, swaps: &Swaps, reading: Reading) -> Built {
             value: builder.root.unwrap_or(Value::Null),
             reading,
             spots: builder.spots,
+            repeats: builder.repeats,
         },
     }
 }
@@ -796,6 +808,7 @@ impl Builder<'_> {
         }
         if anchor > 0 {
             self.unfinished.insert(anchor);
+            self.anchored_at.insert(anchor, path.clone());
         }
         let mut spot = Spot {
             start: at,
@@ -921,6 +934,10 @@ impl Builder<'_> {
         if anchor > 0 {
             self.anchors
                 .insert(anchor, (Anchored::Value(value.clone()), 1));
+            if !is_key {
+                let at_path = self.next();
+                self.anchored_at.insert(anchor, at_path);
+            }
         }
         if is_key {
             return self.key(value, at, style);
@@ -974,8 +991,12 @@ impl Builder<'_> {
         if is_key {
             return self.key(value, at, TScalarStyle::Plain);
         }
+        if let Some(anchored) = self.anchored_at.get(&anchor) {
+            self.repeats.push((path, anchored.clone()));
+        }
         let spot = Spot {
             start: at,
+            alias: true,
             ..self.key_spot()
         };
         self.place(

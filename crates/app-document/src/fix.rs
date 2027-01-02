@@ -125,7 +125,12 @@ fn insert(text: &str, spot: &Spot, entry: &str) -> Option<(usize, usize, String)
 }
 
 /// Where a scalar that starts at `start` ends, when it is written on one line.
-fn scalar_end(text: &str, start: usize, style: TScalarStyle, flow: bool) -> Option<usize> {
+pub(crate) fn scalar_end(
+    text: &str,
+    start: usize,
+    style: TScalarStyle,
+    flow: bool,
+) -> Option<usize> {
     let rest = text.get(start..)?;
     let line = &rest[..rest.find(['\n', '\r']).unwrap_or(rest.len())];
     let length = match style {
@@ -166,7 +171,7 @@ fn scalar_end(text: &str, start: usize, style: TScalarStyle, flow: bool) -> Opti
 }
 
 /// A value as the text writes it at a place written in `style` (`None`: a new place).
-fn written(value: &Value, style: Option<TScalarStyle>) -> String {
+pub(crate) fn written(value: &Value, style: Option<TScalarStyle>) -> String {
     let Value::String(text) = value else {
         return value.to_string();
     };
@@ -182,7 +187,7 @@ fn written(value: &Value, style: Option<TScalarStyle>) -> String {
 }
 
 /// Whether a text may stand without quotes and read as the same text.
-fn plain_safe(text: &str) -> bool {
+pub(crate) fn plain_safe(text: &str) -> bool {
     let indicator = text.starts_with([
         '-', '?', ':', ',', '[', ']', '{', '}', '#', '&', '*', '!', '|', '>', '\'', '"', '%', '@',
         '`', ' ',
