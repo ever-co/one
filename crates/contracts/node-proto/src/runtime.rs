@@ -968,7 +968,9 @@ impl ProcessSpec {
         )
     }
 
-    /// The name of replica `replica` (0-based).
+    /// The name of replica `replica` (0-based). It holds no environment: a resource id belongs to
+    /// one environment, so two processes never take one name, and the agent refuses a state in
+    /// which they would (spec 026 / H05 decision 5).
     #[must_use]
     pub fn container_name(&self, replica: u32) -> String {
         format!(
