@@ -5,7 +5,7 @@
 //!
 //! Which engine and whether the target has it at all is the shared comparison's answer
 //! (`compare_with_target`), against the target's report, or against what servers and clusters
-//! of today make ([`today`]): PostgreSQL as a database resource (H14) and SQLite as one file on a
+//! of today make ([`today`]), a cluster's when the document excludes servers: PostgreSQL as a database resource (H14) and SQLite as one file on a
 //! volume of the app, with one copy of each process. Every other need is `need_unavailable`
 //! unless it is optional (then it is left off, and the import's notes say so). The volumes of the
 //! components become volume resources mounted where the component says.
@@ -62,10 +62,17 @@ struct Out {
 
 /// What servers and clusters of today offer, for an import that names no target report: the form
 /// `container` with helpers beside it, and SQL as PostgreSQL or SQLite. Its kind is a server's
-/// (`node`, the word the documents' `targets` use), so a document's settings for servers apply.
-pub(crate) fn today() -> CapabilityReport {
+/// (`node`, the word the documents' `targets` use), so a document's settings for servers apply;
+/// a cluster's when the document excludes servers. One that excludes both has no place here yet:
+/// the comparison says so ([`needs`]).
+pub(crate) fn today(value: &Value) -> CapabilityReport {
+    let kind = if excludes(value, "node") && !excludes(value, "kubernetes") {
+        "kubernetes"
+    } else {
+        "node"
+    };
     serde_json::from_value(json!({
-        "kind": "node",
+        "kind": kind,
         "forms": ["container"],
         "helpers": ["container"],
         "needs": {
@@ -76,8 +83,13 @@ pub(crate) fn today() -> CapabilityReport {
     .unwrap_or_default()
 }
 
+/// Whether the document says it does not run on targets of `kind` (S1 §3.7).
+fn excludes(value: &Value, kind: &str) -> bool {
+    value["spec"]["targets"][kind]["supported"] == Value::Bool(false)
+}
+
 /// The environment variable a need's address is given in (`db` → `DB_URL`).
-fn url_name(need: &str) -> String {
+pub(crate) fn url_name(need: &str) -> String {
     format!("{}_URL", need.to_ascii_uppercase().replace('-', "_"))
 }
 
@@ -87,7 +99,7 @@ fn url_name(need: &str) -> String {
 /// a server too, so the helper reaches it.
 ///
 /// # Errors
-/// Each need the target cannot give, each component that would run an SQLite need twice, and each
+/// A target the document excludes, each need the target cannot give, each component that would run an SQLite need twice, and each
 /// resource that would take a name another one made with the app has.
 pub(crate) fn needs(
     value: &Value,
@@ -107,12 +119,13 @@ pub(crate) fn needs(
         .issues
         .iter()
         .filter(|i| i.level == AppIssueLevel::Error)
-        // The needs' own issues, and the copies an SQLite need forbids, which the comparison
+        // A target the document excludes (the comparison then says nothing of the needs, so the
+        // app would be made without them), the needs' own issues, and the copies an SQLite need forbids, which the comparison
         // points at the component (or its target's setting) that asks for them.
         .filter(|i| {
             i.path.starts_with("/spec/needs")
                 || i.path.starts_with("/spec/dependencies")
-                || i.code.as_str() == "sqlite_one_copy"
+                || ["target_excluded", "sqlite_one_copy"].contains(&i.code.as_str())
         })
         .map(|i| Problem::new(i.path.clone(), format!("{}: {i}", i.code.as_str())))
         .collect();
@@ -363,7 +376,7 @@ mod tests {
         let spec = "  components:\n    - name: web\n      role: web\n      port: 3000\n  \
                     needs:\n    - name: notes\n      type: sql\n      engines: [sqlite]\n      \
                     purpose: The notes.\n";
-        let (made, app, _) = declared(spec, &today());
+        let (made, app, _) = declared(spec, &today(&Value::Null));
         let made = made.expect("made");
         assert_eq!(made.len(), 1);
         assert_eq!(
@@ -383,7 +396,7 @@ mod tests {
             json!([{ "volume": "notes", "path": "/data/notes" }])
         );
         let twice = spec.replace("port: 3000\n", "port: 3000\n      replicas: 2\n");
-        let (made, _, _) = declared(&twice, &today());
+        let (made, _, _) = declared(&twice, &today(&Value::Null));
         let problems = made.expect_err("two copies of one file");
         // The shared comparison's answer, at the component that asks for the copies.
         assert!(
@@ -397,7 +410,7 @@ mod tests {
     #[test]
     fn a_need_the_target_does_not_give_is_unavailable_unless_it_is_optional() {
         let queue = "  needs:\n    - name: mails\n      type: queue\n      purpose: Mails.\n";
-        let (made, _, _) = declared(queue, &today());
+        let (made, _, _) = declared(queue, &today(&Value::Null));
         let problems = made.expect_err("no queue here");
         assert!(
             problems
@@ -406,7 +419,7 @@ mod tests {
             "{problems:?}"
         );
         let optional = queue.replace("type: queue\n", "type: queue\n      optional: true\n");
-        let (made, _, notes) = declared(&optional, &today());
+        let (made, _, notes) = declared(&optional, &today(&Value::Null));
         assert_eq!(made.expect("left off"), []);
         assert!(notes.iter().any(|n| n.contains("left off")), "{notes:?}");
     }
@@ -429,6 +442,58 @@ mod tests {
         );
     }
 
+    /// S1 §3.7: a document that excludes servers is made as for a cluster, with its needs; one
+    /// that excludes the target it is made for, or servers and clusters both, is refused, never
+    /// made without them.
+    #[test]
+    fn a_document_that_excludes_servers_keeps_its_needs_and_one_that_excludes_all_is_refused() {
+        let spec = |kinds: &[&str]| {
+            use std::fmt::Write as _;
+            let mut out = String::from(
+                "  needs:\n    - name: db\n      type: sql\n      engines: [postgres]\n      \
+                 purpose: Orders.\n  targets:\n",
+            );
+            for kind in kinds {
+                let _ = write!(
+                    out,
+                    "    {kind}:\n      supported: false\n      reason: Not there.\n"
+                );
+            }
+            out
+        };
+        let report = |kinds: &[&str]| {
+            let targets: Map<String, Value> = kinds
+                .iter()
+                .map(|kind| ((*kind).to_owned(), json!({ "supported": false })))
+                .collect();
+            today(&json!({ "spec": { "targets": targets } }))
+        };
+        for (kinds, kind) in [
+            (&["node"][..], "kubernetes"),
+            (&["kubernetes"], "node"),
+            (&["edge-cloud"], "node"),
+        ] {
+            let judged = report(kinds);
+            assert_eq!(judged.kind.as_str(), kind, "{kinds:?}");
+            let (made, app, _) = declared(&spec(kinds), &judged);
+            let made = made.expect("made for the other kind");
+            assert_eq!(made.len(), 1, "{kinds:?}: {made:?}");
+            assert_eq!(app["refs"], json!({ "DB_URL": "notes-db.url" }));
+        }
+        for (kinds, judged) in [
+            (&["node", "kubernetes"][..], report(&["node", "kubernetes"])),
+            (&["node"], today(&Value::Null)),
+        ] {
+            let (made, _, _) = declared(&spec(kinds), &judged);
+            let problems = made.expect_err("no place for it");
+            assert!(
+                matches!(problems.as_slice(), [one] if
+                    one.starts_with("/spec/targets/node/supported target_excluded: ")),
+                "{kinds:?}: {problems:?}"
+            );
+        }
+    }
+
     /// Two of the app's names that would make one resource: refused at the second one, whether
     /// both are volumes (an SQLite need and a component's volume) or a database and a volume.
     #[test]
@@ -439,7 +504,7 @@ mod tests {
                     needs:\n    - name: notes\n      type: sql\n      engines: [sqlite]\n      \
                     purpose: The notes.\n    - name: db\n      type: sql\n      \
                     engines: [postgres]\n      purpose: Orders.\n";
-        let (made, _, _) = declared(spec, &today());
+        let (made, _, _) = declared(spec, &today(&Value::Null));
         let problems = made.expect_err("two resources with one name");
         assert_eq!(problems.len(), 2, "{problems:?}");
         for (at, local) in [
@@ -457,7 +522,7 @@ mod tests {
         let apart = spec
             .replace("- name: notes\n      type", "- name: pages\n      type")
             .replace("- name: db\n      type", "- name: orders\n      type");
-        let (made, app, _) = declared(&apart, &today());
+        let (made, app, _) = declared(&apart, &today(&Value::Null));
         let made = made.expect("no two names alike");
         assert_eq!(made.len(), 4, "{made:?}");
         assert_eq!(app["volumes"].as_array().map(Vec::len), Some(3), "{app:?}");
@@ -470,14 +535,14 @@ mod tests {
         let spec = "  components:\n    - name: web\n      role: web\n      port: 3000\n  \
                     needs:\n    - name: db\n      type: sql\n      engines: [postgres]\n      \
                     purpose: Orders.\n";
-        let (made, app, _) = declared_with(spec, &today(), Some("notes"));
+        let (made, app, _) = declared_with(spec, &today(&Value::Null), Some("notes"));
         let made = made.expect("made");
         assert_eq!(
             made[0].spec,
             json!({ "engine": "postgres", "app_network": "notes" })
         );
         assert_eq!(app["refs"], json!({ "DB_URL": "notes-db.url" }));
-        let (made, _, _) = declared(spec, &today());
+        let (made, _, _) = declared(spec, &today(&Value::Null));
         assert_eq!(made.expect("made")[0].spec, json!({ "engine": "postgres" }));
     }
 
@@ -485,7 +550,7 @@ mod tests {
     fn a_components_volume_is_a_volume_resource_mounted_where_it_says() {
         let spec = "  components:\n    - name: web\n      role: web\n      volumes:\n        \
                     - name: uploads\n          path: /srv/uploads\n          size: 2Gi\n";
-        let (made, app, _) = declared(spec, &today());
+        let (made, app, _) = declared(spec, &today(&Value::Null));
         let made = made.expect("made");
         assert_eq!(made[0].spec, json!({ "size_mib": 2048 }));
         assert_eq!(
