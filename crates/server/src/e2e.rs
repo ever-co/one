@@ -62,6 +62,9 @@ mod proofs;
 
 mod sso;
 
+#[cfg(all(feature = "plugin-compute", feature = "plugin-billing"))]
+mod no_provider;
+
 mod hosting;
 
 mod platform;

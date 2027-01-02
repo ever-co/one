@@ -244,7 +244,7 @@ struct Observation {
 /// that has `byo_clouds`. Anything else (a lapse to Hobby, a cancel, a plan without clouds) never
 /// accrues a control-plane charge, so no non-billable charge can reach the spend or a credit draw.
 fn charges_clouds(deps: &Deps, account: &store::Account) -> bool {
-    let plan = plans::effective(&deps.catalogue, &account.plan, account.status);
+    let plan = plans::effective(deps.catalogue(), &account.plan, account.status);
     store::live(account.status) && plan.is_paid() && plan.has("byo_clouds")
 }
 
@@ -324,7 +324,7 @@ async fn settle_one(
             source: "compute".into(),
             detail: Some(o.cluster.clone()),
         };
-        recorded = store::record_tx(&mut *tx, account, &deps.catalogue, &event, true).await?;
+        recorded = store::record_tx(&mut *tx, account, deps.catalogue(), &event, true).await?;
     }
     sqlx::query(
         "UPDATE p_billing.control_plane

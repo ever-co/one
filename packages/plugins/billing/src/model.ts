@@ -35,6 +35,8 @@ export interface Plan {
   self_serve: boolean;
   included: Partial<Record<Meter | string, number>>;
   features: string[];
+  /** Nothing is refused, paused or charged: the installation sells nothing. */
+  unlimited?: boolean;
 }
 
 /** One connected cloud's control-plane charge this period. */
@@ -94,7 +96,8 @@ export interface Overview {
   builders: { count: number; allowance: number | null };
   /** Connected clouds' control-plane charges this period. */
   clusters: ClusterLine[];
-  rates: Rates;
+  /** `null` where nothing is charged. */
+  rates: Rates | null;
 }
 
 /** `GET /v1/billing/usage`: newest first, paged by `before=<at>`. */
@@ -205,16 +208,25 @@ export function meterLabel(meter: unknown): string {
   return lookup(METER, meter)?.label ?? (typeof meter === "string" && meter ? meter : "Meter");
 }
 
-/** A meter's one-line explanation, with the server's rates when they are known. */
+/**
+ * A meter's one-line explanation, with the server's rates when they are known (`null`: nothing is
+ * charged).
+ */
 export function meterHint(
   meter: unknown,
-  rates?: Pick<Rates, "byo_server_month_minor" | "node_month_minor" | "cluster_minimum_minor">,
+  rates?: Pick<
+    Rates,
+    "byo_server_month_minor" | "node_month_minor" | "cluster_minimum_minor"
+  > | null,
 ): string {
   if (rates && meter === "byo_server_minutes") {
     return `BYO servers under management, ${wholeDollars(rates.byo_server_month_minor)} per server per month.`;
   }
   if (rates && meter === "control_plane_cents") {
     return `${wholeDollars(rates.node_month_minor)} per node per month, billed by the hour, with a ${wholeDollars(rates.cluster_minimum_minor)} minimum per cluster each month.`;
+  }
+  if (rates === null && meter === "control_plane_cents") {
+    return "Clouds and clusters under management, by the node.";
   }
   return lookup(METER, meter)?.hint ?? "";
 }
@@ -271,6 +283,23 @@ export function fill(line: Pick<UsageLine, "used" | "included">): {
   if (line.included <= 0) return { percent: line.used > 0 ? 100 : 0, over: line.used > 0 };
   const percent = Math.min(100, Math.round((line.used / line.included) * 100));
   return { percent, over: line.used > line.included };
+}
+
+/** What the usage section says above the meters. */
+export function usageNote(plan: Pick<Plan, "name" | "unlimited">): string {
+  if (plan.unlimited) return "What the team used. This installation limits and charges nothing.";
+  return `What ${plan.name} includes, and what went past it.`;
+}
+
+/** Why the spend cap does nothing on a plan that is not paid. */
+export function unpaidCapNote(o: {
+  plan: Pick<Plan, "name" | "unlimited">;
+  credit_minor: number;
+}): string {
+  if (o.plan.unlimited) {
+    return "This installation charges nothing, so the cap doesn't apply and work never pauses.";
+  }
+  return `On ${o.plan.name} the cap doesn't apply: past the included time, only credit (${money(o.credit_minor)}) keeps metered work going.`;
 }
 
 /** The meters a plan includes, in a fixed order, as `Runner time 1 h`. */
@@ -424,8 +453,12 @@ export function clusterLabel(cluster: unknown): string {
 const hours = new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 });
 
 /** One cluster's line: `DigitalOcean · 2,190 node-hours · $10.00 (min $10/cluster)`. */
-export function clusterLine(c: ClusterLine, rates: Pick<Rates, "cluster_minimum_minor">): string {
+export function clusterLine(
+  c: ClusterLine,
+  rates: Pick<Rates, "cluster_minimum_minor"> | null,
+): string {
   const base = `${clusterLabel(c.cluster)} · ${hours.format(c.node_minutes / 60)} node-hours · ${money(c.fee_minor)}`;
+  if (!rates) return base;
   return c.fee_minor <= rates.cluster_minimum_minor
     ? `${base} (min ${wholeDollars(rates.cluster_minimum_minor)}/cluster)`
     : base;

@@ -34,6 +34,8 @@ import {
   standingView,
   statusView,
   topUpError,
+  unpaidCapNote,
+  usageNote,
 } from "./model.ts";
 
 const hobby = {
@@ -145,6 +147,21 @@ test("meter bars stop at 100 and say when they went over", () => {
   assert.deepEqual(fill({ used: 7200, included: 3600 }), { percent: 100, over: true });
   assert.deepEqual(fill({ used: 5, included: 0 }), { percent: 100, over: true });
   assert.deepEqual(fill({ used: 0, included: 0 }), { percent: 0, over: false });
+});
+
+test("where nothing is sold, no limit and no price is named", () => {
+  const open = { ...hobby, name: "Self-hosted", included: {}, limits: {}, unlimited: true };
+  assert.doesNotMatch(usageNote(open), /includes/);
+  assert.match(usageNote(hobby), /^What Hobby includes/);
+  assert.match(unpaidCapNote({ plan: open, credit_minor: 0 }), /never pauses/);
+  assert.equal(
+    unpaidCapNote({ plan: hobby, credit_minor: 500 }),
+    "On Hobby the cap doesn't apply: past the included time, only credit ($5.00) keeps metered work going.",
+  );
+  assert.doesNotMatch(meterHint("byo_server_minutes", null), /\$/);
+  assert.doesNotMatch(meterHint("control_plane_cents", null), /billed|minimum|\$/);
+  const cluster = { cluster: "cloud:hetzner", node_minutes: 60, fee_minor: 0 };
+  assert.equal(clusterLine(cluster, null), "Hetzner · 1 node-hours · $0.00");
 });
 
 test("standing and status labels", () => {

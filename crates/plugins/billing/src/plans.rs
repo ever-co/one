@@ -42,6 +42,10 @@ pub struct Plan {
     /// Pro and Enterprise). Metered per minute, no cap.
     #[serde(default)]
     pub builder_hour_micro_usd: i64,
+    /// Nothing is refused, paused or charged: usage is only measured. True on the free plan of
+    /// [`open_catalogue`] alone; a configured plan cannot claim it.
+    #[serde(skip_deserializing)]
+    pub unlimited: bool,
 }
 
 impl Plan {
@@ -58,9 +62,13 @@ impl Plan {
     }
 
     /// What one unit of `meter` costs past what the plan includes: builder time is priced per
-    /// plan, every other meter by the installation's rates.
+    /// plan, every other meter by the installation's rates. Nothing costs anything on an unlimited
+    /// plan.
     #[must_use]
     pub const fn rate(&self, meter: Meter, rates: &Rates) -> Rate {
+        if self.unlimited {
+            return Rate::Whole(0);
+        }
         match meter {
             Meter::BuilderSeconds => Rate::Ratio {
                 micro_usd: self.builder_hour_micro_usd,
@@ -73,6 +81,9 @@ impl Plan {
 
 /// The free plan's key.
 pub const HOBBY: &str = "hobby";
+
+/// Every feature a plan can unlock.
+const EVERY_FEATURE: &[&str] = &["byo_servers", "byo_clouds", "byo_kubernetes", "sso"];
 
 /// One plan's terms (the catalogue's table, one row per plan).
 struct Terms<'a> {
@@ -102,6 +113,7 @@ fn plan(t: &Terms<'_>) -> Plan {
             .map(|(k, v)| ((*k).to_owned(), *v))
             .collect(),
         builder_hour_micro_usd: t.builder_hour_micro_usd,
+        unlimited: false,
     }
 }
 
@@ -158,11 +170,35 @@ pub fn default_catalogue() -> Vec<Plan> {
                 (Meter::RunnerSeconds, 5_000_000),
                 (Meter::HostingMinutes, 4_464_000),
             ],
-            features: &["byo_servers", "byo_clouds", "byo_kubernetes", "sso"],
+            features: EVERY_FEATURE,
             limits: &[],
             builder_hour_micro_usd: BUILDER_HOUR_MICRO_USD,
         }),
     ]
+}
+
+/// The catalogue of an installation that sells nothing: its free plan has every feature and no
+/// limit. It keeps the free plan's key, so a team's account and the platform targets offered to
+/// that plan stay as they are. The paid plans remain for a team whose subscription is still live.
+#[must_use]
+pub fn open_catalogue() -> Vec<Plan> {
+    let free = plan(&Terms {
+        key: HOBBY,
+        name: "Self-hosted",
+        description: "Every feature is included, with no limits.",
+        price_minor: Some(0),
+        self_serve: false,
+        included: &[],
+        features: EVERY_FEATURE,
+        limits: &[],
+        builder_hour_micro_usd: 0,
+    });
+    let unlimited = Plan {
+        unlimited: true,
+        ..free
+    };
+    let paid = default_catalogue().into_iter().filter(Plan::is_paid);
+    std::iter::once(unlimited).chain(paid).collect()
 }
 
 /// A price per unit in micro-USD: a whole number per unit (`68`) or an exact ratio
@@ -412,7 +448,9 @@ mod tests {
     use ever_one_billing_api::{Meter, Standing};
     use ever_one_payments_api::SubscriptionStatus as S;
 
-    use super::{Rate, Rates, default_catalogue, effective, micro_to_minor, position, spend};
+    use super::{
+        Rate, Rates, default_catalogue, effective, micro_to_minor, open_catalogue, position, spend,
+    };
 
     fn used(pairs: &[(Meter, i64)]) -> BTreeMap<Meter, i64> {
         pairs.iter().copied().collect()
@@ -443,6 +481,30 @@ mod tests {
         assert!(c[0].features.is_empty());
         assert!(c[1].has("byo_servers") && c[1].has("byo_clouds") && !c[1].has("byo_kubernetes"));
         assert!(c[2].has("byo_kubernetes") && c[2].has("sso"));
+    }
+
+    #[test]
+    fn the_open_catalogue_changes_the_free_plan_alone() {
+        let sold = default_catalogue();
+        let open = open_catalogue();
+        assert_eq!(open[1..], sold[1..], "a live subscription keeps its plan");
+        let free = &open[0];
+        assert_eq!(free.key, sold[0].key, "the accounts' plan is still found");
+        assert!(free.unlimited && !free.is_paid());
+        assert!(free.limits.is_empty());
+        assert_eq!(free.features, sold[2].features, "every feature");
+        let used: BTreeMap<_, _> = Meter::ALL.iter().map(|m| (*m, 1_000_000_000)).collect();
+        let (lines, total) = spend(free, &Rates::default(), &used);
+        assert_eq!(total, 0, "nothing is charged");
+        assert!(lines.iter().all(|l| l.used == 1_000_000_000), "{lines:?}");
+    }
+
+    #[test]
+    fn a_configured_plan_cannot_claim_to_be_unlimited() {
+        let plan = serde_json::json!({
+            "key": "pro", "name": "Pro", "price_minor": 0, "unlimited": true,
+        });
+        assert!(serde_json::from_value::<super::Plan>(plan).is_err());
     }
 
     #[test]

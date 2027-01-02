@@ -4,7 +4,7 @@ description: "Connect your team's own OpenID Connect identity provider: verified
 sidebar_position: 10
 ---
 
-On the **Enterprise** plan, a team can connect its own **OpenID Connect** identity provider (Okta, Microsoft Entra ID, Google Workspace, Keycloak, Auth0 and others). Members then sign in to the team through it, and the team can **require** it.
+On the **Enterprise** plan, and on a self-hosted installation without [plan limits](/self-hosting#plan-limits-self-hosted-ever-one), a team can connect its own **OpenID Connect** identity provider (Okta, Microsoft Entra ID, Google Workspace, Keycloak, Auth0 and others). Members then sign in to the team through it, and the team can **require** it.
 
 :::note[What your identity provider can and cannot do]
 

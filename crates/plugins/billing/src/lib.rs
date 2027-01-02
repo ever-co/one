@@ -3,7 +3,8 @@
 //!
 //! - **Plans** come from configuration (Hobby, Pro, Enterprise by default), with no flat price. A
 //!   new workspace is on Hobby with no card (R31). Entitlements are derived from plan + status +
-//!   usage, never stored.
+//!   usage, never stored. An installation that sells nothing has no plan limits
+//!   (`Settings::plans_apply`): every feature is open, and usage is only measured.
 //! - **Usage** is time only (D18): machine time arrives through the `Metering`
 //!   slot once per finished piece of work, deduplicated by id (R33); **builder time** is rolled up
 //!   here from the app's heartbeat ([`builders`], R30); the **BYO control plane** is accrued here
@@ -56,6 +57,7 @@ use ever_one_http_api::{
 use ever_one_ledger::PlatformEntity;
 use ever_one_payments_api::{
     HintKind, PaymentsProvider, PaymentsProviders, ProviderEvent, SubscriptionSnapshot,
+    SubscriptionStatus,
 };
 use ever_one_plugin_api::{
     Capability, EventConsumer, JobHandler, JobOutcome, Migration, MigrationSet, Plugin,
@@ -136,9 +138,10 @@ const HINT_EVENT: &str = "payments.hint";
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 struct Settings {
-    /// The provider id to use (`stripe`, `fake`); the last registered when unset.
+    /// The provider id to use (`stripe`, `fake`); the last registered when unset. Naming one
+    /// keeps the plan limits even while it is not configured.
     provider: Option<String>,
-    /// Replaces the default catalogue (must include `hobby`).
+    /// Replaces the default catalogue (must include `hobby`), and applies without a provider too.
     plans: Option<Vec<Plan>>,
     /// Overage rates per meter, micro-USD per unit (a whole number or an exact ratio).
     rates: Rates,
@@ -169,6 +172,19 @@ impl Default for Settings {
             top_up_min_minor: 500,
             top_up_max_minor: 1_000_000,
         }
+    }
+}
+
+impl Settings {
+    /// Whether plan limits apply: the installation sells something, or its operator wrote the
+    /// terms. A provider that is named but not registered counts, so an installation that sells
+    /// does not lose its limits with a missing key.
+    fn plans_apply(&self, provider_registered: bool) -> bool {
+        let provider_named = self.provider.is_some();
+        let own_plans = self.plans.is_some();
+        let own_rates = self.rates != Rates::default();
+        let own_cluster_prices = self.control_plane != ControlPlanePrices::default();
+        provider_registered || provider_named || own_plans || own_rates || own_cluster_prices
     }
 }
 
@@ -245,7 +261,10 @@ struct Deps {
     tenancy: TenancyAuthorizer,
     providers: PaymentsProviders,
     settings: Arc<Settings>,
-    catalogue: Arc<Vec<Plan>>,
+    /// The plans this installation sells.
+    sold: Arc<Vec<Plan>>,
+    /// The plans when it sells nothing.
+    open: Arc<Vec<Plan>>,
     entity: PlatformEntity,
     public: String,
     staff: ever_one_staff_api::Staff,
@@ -256,6 +275,16 @@ impl Deps {
         match &account.provider {
             Some(id) => self.providers.pick(Some(id)),
             None => self.providers.pick(self.settings.provider.as_deref()),
+        }
+    }
+
+    /// The plans that apply. Asked each time: a provider registers after billing has started.
+    fn catalogue(&self) -> &[Plan] {
+        let provider_registered = self.providers.pick(None).is_some();
+        if self.settings.plans_apply(provider_registered) {
+            &self.sold
+        } else {
+            &self.open
         }
     }
 
@@ -285,8 +314,25 @@ async fn view(deps: &Deps, workspace: WorkspaceId) -> Result<View, OneError> {
     // draw is passed on to the provider as invoice credit (paid plans) when the period closes.
     let credit_minor = store::ledger_credit(&mut conn, workspace).await?;
     drop(conn);
-    let plan = plans::effective(&deps.catalogue, &account.plan, account.status).clone();
-    let (lines, mut spent) = plans::spend(&plan, &deps.settings.rates, &used);
+    Ok(derive(
+        account,
+        &used,
+        credit_minor,
+        deps.catalogue(),
+        &deps.settings,
+    ))
+}
+
+/// The view of an account from what it used and its prepaid credit, on the plans of `catalogue`.
+fn derive(
+    account: Account,
+    used: &BTreeMap<Meter, i64>,
+    credit_minor: i64,
+    catalogue: &[Plan],
+    settings: &Settings,
+) -> View {
+    let plan = plans::effective(catalogue, &account.plan, account.status).clone();
+    let (lines, mut spent) = plans::spend(&plan, &settings.rates, used);
     let full_spent_minor = spent;
     if !plan.is_paid() {
         // On Hobby, model calls past the allowance run on credit only (the gate stops them
@@ -297,22 +343,28 @@ async fn view(deps: &Deps, workspace: WorkspaceId) -> Result<View, OneError> {
             .map_or(0, |l| l.overage_minor);
         spent -= ai;
     }
+    // A subscription state left from an earlier provider pauses nothing on an unlimited plan.
+    let status = if plan.unlimited {
+        SubscriptionStatus::None
+    } else {
+        account.status
+    };
     let position = plans::position(
-        account.status,
+        status,
         plan.is_paid(),
         account.cap_minor,
         credit_minor,
         spent,
-        deps.settings.alert_percent,
+        settings.alert_percent,
     );
-    Ok(View {
+    View {
         account,
         plan,
         lines,
         credit_minor,
         full_spent_minor,
         position,
-    })
+    }
 }
 
 fn dollars(minor: i64) -> String {
@@ -377,80 +429,87 @@ impl BillingGate for Gate {
                 return Err(OneError::forbidden(staff::HELD));
             }
         }
-        let v = view(&self.0, workspace).await?;
-        // R120: BYO servers and connected clouds come with Pro; managed servers need a paid plan.
-        if work == GatedWork::ByoMeter && !v.plan.has("byo_servers") {
-            return Err(OneError::forbidden(format!(
-                "BYO servers need the Pro plan (this team is on {})",
-                v.plan.name
-            )));
-        }
-        // Spec 013: a connected cloud is a cluster paying the control-plane charge.
-        if work == GatedWork::ByoCloud && !v.plan.has("byo_clouds") {
-            return Err(OneError::forbidden(format!(
-                "Connected clouds need the Pro plan (this team is on {})",
-                v.plan.name
-            )));
-        }
-        // R24, R120: plan features asked for by name, with no standing check (turning them on
-        // starts no metered work).
-        for (gated, feature, what) in [
-            (GatedWork::Sso, "sso", "Requiring single sign-on"),
-            (
-                GatedWork::ByoKubernetes,
-                "byo_kubernetes",
-                "Bringing your own Kubernetes cluster",
-            ),
-        ] {
-            if work == gated {
-                return if v.plan.has(feature) {
-                    Ok(())
-                } else {
-                    Err(OneError::forbidden(format!(
-                        "{what} needs the Enterprise plan (this team is on {})",
-                        v.plan.name
-                    )))
-                };
-            }
-        }
-        if work == GatedWork::ManagedServer {
-            // Whether the team may have managed servers at all (its plan); standing is asked
-            // separately (`TaskStart`) before one is created.
-            return if v.plan.is_paid() {
+        allowed(&view(&self.0, workspace).await?, work)
+    }
+}
+
+/// Whether `work` may start, by the team's plan and standing.
+fn allowed(v: &View, work: GatedWork) -> Result<(), OneError> {
+    if v.plan.unlimited {
+        return Ok(());
+    }
+    // R120: BYO servers and connected clouds come with Pro; managed servers need a paid plan.
+    if work == GatedWork::ByoMeter && !v.plan.has("byo_servers") {
+        return Err(OneError::forbidden(format!(
+            "BYO servers need the Pro plan (this team is on {})",
+            v.plan.name
+        )));
+    }
+    // Spec 013: a connected cloud is a cluster paying the control-plane charge.
+    if work == GatedWork::ByoCloud && !v.plan.has("byo_clouds") {
+        return Err(OneError::forbidden(format!(
+            "Connected clouds need the Pro plan (this team is on {})",
+            v.plan.name
+        )));
+    }
+    // R24, R120: plan features asked for by name, with no standing check (turning them on
+    // starts no metered work).
+    for (gated, feature, what) in [
+        (GatedWork::Sso, "sso", "Requiring single sign-on"),
+        (
+            GatedWork::ByoKubernetes,
+            "byo_kubernetes",
+            "Bringing your own Kubernetes cluster",
+        ),
+    ] {
+        if work == gated {
+            return if v.plan.has(feature) {
                 Ok(())
             } else {
                 Err(OneError::forbidden(format!(
-                    "managed servers need a paid plan (this team is on {})",
+                    "{what} needs the Enterprise plan (this team is on {})",
                     v.plan.name
                 )))
             };
         }
-        // On Hobby, model calls past the included allowance need prepaid credit.
-        let ai_used = v
-            .lines
-            .iter()
-            .find(|l| l.meter == Meter::AiCostMicroUsd)
-            .map_or(0, |l| l.used);
-        let ai_included = v
-            .plan
-            .included
-            .get(&Meter::AiCostMicroUsd)
-            .copied()
-            .unwrap_or(0);
-        if work == GatedWork::AiCall
-            && !v.plan.is_paid()
-            && ai_used >= ai_included
-            && v.full_spent_minor >= v.credit_minor
-        {
-            return Err(OneError::forbidden(
-                "on Hobby, the assistant uses prepaid credit: add credit (or upgrade) in Settings → \
-                 Billing",
-            ));
-        }
-        match refusal(&v) {
-            Some(reason) => Err(OneError::forbidden(reason)),
-            None => Ok(()),
-        }
+    }
+    if work == GatedWork::ManagedServer {
+        // Whether the team may have managed servers at all (its plan); standing is asked
+        // separately (`TaskStart`) before one is created.
+        return if v.plan.is_paid() {
+            Ok(())
+        } else {
+            Err(OneError::forbidden(format!(
+                "managed servers need a paid plan (this team is on {})",
+                v.plan.name
+            )))
+        };
+    }
+    // On Hobby, model calls past the included allowance need prepaid credit.
+    let ai_used = v
+        .lines
+        .iter()
+        .find(|l| l.meter == Meter::AiCostMicroUsd)
+        .map_or(0, |l| l.used);
+    let ai_included = v
+        .plan
+        .included
+        .get(&Meter::AiCostMicroUsd)
+        .copied()
+        .unwrap_or(0);
+    if work == GatedWork::AiCall
+        && !v.plan.is_paid()
+        && ai_used >= ai_included
+        && v.full_spent_minor >= v.credit_minor
+    {
+        return Err(OneError::forbidden(
+            "on Hobby, the assistant uses prepaid credit: add credit (or upgrade) in Settings → \
+             Billing",
+        ));
+    }
+    match refusal(v) {
+        Some(reason) => Err(OneError::forbidden(reason)),
+        None => Ok(()),
     }
 }
 
@@ -490,7 +549,7 @@ impl UsageRecorder for Recorder {
         let account = deps.account(event.workspace).await?;
         let mut conn = deps.pool.acquire().await.map_err(pg)?;
         // A deleted team's late usage is not recorded (its final invoice is already out, R37).
-        let fresh = store::record_tx(&mut conn, &account, &deps.catalogue, &event, false).await?;
+        let fresh = store::record_tx(&mut conn, &account, deps.catalogue(), &event, false).await?;
         drop(conn);
         if fresh {
             notice(deps, event.workspace).await?;
@@ -627,7 +686,7 @@ async fn apply_snapshot(
         store::close_period(
             &mut tx,
             &deps.entity,
-            &deps.catalogue,
+            deps.catalogue(),
             &deps.settings.rates,
             &deps.settings.control_plane,
             account,
@@ -677,7 +736,7 @@ async fn close_now(deps: &Deps, account: &Account) -> Result<(), OneError> {
     store::close_period(
         &mut tx,
         &deps.entity,
-        &deps.catalogue,
+        deps.catalogue(),
         &deps.settings.rates,
         &deps.settings.control_plane,
         account,
@@ -1186,7 +1245,7 @@ async fn close_one(deps: &Deps, account: &Account) -> Result<(), OneError> {
         store::close_period(
             &mut tx,
             &deps.entity,
-            &deps.catalogue,
+            deps.catalogue(),
             &deps.settings.rates,
             &deps.settings.control_plane,
             &current,
@@ -1310,7 +1369,8 @@ struct Overview {
     synced_at: Option<OffsetDateTime>,
     builders: BuildersView,
     clusters: Vec<store::ClusterCharge>,
-    rates: RatesView,
+    /// `None` on an unlimited plan: no page names a price where nothing is charged.
+    rates: Option<RatesView>,
 }
 
 async fn overview(
@@ -1330,7 +1390,7 @@ async fn overview(
     let mut conn = deps.pool.acquire().await.map_err(pg)?;
     let clusters = store::clusters(&mut conn, a.workspace, v.account.period_end).await?;
     drop(conn);
-    let rates = RatesView::of(&v.plan, &deps.settings);
+    let rates = (!v.plan.unlimited).then(|| RatesView::of(&v.plan, &deps.settings));
     Ok(Json(Overview {
         provider,
         reason: refusal(&v),
@@ -1347,7 +1407,12 @@ async fn overview(
         limit_minor: v.position.limit_minor,
         percent: v.position.percent,
         alert: v.position.alert,
-        plans: deps.catalogue.iter().cloned().map(PlanView::from).collect(),
+        plans: deps
+            .catalogue()
+            .iter()
+            .cloned()
+            .map(PlanView::from)
+            .collect(),
         can_manage,
         synced_at: v.account.synced_at,
         plan: v.plan.into(),
@@ -1489,7 +1554,7 @@ async fn checkout(
     Json(body): Json<PlanBody>,
 ) -> ApiResult<Json<Value>> {
     let a = Access::require(&deps.pool, &deps.tenancy, &p, "billing:manage").await?;
-    let Some(plan) = deps.catalogue.iter().find(|x| x.key == body.plan) else {
+    let Some(plan) = deps.catalogue().iter().find(|x| x.key == body.plan) else {
         return Err(ApiError::invalid(format!("unknown plan `{}`", body.plan)));
     };
     if !plan.is_paid() {
@@ -1808,7 +1873,7 @@ impl Plugin for BillingPlugin {
     async fn init(&self, cx: &PluginContext) -> PluginResult<()> {
         let r = cx.resources();
         let settings = settings(cx.config())?;
-        let catalogue = settings
+        let sold = settings
             .plans
             .clone()
             .unwrap_or_else(plans::default_catalogue);
@@ -1819,7 +1884,8 @@ impl Plugin for BillingPlugin {
             tenancy: r.require::<TenancyAuthorizer>(MANIFEST.id)?,
             providers: r.require::<PaymentsProviders>(MANIFEST.id)?,
             settings: Arc::new(settings),
-            catalogue: Arc::new(catalogue),
+            sold: Arc::new(sold),
+            open: Arc::new(plans::open_catalogue()),
             entity,
             public: r
                 .get::<PublicUrl>()
@@ -1837,6 +1903,25 @@ impl Plugin for BillingPlugin {
             .install(gate)
             .map_err(|e| PluginError::init(MANIFEST.id, e))?;
         let _ = self.deps.set(deps);
+        Ok(())
+    }
+
+    /// Says at boot which rule holds, now that every provider has registered.
+    async fn started(&self, _cx: &PluginContext) -> PluginResult<()> {
+        let Some(deps) = self.deps.get() else {
+            return Ok(());
+        };
+        let named = deps.settings.provider.as_deref();
+        let missing = named.filter(|id| deps.providers.pick(Some(id)).is_none());
+        if let Some(id) = missing {
+            tracing::warn!(
+                provider = id,
+                "billing: the named payment provider is not configured; plan limits still apply"
+            );
+        }
+        if deps.catalogue().iter().any(|p| p.unlimited) {
+            tracing::info!("billing: no payment provider, so no plan limits");
+        }
         Ok(())
     }
 
@@ -1957,11 +2042,165 @@ impl HttpSurface for BillingPlugin {
 
 #[cfg(test)]
 mod tests {
-    use ever_one_billing_api::{Meter, UsageEvent};
+    use ever_one_billing_api::{GatedWork, Meter, Standing, UsageEvent};
     use ever_one_core::WorkspaceId;
+    use ever_one_payments_api::SubscriptionStatus;
     use serde_json::json;
+    use time::{Duration, OffsetDateTime};
 
-    use crate::plans;
+    use crate::plans::{self, Plan};
+    use crate::store::Account;
+
+    /// An hour of runner time, in seconds.
+    const HOUR: i64 = 3_600;
+
+    /// A team without prepaid credit, on `catalogue`, after `used`.
+    fn team(
+        catalogue: &[Plan],
+        plan: &str,
+        status: SubscriptionStatus,
+        used: &[(Meter, i64)],
+    ) -> super::View {
+        let now = OffsetDateTime::now_utc();
+        let account = Account {
+            workspace: WorkspaceId::new(),
+            provider: None,
+            customer: None,
+            plan: plan.into(),
+            status,
+            period_start: now,
+            period_end: now + Duration::days(30),
+            cancel_at_period_end: false,
+            cap_minor: 10_000,
+            synced_at: None,
+        };
+        let used = used.iter().copied().collect();
+        super::derive(account, &used, 0, catalogue, &super::Settings::default())
+    }
+
+    fn may(v: &super::View, work: GatedWork) -> bool {
+        super::allowed(v, work).is_ok()
+    }
+
+    /// Everything a plan can refuse.
+    const GATED: [GatedWork; 8] = [
+        GatedWork::ConsoleStart,
+        GatedWork::TaskStart,
+        GatedWork::AiCall,
+        GatedWork::ByoMeter,
+        GatedWork::ByoCloud,
+        GatedWork::ManagedServer,
+        GatedWork::Sso,
+        GatedWork::ByoKubernetes,
+    ];
+
+    #[test]
+    fn plan_limits_need_a_provider_or_the_operators_own_terms() {
+        let apply = |config: serde_json::Value, provider_registered: bool| {
+            super::settings(&config)
+                .unwrap()
+                .plans_apply(provider_registered)
+        };
+        assert!(
+            !apply(serde_json::Value::Null, false),
+            "a fresh installation"
+        );
+        assert!(apply(serde_json::Value::Null, true), "a provider");
+        assert!(
+            apply(json!({ "provider": "stripe" }), false),
+            "a named provider whose key is missing"
+        );
+        let hobby = json!({ "key": "hobby", "name": "Hobby", "price_minor": 0 });
+        assert!(apply(json!({ "plans": [hobby] }), false), "own plans");
+        assert!(
+            apply(json!({ "rates": { "runner_seconds": 100 } }), false),
+            "own rates"
+        );
+        assert!(
+            apply(
+                json!({ "control_plane": { "node_month_minor": 500 } }),
+                false
+            ),
+            "own cluster prices"
+        );
+        assert!(
+            !apply(json!({ "alert_percent": 80 }), false),
+            "a setting that sells nothing"
+        );
+    }
+
+    #[test]
+    fn nothing_is_refused_or_paused_where_nothing_is_sold() {
+        let open = plans::open_catalogue();
+        let used: Vec<_> = Meter::ALL.iter().map(|m| (*m, 1_000 * HOUR)).collect();
+        // Whatever an earlier provider left on the account.
+        for (plan, status) in [
+            (plans::HOBBY, SubscriptionStatus::None),
+            ("pro", SubscriptionStatus::Canceled),
+            ("enterprise", SubscriptionStatus::Paused),
+        ] {
+            let v = team(&open, plan, status, &used);
+            for work in GATED {
+                assert!(may(&v, work), "{work:?} on {plan}, {status:?}");
+            }
+            assert_eq!(v.position.standing, Standing::Active, "{plan}, {status:?}");
+            assert_eq!(v.position.spent_minor, 0);
+            assert_eq!(super::refusal(&v), None);
+        }
+    }
+
+    /// The example of `docs/self-hosting.md`.
+    #[test]
+    fn an_operator_sets_own_limits_without_a_provider() {
+        let settings = super::settings(&json!({ "plans": [{
+            "key": "hobby", "name": "Team", "price_minor": 0,
+            "included": { "runner_seconds": 36_000 }, "features": ["byo_servers"],
+        }] }))
+        .unwrap();
+        assert!(settings.plans_apply(false));
+        let own = settings.plans.unwrap();
+        let after = |hours: i64| {
+            let used = [(Meter::RunnerSeconds, hours * HOUR)];
+            team(&own, plans::HOBBY, SubscriptionStatus::None, &used)
+        };
+        assert!(may(&after(0), GatedWork::ByoMeter));
+        assert!(!may(&after(0), GatedWork::Sso));
+        assert!(may(&after(10), GatedWork::TaskStart));
+        assert!(!may(&after(11), GatedWork::TaskStart));
+    }
+
+    #[test]
+    fn a_live_subscription_keeps_its_plan_without_a_provider() {
+        let open = plans::open_catalogue();
+        let pro = |used: &[(Meter, i64)]| team(&open, "pro", SubscriptionStatus::Active, used);
+        assert!(may(&pro(&[]), GatedWork::ByoMeter));
+        assert!(!may(&pro(&[]), GatedWork::Sso));
+        let spent = pro(&[(Meter::ByoServerMinutes, 1_460_000)]);
+        assert_eq!(spent.position.standing, Standing::PausedByCap, "its cap");
+    }
+
+    #[test]
+    fn hobby_has_its_limits() {
+        let sold = plans::default_catalogue();
+        let hobby =
+            |used: &[(Meter, i64)]| team(&sold, plans::HOBBY, SubscriptionStatus::None, used);
+        for work in [
+            GatedWork::ByoMeter,
+            GatedWork::ByoCloud,
+            GatedWork::ByoKubernetes,
+            GatedWork::Sso,
+            GatedWork::ManagedServer,
+        ] {
+            assert!(!may(&hobby(&[]), work), "{work:?} comes with a paid plan");
+        }
+        let within = hobby(&[(Meter::RunnerSeconds, HOUR)]);
+        assert!(may(&within, GatedWork::TaskStart));
+        let past = hobby(&[(Meter::RunnerSeconds, HOUR + 1)]);
+        assert!(!may(&past, GatedWork::TaskStart), "the hour is used up");
+        assert!(!may(&past, GatedWork::ConsoleStart));
+        let asked = hobby(&[(Meter::AiCostMicroUsd, 500_000)]);
+        assert!(!may(&asked, GatedWork::AiCall), "the model cost is used up");
+    }
 
     #[test]
     fn settings_refuse_a_catalogue_without_hobby() {
