@@ -1,0 +1,366 @@
+//! The App package (spec 089 / H68, PR 6): what a build made, packed as S6 says.
+//!
+//! [`pack`] reads the App document with One's reader (a document with errors is never packed),
+//! takes from it which folders of the build result make which part ([`Layout`]), checks the
+//! packer's limits on the sizes before a byte is read (decision 38), and hands the files to the
+//! shared `ever-app-package`, which writes the archives, the configuration, the manifest and the
+//! digest (decision 35). One writes none of that again, so the Rust and the TypeScript packer reach
+//! one digest for one build.
+//!
+//! **Where a file stands in the package.** Every name is relative to the folder of its part and
+//! joined with `/` on every system:
+//! - the worker part holds the files below the folder of `worker.entry`, so the entry stands in the
+//!   archive as the file name of `worker.entry` (`dist/server/index.js` is `index.js`);
+//! - the static files part holds the files below `worker.assets.dir` or `static.dir`;
+//! - a migration is `<need>/<path below migrations.dir>`, and a file that `migrations.contract`
+//!   names is a `contract` one.
+//!
+//! A folder of one part that lies below another's is packed once, in its own part. Links are never
+//! followed. The scan, the folders a package may never hold and cleared alarms are T19's; the marks
+//! T20's; the tools part waits for H69's builder (decision 39).
+
+mod layout;
+mod walk;
+
+use std::borrow::Cow;
+use std::collections::BTreeMap;
+use std::fmt;
+use std::path::{Path, PathBuf};
+
+use ever_app_package::{
+    MigrationFile, MigrationPhase, PackageBuild, PackageFile, PackageInput, PackageIssue,
+    write_package,
+};
+use ever_one_app_document::AppIssueLevel;
+use serde::Serialize;
+
+pub use ever_app_package::{ClearedFinding, PackageConfig, PackageForm, PackageMark};
+pub use layout::{Layout, Migrations, Worker, layout_of};
+
+/// The build result is larger than the packer takes (decision 38). One's code.
+pub const PACKAGE_TOO_LARGE: &str = "package_too_large";
+/// The document names a file or folder that the build result does not have. One's code.
+pub const FILE_MISSING: &str = "file_missing";
+/// The shared crate's code for a build result that cannot be packed as it is.
+pub const PACKAGE_UNSAFE: &str = "package_unsafe";
+
+/// What the packer takes at most (decision 38). The target's own limits are its report's.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Limits {
+    /// Bytes of worker code.
+    pub code_bytes: u64,
+    /// Static files.
+    pub static_files: usize,
+    /// Bytes of every part together.
+    pub all_bytes: u64,
+}
+
+impl Limits {
+    /// 64 MiB of code, 100,000 static files, 2 GiB in all.
+    pub const PACKER: Self = Self {
+        code_bytes: 64 * 1024 * 1024,
+        static_files: 100_000,
+        all_bytes: 2 * 1024 * 1024 * 1024,
+    };
+}
+
+/// What the build knows that the document does not say.
+#[derive(Clone, Debug, Default)]
+pub struct BuildFacts {
+    /// The package's version, a label only (the digest names a release).
+    pub version: String,
+    /// The source commit; `None` for a folder.
+    pub commit: Option<String>,
+    /// The build strategy (`app` for the ones this packer packs).
+    pub strategy: String,
+    /// The framework adapter, when one made the result.
+    pub adapter: Option<String>,
+    /// Whether the same source gives the same package.
+    pub repeatable: bool,
+    /// The form to pack: one of `runtime.alternatives` (decision 36). `None` is the document's own.
+    pub form: Option<PackageForm>,
+    /// The image's digest, for the form `container`.
+    pub image: Option<String>,
+    /// The marks the build declared (decision 40).
+    pub marks: Vec<PackageMark>,
+}
+
+/// A written package: its manifest, whose digest names it, and every part by its digest.
+#[derive(Clone, Debug)]
+pub struct Package {
+    /// `sha256:` and 64 digits.
+    pub digest: String,
+    /// Bytes of the manifest.
+    pub size: usize,
+    /// The configuration, as it stands in the package.
+    pub config: PackageConfig,
+    /// The manifest's bytes.
+    pub manifest: Vec<u8>,
+    /// The configuration and every other part, by digest.
+    pub parts: BTreeMap<String, Vec<u8>>,
+}
+
+/// Why a build result is not packed, at its place.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub struct PackIssue {
+    /// The stable code: the document's, the shared crate's or One's.
+    pub code: &'static str,
+    /// The shared crate's reason behind `package_unsafe` (`path_twice`, `not_a_file`, …).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<&'static str>,
+    /// A path of the document, of the build result or of the package.
+    pub path: String,
+    /// What is wrong, in a sentence.
+    pub message: String,
+}
+
+impl PackIssue {
+    fn new(code: &'static str, path: impl Into<String>, message: impl Into<String>) -> Self {
+        Self {
+            code,
+            reason: None,
+            path: path.into(),
+            message: message.into(),
+        }
+    }
+
+    fn unsafe_because(reason: &'static str, path: impl Into<String>, message: &str) -> Self {
+        Self {
+            reason: Some(reason),
+            ..Self::new(PACKAGE_UNSAFE, path, message)
+        }
+    }
+
+    fn of_package(found: &PackageIssue) -> Self {
+        let code = found.code();
+        Self {
+            code,
+            reason: (code == PACKAGE_UNSAFE).then_some(found.reason.name()),
+            path: found.path.clone(),
+            message: found.to_string(),
+        }
+    }
+}
+
+/// What [`pack`] gives instead of a package.
+#[derive(Debug)]
+pub enum PackError {
+    /// What the build made cannot be packed: each reason at its place.
+    Refused(Vec<PackIssue>),
+    /// A file or folder could not be read; that says nothing about the package.
+    Read {
+        /// The file or folder.
+        path: PathBuf,
+        /// Why it could not be read.
+        error: std::io::Error,
+    },
+}
+
+impl fmt::Display for PackError {
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Refused(issues) => {
+                write!(out, "the build result is not packed:")?;
+                for issue in issues {
+                    write!(out, " {} at `{}`;", issue.code, issue.path)?;
+                }
+                Ok(())
+            }
+            Self::Read { path, error } => write!(out, "read {}: {error}", path.display()),
+        }
+    }
+}
+
+impl std::error::Error for PackError {}
+
+/// Packs the build result at `result` as the App document `document` (its bytes, as they stand
+/// in the repository) lays it out, with the alarms a person cleared written into the
+/// configuration.
+///
+/// # Errors
+/// [`PackError::Refused`] with every reason found (the document's errors first, alone), or
+/// [`PackError::Read`] when a file cannot be read.
+pub fn pack(
+    result: &Path,
+    document: &[u8],
+    facts: &BuildFacts,
+    cleared: &[ClearedFinding],
+) -> Result<Package, PackError> {
+    let read = ever_one_app_document::read_bytes(document);
+    let errors: Vec<PackIssue> = read
+        .issues
+        .iter()
+        .filter(|issue| issue.level == AppIssueLevel::Error)
+        .map(|issue| PackIssue::new(issue.code.as_str(), &issue.path, &issue.message))
+        .collect();
+    if !errors.is_empty() {
+        return Err(PackError::Refused(errors));
+    }
+    let Some(value) = read.value.as_ref() else {
+        return Err(PackError::Refused(vec![PackIssue::new(
+            "yaml_syntax",
+            "",
+            "The document could not be read.",
+        )]));
+    };
+    let layout = layout_of(value, read.version, facts.form).map_err(PackError::Refused)?;
+    pack_layout(result, document, &layout, facts, cleared, Limits::PACKER)
+}
+
+/// The files of one part: each name in the package, where it stands in the result, its bytes.
+struct Part {
+    files: Vec<(String, String, Vec<u8>)>,
+}
+
+impl Part {
+    fn bytes(&self) -> u64 {
+        self.files
+            .iter()
+            .map(|(_, _, bytes)| bytes.len() as u64)
+            .sum()
+    }
+
+    fn package_files(&self) -> Vec<PackageFile<'_>> {
+        self.files
+            .iter()
+            .map(|(name, _, bytes)| PackageFile {
+                path: Cow::Borrowed(name.as_str()),
+                bytes,
+            })
+            .collect()
+    }
+}
+
+/// Packs the build result at `result` as `layout` says, `spec` being the document's bytes. [`pack`]
+/// is this after the document was read; a caller that already holds the layout (the vectors' test,
+/// an index over several forms) calls it directly.
+///
+/// # Errors
+/// As [`pack`].
+pub fn pack_layout(
+    result: &Path,
+    spec: &[u8],
+    layout: &Layout,
+    facts: &BuildFacts,
+    cleared: &[ClearedFinding],
+    limits: Limits,
+) -> Result<Package, PackError> {
+    let found = walk::gather(result, layout)?;
+    let mut issues = found.issues;
+    if let Some(worker) = &layout.worker
+        && !found.worker.iter().any(|file| file.name == worker.entry)
+    {
+        issues.push(PackIssue::new(
+            FILE_MISSING,
+            worker.entry_path(),
+            "The build made no file where `worker.entry` points.",
+        ));
+    }
+    let code = walk::size_of(&found.worker);
+    let all = code + walk::size_of(&found.assets) + walk::size_of(&found.migrations);
+    issues.extend(over_limits(
+        code,
+        found.assets.len(),
+        all + spec.len() as u64,
+        limits,
+    ));
+    if !issues.is_empty() {
+        return Err(PackError::Refused(issues));
+    }
+
+    let worker = walk::read(found.worker)?;
+    let assets = walk::read(found.assets)?;
+    let migrations = walk::read(found.migrations)?;
+    // A file that grew while it was read is judged by what was read.
+    let all = worker.bytes() + assets.bytes() + migrations.bytes() + spec.len() as u64;
+    let grown = over_limits(worker.bytes(), assets.files.len(), all, limits);
+    if !grown.is_empty() {
+        return Err(PackError::Refused(grown));
+    }
+
+    // `migrations.contract` names a file by its path in the result or below `migrations.dir`.
+    let contract = |name: &str, at: &str| {
+        layout.migrations.iter().any(|need| {
+            need.contract
+                .iter()
+                .any(|file| file == at || crate::layout::joined(&need.need, file) == name)
+        })
+    };
+    let input = PackageInput {
+        name: &layout.name,
+        version: &facts.version,
+        form: layout.form,
+        commit: facts.commit.as_deref(),
+        build: PackageBuild {
+            strategy: facts.strategy.clone(),
+            adapter: facts.adapter.clone(),
+            repeatable: facts.repeatable,
+            cleared: Some(cleared.to_vec()),
+        },
+        marks: facts.marks.clone(),
+        spec,
+        worker: worker.package_files(),
+        assets: assets.package_files(),
+        migrations: migrations
+            .files
+            .iter()
+            .map(|(name, at, bytes)| MigrationFile {
+                file: PackageFile {
+                    path: Cow::Borrowed(name.as_str()),
+                    bytes,
+                },
+                phase: contract(name.as_str(), at.as_str()).then_some(MigrationPhase::Contract),
+            })
+            .collect(),
+        // The tools part is made by H69's builder; until then a package has none (decision 39).
+        tools: None,
+        image: facts.image.as_deref(),
+    };
+    let written = write_package(input)
+        .map_err(|found| PackError::Refused(found.iter().map(PackIssue::of_package).collect()))?;
+    Ok(Package {
+        digest: written.head.digest,
+        size: written.head.size,
+        config: written.head.config,
+        manifest: written.manifest,
+        parts: written.blobs,
+    })
+}
+
+fn over_limits(code: u64, static_files: usize, all: u64, limits: Limits) -> Vec<PackIssue> {
+    let mut issues = Vec::new();
+    if code > limits.code_bytes {
+        issues.push(PackIssue::new(
+            PACKAGE_TOO_LARGE,
+            "worker",
+            format!(
+                "The worker code is {code} bytes; the packer takes at most {}.",
+                limits.code_bytes
+            ),
+        ));
+    }
+    if static_files > limits.static_files {
+        issues.push(PackIssue::new(
+            PACKAGE_TOO_LARGE,
+            "assets",
+            format!(
+                "There are {static_files} static files; the packer takes at most {}.",
+                limits.static_files
+            ),
+        ));
+    }
+    if all > limits.all_bytes {
+        issues.push(PackIssue::new(
+            PACKAGE_TOO_LARGE,
+            "",
+            format!(
+                "The package would be {all} bytes; the packer takes at most {}.",
+                limits.all_bytes
+            ),
+        ));
+    }
+    issues
+}
+
+#[cfg(test)]
+mod tests;

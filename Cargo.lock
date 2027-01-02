@@ -1614,6 +1614,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "ever-one-app-package"
+version = "0.1.0"
+dependencies = [
+ "ever-app-package",
+ "ever-one-app-document",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "ever-one-audit"
 version = "0.1.0"
 dependencies = [

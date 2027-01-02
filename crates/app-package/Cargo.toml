@@ -1,0 +1,22 @@
+[package]
+name = "ever-one-app-package"
+description = "The App package (spec 089 / H68): a build result packed over the shared `ever-app-package` as the App document lays it out, under the packer's limits."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+# The archive form, the configuration, the manifest and the digest of S6: one source for both
+# products, pinned to the commit of `ever-co/primitives` the App spec comes from (spec 089 decision 35).
+ever-app-package = { workspace = true }
+# The document is read by One's reader before anything is packed: a document with errors never is.
+ever-one-app-document = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }

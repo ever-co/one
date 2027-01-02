@@ -75,6 +75,7 @@ pub trait RepoView { fn file(&self, path: &RepoPath) -> Option<&[u8]>; fn list(&
 | Target | `form_unavailable`, `sign_in_mode_unavailable`, `limit_above_target` (which limit, wanted, offered), `override_not_allowed`, `environment_wider_access`, `target_excluded` (the document says `supported: false`) |
 | Package | `mark_left`, `mark_undeclared`, `mark_in_hashed_file`, `mark_value_unsafe`, `secret_found`, `link_outside`, `not_signed`, `signer_not_accepted`, `package_changed`, `migration_mark`, `licence_unknown` |
 | Release | `migrations_ahead`, `waits_for_settings`, `release_open_to_all` (the call without a session got in), `test_person_refused`, `health_failed` |
+| Packer | `package_too_large` (which limit of decision 38, how much, at most), One's |
 
 **One set of names.** Where version 1 of the App spec already has a name for the same problem, that name is used: it is public and never renamed. The list lives in `spec/app-spec` of the shared packages. Where a rule of version 2 judges more than the one of version 1, both names stay, each in documents of its version: `reserved_name` and `reserved_env_name`, `sqlite_one_copy` and `volume_replicas`, `need_unavailable` and `dependency_unavailable`, `secret_in_document` and `literal_secret_value`, `licence_unknown` and `license_declared_mismatch`.
 Package codes also: `package_unsafe` (S6 §1), `not_ascii`, `path_too_long`; `framework_too_old` and `smoke_method` in the group File;
@@ -98,6 +99,8 @@ pub async fn advance(host: &dyn StageHost, r: &Release) -> Advance;          // 
 ```
 
 The archive form, the configuration, the digest and the marks come from `ever-app-package` (spec decision 35). `PackageConfig` has no packer name; it stands in the provenance.
+
+**Where a file stands in a package** (T18). Every name is relative to the folder of its part and written with `/` on every system: the worker part holds the files below the folder of `worker.entry`, so the entry stands as the file name of `worker.entry` (`dist/server/index.js` is `index.js` in the archive); the static files part holds those below `worker.assets.dir` or `static.dir`; a migration is `<need>/<path below migrations.dir>`, and a file that `migrations.contract` names (by its path in the repository or below the folder) is `contract`. A folder of one part that lies below another's is packed once, in its own part. The vectors of `ever-app-package` reach their digests only with this layout, so a packer that matches them cannot place a file elsewhere. `pack` takes the document's bytes and reads them with One's reader first (a document with errors is never packed); `pack_layout` packs a layout already read. A file that cannot be read is `PackError::Read`, apart from the issues.
 
 ### 2.4 Additive changes in existing contracts
 

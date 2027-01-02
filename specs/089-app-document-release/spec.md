@@ -171,12 +171,15 @@ one more way to describe an app, the **package** (S6) as one more thing a releas
     on a shared cluster of the installation, and then packs. Form `container` is built by today's strategies; its package holds the document and the image's digest.
 35. **Same input, same digest** (S6 §1): archives are `ustar` without compression, entries sorted by the bytes of their path, time zero, owner zero, mode 0644, JSON with sorted
     keys. No compression library takes part, so the Rust and the TypeScript form of `ever-app-package` reach the digest written in its vectors. It costs some space in the registry,
-    not at the target. The packer's name and version stand in the provenance, not in the configuration, because the configuration is part of the digest.
+    not at the target. The packer's name and version stand in the provenance, not in the configuration, because the configuration is part of the digest. A file's name in a
+    package is relative to the folder of its part, with `/`: the worker's files below the folder of `worker.entry` (the entry stands as its file name), the static files below
+    their `dir`, a migration as `<need>/<path below migrations.dir>`; the shared vectors' digests hold only so.
 36. **One package per form.** When `alternatives[]` gives more forms, the build makes one package each and an OCI index over them. A release names the one package it runs.
 37. **Never in a package**: `.env*`, private keys, version control folders, dependency folders outside the build result, files outside the declared folders, links that
     leave them, files that the scan of `secrets::looks` marks. A person clears a false alarm by its hash and a reason, in the console or with `pack --clear <hash>`; it is written
     into the configuration (S6 §2) and shown in the plan.
-38. **Limits of the packer:** 64 MiB of code, 100,000 static files, 2 GiB in all. The target's own limits come from its report and are checked by decision 22; start time and memory by decision 63.
+38. **Limits of the packer:** 64 MiB of code, 100,000 static files, 2 GiB in all, checked on the sizes before a byte is read (`package_too_large`). The target's own limits come
+    from its report and are checked by decision 22; start time and memory by decision 63.
 39. **Attached:** parts list, licence notices of every bundled library, provenance (source commit, builder, strategy, packer, run), signature. A library without a known licence is
     a warning; the licence class of the app follows S6 §5. The tools part of S6 §1 is made by a builder of its own, which the packer calls; until that ships, a document with `tools` packs
     without that part and the plan says that its tools are not offered.
