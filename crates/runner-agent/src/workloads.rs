@@ -756,22 +756,55 @@ impl Workloads {
             if p.network == crate::engine::HOST_NETWORK || p.network == crate::engine::NO_NETWORK {
                 continue;
             }
-            let wanted: BTreeSet<String> = joined(p).collect();
-            for network in wanted.iter().filter(|n| !c.networks.contains(*n)) {
-                self.engine
-                    .connect(&c.id, network, &aliases_on(p, network))
-                    .await?;
-            }
-            for network in c
-                .networks
-                .iter()
-                .filter(|n| ours.contains(*n) && !wanted.contains(*n))
-            {
-                self.engine.disconnect(&c.id, network).await?;
-            }
-            out.extend(self.answer_by_app_names(c, p).await?);
+            out.extend(self.join_or_gone(c, p, &ours).await?);
         }
         Ok(out)
+    }
+
+    /// Container `c` of `p` on the networks `p` joins, and off those of One (`ours`) it does not
+    /// join. None for a container that went since it was listed: an old replica is removed at the
+    /// end of its drain while an apply runs, and then nothing of it is left to join.
+    async fn join_or_gone(
+        &self,
+        c: &Container,
+        p: &ProcessSpec,
+        ours: &BTreeSet<String>,
+    ) -> Result<Option<ever_one_node_proto::runtime::Rejoined>, ApplyError> {
+        match self.join_networks_of(c, p, ours).await {
+            // The network may be what the engine does not find, so look for the container.
+            Err(ApplyError::Engine(EngineError::NotFound(what))) => {
+                let listed = self.engine.containers().await?;
+                if listed.iter().any(|other| other.id == c.id) {
+                    Err(ApplyError::Engine(EngineError::NotFound(what)))
+                } else {
+                    Ok(None)
+                }
+            }
+            other => other,
+        }
+    }
+
+    /// See [`Workloads::join_or_gone`].
+    async fn join_networks_of(
+        &self,
+        c: &Container,
+        p: &ProcessSpec,
+        ours: &BTreeSet<String>,
+    ) -> Result<Option<ever_one_node_proto::runtime::Rejoined>, ApplyError> {
+        let wanted: BTreeSet<String> = joined(p).collect();
+        for network in wanted.iter().filter(|n| !c.networks.contains(*n)) {
+            self.engine
+                .connect(network, &c.id, &aliases_on(p, network))
+                .await?;
+        }
+        for network in c
+            .networks
+            .iter()
+            .filter(|n| ours.contains(*n) && !wanted.contains(*n))
+        {
+            self.engine.disconnect(network, &c.id).await?;
+        }
+        self.answer_by_app_names(c, p).await
     }
 
     /// Makes running container `c` of `p`, on its app's own network already, answer there by its
@@ -1764,11 +1797,7 @@ impl Workloads {
                 found.push(drift("restarted", &c.name, scope_of(&c.name)));
             }
         }
-        for n in self.engine.networks().await? {
-            if managed(&n.labels) && plan.networks_remove.contains(&n.name) {
-                self.engine.remove_network(&n.id).await?;
-            }
-        }
+        self.remove_networks(&plan).await?;
         let live: BTreeSet<String> = self
             .engine
             .containers()
@@ -3330,7 +3359,7 @@ mod tests {
     };
 
     use super::{ApplyError, ProcessSpecExt, Workloads};
-    use crate::engine::FakeEngine;
+    use crate::engine::{EngineError, FakeEngine};
 
     /// Spec 032 decision 29: a local image's release reference is its engine id to a prune.
     #[test]
@@ -3655,6 +3684,68 @@ mod tests {
         let again = w.apply(&state(2, vec![named])).await.unwrap();
         assert!(again.is_empty(), "{again:?}");
         assert!(engine.take_calls().is_empty());
+    }
+
+    /// Spec 089 / H68 decision 12: an old replica can end its drain, and go, between the list of
+    /// an apply and its turn to join its app's network. That fails no apply; a network the engine
+    /// does not have still does.
+    #[tokio::test]
+    async fn a_replica_gone_since_it_was_listed_has_no_network_to_join() {
+        use crate::engine::Engine as _;
+
+        let engine = Arc::new(FakeEngine::new());
+        let w = Workloads::new(engine.clone(), None);
+        let app = app_network_name("prj_1", "prod", "shop");
+        let web = process("res_shop", "rel_1", "prod", 1);
+        w.apply(&state(1, vec![web.clone()])).await.unwrap();
+        let listed = engine.containers().await.unwrap().remove(0);
+        let mut joins = web;
+        joins.extra_networks = vec![app];
+
+        let ours = std::collections::BTreeSet::new();
+        let missing = w.join_or_gone(&listed, &joins, &ours).await;
+        assert!(
+            matches!(missing, Err(ApplyError::Engine(EngineError::NotFound(_)))),
+            "{missing:?}"
+        );
+        engine.stop(&listed.id, 0).await.unwrap();
+        engine.remove(&listed.id).await.unwrap();
+        let gone = w.join_or_gone(&listed, &joins, &ours).await.unwrap();
+        assert!(gone.is_none(), "{gone:?}");
+    }
+
+    /// Spec 089 / H68 decision 12: a network One no longer needs stays while a container that is
+    /// not the state's (a one-off run) is on it, and the periodic correction does not fail on it;
+    /// it goes once nothing is on it.
+    #[tokio::test]
+    async fn the_correction_leaves_a_network_in_use_and_removes_it_after() {
+        use crate::engine::Engine as _;
+
+        let engine = Arc::new(FakeEngine::new());
+        let w = Workloads::new(engine.clone(), None);
+        let app = app_network_name("prj_1", "prod", "shop");
+        let mut web = process("res_shop", "rel_1", "prod", 1);
+        web.extra_networks = vec![app.clone()];
+        let blog = process("res_blog", "rel_1", "prod", 1);
+        w.apply(&state(1, vec![web.clone(), blog.clone()]))
+            .await
+            .unwrap();
+        let mut run = engine.spec(&web.container_name(0)).unwrap();
+        run.name = "one-off".into();
+        run.labels.clear();
+        let run = engine.create(&run).await.unwrap();
+
+        let has = || async {
+            let networks = engine.networks().await.unwrap();
+            networks.iter().any(|n| n.name == app)
+        };
+        w.apply(&state(2, vec![blog])).await.unwrap();
+        assert!(has().await, "the run is still on it");
+        w.reconcile().await.unwrap();
+        assert!(has().await);
+        engine.remove(&run).await.unwrap();
+        w.reconcile().await.unwrap();
+        assert!(!has().await);
     }
 
     /// A-H05-7: an older generation is refused and changes nothing; the generation survives a

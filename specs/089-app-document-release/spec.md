@@ -434,7 +434,10 @@ guessed. XIII: the desktop app uses the same libraries.
 
 - **H01** decisions 18 and 19: the kind `app` gets the optional block `document`; `works-app` is a third manifest format; export writes `.works/works.yml` when the app came from
   it. Decision 29: a workload's process gets the optional `reach`; `app` marks a helper only its app's own processes reach (decision 12), and a process without it serialises
-  and hashes as before.
+  and hashes as before. A route to a process with it is refused. The block `document` also keeps the kinds of target the document excludes (`targets.<kind>.supported: false`), so
+  the app is refused on them where it is placed; to a document a pool of servers is `node` and a cluster written to through Git is `kubernetes`. An import that names no target is
+  judged as for a server, or as for a cluster when the document excludes servers; one that excludes both is refused (`target_excluded`). A change of the app to more than one copy of
+  a process beside an SQLite file is refused like the import of one (`sqlite_one_copy`).
 - **H04** (the node's desired state): a process may name `extra_networks`, the networks it joins besides `network`, `app_aliases`, more names it is reached by on its app's own
   network, and `app_only`, for a helper that joins its app's network alone (its `network` stays its environment's, which an agent that predates it joins it to alone); the agent
   joins a new container to them by its alias (and those names) before it starts, and on every apply connects each running container of a process to the networks it joins and is
@@ -454,14 +457,18 @@ guessed. XIII: the desktop app uses the same libraries.
   goes once nothing joins it and nothing is on it, the app's processes or its needs'. On it, the process that answers for a resource on the environment's network (H05
   decision 5a) answers by the same host as well as by its process's name: a database made for the app by the host of the URL its driver writes (`<resource>.<env>.internal`,
   the workload's `app_host`), the app's primary process by the app's `internal_host`. So a helper reaches either by the address it is given (`EVER_ONE_INTERNAL_HOST` included).
-  No other process answers by them there, and a ref's own instance answers by none, as on the environment's network. Until the node's agent is upgraded, a helper is reachable as before (the agent ignores the app network, and the plan keeps saying "joins"). A
+  No other process answers by them there, and a ref's own instance answers by none, as on the environment's network. The helper itself is reached on the app's network by its
+  process's name and by a host of its own, `<process>.<the app's internal_host>` (in the app `search.$EVER_ONE_INTERNAL_HOST`), a ref's helper by the same one on its network. An app
+  uses the host: its other processes are on the environment's network too, where a process of another app may have the helper's bare name. Until the node's agent is upgraded, a helper is reachable as before (the agent ignores the app network, and the plan keeps saying "joins"). A
   workload without an app network runs exactly as before.
 - **H06** decision 5: the host of an app with a document is published through `GatewayApps` (H67); `domains[]` of the document are wishes that a person confirms.
 - **H07** (render of a workload): a resource with a `document` block renders like an `app` today; migrations run as a job before the switch; the test call of decision 48 goes
   through the cluster's gateway. Decision 12: the pods of a helper only its app reaches carry `one.ever.co/reach=app`. The namespace's default `NetworkPolicy` selects every
-  pod without that label (in a namespace with no such pod, exactly the pods it selected before), and the workload gets one more `NetworkPolicy` that selects its labelled
-  pods, lets in the workload's own pods alone (no other resource and no route controller) and lets them out exactly as the namespace's policy lets every other pod out. A
-  workload without such a helper renders exactly as before.
+  pod without that label (in a namespace with no such pod, exactly the pods it selected before), and a second one of the namespace, there with or without such a helper,
+  selects the labelled pods: it lets nothing in and lets them out exactly as the default one lets every other pod out. The workload gets one more `NetworkPolicy` that selects
+  its labelled pods, lets in the workload's own pods alone (no other resource and no route controller) and lets them out the same way. That one goes as soon as an apply finds
+  no such helper in the workload, or the workload goes; the namespace's second one stays, so a labelled pod that still runs then is not left without a policy, which would open
+  it to the whole cluster: nothing reaches it any more, its own app included. A workload without such a helper renders exactly as before.
 - **H09** decisions 12 and 14: settings may come from a document (reason, link, group, pattern, file); the resolver answers "missing" as a state, not as an error, for decision 49.
 - **H10** decisions 1, 9, 12 to 18: stage names for resources with a document; child program `deployments.bundle`; the state `waiting_settings`; `continue`; the set of digests the
   registry must keep also has the packages and always the last 10 live releases (today: images of the newest 50 releases of any result); rollback asks the check whether it is

@@ -701,6 +701,24 @@ fn app_aliases(
         .collect()
 }
 
+/// The more names `p` is reached by on its home network: the resource's host for the process that
+/// answers for it ([`hosts`]), and for a helper on its app's network alone a host of its own,
+/// `<process>.<the app's internal_host>` (spec 089 / H68 decision 12). The app's other processes
+/// are on the environment's network too, where a process of another app may have the helper's bare
+/// name, so the bare name does not say whose it is; this host does. A ref's own instance gives its
+/// helpers the same one: no other instance is on its network.
+fn home_names(
+    subject: &Subject,
+    app: Option<&str>,
+    workload: &Workload,
+    p: &Process,
+) -> Vec<String> {
+    match &workload.internal_host {
+        Some(h) if app.is_some() && private(p) => vec![format!("{}.{}", p.name, h.host)],
+        _ => hosts(subject, workload, p),
+    }
+}
+
 /// The more names `p` answers by on its environment's network (spec 026 / H05 decision 5): the
 /// host the resource's outputs name, when `p` is the process that answers there. A ref's own
 /// instance of the resource does not: the environment's instance answers there. A helper only
@@ -819,7 +837,7 @@ pub fn compile_for(
             extra_networks: app.iter().cloned().collect(),
             app_aliases: app_aliases(subject, app.as_deref(), workload, p),
             app_only: app.is_some() && private(p),
-            aliases: hosts(subject, workload, p),
+            aliases: home_names(subject, app.as_deref(), workload, p),
             // A startup probe gates the others in the spec; until the supervisor knows it, the
             // readiness probe alone decides when a replica serves.
             readiness: p.probes.readiness.as_ref().map(|r| probe(p, r)),

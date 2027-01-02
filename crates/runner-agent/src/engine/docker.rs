@@ -413,7 +413,7 @@ impl DockerEngine {
     /// again.
     async fn join_networks(&self, id: &str, spec: &ContainerSpec) -> Result<(), EngineError> {
         for join in &spec.extra_networks {
-            if let Err(e) = Engine::connect(self, id, &join.network, &join.aliases).await {
+            if let Err(e) = Engine::connect(self, &join.network, id, &join.aliases).await {
                 let _ = self
                     .docker
                     .remove_container(id, Some(RemoveContainerOptionsBuilder::new().build()))
@@ -820,40 +820,6 @@ impl Engine for DockerEngine {
 
     async fn remove_network(&self, id: &str) -> Result<(), EngineError> {
         self.docker.remove_network(id).await.map_err(error)
-    }
-
-    async fn connect(
-        &self,
-        id: &str,
-        network: &str,
-        aliases: &[String],
-    ) -> Result<(), EngineError> {
-        self.docker
-            .connect_network(
-                network,
-                bollard::models::NetworkConnectRequest {
-                    container: id.to_owned(),
-                    endpoint_config: Some(EndpointSettings {
-                        aliases: Some(aliases.to_vec()),
-                        ..EndpointSettings::default()
-                    }),
-                },
-            )
-            .await
-            .map_err(error)
-    }
-
-    async fn disconnect(&self, id: &str, network: &str) -> Result<(), EngineError> {
-        self.docker
-            .disconnect_network(
-                network,
-                bollard::models::NetworkDisconnectRequest {
-                    container: id.to_owned(),
-                    force: Some(false),
-                },
-            )
-            .await
-            .map_err(error)
     }
 
     async fn rejoin(
@@ -2308,10 +2274,15 @@ exec sleep 600"#;
         };
         let shop_web = |extra: &[&str]| process(&shop, "web", &env, extra);
         let worker = |extra: &[&str]| process(&shop, "worker", &env, extra);
+        // The helper has a host of its own, as the node compiles it: another app's process may
+        // have its bare name.
+        let own = "search.shop.it.internal".to_owned();
         let search = ProcessSpec {
             app_only: true,
+            aliases: vec![own.clone()],
             ..process(&shop, "search", &env, &[&app])
         };
+        let other_search = process(&blog, "search", &env, &[]);
         // The database answers on the app's network by the host of its URL too, as the node
         // compiles a database made for an app (`<resource>.<environment>.internal`).
         let host = "shop-db.it.internal".to_owned();
@@ -2364,6 +2335,7 @@ exec sleep 600"#;
                 search.clone(),
                 db(&[&app]),
                 blog_web.clone(),
+                other_search.clone(),
             ]
         };
         let moved = [shop_web(&[]), worker(&[]), db(&[])].map(|p| p.container_name(0));
@@ -2399,7 +2371,7 @@ exec sleep 600"#;
             }
         };
         let call = format!(
-            "getent hosts search >/dev/null && echo named || echo unnamed; \
+            "getent hosts {own} || echo unnamed; \
              timeout 3 bash -c 'echo > /dev/tcp/{helper}/7700' 2>&1; echo \"rc=$?\""
         );
         let from_app = in_container(&shop_web(&[]), call.clone()).await;
@@ -2450,9 +2422,10 @@ exec sleep 600"#;
         }
         assert!(kept_for_db, "the database still joins the app's network");
         assert!(gone_with_db, "the app's network stays with nothing on it");
-        assert!(
-            from_app.contains("named") && !from_app.contains("unnamed"),
-            "{from_app}"
+        assert_eq!(
+            from_app.split_whitespace().next(),
+            Some(helper.as_str()),
+            "the app finds its own helper by its host: {from_app}"
         );
         assert!(
             from_app.contains("refused"),
