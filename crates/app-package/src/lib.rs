@@ -15,11 +15,20 @@
 //! - a migration is `<need>/<path below migrations.dir>`, and a file that `migrations.contract`
 //!   names is a `contract` one.
 //!
-//! A folder of one part that lies below another's is packed once, in its own part. Links are never
-//! followed. The scan, the folders a package may never hold and cleared alarms are T19's; the marks
-//! T20's; the tools part waits for H69's builder (decision 39).
+//! A folder of one part that lies below another's is packed once, in its own part.
+//!
+//! **Never in a package** (decision 37, T19): what version control keeps (left out without an
+//! issue, and listed in [`Package::left_out`]), and, refused: an environment file, a private key or key store by its name, a link out of
+//! its part's folder (a link to a file inside is packed as a copy, a link to a folder is not
+//! followed), and a value that looks like a secret by the redaction's shapes and `secrets::looks`.
+//! Such a value is an alarm: a person who says it is none clears it by its digest and a reason,
+//! which the configuration then holds, and [`Package::cleared`] shows where it stands. An `expand`
+//! migration whose SQL removes, renames or tightens is refused as `migration_mark` (decision 47).
+//! The marks are T20's; the tools part waits for H69's builder (decision 39).
 
 mod layout;
+mod scan;
+mod sql;
 mod walk;
 
 use std::borrow::Cow;
@@ -29,7 +38,7 @@ use std::path::{Path, PathBuf};
 
 use ever_app_package::{
     MigrationFile, MigrationPhase, PackageBuild, PackageFile, PackageInput, PackageIssue,
-    write_package,
+    WrittenPackage, write_package,
 };
 use ever_one_app_document::AppIssueLevel;
 use serde::Serialize;
@@ -43,6 +52,12 @@ pub const PACKAGE_TOO_LARGE: &str = "package_too_large";
 pub const FILE_MISSING: &str = "file_missing";
 /// The shared crate's code for a build result that cannot be packed as it is.
 pub const PACKAGE_UNSAFE: &str = "package_unsafe";
+/// A file that is never in a package, or a value that looks like a secret (decision 37).
+pub const SECRET_FOUND: &str = "secret_found";
+/// A link that leads out of the folder of its part (decision 37).
+pub const LINK_OUTSIDE: &str = "link_outside";
+/// A migration whose mark says something else than its SQL does (decision 47).
+pub const MIGRATION_MARK: &str = "migration_mark";
 
 /// What the packer takes at most (decision 38). The target's own limits are its report's.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -98,6 +113,20 @@ pub struct Package {
     pub manifest: Vec<u8>,
     /// The configuration and every other part, by digest.
     pub parts: BTreeMap<String, Vec<u8>>,
+    /// The alarms a person cleared that this build holds, each at its place, for the plan to show.
+    pub cleared: Vec<PackIssue>,
+    /// What the packer left out without an issue, for the build log to show.
+    pub left_out: Vec<LeftOut>,
+}
+
+/// A file or folder of a part's folder that the packer left out without an issue.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub struct LeftOut {
+    /// Where it stands in the build result, written with `/`.
+    pub path: String,
+    /// Why: `version_control` for what version control keeps (`.git`, `.hg`, `.svn`, `.bzr`, a
+    /// folder or the file a submodule leaves).
+    pub kind: &'static str,
 }
 
 /// Why a build result is not packed, at its place.
@@ -110,6 +139,12 @@ pub struct PackIssue {
     pub reason: Option<&'static str>,
     /// A path of the document, of the build result or of the package.
     pub path: String,
+    /// The line in the file, for an alarm or a migration, from 1.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub line: Option<usize>,
+    /// What a person clears an alarm by: `sha256:` of the value, never the value.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub digest: Option<String>,
     /// What is wrong, in a sentence.
     pub message: String,
 }
@@ -120,6 +155,8 @@ impl PackIssue {
             code,
             reason: None,
             path: path.into(),
+            line: None,
+            digest: None,
             message: message.into(),
         }
     }
@@ -134,10 +171,8 @@ impl PackIssue {
     fn of_package(found: &PackageIssue) -> Self {
         let code = found.code();
         Self {
-            code,
             reason: (code == PACKAGE_UNSAFE).then_some(found.reason.name()),
-            path: found.path.clone(),
-            message: found.to_string(),
+            ..Self::new(code, found.path.clone(), found.to_string())
         }
     }
 }
@@ -220,6 +255,35 @@ impl Part {
             .sum()
     }
 
+    /// The alarms in its files: those a person cleared go to `kept`, the others to `issues`.
+    fn scan(
+        &self,
+        cleared: &[ClearedFinding],
+        issues: &mut Vec<PackIssue>,
+        kept: &mut Vec<PackIssue>,
+    ) {
+        for (_, at, bytes) in &self.files {
+            for alarm in scan::alarms(bytes) {
+                let message = format!(
+                    "Line {} holds what looks like {}: if it is no secret, a person clears it by its digest.",
+                    alarm.line, alarm.why
+                );
+                let is_cleared = cleared.iter().any(|c| c.digest == alarm.digest);
+                let issue = PackIssue {
+                    reason: Some(alarm.reason),
+                    line: Some(alarm.line),
+                    digest: Some(alarm.digest),
+                    ..PackIssue::new(SECRET_FOUND, at.clone(), message)
+                };
+                if is_cleared {
+                    kept.push(issue);
+                } else {
+                    issues.push(issue);
+                }
+            }
+        }
+    }
+
     fn package_files(&self) -> Vec<PackageFile<'_>> {
         self.files
             .iter()
@@ -246,6 +310,7 @@ pub fn pack_layout(
     limits: Limits,
 ) -> Result<Package, PackError> {
     let found = walk::gather(result, layout)?;
+    let left_out = found.left_out;
     let mut issues = found.issues;
     if let Some(worker) = &layout.worker
         && !found.worker.iter().any(|file| file.name == worker.entry)
@@ -268,16 +333,60 @@ pub fn pack_layout(
         return Err(PackError::Refused(issues));
     }
 
-    let worker = walk::read(found.worker)?;
-    let assets = walk::read(found.assets)?;
-    let migrations = walk::read(found.migrations)?;
+    let parts = Parts {
+        worker: walk::read(found.worker)?,
+        assets: walk::read(found.assets)?,
+        migrations: walk::read(found.migrations)?,
+    };
     // A file that grew while it was read is judged by what was read.
-    let all = worker.bytes() + assets.bytes() + migrations.bytes() + spec.len() as u64;
-    let grown = over_limits(worker.bytes(), assets.files.len(), all, limits);
-    if !grown.is_empty() {
-        return Err(PackError::Refused(grown));
+    let code = parts.worker.bytes();
+    let all = code + parts.assets.bytes() + parts.migrations.bytes() + spec.len() as u64;
+    let mut issues = over_limits(code, parts.assets.files.len(), all, limits);
+    if !issues.is_empty() {
+        return Err(PackError::Refused(issues));
     }
+    // What looks like a secret stops the build unless a person cleared it (decision 37).
+    let mut kept = Vec::new();
+    for part in [&parts.worker, &parts.assets, &parts.migrations] {
+        part.scan(cleared, &mut issues, &mut kept);
+    }
+    let written = match write(spec, layout, facts, cleared, &parts) {
+        Ok(written) => written,
+        Err(found) => {
+            issues.extend(found);
+            return Err(PackError::Refused(issues));
+        }
+    };
+    issues.extend(wrong_marks(&written.head.config, &parts.migrations));
+    if !issues.is_empty() {
+        return Err(PackError::Refused(issues));
+    }
+    Ok(Package {
+        digest: written.head.digest,
+        size: written.head.size,
+        config: written.head.config,
+        manifest: written.manifest,
+        parts: written.blobs,
+        cleared: kept,
+        left_out,
+    })
+}
 
+/// The bytes of each part.
+struct Parts {
+    worker: Part,
+    assets: Part,
+    migrations: Part,
+}
+
+/// The package the shared writer makes of `parts`.
+fn write(
+    spec: &[u8],
+    layout: &Layout,
+    facts: &BuildFacts,
+    cleared: &[ClearedFinding],
+    parts: &Parts,
+) -> Result<WrittenPackage, Vec<PackIssue>> {
     // `migrations.contract` names a file by its path in the result or below `migrations.dir`.
     let contract = |name: &str, at: &str| {
         layout.migrations.iter().any(|need| {
@@ -299,9 +408,10 @@ pub fn pack_layout(
         },
         marks: facts.marks.clone(),
         spec,
-        worker: worker.package_files(),
-        assets: assets.package_files(),
-        migrations: migrations
+        worker: parts.worker.package_files(),
+        assets: parts.assets.package_files(),
+        migrations: parts
+            .migrations
             .files
             .iter()
             .map(|(name, at, bytes)| MigrationFile {
@@ -316,15 +426,35 @@ pub fn pack_layout(
         tools: None,
         image: facts.image.as_deref(),
     };
-    let written = write_package(input)
-        .map_err(|found| PackError::Refused(found.iter().map(PackIssue::of_package).collect()))?;
-    Ok(Package {
-        digest: written.head.digest,
-        size: written.head.size,
-        config: written.head.config,
-        manifest: written.manifest,
-        parts: written.blobs,
-    })
+    write_package(input).map_err(|found| found.iter().map(PackIssue::of_package).collect())
+}
+
+/// The `expand` migrations whose SQL removes, renames or tightens (decision 47), each at the line
+/// of that statement. The phase is the shared writer's, read from the first line or the document.
+fn wrong_marks(config: &PackageConfig, migrations: &Part) -> Vec<PackIssue> {
+    let Some(list) = &config.migrations else {
+        return Vec::new();
+    };
+    list.files
+        .iter()
+        .filter(|fact| fact.phase == MigrationPhase::Expand)
+        .filter_map(|fact| {
+            let (_, at, bytes) = migrations
+                .files
+                .iter()
+                .find(|(name, _, _)| *name == fact.path)?;
+            let found = sql::removing(&String::from_utf8_lossy(bytes))?;
+            let message = format!(
+                "Line {} ({}) takes away what the release before may still use: start the file \
+                 with `-- ever: contract`, or name it in `migrations.contract`.",
+                found.line, found.what
+            );
+            Some(PackIssue {
+                line: Some(found.line),
+                ..PackIssue::new(MIGRATION_MARK, at.clone(), message)
+            })
+        })
+        .collect()
 }
 
 fn over_limits(code: u64, static_files: usize, all: u64, limits: Limits) -> Vec<PackIssue> {

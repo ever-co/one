@@ -11,8 +11,8 @@ use ever_app_package::{MigrationPhase, read_package};
 use serde_json::json;
 
 use crate::{
-    BuildFacts, Limits, PACKAGE_TOO_LARGE, PackError, Package, PackageForm, Worker, layout_of,
-    pack, pack_layout,
+    BuildFacts, ClearedFinding, Limits, PACKAGE_TOO_LARGE, PackError, PackIssue, Package,
+    PackageForm, Worker, layout_of, pack, pack_layout,
 };
 
 /// A folder of its own below the system's temporary one, removed when the test ends.
@@ -68,6 +68,33 @@ fn packed(scratch: &Scratch, document: &str, facts: &BuildFacts) -> Package {
 fn worker_names(package: &Package) -> Vec<String> {
     let content = read_package(&package.digest, &package.manifest, &package.parts).unwrap();
     content.worker.iter().map(|f| f.path.to_string()).collect()
+}
+
+/// A build result of the `WORKER` document that packs as it is.
+fn built(name: &str) -> Scratch {
+    let scratch = Scratch::new(name);
+    scratch
+        .file("dist/server/index.js", "export default {};\n")
+        .file("dist/client/index.html", "<!doctype html>")
+        .file("migrations/0001_init.sql", "CREATE TABLE a (id int);\n");
+    scratch
+}
+
+fn issues_of(error: PackError) -> Vec<PackIssue> {
+    match error {
+        PackError::Refused(issues) => issues,
+        PackError::Read { path, error } => panic!("read {}: {error}", path.display()),
+    }
+}
+
+/// Each issue as its code, its reason and its path, sorted.
+fn named(issues: &[PackIssue]) -> Vec<(&'static str, Option<&'static str>, &str)> {
+    let mut named: Vec<_> = issues
+        .iter()
+        .map(|issue| (issue.code, issue.reason, issue.path.as_str()))
+        .collect();
+    named.sort_unstable();
+    named
 }
 
 fn refused(error: PackError) -> Vec<(&'static str, String)> {
@@ -258,19 +285,218 @@ fn a_layout_is_read_from_the_document_alone() {
     assert_eq!(none[0].path, "/spec/runtime/alternatives");
 }
 
+/// A-H68-19: an environment file and a key by their names, wherever they stand; none of them is
+/// cleared.
+#[test]
+fn what_is_never_in_a_package_is_refused_by_its_name() {
+    let scratch = built("kept-out");
+    scratch
+        .file("dist/client/.env.production", "A=1\n")
+        .file("migrations/keys/id_ed25519", "not a key\n")
+        .file("dist/server/tls/site.key", "not a key\n");
+    let issues = issues_of(pack(&scratch.0, WORKER.as_bytes(), &facts(), &[]).unwrap_err());
+    assert_eq!(
+        named(&issues),
+        [
+            (
+                "secret_found",
+                Some("env_file"),
+                "dist/client/.env.production"
+            ),
+            ("secret_found", Some("key_file"), "dist/server/tls/site.key"),
+            (
+                "secret_found",
+                Some("key_file"),
+                "migrations/keys/id_ed25519"
+            ),
+        ]
+    );
+}
+
+/// What version control keeps (a folder, or the file a submodule leaves) is left out of every part,
+/// so a part whose folder is a checkout still packs, and the package lists what it left out.
+#[test]
+fn what_version_control_keeps_is_left_out() {
+    let scratch = built("version-control");
+    scratch
+        .file("dist/server/.git/config", "[core]\n")
+        .file("dist/server/.hg/hgrc", "[ui]\n")
+        .file(
+            "dist/client/vendor/.git",
+            "gitdir: ../../.git/modules/vendor\n",
+        )
+        .file("dist/client/vendor/a.css", "a {}\n");
+    let package = packed(&scratch, WORKER, &facts());
+    let mut left_out: Vec<(&str, &str)> = package
+        .left_out
+        .iter()
+        .map(|out| (out.path.as_str(), out.kind))
+        .collect();
+    left_out.sort_unstable();
+    assert_eq!(
+        left_out,
+        [
+            ("dist/client/vendor/.git", "version_control"),
+            ("dist/server/.git", "version_control"),
+            ("dist/server/.hg", "version_control"),
+        ],
+        "what is left out is said"
+    );
+    assert_eq!(worker_names(&package), ["index.js"]);
+    let assets: Vec<&str> = package
+        .config
+        .assets
+        .as_ref()
+        .unwrap()
+        .files
+        .iter()
+        .map(|f| f.path.as_str())
+        .collect();
+    assert_eq!(assets, ["index.html", "vendor/a.css"]);
+}
+
+/// A-H68-19: a value that looks like a secret stops the build at its line, named by its digest and
+/// never quoted; cleared by that digest, the build packs, the configuration holds the clearing and
+/// the package says where the value stands.
+#[test]
+fn a_value_that_looks_like_a_secret_is_packed_only_once_cleared() {
+    let value = "q7Xk2Lm9Pz4Rt8Vb3Nw6Hy1Jc5Fd0Gs";
+    let scratch = built("alarm");
+    scratch.file(
+        "dist/server/settings.js",
+        &format!("// settings\nexport const API_TOKEN = \"{value}\";\n"),
+    );
+    let issues = issues_of(pack(&scratch.0, WORKER.as_bytes(), &facts(), &[]).unwrap_err());
+    assert_eq!(issues.len(), 1, "{issues:?}");
+    let alarm = &issues[0];
+    assert_eq!(
+        (alarm.code, alarm.reason, alarm.path.as_str(), alarm.line),
+        (
+            "secret_found",
+            Some("secret_value"),
+            "dist/server/settings.js",
+            Some(2)
+        )
+    );
+    let digest = alarm.digest.clone().unwrap();
+    assert_eq!(digest, crate::scan::digest_of(value.as_bytes()));
+    assert!(!alarm.message.contains(value), "{}", alarm.message);
+    let shown = serde_json::to_string(&issues).unwrap();
+    assert!(!shown.contains(value), "{shown}");
+
+    let cleared = [ClearedFinding {
+        digest: digest.clone(),
+        reason: "A value for the local example, no key.".into(),
+    }];
+    let package =
+        pack(&scratch.0, WORKER.as_bytes(), &facts(), &cleared).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(package.config.build.cleared.as_deref(), Some(&cleared[..]));
+    assert_eq!(package.cleared.len(), 1);
+    assert_eq!(package.cleared[0].path, "dist/server/settings.js");
+    assert_eq!(package.cleared[0].digest.as_deref(), Some(digest.as_str()));
+
+    let other = [ClearedFinding {
+        digest: crate::scan::digest_of(b"another value"),
+        reason: "Another one.".into(),
+    }];
+    let still = issues_of(pack(&scratch.0, WORKER.as_bytes(), &facts(), &other).unwrap_err());
+    assert_eq!(
+        named(&still),
+        named(&issues),
+        "only its own digest clears it"
+    );
+}
+
+/// A-H68-28: an `expand` migration whose SQL takes something away is refused at that statement's
+/// line; the same file marked `contract` packs.
+#[test]
+fn an_expand_migration_that_takes_away_is_refused() {
+    let scratch = built("expand");
+    scratch.file(
+        "migrations/0003_rename.sql",
+        "-- the column's new name\nALTER TABLE a RENAME COLUMN id TO key;\n",
+    );
+    let issues = issues_of(pack(&scratch.0, WORKER.as_bytes(), &facts(), &[]).unwrap_err());
+    assert_eq!(
+        named(&issues),
+        [("migration_mark", None, "migrations/0003_rename.sql")]
+    );
+    assert_eq!(issues[0].line, Some(2));
+    assert!(
+        issues[0].message.contains("RENAME"),
+        "{}",
+        issues[0].message
+    );
+
+    scratch.file(
+        "migrations/0003_rename.sql",
+        "-- ever: contract\nALTER TABLE a RENAME COLUMN id TO key;\n",
+    );
+    let package = packed(&scratch, WORKER, &facts());
+    let phases: Vec<MigrationPhase> = package
+        .config
+        .migrations
+        .as_ref()
+        .unwrap()
+        .files
+        .iter()
+        .map(|f| f.phase)
+        .collect();
+    assert_eq!(phases, [MigrationPhase::Expand, MigrationPhase::Contract]);
+}
+
+/// A-H68-19: a link to a file inside its part's folder is packed as a copy under its own name; a
+/// link to a folder is not followed; a link out of the folder, or to nothing, is refused. Where a
+/// link leads is its fully resolved path: through every further link and every `..`.
 #[cfg(unix)]
 #[test]
-fn a_link_is_never_followed() {
-    let scratch = Scratch::new("link");
-    scratch.file("dist/server/index.js", "export default {};\n");
-    std::os::unix::fs::symlink("/etc", scratch.0.join("dist/server/etc")).unwrap();
-    std::fs::create_dir_all(scratch.0.join("dist/client")).unwrap();
-    std::fs::create_dir_all(scratch.0.join("migrations")).unwrap();
-    let issues = match pack(&scratch.0, WORKER.as_bytes(), &facts(), &[]).unwrap_err() {
-        PackError::Refused(issues) => issues,
-        PackError::Read { path, error } => panic!("read {}: {error}", path.display()),
-    };
-    assert_eq!(issues[0].code, "package_unsafe", "{issues:?}");
-    assert_eq!(issues[0].reason, Some("not_a_file"));
-    assert_eq!(issues[0].path, "dist/server/etc");
+fn a_link_is_packed_as_a_copy_only_inside_its_part() {
+    use std::os::unix::fs::symlink;
+    let scratch = built("link");
+    scratch.file("dist/server/chunks/a.js", "export const a = 1;\n");
+    symlink("chunks/a.js", scratch.0.join("dist/server/a.js")).unwrap();
+    // A chain that stays inside: b.js -> chunks/b.js -> a.js.
+    symlink("a.js", scratch.0.join("dist/server/chunks/b.js")).unwrap();
+    symlink("chunks/b.js", scratch.0.join("dist/server/b.js")).unwrap();
+    let package = packed(&scratch, WORKER, &facts());
+    assert_eq!(
+        worker_names(&package),
+        ["a.js", "b.js", "chunks/a.js", "chunks/b.js", "index.js"]
+    );
+
+    // A chain that leaves through its second link: hop.js -> chunks/hop.js -> ../../client.
+    symlink(
+        "../../client/index.html",
+        scratch.0.join("dist/server/chunks/hop.js"),
+    )
+    .unwrap();
+    symlink("chunks/hop.js", scratch.0.join("dist/server/hop.js")).unwrap();
+    // A `..` in the target that leads out past a folder inside: up.js -> chunks/../../client.
+    symlink(
+        "chunks/../../client/index.html",
+        scratch.0.join("dist/server/up.js"),
+    )
+    .unwrap();
+
+    symlink("chunks", scratch.0.join("dist/server/again")).unwrap();
+    symlink("/etc", scratch.0.join("dist/server/etc")).unwrap();
+    symlink(
+        "../client/index.html",
+        scratch.0.join("dist/server/page.html"),
+    )
+    .unwrap();
+    symlink("nowhere.js", scratch.0.join("dist/server/gone.js")).unwrap();
+    let issues = issues_of(pack(&scratch.0, WORKER.as_bytes(), &facts(), &[]).unwrap_err());
+    assert_eq!(
+        named(&issues),
+        [
+            ("link_outside", None, "dist/server/chunks/hop.js"),
+            ("link_outside", None, "dist/server/etc"),
+            ("link_outside", None, "dist/server/gone.js"),
+            ("link_outside", None, "dist/server/hop.js"),
+            ("link_outside", None, "dist/server/page.html"),
+            ("link_outside", None, "dist/server/up.js"),
+            ("package_unsafe", Some("not_a_file"), "dist/server/again"),
+        ]
+    );
 }

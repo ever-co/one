@@ -4,7 +4,8 @@
 use std::path::{Path, PathBuf};
 
 use crate::layout::{Layout, joined};
-use crate::{FILE_MISSING, PackError, PackIssue, Part};
+use crate::scan;
+use crate::{FILE_MISSING, LINK_OUTSIDE, LeftOut, PackError, PackIssue, Part, SECRET_FOUND};
 
 /// A file found below the folder of a part.
 pub(crate) struct Found {
@@ -16,12 +17,13 @@ pub(crate) struct Found {
     pub(crate) size: u64,
 }
 
-/// What the build result holds for each part, and what cannot be packed.
+/// What the build result holds for each part, what cannot be packed, and what was left out.
 pub(crate) struct Gathered {
     pub(crate) worker: Vec<Found>,
     pub(crate) assets: Vec<Found>,
     pub(crate) migrations: Vec<Found>,
     pub(crate) issues: Vec<PackIssue>,
+    pub(crate) left_out: Vec<LeftOut>,
 }
 
 fn read_failed(path: &Path) -> impl FnOnce(std::io::Error) -> PackError + '_ {
@@ -44,6 +46,7 @@ fn below(inner: &str, outer: &str) -> bool {
 /// parts that lie below its own, so no file is packed twice.
 pub(crate) fn gather(result: &Path, layout: &Layout) -> Result<Gathered, PackError> {
     let mut issues = Vec::new();
+    let mut left_out = Vec::new();
     let worker_folder = layout.worker.as_ref().map(|worker| worker.folder.as_str());
     let migration_dirs: Vec<&str> = layout.migrations.iter().map(|m| m.dir.as_str()).collect();
     let all: Vec<&str> = worker_folder
@@ -60,15 +63,16 @@ pub(crate) fn gather(result: &Path, layout: &Layout) -> Result<Gathered, PackErr
 
     let mut worker = Vec::new();
     if let Some(folder) = worker_folder {
-        worker = files(result, folder, &others(folder), &mut issues)?;
+        worker = files(result, folder, &others(folder), &mut issues, &mut left_out)?;
     }
     let mut assets = Vec::new();
     if let Some(folder) = layout.assets.as_deref() {
-        assets = files(result, folder, &others(folder), &mut issues)?;
+        assets = files(result, folder, &others(folder), &mut issues, &mut left_out)?;
     }
     let mut migrations = Vec::new();
     for need in &layout.migrations {
-        for mut file in files(result, &need.dir, &others(&need.dir), &mut issues)? {
+        let skip = others(&need.dir);
+        for mut file in files(result, &need.dir, &skip, &mut issues, &mut left_out)? {
             file.name = joined(&need.need, &file.name);
             migrations.push(file);
         }
@@ -78,18 +82,38 @@ pub(crate) fn gather(result: &Path, layout: &Layout) -> Result<Gathered, PackErr
         assets,
         migrations,
         issues,
+        left_out,
     })
 }
 
-/// The files below `folder` of `result`, named relative to it, leaving out the folders in `skip`.
-/// A link, a device or a name that is not UTF-8 is an issue and is never followed.
-fn files(
+/// Where a link inside the folder of a part leads.
+enum Linked {
+    /// A file below the folder (its links resolved): packed as a copy, under the link's name.
+    File(u64),
+    /// A folder below it: never followed.
+    Folder,
+    /// Out of the folder, or nowhere.
+    Outside,
+}
+
+fn linked(root: &Path, path: &Path) -> Linked {
+    match std::fs::canonicalize(path) {
+        Ok(target) if target.starts_with(root) => match std::fs::metadata(&target) {
+            Ok(meta) if meta.is_file() => Linked::File(meta.len()),
+            Ok(_) => Linked::Folder,
+            Err(_) => Linked::Outside,
+        },
+        _ => Linked::Outside,
+    }
+}
+
+/// The folder `folder` of `result`, each step to it a folder of its own, not a link to one. `None`,
+/// with the issue said, when a step is a link or a file, or the build made no such folder.
+fn folder_at(
     result: &Path,
     folder: &str,
-    skip: &[&str],
     issues: &mut Vec<PackIssue>,
-) -> Result<Vec<Found>, PackError> {
-    // Each step to the folder is a folder of its own, not a link to one.
+) -> Result<Option<PathBuf>, PackError> {
     let mut start = result.to_owned();
     let mut walked = String::new();
     for part in folder.split('/').filter(|part| !part.is_empty()) {
@@ -103,7 +127,7 @@ fn files(
                     &walked,
                     "A folder of the document is a link or a file here; links are never followed.",
                 ));
-                return Ok(Vec::new());
+                return Ok(None);
             }
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                 issues.push(PackIssue::new(
@@ -111,12 +135,31 @@ fn files(
                     folder,
                     "The build made no folder where the document points.",
                 ));
-                return Ok(Vec::new());
+                return Ok(None);
             }
             Err(error) => return Err(read_failed(&start)(error)),
         }
     }
+    Ok(Some(start))
+}
 
+/// The files below `folder` of `result`, named relative to it, leaving out the folders in `skip`.
+/// What version control keeps is left out, and said so in `left_out`. What is never in a package
+/// is an issue: a file kept out by its name, a link out of the folder, a link to a folder, a
+/// device, a name that is not UTF-8. Where a link leads is its fully resolved path (every further
+/// link and `..`), held against the part's folder resolved the same way.
+fn files(
+    result: &Path,
+    folder: &str,
+    skip: &[&str],
+    issues: &mut Vec<PackIssue>,
+    left_out: &mut Vec<LeftOut>,
+) -> Result<Vec<Found>, PackError> {
+    let Some(start) = folder_at(result, folder, issues)? else {
+        return Ok(Vec::new());
+    };
+    // Links are judged against the folder as the system resolves it.
+    let root = std::fs::canonicalize(&start).map_err(read_failed(&start))?;
     let mut found = Vec::new();
     let mut folders = vec![(start, String::new())];
     while let Some((dir, name)) = folders.pop() {
@@ -138,24 +181,65 @@ fn files(
             let inner = joined(&name, &file_name);
             let at = joined(folder, &inner);
             let meta = std::fs::symlink_metadata(&path).map_err(read_failed(&path))?;
+            // What version control keeps is left out, not refused: a part whose folder is a
+            // checkout (a static site served from its root) still packs. `.git` is a folder in a
+            // checkout and a file in a worktree or a submodule.
+            if scan::version_control(&file_name) {
+                left_out.push(LeftOut {
+                    path: at,
+                    kind: "version_control",
+                });
+                continue;
+            }
             if meta.is_dir() {
                 if !skip.contains(&at.as_str()) {
                     folders.push((path, inner));
                 }
-            } else if meta.is_file() {
-                found.push(Found {
-                    name: inner,
-                    at,
-                    path,
-                    size: meta.len(),
+                continue;
+            }
+            if let Some((reason, message)) = scan::kept_out(&file_name) {
+                issues.push(PackIssue {
+                    reason: Some(reason),
+                    ..PackIssue::new(SECRET_FOUND, at, message)
                 });
+                continue;
+            }
+            let size = if meta.is_file() {
+                meta.len()
+            } else if meta.is_symlink() {
+                match linked(&root, &path) {
+                    Linked::File(size) => size,
+                    Linked::Folder => {
+                        issues.push(PackIssue::unsafe_because(
+                            "not_a_file",
+                            at,
+                            "A link to a folder is not followed: let the build write the files.",
+                        ));
+                        continue;
+                    }
+                    Linked::Outside => {
+                        issues.push(PackIssue::new(
+                            LINK_OUTSIDE,
+                            at,
+                            "The link leads out of the folder of its part, or nowhere.",
+                        ));
+                        continue;
+                    }
+                }
             } else {
                 issues.push(PackIssue::unsafe_because(
                     "not_a_file",
                     at,
-                    "Only ordinary files are packed; links are never followed.",
+                    "Only ordinary files are packed.",
                 ));
-            }
+                continue;
+            };
+            found.push(Found {
+                name: inner,
+                at,
+                path,
+                size,
+            });
         }
     }
     found.sort_by(|a, b| a.name.as_bytes().cmp(b.name.as_bytes()));

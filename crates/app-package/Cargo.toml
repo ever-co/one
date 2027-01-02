@@ -18,5 +18,10 @@ workspace = true
 ever-app-package = { workspace = true }
 # The document is read by One's reader before anything is packed: a document with errors never is.
 ever-one-app-document = { workspace = true }
+# What looks like a secret, by the rules the console flags values with (decision 37).
+ever-one-secrets-api = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+# The digest an alarm is cleared by.
+sha2 = { workspace = true }
+hex = { workspace = true }
