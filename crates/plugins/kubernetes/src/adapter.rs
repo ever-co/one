@@ -206,6 +206,9 @@ impl KubernetesTarget {
         cx.tolerations.clone_from(&connected.settings.tolerations);
         cx.route_api = connected.settings.route_api.clone();
         cx.tls = connected.settings.tls.clone();
+        // A helper's own policy lets it out as the namespace's lets every pod out (spec 089 /
+        // H68 decision 12).
+        cx.egress_allow.clone_from(&connected.settings.egress_allow);
         Ok(Place {
             client: connected.client,
             settings: connected.settings,
@@ -418,23 +421,22 @@ async fn ensure_namespace(place: &Place) -> Result<(), TargetError> {
             .apply(&format!("/api/v1/namespaces/{ns}"), &namespace)
             .await,
     )?;
-    let np = policy::network_policy(
+    for np in policy::network_policies(
         ns,
         &place.settings.ingress_namespaces,
         &place.settings.egress_allow,
-    );
-    kube(
-        place
-            .client
-            .apply(
-                &format!(
-                    "/apis/networking.k8s.io/v1/namespaces/{ns}/networkpolicies/{}",
-                    policy::NETWORK_POLICY
-                ),
-                &np,
-            )
-            .await,
-    )?;
+    ) {
+        let name = np["metadata"]["name"].as_str().unwrap_or_default();
+        kube(
+            place
+                .client
+                .apply(
+                    &format!("/apis/networking.k8s.io/v1/namespaces/{ns}/networkpolicies/{name}"),
+                    &np,
+                )
+                .await,
+        )?;
+    }
     if place.settings.limit_range {
         kube(
             place
@@ -2681,6 +2683,226 @@ mod tests {
         assert!(!is_paused(
             &json!({ "metadata": { "annotations": { "one.ever.co/paused": "false" } } })
         ));
+    }
+
+    /// Spec 089 / H68 decision 12: a workload's own policy for its helpers is in its inventory
+    /// like every object it renders, so the prune deletes it when the last helper goes (the next
+    /// render holds it no more) and when the workload goes (a destroy keeps nothing); a workload
+    /// that never had a helper never wrote one.
+    #[test]
+    fn a_helpers_policy_goes_with_the_last_helper_and_with_the_app() {
+        use std::collections::BTreeSet;
+
+        use ever_one_k8s_render::standard::{Context, Owner, reach_policy_name, render};
+
+        let cx = Context::new(
+            "ever-prj-1-env-1",
+            Owner {
+                workspace: "ws_1".into(),
+                project: "prj_1".into(),
+                environment: "env_1".into(),
+                resource: "res_shop".into(),
+                instance: None,
+            },
+        );
+        let image = json!({ "registry": "ghcr.io", "repository": "acme/shop",
+                            "digest": format!("sha256:{}", "c".repeat(64)) });
+        let shop = |helper: bool| -> Workload {
+            let mut processes = vec![
+                json!({ "name": "web", "image": image, "ports": [{ "name": "http", "port": 3000 }] }),
+            ];
+            if helper {
+                processes.push(json!({ "name": "search", "image": image, "reach": "app",
+                                       "ports": [{ "name": "http", "port": 7700 }] }));
+            }
+            serde_json::from_value(json!({ "processes": processes })).unwrap()
+        };
+        let inventory = |w: &Workload| -> BTreeSet<Entry> {
+            render(w, &cx)
+                .unwrap()
+                .objects()
+                .iter()
+                .map(Entry::of)
+                .collect()
+        };
+        let policy = Entry {
+            api_version: "networking.k8s.io/v1".into(),
+            kind: "NetworkPolicy".into(),
+            name: reach_policy_name(&cx),
+        };
+        let (with, without) = (inventory(&shop(true)), inventory(&shop(false)));
+        assert!(with.contains(&policy), "{with:?}");
+        assert!(!without.contains(&policy), "{without:?}");
+        // What the prune deletes: the inventory less what the next apply keeps (nothing, for a
+        // destroy).
+        assert!(with.difference(&without).any(|e| *e == policy));
+        assert!(with.difference(&BTreeSet::new()).any(|e| *e == policy));
+        assert_eq!(
+            policy.path("ever-prj-1-env-1").as_deref(),
+            Some(&*format!(
+                "/apis/networking.k8s.io/v1/namespaces/ever-prj-1-env-1/networkpolicies/{}",
+                reach_policy_name(&cx)
+            ))
+        );
+    }
+
+    /// Whether `policy` selects a pod labelled `labels`, for what comes in and what goes out.
+    fn selects(policy: &serde_json::Value, labels: &serde_json::Value) -> bool {
+        let spec = &policy["spec"];
+        let selector = &spec["podSelector"];
+        spec["policyTypes"] == json!(["Ingress", "Egress"])
+            && selector["matchLabels"]
+                .as_object()
+                .is_none_or(|m| m.iter().all(|(k, v)| labels.get(k) == Some(v)))
+            && selector["matchExpressions"].as_array().is_none_or(|all| {
+                all.iter().all(|e| {
+                    let held = labels.get(e["key"].as_str().unwrap()).is_some();
+                    match e["operator"].as_str().unwrap() {
+                        "Exists" => held,
+                        "DoesNotExist" => !held,
+                        other => panic!("operator {other}"),
+                    }
+                })
+            })
+    }
+
+    /// Spec 089 / H68 decision 12: a pod no policy selects is open to the whole cluster, so at
+    /// every moment of every apply and destroy some policy selects each pod a Deployment ever
+    /// started: when the last helper loses `reach`, when the helper is removed and when the app
+    /// is, though the workload's own policy is pruned each time and old pods may still run (here
+    /// they all do, for good). The namespace has its two policies before the first workload,
+    /// helper or not, and nothing deletes them.
+    #[tokio::test]
+    #[allow(
+        clippy::too_many_lines,
+        reason = "one scenario: a helper comes and goes three ways on one stand-in"
+    )]
+    async fn no_pod_is_ever_without_a_policy() {
+        use std::collections::BTreeMap;
+        use std::sync::{Arc, Mutex};
+
+        use axum::http::{Method, StatusCode};
+        use ever_one_deploy_api::workload_target::{
+            IdempotencyKey, TargetCx, TargetKind, TargetRow, WorkloadTarget,
+        };
+        use ever_one_k8s_apply::testing::FakeApiServer;
+        use ever_one_k8s_render::standard::{Context, reach_policy_name};
+        use ever_one_k8s_render::{names, policy};
+
+        let subject = Subject::new(ever_one_core::WorkspaceId::new(), "prj_1", "env_1", "res_1");
+        let ns = names::namespace_name("prj_1", "env_1", None, None);
+        let policies = format!("/apis/networking.k8s.io/v1/namespaces/{ns}/networkpolicies/");
+        let own = format!(
+            "{policies}{}",
+            reach_policy_name(&Context::new(ns.clone(), super::owner(&subject)))
+        );
+        let namespace_own = [policy::REACH_NETWORK_POLICY, policy::NETWORK_POLICY]
+            .map(|name| format!("{policies}{name}"));
+
+        // A stand-in that holds what it is given.
+        let fake = FakeApiServer::new();
+        let held: Arc<Mutex<BTreeMap<String, serde_json::Value>>> = Arc::default();
+        let objects = held.clone();
+        fake.answer_with(move |r| {
+            let mut objects = objects.lock().unwrap();
+            let found = if r.method == Method::PATCH {
+                objects.insert(r.path.clone(), r.json());
+                Some(r.json())
+            } else if r.method == Method::DELETE {
+                objects.remove(&r.path)
+            } else {
+                objects.get(&r.path).cloned()
+            };
+            Some(found.map_or_else(
+                || (StatusCode::NOT_FOUND, json!({ "kind": "Status" })),
+                |object| (StatusCode::OK, object),
+            ))
+        });
+        let adapter = super::KubernetesTarget::new(Arc::new(OneServer(fake.serve().await)));
+        let target = TargetRow::new("tgt_1", TargetKind::Kubernetes, "c");
+
+        let image = json!({ "registry": "ghcr.io", "repository": "acme/shop",
+                            "digest": format!("sha256:{}", "c".repeat(64)) });
+        let web = json!({ "name": "web", "image": image,
+                          "ports": [{ "name": "http", "port": 3000 }] });
+        let search = json!({ "name": "search", "image": image,
+                             "ports": [{ "name": "http", "port": 7700 }] });
+        let mut helper = search.clone();
+        helper["reach"] = json!("app");
+        let app = |processes: &[&serde_json::Value]| -> Option<Workload> {
+            Some(serde_json::from_value(json!({ "processes": processes })).unwrap())
+        };
+        let steps = [
+            ("no helper", app(&[&web]), false),
+            ("a helper", app(&[&web, &helper]), true),
+            ("reach removed from it", app(&[&web, &search]), false),
+            ("a helper again", app(&[&web, &helper]), true),
+            ("the helper removed", app(&[&web]), false),
+            ("and once more a helper", app(&[&web, &helper]), true),
+            ("the app removed", None, false),
+        ];
+        let mut live: BTreeMap<String, serde_json::Value> = BTreeMap::new();
+        let mut pods: Vec<serde_json::Value> = Vec::new();
+        for (i, (step, workload, with_own)) in steps.iter().enumerate() {
+            let key = IdempotencyKey::derived(&format!("k{i}"));
+            match workload {
+                Some(workload) => {
+                    let plan = Plan::diff(workload, &Observed::absent(subject.clone()));
+                    let applied = adapter
+                        .apply(&TargetCx::new(), &target, &plan, key)
+                        .await
+                        .unwrap();
+                    assert!(!applied.replayed, "{step}");
+                }
+                None => adapter
+                    .destroy(&TargetCx::new(), &target, &subject, key)
+                    .await
+                    .unwrap(),
+            }
+            for call in fake.take() {
+                if call.method == Method::PATCH && call.path.starts_with(&policies) {
+                    live.insert(call.path.clone(), call.json());
+                } else if call.method == Method::DELETE {
+                    assert!(!namespace_own.contains(&call.path), "{step}: {}", call.path);
+                    live.remove(&call.path);
+                } else if call.method == Method::PATCH && call.path.contains("/deployments/") {
+                    pods.push(call.json()["spec"]["template"]["metadata"]["labels"].clone());
+                }
+                for pod in &pods {
+                    assert!(
+                        live.values().any(|p| selects(p, pod)),
+                        "{step}: after {} {} no policy selects {pod}",
+                        call.method,
+                        call.path
+                    );
+                }
+            }
+            for path in &namespace_own {
+                assert!(live.contains_key(path), "{step}: {path}");
+            }
+            assert_eq!(live.contains_key(&own), *with_own, "{step}");
+            assert_eq!(
+                live.len(),
+                2 + usize::from(*with_own),
+                "{step}: {:?}",
+                live.keys()
+            );
+        }
+        assert!(
+            pods.iter()
+                .any(|p| p.get(names::label::REACH).is_some_and(|v| v == "app")),
+            "helpers ran"
+        );
+        // The control: without the namespace's policy for them, the helpers left behind are
+        // selected by nothing.
+        live.remove(&namespace_own[0]);
+        for pod in &pods {
+            assert_eq!(
+                live.values().any(|p| selects(p, pod)),
+                pod.get(names::label::REACH).is_none(),
+                "{pod}"
+            );
+        }
     }
 
     /// The inventory survives its journal: one object a line, nothing else read back.

@@ -173,6 +173,7 @@ fn the_label_names_the_network_and_the_endpoint() {
         state: "running".into(),
         exit_code: None,
         image: "i".into(),
+        networks: Vec::new(),
     };
     assert_eq!(crate::metrics::target_of(&c).unwrap().metrics, None);
     c.labels.insert(LABEL_METRICS.to_owned(), label);

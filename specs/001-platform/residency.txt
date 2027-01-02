@@ -656,6 +656,7 @@ p_console.sessions.runner_seen_at timestamp with time zone
 p_console.sessions.scoped boolean
 p_console.sessions.started_at timestamp with time zone
 p_console.sessions.state text
+p_console.sessions.stop_asked_at timestamp with time zone
 p_console.sessions.token_hash text
 p_console.sessions.workspace_id text
 p_contact.leads.account_id text

@@ -1,4 +1,4 @@
-# ever-agent-base image tests IT-01…IT-17 (provisioning spec §4.5). Run by the last Packer step
+# ever-agent-base image tests IT-01…IT-18 (provisioning spec §4.5). Run by the last Packer step
 # (stage "image") and by acceptance.sh on a booted machine (stage "boot"), with the variables of
 # goss-vars.py. Any failure fails the build or the provisioning.
 
@@ -326,4 +326,11 @@ command:
   it-16-not-logged-in:
     exec: test ! -e /var/lib/tailscale/tailscaled.state
     exit-status: 0
+    skip: {{.Vars.image_only_skip}}
+  # IT-18 (image stage): the data volume's mount points are empty and immutable on the root disk
+  # (seal-mount-points.sh); at boot the volume is mounted over them.
+  it-18-mount-points-sealed:
+    exec: "s=/var/lib/ever-instance-agent; for d in /srv /home/agent $s/transcripts $s/recordings $s; do lsattr -d $d | cut -d' ' -f1 | grep -q i || echo mutable:$d; done; for d in /srv /home/agent $s/transcripts $s/recordings; do [ -z \"$(ls -A $d)\" ] || echo not-empty:$d; done; [ \"$(ls -A $s | sort | tr '\\n' ' ')\" = 'recordings transcripts ' ] || echo state-holds:$s; true"
+    exit-status: 0
+    stdout: ["!/mutable:|not-empty:|state-holds:/"]
     skip: {{.Vars.image_only_skip}}

@@ -414,6 +414,16 @@ jobs:
           volumes::image::tests::encrypted_image_volumes_on_a_real_engine
           runs::tests::runs_on_a_real_engine --nocapture
           --test-threads=1
+      # Spec 089 / H68 decision 12 (A-H68-6): a helper reached by its own app alone, and by no
+      # other app of its environment.
+      - name: a helper's reach on the engine
+        if: steps.changed.outputs.run == 'true'
+        env:
+          EVER_ONE_IMAGE_IT: ${{ env.ONE_NODE_SANDBOX_IMAGE }}
+        run: >-
+          cargo test -p ever-one-runner-agent --lib --
+          engine::docker::tests::a_helper_is_reached_by_its_app_alone_on_a_real_engine
+          --nocapture
       # Spec 026 / H05 decision 5 (A-H05-18): replicas made before their processes answered on
       # their resources' hosts join their environment's network by them with no restart; another
       # resource's container resolves the hosts and keeps the connection it had open.

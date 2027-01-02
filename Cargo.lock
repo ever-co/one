@@ -2572,6 +2572,7 @@ dependencies = [
  "ever-one-deploy-api",
  "ever-one-notify-api",
  "ever-one-plugin-api",
+ "ever-one-resources-api",
  "ever-one-vcs-api",
  "ever-one-yaml",
  "serde_json",
@@ -5305,6 +5306,7 @@ name = "ever-one-resources-api"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "ever-app-capability",
  "ever-one-core",
  "ever-one-deploy-api",
  "regex",

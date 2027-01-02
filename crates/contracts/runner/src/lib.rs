@@ -143,10 +143,11 @@ pub trait Runner: Send + Sync {
     /// Upstream failures; [`OneError::NotFound`] for an unknown id.
     async fn status(&self, id: &str) -> Result<JobHandle, OneError>;
 
-    /// Ends a job (idempotent).
+    /// Ends a job (idempotent): `Ok` for one that has already ended or is gone.
     ///
     /// # Errors
-    /// Upstream failures.
+    /// Upstream failures, a refused stop included: the caller asks again on an error, so an `Ok`
+    /// for a job that still runs leaves it running.
     async fn end(&self, id: &str, reason: EndedReason) -> Result<(), OneError>;
 }
 

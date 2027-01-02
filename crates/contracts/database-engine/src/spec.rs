@@ -69,6 +69,11 @@ pub struct DbSpec {
     /// Turn read-only near a full disk (decision 29; on by default).
     #[serde(default = "yes")]
     pub disk_guard: bool,
+    /// The app (by its resource's name) this database was made for, whose own network it joins
+    /// on a server beside its environment's, so that app's helpers reach it (spec 089 / H68
+    /// decision 12); the App document's import sets it. Absent: the environment's network alone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app_network: Option<String>,
 }
 
 const fn yes() -> bool {
@@ -289,6 +294,7 @@ impl DbSpec {
             image_override: None,
             init_sql: None,
             disk_guard: true,
+            app_network: None,
         }
     }
 
