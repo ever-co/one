@@ -285,8 +285,25 @@ async fn view(deps: &Deps, workspace: WorkspaceId) -> Result<View, OneError> {
     // draw is passed on to the provider as invoice credit (paid plans) when the period closes.
     let credit_minor = store::ledger_credit(&mut conn, workspace).await?;
     drop(conn);
-    let plan = plans::effective(&deps.catalogue, &account.plan, account.status).clone();
-    let (lines, mut spent) = plans::spend(&plan, &deps.settings.rates, &used);
+    Ok(derive(
+        account,
+        &used,
+        credit_minor,
+        &deps.catalogue,
+        &deps.settings,
+    ))
+}
+
+/// The view of an account from what it used and its prepaid credit, on the plans of `catalogue`.
+fn derive(
+    account: Account,
+    used: &BTreeMap<Meter, i64>,
+    credit_minor: i64,
+    catalogue: &[Plan],
+    settings: &Settings,
+) -> View {
+    let plan = plans::effective(catalogue, &account.plan, account.status).clone();
+    let (lines, mut spent) = plans::spend(&plan, &settings.rates, used);
     let full_spent_minor = spent;
     if !plan.is_paid() {
         // On Hobby, model calls past the allowance run on credit only (the gate stops them
@@ -303,16 +320,16 @@ async fn view(deps: &Deps, workspace: WorkspaceId) -> Result<View, OneError> {
         account.cap_minor,
         credit_minor,
         spent,
-        deps.settings.alert_percent,
+        settings.alert_percent,
     );
-    Ok(View {
+    View {
         account,
         plan,
         lines,
         credit_minor,
         full_spent_minor,
         position,
-    })
+    }
 }
 
 fn dollars(minor: i64) -> String {
@@ -377,80 +394,84 @@ impl BillingGate for Gate {
                 return Err(OneError::forbidden(staff::HELD));
             }
         }
-        let v = view(&self.0, workspace).await?;
-        // R120: BYO servers and connected clouds come with Pro; managed servers need a paid plan.
-        if work == GatedWork::ByoMeter && !v.plan.has("byo_servers") {
-            return Err(OneError::forbidden(format!(
-                "BYO servers need the Pro plan (this team is on {})",
-                v.plan.name
-            )));
-        }
-        // Spec 013: a connected cloud is a cluster paying the control-plane charge.
-        if work == GatedWork::ByoCloud && !v.plan.has("byo_clouds") {
-            return Err(OneError::forbidden(format!(
-                "Connected clouds need the Pro plan (this team is on {})",
-                v.plan.name
-            )));
-        }
-        // R24, R120: plan features asked for by name, with no standing check (turning them on
-        // starts no metered work).
-        for (gated, feature, what) in [
-            (GatedWork::Sso, "sso", "Requiring single sign-on"),
-            (
-                GatedWork::ByoKubernetes,
-                "byo_kubernetes",
-                "Bringing your own Kubernetes cluster",
-            ),
-        ] {
-            if work == gated {
-                return if v.plan.has(feature) {
-                    Ok(())
-                } else {
-                    Err(OneError::forbidden(format!(
-                        "{what} needs the Enterprise plan (this team is on {})",
-                        v.plan.name
-                    )))
-                };
-            }
-        }
-        if work == GatedWork::ManagedServer {
-            // Whether the team may have managed servers at all (its plan); standing is asked
-            // separately (`TaskStart`) before one is created.
-            return if v.plan.is_paid() {
+        allowed(&view(&self.0, workspace).await?, work)
+    }
+}
+
+/// Whether `work` may start, by the team's plan and standing.
+fn allowed(v: &View, work: GatedWork) -> Result<(), OneError> {
+    // R120: BYO servers and connected clouds come with Pro; managed servers need a paid plan.
+    if work == GatedWork::ByoMeter && !v.plan.has("byo_servers") {
+        return Err(OneError::forbidden(format!(
+            "BYO servers need the Pro plan (this team is on {})",
+            v.plan.name
+        )));
+    }
+    // Spec 013: a connected cloud is a cluster paying the control-plane charge.
+    if work == GatedWork::ByoCloud && !v.plan.has("byo_clouds") {
+        return Err(OneError::forbidden(format!(
+            "Connected clouds need the Pro plan (this team is on {})",
+            v.plan.name
+        )));
+    }
+    // R24, R120: plan features asked for by name, with no standing check (turning them on
+    // starts no metered work).
+    for (gated, feature, what) in [
+        (GatedWork::Sso, "sso", "Requiring single sign-on"),
+        (
+            GatedWork::ByoKubernetes,
+            "byo_kubernetes",
+            "Bringing your own Kubernetes cluster",
+        ),
+    ] {
+        if work == gated {
+            return if v.plan.has(feature) {
                 Ok(())
             } else {
                 Err(OneError::forbidden(format!(
-                    "managed servers need a paid plan (this team is on {})",
+                    "{what} needs the Enterprise plan (this team is on {})",
                     v.plan.name
                 )))
             };
         }
-        // On Hobby, model calls past the included allowance need prepaid credit.
-        let ai_used = v
-            .lines
-            .iter()
-            .find(|l| l.meter == Meter::AiCostMicroUsd)
-            .map_or(0, |l| l.used);
-        let ai_included = v
-            .plan
-            .included
-            .get(&Meter::AiCostMicroUsd)
-            .copied()
-            .unwrap_or(0);
-        if work == GatedWork::AiCall
-            && !v.plan.is_paid()
-            && ai_used >= ai_included
-            && v.full_spent_minor >= v.credit_minor
-        {
-            return Err(OneError::forbidden(
-                "on Hobby, the assistant uses prepaid credit: add credit (or upgrade) in Settings → \
-                 Billing",
-            ));
-        }
-        match refusal(&v) {
-            Some(reason) => Err(OneError::forbidden(reason)),
-            None => Ok(()),
-        }
+    }
+    if work == GatedWork::ManagedServer {
+        // Whether the team may have managed servers at all (its plan); standing is asked
+        // separately (`TaskStart`) before one is created.
+        return if v.plan.is_paid() {
+            Ok(())
+        } else {
+            Err(OneError::forbidden(format!(
+                "managed servers need a paid plan (this team is on {})",
+                v.plan.name
+            )))
+        };
+    }
+    // On Hobby, model calls past the included allowance need prepaid credit.
+    let ai_used = v
+        .lines
+        .iter()
+        .find(|l| l.meter == Meter::AiCostMicroUsd)
+        .map_or(0, |l| l.used);
+    let ai_included = v
+        .plan
+        .included
+        .get(&Meter::AiCostMicroUsd)
+        .copied()
+        .unwrap_or(0);
+    if work == GatedWork::AiCall
+        && !v.plan.is_paid()
+        && ai_used >= ai_included
+        && v.full_spent_minor >= v.credit_minor
+    {
+        return Err(OneError::forbidden(
+            "on Hobby, the assistant uses prepaid credit: add credit (or upgrade) in Settings → \
+             Billing",
+        ));
+    }
+    match refusal(v) {
+        Some(reason) => Err(OneError::forbidden(reason)),
+        None => Ok(()),
     }
 }
 
@@ -1957,11 +1978,68 @@ impl HttpSurface for BillingPlugin {
 
 #[cfg(test)]
 mod tests {
-    use ever_one_billing_api::{Meter, UsageEvent};
+    use ever_one_billing_api::{GatedWork, Meter, UsageEvent};
     use ever_one_core::WorkspaceId;
+    use ever_one_payments_api::SubscriptionStatus;
     use serde_json::json;
+    use time::{Duration, OffsetDateTime};
 
-    use crate::plans;
+    use crate::plans::{self, Plan};
+    use crate::store::Account;
+
+    /// An hour of runner time, in seconds.
+    const HOUR: i64 = 3_600;
+
+    /// A team without prepaid credit, on `catalogue`, after `used`.
+    fn team(
+        catalogue: &[Plan],
+        plan: &str,
+        status: SubscriptionStatus,
+        used: &[(Meter, i64)],
+    ) -> super::View {
+        let now = OffsetDateTime::now_utc();
+        let account = Account {
+            workspace: WorkspaceId::new(),
+            provider: None,
+            customer: None,
+            plan: plan.into(),
+            status,
+            period_start: now,
+            period_end: now + Duration::days(30),
+            cancel_at_period_end: false,
+            cap_minor: 10_000,
+            synced_at: None,
+        };
+        let used = used.iter().copied().collect();
+        super::derive(account, &used, 0, catalogue, &super::Settings::default())
+    }
+
+    fn may(v: &super::View, work: GatedWork) -> bool {
+        super::allowed(v, work).is_ok()
+    }
+
+    #[test]
+    fn hobby_has_its_limits() {
+        let sold = plans::default_catalogue();
+        let hobby =
+            |used: &[(Meter, i64)]| team(&sold, plans::HOBBY, SubscriptionStatus::None, used);
+        for work in [
+            GatedWork::ByoMeter,
+            GatedWork::ByoCloud,
+            GatedWork::ByoKubernetes,
+            GatedWork::Sso,
+            GatedWork::ManagedServer,
+        ] {
+            assert!(!may(&hobby(&[]), work), "{work:?} comes with a paid plan");
+        }
+        let within = hobby(&[(Meter::RunnerSeconds, HOUR)]);
+        assert!(may(&within, GatedWork::TaskStart));
+        let past = hobby(&[(Meter::RunnerSeconds, HOUR + 1)]);
+        assert!(!may(&past, GatedWork::TaskStart), "the hour is used up");
+        assert!(!may(&past, GatedWork::ConsoleStart));
+        let asked = hobby(&[(Meter::AiCostMicroUsd, 500_000)]);
+        assert!(!may(&asked, GatedWork::AiCall), "the model cost is used up");
+    }
 
     #[test]
     fn settings_refuse_a_catalogue_without_hobby() {
