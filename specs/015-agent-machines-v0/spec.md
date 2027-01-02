@@ -20,7 +20,7 @@
 
 | Piece | Kind (tier) | What it is | Part |
 |---|---|---|---|
-| `deploy/docker/agent-base/` | image source | the base image `ever-agent-base-YYYY.MM[.N]` (PS §4): `versions.lock.toml` with real pins, the Packer templates for **Hetzner** (`hcloud`) and **Proxmox** (`proxmox-clone`), the build scripts `00`–`90`, the files they install (nftables, unbound, auditd, sysctl, systemd units, polkit, sudoers, AppArmor, Vector), the image tests `tests/goss.yaml` (IT-01…IT-17), `validate.sh` and the **acceptance script** `acceptance.sh` | base image |
+| `deploy/docker/agent-base/` | image source | the base image `ever-agent-base-YYYY.MM[.N]` (PS §4): `versions.lock.toml` with real pins, the Packer templates for **Hetzner** (`hcloud`) and **Proxmox** (`proxmox-clone`), the build scripts `00`–`90`, the files they install (nftables, unbound, auditd, sysctl, systemd units, polkit, sudoers, AppArmor, Vector), the image tests `tests/goss.yaml` (IT-01…IT-18), `validate.sh` and the **acceptance script** `acceptance.sh` | base image |
 | `.github/workflows/agent-image.yml` | CI | **validate** on every change (`packer fmt -check`, `packer validate`, `shellcheck`, the lock and goss documents parse); **build** only on a manual dispatch or the monthly cron *and* only when the build is enabled (repository variable + secrets, decision 8) | base image |
 | `crates/provisioner-mocks` (`ever-one-provisioner-mocks`) | library + binary (T2) | in-memory **Hetzner Cloud API** and **Proxmox VE API** doubles (axum) with actions/tasks, labels, errors, rate limits and a guest agent, embeddable in tests or run standalone (`ever-one-provisioner-mocks`) | provisioner v0 |
 | `crates/plugins/provisioner-hetzner` | plugin (T4) | the Hetzner backend (PS §3.5): every trait method that has a Hetzner API, the firewall `ever-agent-default`, the sentinel key, placement groups, labels, `/pricing` | provisioner v0 |
@@ -75,7 +75,7 @@ runs against the mocks, and the image templates are validated, never built.
    (Ever One), the controller's enrollment-response and egress-policy public keys and the release-signing key
    (Ever Ops', public halves only). Until those exist the build takes placeholder files only with
    `allow_pending_runtime` (the same never-stable label).
-7. **Image tests.** `tests/goss.yaml` encodes IT-01…IT-17 (PS §4.5) for goss (Apache-2.0), run by the last Packer
+7. **Image tests.** `tests/goss.yaml` encodes IT-01…IT-18 (PS §4.5) for goss (Apache-2.0), run by the last Packer
    provisioner and again by `acceptance.sh` on a booted machine. IT-04 (runtime version) and IT-15 (Playwright
    inside rootless Docker) need the runtime and network and are marked with the goss `skip` attribute when the
    image is `runtime=pending`.
@@ -316,9 +316,9 @@ nodes?, excluded_nodes?, max_concurrent_vms?, env}`.
 |---|---|---|
 | A3-1 | `deploy/docker/agent-base/` holds the PS §4.1 layout for the Hetzner and Proxmox formats; `versions.lock.toml` pins every PS §4.2 item with a checksum, each version public ≥ 7 days | the files; the lock's dates |
 | A3-2 | `packer fmt -check` and `packer validate` pass for both templates; `shellcheck` passes for every script; the lock and `goss.yaml` parse | `validate.sh` output; CI `agent-image / validate` |
-| A3-3 | The image's users, units, filesystem and hardening are PS §4.4 / §4.6 and IA §2.4 / §11 (one line each in the README's coverage table) | review + `goss.yaml` (IT-01…IT-17) |
+| A3-3 | The image's users, units, filesystem and hardening are PS §4.4 / §4.6 and IA §2.4 / §11 (one line each in the README's coverage table) | review + `goss.yaml` (IT-01…IT-18) |
 | A3-4 | A build without the runtime binary is refused unless explicitly allowed, and such an image is never selectable | `60-ever-binaries.sh`; the backends' `resolve_image` tests |
-| A3-5 | `acceptance.sh` runs IT-01…IT-17 plus AT-04/AT-10 checks on a booted machine and prints a JSON report | the script; its `--self-test` against a local fixture |
+| A3-5 | `acceptance.sh` runs IT-01…IT-18 plus AT-04/AT-10 checks on a booted machine and prints a JSON report | the script; its `--self-test` against a local fixture |
 | A3-L (live) | the image builds on Hetzner and Proxmox, boots, and `acceptance.sh` is green | a live run against cloud resources, outside this spec |
 
 ### 4.2 Provisioner v0

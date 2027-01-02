@@ -1616,3 +1616,101 @@ async fn an_operator_workload_is_applied_and_observed_through_its_operator() {
     );
     assert!(left.is_none(), "destroy removes the operator's objects");
 }
+
+/// Spec 089 / H68 decision 12 on a real cluster: a workload's own policy for its helpers is in
+/// its inventory, so the prune deletes it when the last helper goes and the destroy deletes it
+/// with the app. The namespace's own policy for such pods stays through both.
+#[tokio::test]
+async fn a_helpers_policy_goes_with_the_last_helper_and_with_the_app() {
+    use std::sync::Arc;
+
+    use ever_one_core::WorkspaceId;
+    use ever_one_deploy_api::workload::Workload;
+    use ever_one_deploy_api::workload_target::{IdempotencyKey, Subject, TargetCx, WorkloadTarget};
+    use ever_one_k8s_render::{names, policy, standard};
+
+    let Some(sandbox) = crate::testing::Sandbox::from_env().await else {
+        eprintln!("skipped: KUBE_SANDBOX_ENV names no kube-sandbox");
+        return;
+    };
+    let tag = tag();
+    let subject = Subject::new(
+        WorkspaceId::new(),
+        format!("prj_rp{tag}"),
+        format!("env_rp{tag}"),
+        format!("res_rp{tag}"),
+    );
+    let (image, _) = sandbox.images();
+    let workload = |helper: bool| -> Workload {
+        let mut processes = vec![json!({ "name": "web", "image": image, "replicas": 1,
+            "ports": [{ "name": "http", "port": 8080 }],
+            "probes": { "readiness": { "kind": "http", "port": "http", "path": "/ready" } } })];
+        if helper {
+            processes.push(json!({ "name": "search", "image": image, "replicas": 1,
+                "reach": "app", "ports": [{ "name": "http", "port": 8080 }],
+                "probes": { "readiness": { "kind": "http", "port": "http", "path": "/ready" } } }));
+        }
+        serde_json::from_value(json!({ "processes": processes })).unwrap()
+    };
+    let adapter = crate::adapter::KubernetesTarget::new(Arc::new(sandbox.clone()));
+    let target = sandbox.target("tgt_sandbox_reach");
+    let admin = sandbox.admin();
+    let ns = names::namespace_name(&subject.project, &subject.environment, None, None);
+    let cx = standard::Context::new(ns.clone(), crate::adapter::owner(&subject));
+    let policies = format!("/apis/networking.k8s.io/v1/namespaces/{ns}/networkpolicies");
+    let own = format!("{policies}/{}", standard::reach_policy_name(&cx));
+    let namespace_own = format!("{policies}/{}", policy::REACH_NETWORK_POLICY);
+
+    let first = converge(
+        &adapter,
+        &target,
+        &subject,
+        &workload(true),
+        &format!("rp:{tag}:1"),
+    )
+    .await;
+    let with_helper = admin.get(&own).await.unwrap();
+    let second = converge(
+        &adapter,
+        &target,
+        &subject,
+        &workload(false),
+        &format!("rp:{tag}:2"),
+    )
+    .await;
+    let after_helper = admin.get(&own).await.unwrap();
+    let kept_after_helper = admin.get(&namespace_own).await.unwrap();
+    let third = converge(
+        &adapter,
+        &target,
+        &subject,
+        &workload(true),
+        &format!("rp:{tag}:3"),
+    )
+    .await;
+    adapter
+        .destroy(
+            &TargetCx::new(),
+            &target,
+            &subject,
+            IdempotencyKey::derived(&format!("rp:{tag}:destroy")),
+        )
+        .await
+        .unwrap();
+    let after_app = admin.get(&own).await.unwrap();
+    let kept_after_app = admin.get(&namespace_own).await.unwrap();
+    let _ = admin.delete(&format!("/api/v1/namespaces/{ns}")).await;
+
+    assert!(first && second && third, "the workload never became ready");
+    let held = with_helper.expect("the helper's own policy");
+    assert_eq!(
+        held["spec"]["podSelector"]["matchExpressions"][0]["key"],
+        names::label::REACH
+    );
+    assert!(after_helper.is_none(), "pruned with the last helper");
+    assert!(after_app.is_none(), "destroyed with the app");
+    assert!(
+        kept_after_helper.is_some() && kept_after_app.is_some(),
+        "the namespace's policy for helpers stays"
+    );
+}

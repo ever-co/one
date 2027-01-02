@@ -63,7 +63,7 @@ build {
     expect_disconnect = false
   }
 
-  # 90: purges openssh-server, runs the image tests (IT-01…IT-17) and cleans up. It is the last step
+  # 90: purges openssh-server, runs the image tests (IT-01…IT-18) and cleans up. It is the last step
   # that needs the SSH session: Ubuntu's ssh.service stops with KillMode=process, so this session lives
   # until the script exits, and no later provisioner connects again.
   provisioner "shell" {

@@ -22,7 +22,8 @@ COPY --from=tools /usr/local/lib/node_modules /disk/lib/node_modules
 COPY --from=tools /opt/ever-cc-bridge /disk/ever-cc-bridge
 COPY --from=tools /usr/lib/x86_64-linux-gnu/libatomic.so.1 /disk/lib/
 COPY deploy/docker/agent-base/files /disk/agent-base/files
-COPY deploy/docker/agent-base/tests/harness-sandbox.sh /disk/agent-base/
+COPY deploy/docker/agent-base/tests/harness-sandbox.sh deploy/docker/agent-base/scripts/seal-mount-points.sh \
+  /disk/agent-base/
 COPY deploy/docker/instance-e2e/vm/inside.sh deploy/docker/instance-e2e/vm/boot-check.sh /disk/
 RUN mv /packages /disk/packages \
  && truncate -s 3G /tools.img && mke2fs -q -t ext4 -d /disk /tools.img && rm -rf /disk

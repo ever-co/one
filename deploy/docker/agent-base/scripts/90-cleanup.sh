@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 90-cleanup: the last step that uses the build's SSH session. Purges openssh-server (IA §11.1),
-# removes host keys and caches, empties machine-id, runs the image tests (IT-01…IT-17) and trims
+# removes host keys and caches, empties machine-id, runs the image tests (IT-01…IT-18) and trims
 # (PS §4.3, §4.5). A failing test fails the build.
 # shellcheck source=lib.sh
 source "${STAGE_DIR:-/tmp/agent-base}/scripts/lib.sh"
@@ -32,6 +32,10 @@ rm -f /etc/ssh/ssh_host_*
 cloud-init clean --logs --machine-id 2>/dev/null || true
 truncate -s 0 /etc/machine-id
 rm -f /var/lib/dbus/machine-id
+
+# The data volume's mount points, empty and immutable on the root disk: the last step that writes to
+# them, so a later one that tries fails the build. The image tests below check them.
+sandbox || bash "${STAGE_DIR}/scripts/seal-mount-points.sh"
 
 # The image tests, then the tests travel with the image for acceptance.sh (first boot).
 gossfile=goss.yaml

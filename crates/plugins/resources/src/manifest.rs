@@ -12,7 +12,7 @@
 use ever_one_core::{Authorizer as _, OneError};
 use ever_one_resources_api::labels::{self, Labels};
 use ever_one_resources_api::manifests::{
-    Declaration, ExistingResource, MANIFEST_LABEL, changed_paths,
+    Declaration, DeclareCx, ExistingResource, MANIFEST_LABEL, changed_paths,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -134,8 +134,13 @@ pub(crate) async fn import(deps: &Deps, actor: &Actor, input: Import) -> Result<
             format.id()
         )));
     }
+    // Spec 089 / H68: a format may choose by the place; an import names its environment only.
+    let cx = DeclareCx {
+        environment: input.environment.clone(),
+        ..DeclareCx::default()
+    };
     let mut decl: Declaration = format
-        .declare(&input.manifest)
+        .declare_for(&input.manifest, &cx)
         .map_err(|p| OneError::invalid(format!("invalid-manifest: {}", problems_text(&p))))?;
     if let Some(environment) = &input.environment {
         decl.environments = vec![environment.clone()];

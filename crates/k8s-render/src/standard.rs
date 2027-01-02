@@ -15,6 +15,12 @@
 //! replica runs. The pod template holds only what does not change with the replica count
 //! (`template-hash`, `image-digest`): scaling never restarts a pod, any other change rolls them.
 //!
+//! **A helper only its app reaches** (spec 089 / H68 decision 12, [`Process::reach`]): its pods
+//! carry `one.ever.co/reach=app`, which the namespace lets nothing into
+//! ([`policy::reach_network_policy`]), and the workload gets one more `NetworkPolicy`
+//! ([`reach_policy`]) that lets in the workload's own pods alone and lets them out exactly as the
+//! namespace's policy does. A workload with no such process renders exactly as before.
+//!
 //! **What it refuses, by name.** A part of the workload the render cannot express on Kubernetes
 //! yet is refused, never dropped: secret references (resolved just in time by the adapter, which
 //! passes them in [`Context::secret_env`]), file mounts, volumes (spec H13), jobs (spec H19), a
@@ -32,6 +38,7 @@ use serde_json::{Map, Value, json};
 
 use crate::names::{self, annotation, label};
 use crate::objects::{Object, ObjectSet};
+use crate::policy;
 use crate::routes::{self, RouteApi};
 use crate::scaling;
 use crate::tls::Tls;
@@ -100,6 +107,9 @@ pub struct Context {
     pub route_api: RouteApi,
     /// How the cluster's routes get TLS.
     pub tls: Tls,
+    /// Address ranges the cluster's owner lets workloads reach (the namespace's policy allows
+    /// them; a helper's own policy allows them too, spec 089 / H68 decision 12).
+    pub egress_allow: Vec<String>,
 }
 
 impl Context {
@@ -117,6 +127,7 @@ impl Context {
             secret_env: BTreeMap::new(),
             route_api: RouteApi::None,
             tls: Tls::default(),
+            egress_allow: Vec::new(),
         }
     }
 
@@ -610,6 +621,9 @@ fn deployment(workload: &Workload, process: &Process, cx: &Context) -> Value {
     for (k, v) in &selector {
         pod_labels.insert(k.clone(), Value::String(v.clone()));
     }
+    if let Some(reach) = process.reach {
+        pod_labels.insert(label::REACH.to_owned(), Value::from(reach.as_str()));
+    }
     let uid = numeric_user(process).unwrap_or(RUN_AS);
     let container = container(process, cx);
     let mut pod = json!({
@@ -773,7 +787,44 @@ pub fn render(workload: &Workload, cx: &Context) -> Result<ObjectSet, Refusals> 
     for route in route_objects {
         push(route);
     }
+    if workload.processes.iter().any(|p| p.reach.is_some()) {
+        push(reach_policy(cx));
+    }
     Ok(ObjectSet::new(objects))
+}
+
+/// The name of a workload's own `NetworkPolicy` (spec 089 / H68 decision 12).
+#[must_use]
+pub fn reach_policy_name(cx: &Context) -> String {
+    names::child_name(&cx.resource_name(), "reach")
+}
+
+/// The policy of a workload's helpers only its app reaches (spec 089 / H68 decision 12), added
+/// to the namespace's (policies add up): it selects the workload's pods labelled
+/// `one.ever.co/reach`, which the namespace lets nothing into
+/// ([`policy::reach_network_policy`]), lets in the workload's own pods and nothing else (no other
+/// resource's pod, no route controller), and lets them out exactly as the namespace's policy lets
+/// every other pod out.
+#[must_use]
+pub fn reach_policy(cx: &Context) -> Value {
+    json!({
+        "apiVersion": "networking.k8s.io/v1",
+        "kind": "NetworkPolicy",
+        "metadata": {
+            "name": reach_policy_name(cx),
+            "namespace": cx.namespace,
+            "labels": cx.labels(None),
+        },
+        "spec": {
+            "podSelector": {
+                "matchLabels": cx.selector(),
+                "matchExpressions": [{ "key": label::REACH, "operator": "Exists" }],
+            },
+            "policyTypes": ["Ingress", "Egress"],
+            "ingress": [{ "from": [{ "podSelector": { "matchLabels": cx.selector() } }] }],
+            "egress": policy::egress_rules(&cx.egress_allow),
+        },
+    })
 }
 
 /// The internal address of a process's port (what H09's references resolve to, decision 13).

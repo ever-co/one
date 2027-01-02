@@ -1,5 +1,9 @@
 //! A workload as the node runs it (spec 026 / H05, plan §2 `compile`): one [`ProcessSpec`] per
-//! process, on its project-environment's network, named by its definition.
+//! process, on its project-environment's network, named by its definition. A helper only its app
+//! reaches that answers on a port (spec 089 / H68 decision 12, [`Process::reach`]) joins its app's
+//! own network alone, and the app's other processes and the resources made for it join that
+//! network beside the environment's ([`app_network`]); the node connects and disconnects their
+//! running containers, so a database made for the app is never replaced for it.
 //!
 //! What a node does not run yet is refused here, at plan time, with the reason a person reads:
 //! a named volume's sub-path and the owner of a named volume or a disk tmpfs (the volume helper,
@@ -23,9 +27,10 @@ use ever_one_deploy_api::workload::{
 };
 use ever_one_deploy_api::workload_target::{Subject, template_hash};
 use ever_one_node_proto::runtime::{
-    FileCertificate, FileSpec, Gpu, LABEL_ENVIRONMENT, LABEL_PROJECT, LABEL_WORKSPACE, Limits,
-    NetworkSpec, PortSpec, ProbeKind, ProbeSpec, ProcessSpec, Restart, RuntimeSpec, Scratch,
-    SecretEnv, SecretOnNode, Tmpfs, UlimitSpec, network_name, scope_key,
+    FileCertificate, FileSpec, Gpu, LABEL_APP_NETWORK, LABEL_ENVIRONMENT, LABEL_PROJECT,
+    LABEL_WORKSPACE, Limits, NetworkSpec, PortSpec, ProbeKind, ProbeSpec, ProcessSpec, Restart,
+    RuntimeSpec, Scratch, SecretEnv, SecretOnNode, Tmpfs, UlimitSpec, app_network_name,
+    network_name, scope_key,
 };
 use ever_one_node_proto::runtime::{VolumeIo, VolumeMountSpec};
 use ever_one_node_proto::volume::{NodeDriver, VolumeCreate, VolumePart};
@@ -50,6 +55,37 @@ pub fn network(subject: &Subject) -> NetworkSpec {
         .map(|(k, v)| (k.to_owned(), v))
         .collect(),
     }
+}
+
+/// The own network of the app `workload` belongs to, when it has one (spec 089 / H68 decision
+/// 12, [`Workload::app_network`]): named by the app, so the app and the resources made for it
+/// name the same network. A ref's own instance (the subject's `instance`) has one of its own,
+/// `<app>_<instance>`, which the instances made for it for that ref name too: two refs on one node
+/// never share one (an app's name holds no `_`, so no app's network is another's instance's).
+/// Labelled with its name ([`LABEL_APP_NETWORK`]), so the node removes it once no process on it
+/// joins it and nothing is on it, whichever resource's apply that is. A process that joins or
+/// leaves it is connected or disconnected where it runs, with no restart: a process's definition
+/// never covers it.
+#[must_use]
+pub fn app_network(subject: &Subject, workload: &Workload) -> Option<NetworkSpec> {
+    let app = workload.app_network.as_deref()?;
+    let own = match &subject.instance {
+        Some(instance) => format!("{app}_{instance}"),
+        None => app.to_owned(),
+    };
+    let mut spec = network(subject);
+    spec.name = app_network_name(&subject.project, &subject.environment, &own);
+    spec.labels
+        .insert(LABEL_APP_NETWORK.to_owned(), spec.name.clone());
+    Some(spec)
+}
+
+/// Whether `p` is a helper only its app reaches that answers on a port: on a server it joins its
+/// app's own network alone (spec 089 / H68 decision 12). A helper without a port has nothing
+/// anyone could reach, so it stays on its environment's network as well.
+#[must_use]
+pub fn private(p: &Process) -> bool {
+    p.reach.is_some() && !p.ports.is_empty()
 }
 
 /// `workload` as a node runs it: each file volume folded into the files of the processes that
@@ -643,16 +679,78 @@ fn has_secrets(workload: &Workload) -> bool {
     })
 }
 
+/// The more names `p` answers by on its app's own network `app` (spec 089 / H68 decision 12): the
+/// process that answers for the resource ([`hosts`]) answers there by the same host, the URL's
+/// host of a database made for the app (`app_host`) or the app's own `internal_host`, which its
+/// helpers on that network alone are given too (`EVER_ONE_INTERNAL_HOST`). No other process does,
+/// not even another with a port.
+fn app_aliases(
+    subject: &Subject,
+    app: Option<&str>,
+    workload: &Workload,
+    p: &Process,
+) -> Vec<String> {
+    if app.is_none() || hosts(subject, workload, p).is_empty() {
+        return Vec::new();
+    }
+    workload
+        .app_host
+        .clone()
+        .or_else(|| workload.internal_host.as_ref().map(|h| h.host.clone()))
+        .into_iter()
+        .collect()
+}
+
+/// The more names `p` is reached by on its home network: the resource's host for the process that
+/// answers for it ([`hosts`]), and for a helper on its app's network alone a host of its own,
+/// `<process>.<the app's internal_host>` (spec 089 / H68 decision 12). The app's other processes
+/// are on the environment's network too, where a process of another app may have the helper's bare
+/// name, so the bare name does not say whose it is; this host does. A ref's own instance gives its
+/// helpers the same one: no other instance is on its network.
+fn home_names(
+    subject: &Subject,
+    app: Option<&str>,
+    workload: &Workload,
+    p: &Process,
+) -> Vec<String> {
+    match &workload.internal_host {
+        Some(h) if app.is_some() && private(p) => vec![format!("{}.{}", p.name, h.host)],
+        _ => hosts(subject, workload, p),
+    }
+}
+
 /// The more names `p` answers by on its environment's network (spec 026 / H05 decision 5): the
 /// host the resource's outputs name, when `p` is the process that answers there. A ref's own
-/// instance of the resource does not: the environment's instance answers there.
+/// instance of the resource does not: the environment's instance answers there. A helper only
+/// its app reaches never does: it is not on that network ([`private`]).
 fn hosts(subject: &Subject, workload: &Workload, p: &Process) -> Vec<String> {
     match &workload.internal_host {
-        Some(h) if h.process == p.name && !p.ports.is_empty() && subject.instance.is_none() => {
+        Some(h)
+            if h.process == p.name
+                && !p.ports.is_empty()
+                && !private(p)
+                && subject.instance.is_none() =>
+        {
             vec![h.host.clone()]
         }
         _ => Vec::new(),
     }
+}
+
+/// `p`'s ports as the node publishes them.
+fn port_specs(p: &Process) -> Vec<PortSpec> {
+    p.ports
+        .iter()
+        .map(|port| PortSpec {
+            name: port.name.clone(),
+            port: port.port,
+            protocol: match port.protocol {
+                Protocol::Tcp => "tcp",
+                Protocol::Udp => "udp",
+            }
+            .to_owned(),
+        })
+        .collect()
 }
 
 /// `workload`'s processes as the node runs them, for `release`: each secret variable and secret
@@ -685,6 +783,10 @@ pub fn compile_for(
         release: release.to_owned(),
     };
     let network = network(subject).name;
+    // Spec 089 / H68 decision 12: the app's processes join its network beside the
+    // environment's, and a helper joins it alone (`app_only`: an agent that predates it keeps
+    // the helper on the environment's network, as before).
+    let app = app_network(subject, workload).map(|n| n.name);
     Ok(workload
         .processes
         .iter()
@@ -721,19 +823,7 @@ pub fn compile_for(
                 })
                 .collect(),
             files: files(p, &reference),
-            ports: p
-                .ports
-                .iter()
-                .map(|port| PortSpec {
-                    name: port.name.clone(),
-                    port: port.port,
-                    protocol: match port.protocol {
-                        Protocol::Tcp => "tcp",
-                        Protocol::Udp => "udp",
-                    }
-                    .to_owned(),
-                })
-                .collect(),
+            ports: port_specs(p),
             limits: Limits {
                 cpu_millis: p.resources.cpu_millis,
                 memory_mib: p.resources.memory_mib,
@@ -744,7 +834,10 @@ pub fn compile_for(
             user: p.user.clone(),
             replicas: p.replicas,
             network: network.clone(),
-            aliases: hosts(subject, workload, p),
+            extra_networks: app.iter().cloned().collect(),
+            app_aliases: app_aliases(subject, app.as_deref(), workload, p),
+            app_only: app.is_some() && private(p),
+            aliases: home_names(subject, app.as_deref(), workload, p),
             // A startup probe gates the others in the spec; until the supervisor knows it, the
             // readiness probe alone decides when a replica serves.
             readiness: p.probes.readiness.as_ref().map(|r| probe(p, r)),

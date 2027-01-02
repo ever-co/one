@@ -122,6 +122,7 @@ impl Config {
             },
             network: HOST_NETWORK.into(),
             alias: String::new(),
+            extra_networks: Vec::new(),
             aliases: Vec::new(),
             // Root without the capabilities that pass file permissions (the engine drops them):
             // the group decides what Caddy may open of the gateway's.

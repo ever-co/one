@@ -241,6 +241,9 @@ pub struct ContainerSpec {
     pub network: String,
     /// See [`ContainerSpec::network`].
     pub alias: String,
+    /// The networks it joins besides [`ContainerSpec::network`], each by its names there (spec
+    /// 089 / H68 decision 12: its app's network, for a process of an app with a helper).
+    pub extra_networks: Vec<Join>,
     /// More names it is reached by on [`ContainerSpec::network`] besides its alias (spec 026 /
     /// H05 decision 5: the host its resource's outputs name for it).
     pub aliases: Vec<String>,
@@ -380,6 +383,19 @@ pub struct Container {
     pub exit_code: Option<i64>,
     /// Its image.
     pub image: String,
+    /// The networks it is on, by name, sorted (spec 089 / H68 decision 12: the agent connects a
+    /// running container to its app's network, or disconnects it).
+    pub networks: Vec<String>,
+}
+
+/// A network a container joins besides its own ([`ContainerSpec::extra_networks`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Join {
+    /// The network.
+    pub network: String,
+    /// The names it is reached by there: its alias, and any more (spec 089 / H68 decision 12:
+    /// the host of a database's URL on its app's network).
+    pub aliases: Vec<String>,
 }
 
 /// A container on a network (spec 088).
@@ -450,15 +466,16 @@ pub trait Engine: Send + Sync {
     /// The containers on `network` (by name or id), and whether each publishes a port of the host
     /// (spec 088: a way to an app past the gateway).
     async fn members(&self, network: &str) -> Result<Vec<Member>, EngineError>;
-    /// Joins `container` to `network`, where it is also known as `aliases` (spec 088: the
-    /// gateway as `gateway.ever.internal`). Already joined is no error.
+    /// Joins `container`, created or running, to `network`, where it is also known as `aliases`,
+    /// with no restart (spec 088: the gateway as `gateway.ever.internal`; spec 089 / H68 decision
+    /// 12: a process on its app's network). Already joined is no error.
     async fn connect(
         &self,
         network: &str,
         container: &str,
         aliases: &[String],
     ) -> Result<(), EngineError>;
-    /// Takes `container` off `network`. Not on it is no error.
+    /// Takes `container` off `network`, with no restart. Not on it is no error.
     async fn disconnect(&self, network: &str, container: &str) -> Result<(), EngineError>;
     /// Pulls an image unless it is present.
     async fn pull(&self, image: &str) -> Result<(), EngineError>;
@@ -604,8 +621,8 @@ struct FakeExec {
 #[derive(Debug, Default)]
 struct FakeState {
     containers: Vec<(Container, ContainerSpec)>,
-    /// Containers joined to networks besides their own, by network and container name, with
-    /// their aliases there (spec 088).
+    /// Containers joined to networks besides their own, at their create or after it, by network
+    /// and container name, with their aliases there (spec 088; spec 089 / H68 decision 12).
     joined: BTreeMap<String, BTreeMap<String, Vec<String>>>,
     /// Containers that publish a port of the host, by name.
     published: std::collections::BTreeSet<String>,
@@ -728,6 +745,7 @@ impl FakeEngine {
             state: "running".into(),
             exit_code: None,
             image: "user/own:latest".into(),
+            networks: vec!["bridge".into()],
         };
         let spec = ContainerSpec {
             name: name.to_owned(),
@@ -738,6 +756,7 @@ impl FakeEngine {
             labels: container.labels.clone(),
             network: "bridge".into(),
             alias: name.to_owned(),
+            extra_networks: Vec::new(),
             aliases: Vec::new(),
             user: None,
             limits: Limits::default(),
@@ -1174,9 +1193,25 @@ impl Engine for FakeEngine {
         {
             return Err(EngineError::Refused(format!("no network {}", spec.network)));
         }
+        if let Some(missing) = spec
+            .extra_networks
+            .iter()
+            .find(|j| !s.networks.iter().any(|m| m.name == j.network))
+        {
+            return Err(EngineError::Refused(format!(
+                "no network {}",
+                missing.network
+            )));
+        }
         s.next += 1;
         let id = format!("c{}", s.next);
         s.calls.push(format!("create {}", spec.name));
+        for join in &spec.extra_networks {
+            s.joined
+                .entry(join.network.clone())
+                .or_default()
+                .insert(spec.name.clone(), join.aliases.clone());
+        }
         s.containers.push((
             Container {
                 id: id.clone(),
@@ -1185,6 +1220,13 @@ impl Engine for FakeEngine {
                 state: "created".into(),
                 exit_code: None,
                 image: spec.image.clone(),
+                networks: {
+                    let mut on: Vec<String> = std::iter::once(spec.network.clone())
+                        .chain(spec.extra_networks.iter().map(|j| j.network.clone()))
+                        .collect();
+                    on.sort();
+                    on
+                },
             },
             spec.clone(),
         ));
@@ -1345,22 +1387,30 @@ impl Engine for FakeEngine {
     ) -> Result<Option<String>, EngineError> {
         let mut s = self.state();
         let refuse_pinned = s.refuse_pinned;
-        let Some((c, spec)) = s.containers.iter_mut().find(|(c, _)| c.id == id) else {
+        let Some(at) = s.containers.iter().position(|(c, _)| c.id == id) else {
             return Err(EngineError::NotFound(id.to_owned()));
         };
-        if spec.network != network || c.state != "running" {
+        let c = &s.containers[at].0;
+        // As an engine: only a network the container is on now.
+        if !c.networks.iter().any(|n| n == network) || c.state != "running" {
             return Err(EngineError::Refused(format!(
                 "{} is not on {network}",
                 c.name
             )));
         }
-        // The alias stays first, as at create; the rest are the more names.
-        spec.aliases = aliases
-            .iter()
-            .filter(|a| **a != spec.alias)
-            .cloned()
-            .collect();
-        let call = format!("rejoin {} on {network} as {}", c.name, aliases.join(", "));
+        let name = c.name.clone();
+        let call = format!("rejoin {name} on {network} as {}", aliases.join(", "));
+        if let Some(names) = s.joined.get_mut(network).and_then(|on| on.get_mut(&name)) {
+            *names = aliases.to_vec();
+        } else {
+            // Its own network. The alias stays first, as at create; the rest are the more names.
+            let spec = &mut s.containers[at].1;
+            spec.aliases = aliases
+                .iter()
+                .filter(|a| **a != spec.alias)
+                .cloned()
+                .collect();
+        }
         s.calls.push(call);
         if !refuse_pinned {
             return Ok(None);
@@ -1411,12 +1461,13 @@ impl Engine for FakeEngine {
             .find(|n| n.name == network || n.id == network)
             .map(|n| n.name.clone())
             .ok_or_else(|| EngineError::NotFound(network.to_owned()))?;
-        let (joining, own) = s
+        let at = s
             .containers
             .iter()
-            .find(|(c, _)| c.name == container || c.id == container)
-            .map(|(c, spec)| (c.name.clone(), spec.network.clone()))
+            .position(|(c, _)| c.name == container || c.id == container)
             .ok_or_else(|| EngineError::NotFound(container.to_owned()))?;
+        let (c, spec) = &s.containers[at];
+        let (joining, own) = (c.name.clone(), spec.network.clone());
         let on_own = !s.left.contains(&joining);
         if own == name && on_own {
             return Ok(());
@@ -1430,6 +1481,11 @@ impl Engine for FakeEngine {
             ));
         }
         s.calls.push(format!("connect {joining} {name}"));
+        let on = &mut s.containers[at].0.networks;
+        if !on.contains(&name) {
+            on.push(name.clone());
+            on.sort();
+        }
         s.joined
             .entry(name)
             .or_default()
@@ -1440,26 +1496,29 @@ impl Engine for FakeEngine {
 
     async fn disconnect(&self, network: &str, container: &str) -> Result<(), EngineError> {
         let mut s = self.state();
-        let Some((leaving, own)) = s
+        let Some(at) = s
             .containers
             .iter()
-            .find(|(c, _)| c.name == container || c.id == container)
-            .map(|(c, spec)| (c.name.clone(), spec.network.clone()))
+            .position(|(c, _)| c.name == container || c.id == container)
         else {
             return Ok(());
         };
+        let (c, spec) = &s.containers[at];
+        let (leaving, own) = (c.name.clone(), spec.network.clone());
         let resolved = s
             .networks
             .iter()
             .find(|n| n.name == network || n.id == network)
             .map(|n| n.name.clone());
         if own == network || resolved.as_ref() == Some(&own) {
+            s.containers[at].0.networks.retain(|n| *n != own);
             if s.left.insert(leaving.clone()) {
                 s.calls.push(format!("disconnect {leaving} {own}"));
             }
             return Ok(());
         }
         let name = resolved.ok_or_else(|| EngineError::NotFound(network.to_owned()))?;
+        s.containers[at].0.networks.retain(|n| *n != name);
         let left = s
             .joined
             .get_mut(&name)
@@ -1521,24 +1580,28 @@ impl Engine for FakeEngine {
 
     async fn inspect(&self, id: &str, network: &str) -> Result<Inspected, EngineError> {
         let s = self.state();
-        let Some((_, spec)) = s.containers.iter().find(|(c, _)| c.id == id) else {
+        let Some((c, spec)) = s.containers.iter().find(|(c, _)| c.id == id) else {
             return Err(EngineError::NotFound(id.to_owned()));
         };
         let (restarts, oom_killed) = s.health.get(id).copied().unwrap_or_default();
-        let aliases = if spec.network == network {
-            spec.names()
-        } else {
+        // As an engine: names and an address only on a network the container is on now.
+        let on = c.networks.iter().any(|n| n == network);
+        let aliases = if !on {
             Vec::new()
+        } else if let Some(names) = s.joined.get(network).and_then(|on| on.get(&c.name)) {
+            names.clone()
+        } else {
+            spec.names()
         };
         Ok(Inspected {
             restarts,
             oom_killed,
-            ip: Some(
+            ip: on.then(|| {
                 s.addresses
                     .get(id)
                     .cloned()
-                    .unwrap_or_else(|| format!("10.0.0.{}", id.trim_start_matches('c'))),
-            ),
+                    .unwrap_or_else(|| format!("10.0.0.{}", id.trim_start_matches('c')))
+            }),
             aliases,
         })
     }
