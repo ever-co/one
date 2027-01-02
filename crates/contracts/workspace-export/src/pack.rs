@@ -14,7 +14,7 @@ use std::sync::mpsc::sync_channel;
 use crate::io::{AbortOnError, ChannelReader, ChannelWriter, HashWriter};
 use crate::{
     CARGO_REGISTRY, DOCKER_DATA, EXCLUDED_DIRS, FORMAT, MAX_ENTRIES, MAX_LOG_BYTES, Manifest,
-    PackError, ROOTS, Root, is_stage, parse_recipient,
+    PackError, ROOTS, Refusal, Root, is_stage, parse_recipient,
 };
 
 /// What the tar thread counted.
@@ -35,9 +35,7 @@ impl TarFigures {
     fn entry(&mut self) -> io::Result<()> {
         self.entries += 1;
         match self.max_entries {
-            Some(max) if self.entries > max => Err(io::Error::other(format!(
-                "the workspace has more than {max} files and directories"
-            ))),
+            Some(max) if self.entries > max => Err(io::Error::other(Refusal::TooManyEntries(max))),
             _ => Ok(()),
         }
     }
@@ -114,10 +112,7 @@ fn build_tar(roots: &[&Root], sink: ChannelWriter) -> io::Result<TarFigures> {
         match fs::symlink_metadata(&root.path) {
             Ok(m) if m.is_dir() => {}
             Ok(_) => {
-                return Err(io::Error::other(format!(
-                    "export root `{}` is not a directory",
-                    root.name
-                )));
+                return Err(io::Error::other(Refusal::NotADirectory(root.name.clone())));
             }
             Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
             Err(e) => return Err(e),

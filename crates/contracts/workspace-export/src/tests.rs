@@ -7,8 +7,8 @@ use std::path::{Path, PathBuf};
 
 use crate::read::{Target, commit, link_stays};
 use crate::{
-    Check, FORMAT, MAX_ENTRIES, MAX_LOG_BYTES, Manifest, Root, check_targets, discard_staging,
-    generate, pack, recipient_of, reencrypt, unpack, valid_recipient, verify,
+    Check, FORMAT, MAX_ENTRIES, MAX_LOG_BYTES, Manifest, PackError, Refusal, Root, check_targets,
+    discard_staging, generate, pack, recipient_of, reencrypt, unpack, valid_recipient, verify,
 };
 
 /// A deterministic, incompressible byte stream (xorshift), so the ciphertext spans many chunks.
@@ -891,9 +891,15 @@ fn an_export_has_a_limited_number_of_entries() {
     }
     // The root itself is an entry: one too many.
     let error = pack(&roots, &keys.recipient, Vec::new()).unwrap_err();
-    assert!(
-        error.to_string().contains("files and directories"),
-        "{error}"
+    let PackError::Source(error) = error else {
+        panic!("{error}");
+    };
+    assert_eq!(
+        error
+            .get_ref()
+            .and_then(|e| e.downcast_ref::<Refusal>())
+            .cloned(),
+        Some(Refusal::TooManyEntries(MAX_ENTRIES))
     );
     fs::remove_dir(fresh.dir.join("workspace/d0")).unwrap();
     let (manifest, sealed) = pack(&roots, &keys.recipient, Vec::new()).unwrap();
@@ -983,25 +989,57 @@ fn files_written_during_a_restore_are_not_overwritten() {
     let keys = generate();
     let tree = workspace();
     let (manifest, good) = sealed(&tree, &keys.recipient);
-    let fresh = Tree::new();
-    fs::create_dir_all(fresh.dir.join("workspace")).unwrap();
-    let roots = [Root::new("workspace", fresh.dir.join("workspace"))];
-    let late = fresh.dir.join("workspace/acme");
-    let error = unpack(
-        HalfWay {
-            inner: &good,
-            at: good.len() / 2,
-            during: || fs::write(&late, b"new work").unwrap(),
-        },
-        &keys.identity,
-        Some(&manifest),
-        &roots,
-        false,
-    )
-    .unwrap_err();
-    assert_eq!(error.check, Check::TargetNotEmpty);
-    assert_eq!(fs::read(&late).unwrap(), b"new work");
-    assert_eq!(listing(&fresh.dir.join("workspace")), ["acme"]);
+    // A name the copy has too, and one it has not.
+    for name in ["acme", "notes.txt"] {
+        let fresh = Tree::new();
+        fs::create_dir_all(fresh.dir.join("workspace")).unwrap();
+        let roots = [Root::new("workspace", fresh.dir.join("workspace"))];
+        let late = fresh.dir.join("workspace").join(name);
+        let error = unpack(
+            HalfWay {
+                inner: &good,
+                at: good.len() / 2,
+                during: || fs::write(&late, b"new work").unwrap(),
+            },
+            &keys.identity,
+            Some(&manifest),
+            &roots,
+            false,
+        )
+        .unwrap_err();
+        assert_eq!(error.check, Check::TargetNotEmpty);
+        assert_eq!(fs::read(&late).unwrap(), b"new work");
+        assert_eq!(listing(&fresh.dir.join("workspace")), [name]);
+    }
+}
+
+/// A copy that reads well but is not the export the manifest describes (fewer files, fewer bytes,
+/// another tar) is not restored.
+#[test]
+fn a_restore_compares_the_whole_copy_with_the_manifest() {
+    let keys = generate();
+    let tree = workspace();
+    let (manifest, good) = sealed(&tree, &keys.recipient);
+    let change = |edit: &dyn Fn(&mut Manifest)| {
+        let mut m = manifest.clone();
+        edit(&mut m);
+        m
+    };
+    for (m, check) in [
+        (change(&|m| m.file_count += 1), Check::FileCount),
+        (change(&|m| m.bytes += 1), Check::Bytes),
+        (change(&|m| m.sha256_tar = "0".repeat(64)), Check::Sha256Tar),
+        (
+            change(&|m| m.sha256_ciphertext = "0".repeat(64)),
+            Check::Sha256Ciphertext,
+        ),
+    ] {
+        let fresh = Tree::new();
+        let roots = [Root::new("workspace", fresh.dir.join("workspace"))];
+        let error = unpack(good.as_slice(), &keys.identity, Some(&m), &roots, false).unwrap_err();
+        assert_eq!(error.check, check, "{error}");
+        assert_eq!(listing(&fresh.dir), Vec::<String>::new());
+    }
 }
 
 /// The moves into place are all or nothing: when one fails, the targets hold what they held.

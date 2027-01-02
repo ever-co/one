@@ -22,8 +22,8 @@ use ever_one_instance_proto::enroll::{
     TailnetEndpoints, VolumeEncryption,
 };
 use ever_one_instance_proto::link::{
-    Body, ConfigUpdate, FRAME_VERSION, Frame, Hello, MAX_FRAME_BYTES, Pong, RuntimeFlags,
-    SUBPROTOCOL, Uack, Welcome,
+    Body, CommandResult, ConfigUpdate, FRAME_VERSION, Frame, Hello, MAX_FRAME_BYTES, Pong,
+    RuntimeFlags, SUBPROTOCOL, Uack, Welcome,
 };
 use ever_one_instance_proto::routes::{
     CertRenewRequest, CertRenewResponse, GithubToken, GithubTokenRequest, ItemNotAllowed, MeterAck,
@@ -460,6 +460,18 @@ impl FakeController {
             .iter()
             .filter(|f| f.seq.is_some())
             .map(|f| f.body.clone())
+            .collect()
+    }
+
+    /// The `command.result` frames received (spec 019 decision 19), in order.
+    #[must_use]
+    pub fn command_results(&self) -> Vec<CommandResult> {
+        self.durable_bodies()
+            .into_iter()
+            .filter_map(|b| match b {
+                Body::CommandResult(r) => Some(r),
+                _ => None,
+            })
             .collect()
     }
 

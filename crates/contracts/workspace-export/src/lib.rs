@@ -210,6 +210,18 @@ pub enum PackError {
     Output(std::io::Error),
 }
 
+/// Why the packer refuses a tree, inside [`PackError::Source`]. It names no file, so it can be told to
+/// whoever asked for the export; an operating system error or the tar library's own may name one.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum Refusal {
+    /// More than [`MAX_ENTRIES`].
+    #[error("the workspace has more than {0} files and directories")]
+    TooManyEntries(u64),
+    /// A root is a file or a link.
+    #[error("export root `{0}` is not a directory")]
+    NotADirectory(String),
+}
+
 /// One export root and where it is on this disk (pack: read from; unpack: written to).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Root {

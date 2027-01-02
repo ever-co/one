@@ -119,8 +119,11 @@ impl ArchiveSettings {
                 ));
             }
         }
-        if self.part_size_mb < 5 || self.part_size_mb > 5 * 1024 {
-            return Err("archive.part_size_mb is 5–5120 (S3's part limits)".to_owned());
+        if !(5..=256).contains(&self.part_size_mb) {
+            return Err(
+                "archive.part_size_mb is 5–256 (S3's minimum; the runtime holds one part in memory)"
+                    .to_owned(),
+            );
         }
         if self.max_parts == 0 || self.max_parts > 10_000 {
             return Err("archive.max_parts is 1–10000".to_owned());
@@ -350,10 +353,13 @@ mod tests {
             ..settings.clone()
         };
         assert!(twice.check().is_err());
-        let small = ArchiveSettings {
-            part_size_mb: 4,
-            ..settings
-        };
-        assert!(small.check().is_err());
+        // S3's smallest part, and the largest the runtime takes (spec 019 decision 40).
+        for (part_size_mb, taken) in [(4, false), (5, true), (256, true), (257, false)] {
+            let sized = ArchiveSettings {
+                part_size_mb,
+                ..settings.clone()
+            };
+            assert_eq!(sized.check().is_ok(), taken, "{part_size_mb}");
+        }
     }
 }
