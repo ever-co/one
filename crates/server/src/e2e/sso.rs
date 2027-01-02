@@ -10,8 +10,8 @@ use serde_json::{Value, json};
 use tower::ServiceExt as _;
 
 use super::{
-    App, Capture, Client, E2E_SEAL_KEYS, base_config, bearer_call, database, device_key, form_post,
-    join, personal_key, slot, unique,
+    App, Capture, Client, E2E_SEAL_KEYS, apps_at_once, base_config, bearer_call, database,
+    device_key, form_post, join, personal_key, slot, slots, unique,
 };
 use crate::app::assemble;
 use crate::worker::Jobs;
@@ -19,6 +19,16 @@ use crate::worker::Jobs;
 /// An app served on a loopback port with `oidc-fake` on (and `extra` merged over the defaults),
 /// with the base URL the issuer lives under.
 async fn sso_app_with(extra: Value) -> Option<(App, String)> {
+    sso_app_holding(extra, 1).await
+}
+
+/// [`sso_app_with`], holding every app slot, so that no other test's app runs meanwhile.
+pub(super) async fn sso_app_alone(extra: Value) -> Option<(App, String)> {
+    sso_app_holding(extra, apps_at_once()).await
+}
+
+/// [`sso_app_with`], holding `n` app slots.
+async fn sso_app_holding(extra: Value, n: usize) -> Option<(App, String)> {
     let Some((database_url, db_roles)) = database().await else {
         eprintln!("DATABASE_URL not set; skipping (run `just db`)");
         return None;
@@ -32,7 +42,7 @@ async fn sso_app_with(extra: Value) -> Option<(App, String)> {
         }
     }
     let config = base_config(database_url, db_roles, &base, &plugins);
-    let slot = slot().await;
+    let slot = slots(n).await;
     let assembled = assemble(&config).await.expect("assemble");
     let jobs = Jobs::from_host(&assembled.composition.host);
     let router = assembled.router.clone();
