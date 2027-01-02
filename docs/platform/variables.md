@@ -114,7 +114,7 @@ A key's version is asked from the manager the first time a variable that reads i
 
 ## Predefined values
 
-Every runtime process also receives `EVER_ONE_PROJECT`, `EVER_ONE_ENVIRONMENT`, `EVER_ONE_RESOURCE`, `EVER_ONE_PROCESS`, `EVER_ONE_RELEASE`, `EVER_ONE_DEPLOYMENT`, `EVER_ONE_GIT_SHA`, `EVER_ONE_GIT_REF` (when the release has them), `EVER_ONE_INTERNAL_HOST`, `EVER_ONE_HOST` and `EVER_ONE_URL` (when it has a route), on previews `EVER_ONE_PREVIEW_REF` and `EVER_ONE_PULL_REQUEST`, and `PORT` (its first port) unless you set `PORT` yourself. A build receives `EVER_ONE_GIT_SHA`, `EVER_ONE_GIT_REF` and `EVER_ONE_BUILD`. Turn them off per resource with the `predefined` setting.
+Every runtime process also receives `EVER_ONE_PROJECT`, `EVER_ONE_ENVIRONMENT`, `EVER_ONE_RESOURCE`, `EVER_ONE_PROCESS`, `EVER_ONE_RELEASE`, `EVER_ONE_DEPLOYMENT`, `EVER_ONE_GIT_SHA`, `EVER_ONE_GIT_REF` (when the release has them), `EVER_ONE_INTERNAL_HOST`, `EVER_ONE_HOST` and `EVER_ONE_URL` (when it has a route), on previews `EVER_ONE_PREVIEW_REF` and `EVER_ONE_PULL_REQUEST`, and `PORT` (its first port) unless you set `PORT` yourself. A build receives `EVER_ONE_GIT_SHA`, `EVER_ONE_GIT_REF` and `EVER_ONE_BUILD`. Turn them off per resource with the `predefined` setting. On a server, an app calls a process of its own with `reach: app` at `<process>.$EVER_ONE_INTERNAL_HOST`: the bare name may be another app's process in the same environment.
 
 ## What a release holds
 

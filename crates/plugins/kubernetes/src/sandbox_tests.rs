@@ -1619,7 +1619,7 @@ async fn an_operator_workload_is_applied_and_observed_through_its_operator() {
 
 /// Spec 089 / H68 decision 12 on a real cluster: a workload's own policy for its helpers is in
 /// its inventory, so the prune deletes it when the last helper goes and the destroy deletes it
-/// with the app.
+/// with the app. The namespace's own policy for such pods stays through both.
 #[tokio::test]
 async fn a_helpers_policy_goes_with_the_last_helper_and_with_the_app() {
     use std::sync::Arc;
@@ -1627,7 +1627,7 @@ async fn a_helpers_policy_goes_with_the_last_helper_and_with_the_app() {
     use ever_one_core::WorkspaceId;
     use ever_one_deploy_api::workload::Workload;
     use ever_one_deploy_api::workload_target::{IdempotencyKey, Subject, TargetCx, WorkloadTarget};
-    use ever_one_k8s_render::{names, standard};
+    use ever_one_k8s_render::{names, policy, standard};
 
     let Some(sandbox) = crate::testing::Sandbox::from_env().await else {
         eprintln!("skipped: KUBE_SANDBOX_ENV names no kube-sandbox");
@@ -1659,6 +1659,7 @@ async fn a_helpers_policy_goes_with_the_last_helper_and_with_the_app() {
     let cx = standard::Context::new(ns.clone(), crate::adapter::owner(&subject));
     let policies = format!("/apis/networking.k8s.io/v1/namespaces/{ns}/networkpolicies");
     let own = format!("{policies}/{}", standard::reach_policy_name(&cx));
+    let namespace_own = format!("{policies}/{}", policy::REACH_NETWORK_POLICY);
 
     let first = converge(
         &adapter,
@@ -1678,6 +1679,7 @@ async fn a_helpers_policy_goes_with_the_last_helper_and_with_the_app() {
     )
     .await;
     let after_helper = admin.get(&own).await.unwrap();
+    let kept_after_helper = admin.get(&namespace_own).await.unwrap();
     let third = converge(
         &adapter,
         &target,
@@ -1696,6 +1698,7 @@ async fn a_helpers_policy_goes_with_the_last_helper_and_with_the_app() {
         .await
         .unwrap();
     let after_app = admin.get(&own).await.unwrap();
+    let kept_after_app = admin.get(&namespace_own).await.unwrap();
     let _ = admin.delete(&format!("/api/v1/namespaces/{ns}")).await;
 
     assert!(first && second && third, "the workload never became ready");
@@ -1706,4 +1709,8 @@ async fn a_helpers_policy_goes_with_the_last_helper_and_with_the_app() {
     );
     assert!(after_helper.is_none(), "pruned with the last helper");
     assert!(after_app.is_none(), "destroyed with the app");
+    assert!(
+        kept_after_helper.is_some() && kept_after_app.is_some(),
+        "the namespace's policy for helpers stays"
+    );
 }

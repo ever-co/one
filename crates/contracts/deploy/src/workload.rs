@@ -1688,6 +1688,11 @@ fn l4_port<'a>(workload: &'a Workload, route: &L4Route) -> Option<&'a Port> {
         .find(|p| p.name == route.port)
 }
 
+/// What is said of a helper only its app's own processes reach (spec 089 / H68 decision 12).
+fn app_alone(p: &Process) -> String {
+    format!("only the app's own processes reach `{}` (`reach`)", p.name)
+}
+
 /// Route `r`'s name, and the public process port it reaches (returned when it exists).
 fn l4_reach_problems<'a>(
     workload: &'a Workload,
@@ -1717,6 +1722,12 @@ fn l4_reach_problems<'a>(
         ));
         return None;
     };
+    if process.reach.is_some() {
+        out.push(problem(
+            format!("{at}/process"),
+            format!("{}, so no route goes to it", app_alone(process)),
+        ));
+    }
     let port = l4_port(workload, route);
     match port {
         None => out.push(problem(
@@ -2864,6 +2875,10 @@ impl Workload {
                 None => push(
                     format!("{at}/process"),
                     format!("no process `{}`", route.process),
+                ),
+                Some(p) if p.reach.is_some() => push(
+                    format!("{at}/process"),
+                    format!("{}, so no route goes to it", app_alone(p)),
                 ),
                 Some(p) if !p.ports.iter().any(|port| port.name == route.port) => push(
                     format!("{at}/port"),
@@ -4176,6 +4191,24 @@ mod l4_tests {
         assert_eq!(at("/l4_routes/6/health/unhealthy"), 1);
         assert_eq!(at("/l4_routes/6/health/http_path"), 1);
         assert_eq!(found.len(), 13, "{found:?}");
+    }
+
+    /// Spec 089 / H68 decision 12: a helper only its app reaches takes no route of either kind, even
+    /// at a public port; the same routes to the process without `reach` pass.
+    #[test]
+    fn no_route_goes_to_a_helper_only_its_app_reaches() {
+        let mut w = with_routes(json!([{ "name": "broker", "process": "mq", "port": "amqp" }]));
+        assert!(pointers(&w).is_empty(), "{:?}", pointers(&w));
+        let mut helper = serde_json::to_value(&w.processes[1]).unwrap();
+        helper["reach"] = json!("app");
+        w.processes[1] = serde_json::from_value(helper).unwrap();
+        let found = pointers(&w);
+        let at: Vec<&str> = found.iter().map(|(p, _)| p.as_str()).collect();
+        assert_eq!(
+            at,
+            ["/routes/0/process", "/l4_routes/0/process"],
+            "{found:?}"
+        );
     }
 
     /// One node port asked twice: only TLS routes share it, each with SNI names of its own; the

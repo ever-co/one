@@ -41,6 +41,11 @@
         "form": { "enum": ["container", "worker", "static"] },
         "package": { "type": "string", "minLength": 1, "maxLength": 300 },
         "needs": { "type": "array", "items": { "type": "object" } },
+        "targets": {
+          "description": "The kinds of target the document excludes (`supported: false`, with its reason): the app is not placed on them.",
+          "type": "object",
+          "additionalProperties": { "type": "object" }
+        },
         "settings": { "type": "array", "items": { "type": "object" } },
         "features": { "type": "array", "items": { "type": "object" } },
         "access": { "type": "object" },

@@ -16,10 +16,10 @@
 //! (`template-hash`, `image-digest`): scaling never restarts a pod, any other change rolls them.
 //!
 //! **A helper only its app reaches** (spec 089 / H68 decision 12, [`Process::reach`]): its pods
-//! carry `one.ever.co/reach=app`, which the namespace's policy leaves out, and the workload gets
-//! one more `NetworkPolicy` ([`reach_policy`]) that lets in the workload's own pods alone and lets
-//! them out exactly as the namespace's policy does. A workload with no such process renders
-//! exactly as before.
+//! carry `one.ever.co/reach=app`, which the namespace lets nothing into
+//! ([`policy::reach_network_policy`]), and the workload gets one more `NetworkPolicy`
+//! ([`reach_policy`]) that lets in the workload's own pods alone and lets them out exactly as the
+//! namespace's policy does. A workload with no such process renders exactly as before.
 //!
 //! **What it refuses, by name.** A part of the workload the render cannot express on Kubernetes
 //! yet is refused, never dropped: secret references (resolved just in time by the adapter, which
@@ -801,9 +801,10 @@ pub fn reach_policy_name(cx: &Context) -> String {
 
 /// The policy of a workload's helpers only its app reaches (spec 089 / H68 decision 12), added
 /// to the namespace's (policies add up): it selects the workload's pods labelled
-/// `one.ever.co/reach`, which the namespace's policy leaves out, lets in the workload's own pods
-/// and nothing else (no other resource's pod, no route controller), and lets them out exactly as
-/// the namespace's policy lets every other pod out.
+/// `one.ever.co/reach`, which the namespace lets nothing into
+/// ([`policy::reach_network_policy`]), lets in the workload's own pods and nothing else (no other
+/// resource's pod, no route controller), and lets them out exactly as the namespace's policy lets
+/// every other pod out.
 #[must_use]
 pub fn reach_policy(cx: &Context) -> Value {
     json!({

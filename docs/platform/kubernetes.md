@@ -227,7 +227,13 @@ Ever One and for Pod Security Admission `restricted`. It holds a default-deny `N
 internet minus private, link-local, shared and loopback ranges, plus the cluster's `egress_allow`
 ranges) and a `LimitRange` (100m and
 128 MiB requested, 1 CPU and 1 GiB at most, for a process that names no size). With a
-`precreated` scope the one prepared namespace is used as it is.
+`precreated` scope the one prepared namespace is used as it is. Ever One writes no policy of the
+namespace there, so give it a default-deny one of your own.
+
+A process with `reach: app` is reached by its own app alone. The default policy leaves its pods out;
+a second policy of the namespace (`ever-one-reach-default`) lets nothing in to them, and one of the
+app lets in the app's own pods. When the last such process loses `reach`, the app itself reaches the
+old pod no more until the new one is ready.
 
 With the quota on (`quota_enabled` of `kubernetes.update`, on by default), the namespace also holds a
 `ResourceQuota`, rewritten whenever a resource is applied or destroyed there:

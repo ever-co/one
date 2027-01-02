@@ -114,7 +114,7 @@ impl ManifestFormat for WorksApp {
         let form = form(spec, cx.report.as_ref())?;
         let mut notes = Vec::new();
         let mut app = processes(spec, &form, cx.report.as_ref(), &mut notes)?;
-        let today = needs::today();
+        let today = needs::today(value);
         let report = cx.report.as_ref().unwrap_or(&today);
         let environment = cx
             .environment
@@ -130,7 +130,13 @@ impl ManifestFormat for WorksApp {
             &mut app,
             &mut notes,
         )?;
-        app.insert("document".into(), document_block(&read.hash, &form, spec));
+        let mut block = document_block(&read.hash, &form, spec);
+        // `targets` is a word of version 2.
+        let excluded = excluded_targets(spec);
+        if read.version != Some(1) && !excluded.is_empty() {
+            block["targets"] = Value::Object(excluded);
+        }
+        app.insert("document".into(), block);
         if let Some(Value::Object(map)) = spec.get("build")
             && map.get("strategy").and_then(Value::as_str) == Some("image")
             && let Some(image) = map.get("image")
@@ -201,6 +207,24 @@ fn document_block(hash: &str, form: &str, spec: &Value) -> Value {
         block["needs"] = Value::Array(needs);
     }
     block
+}
+
+/// The kinds of target the document excludes (S1 §3.7), as it states them, for the placement
+/// check. What else `targets` says of a kind was settled when the needs were made.
+fn excluded_targets(spec: &Value) -> Map<String, Value> {
+    spec["targets"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter(|(_, said)| said["supported"] == Value::Bool(false))
+        .map(|(kind, said)| {
+            let mut kept = json!({ "supported": false });
+            if let Some(reason) = said.get("reason") {
+                kept["reason"] = reason.clone();
+            }
+            (kind.clone(), kept)
+        })
+        .collect()
 }
 
 /// The form the app runs in on this target (decision 11): `runtime.form` (else `container`), then

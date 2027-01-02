@@ -813,9 +813,9 @@ pub struct ProcessSpec {
     pub app_only: bool,
     /// More names it is reached by on its home network ([`ProcessSpec::home_network`]) besides
     /// its process's name (spec 026 / H05 decision 5): the host its resource's outputs name for
-    /// it, `<resource>.<environment>.internal` (a database's URL host, an app's `internal_host`).
-    /// Only a process that is not on its app's network alone has them, so its home network is
-    /// [`ProcessSpec::network`]. Empty for most processes, and then not serialized.
+    /// it, `<resource>.<environment>.internal` (a database's URL host, an app's `internal_host`);
+    /// for a helper on its app's network alone, `<process>.<the app's internal_host>` (spec 089 /
+    /// H68 decision 12). Empty for most processes, and then not serialized.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub aliases: Vec<String>,
     /// Its readiness check, run by the node (decision 8): a replica serves once it passes.
@@ -1066,7 +1066,9 @@ impl ProcessSpec {
         )
     }
 
-    /// The name of replica `replica` (0-based).
+    /// The name of replica `replica` (0-based). It holds no environment: a resource id belongs to
+    /// one environment, so two processes never take one name, and the agent refuses a state in
+    /// which they would (spec 026 / H05 decision 5).
     #[must_use]
     pub fn container_name(&self, replica: u32) -> String {
         format!(

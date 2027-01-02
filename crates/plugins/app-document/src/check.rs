@@ -5,14 +5,16 @@
 //! of the workspace that would fit.
 //!
 //! [`SpecRule`] refuses a spec whose block `document` names a form that does not compile here
-//! (only `container` does, decision 11): the block is the format's, never written by hand.
+//! (only `container` does, decision 11): the block is the format's, never written by hand. It also
+//! refuses more than one copy of a process that writes an SQLite need's file, which the import
+//! refuses too: the number of copies is a field of the app that a person can change later.
 
 use async_trait::async_trait;
 use ever_one_app_document::{
     AppIssueLevel, CapabilityReport, ComparisonOptions, compare_with_target,
 };
 use ever_one_core::OneError;
-use ever_one_deploy_api::workload_target::{TargetDirectory, TargetRow, VolumeSupport};
+use ever_one_deploy_api::workload_target::{TargetDirectory, TargetKind, TargetRow, VolumeSupport};
 use ever_one_resources_api::schema::Problem;
 use ever_one_resources_api::slots::{
     PlacementCheck, PlacementCheckRequest, SpecCheck, SpecCheckRequest,
@@ -33,7 +35,7 @@ pub(crate) fn report_of(target: &TargetRow) -> CapabilityReport {
     };
     let mut report = json!({
         "target": target.name,
-        "kind": target.kind.as_str(),
+        "kind": document_kind(target.kind),
         "forms": ["container"],
         "helpers": ["container"],
         "needs": {
@@ -47,8 +49,19 @@ pub(crate) fn report_of(target: &TargetRow) -> CapabilityReport {
     serde_json::from_value(report).unwrap_or_default()
 }
 
+/// The word of the documents' `targets` for a kind of target (S1 §3.7): a pool of servers is a
+/// server to them, and a cluster is one however it is written to.
+fn document_kind(kind: TargetKind) -> &'static str {
+    match kind {
+        TargetKind::NodePool => TargetKind::Node.as_str(),
+        TargetKind::Gitops => TargetKind::Kubernetes.as_str(),
+        other => other.as_str(),
+    }
+}
+
 /// The App document an `app` spec stands for, as far as a placement needs it: the form, one
-/// component per process (the one the route goes to is the web one) and the needs.
+/// component per process (the one the route goes to is the web one), the needs and the kinds of
+/// target the document excludes.
 pub(crate) fn document_of(spec: &Value) -> Option<Value> {
     let block = spec.get("document")?;
     let routed: Vec<&str> = spec["routes"]
@@ -76,8 +89,10 @@ pub(crate) fn document_of(spec: &Value) -> Option<Value> {
         "runtime": { "form": block["form"].as_str().unwrap_or("container") },
         "components": components,
     });
-    if let Some(needs) = block.get("needs") {
-        inner["needs"] = needs.clone();
+    for key in ["needs", "targets"] {
+        if let Some(said) = block.get(key) {
+            inner[key] = said.clone();
+        }
     }
     Some(json!({ "kind": "app", "spec": inner }))
 }
@@ -140,7 +155,8 @@ impl PlacementCheck for Placed {
     }
 }
 
-/// The spec check: the block `document` names a form that compiles here.
+/// The spec check: the block `document` names a form that compiles here, and one copy writes an
+/// SQLite file.
 pub(crate) struct SpecRule;
 
 #[async_trait]
@@ -149,7 +165,9 @@ impl SpecCheck for SpecRule {
         if request.kind != "app" {
             return Ok(Vec::new());
         }
-        Ok(form_problem(request.spec).into_iter().collect())
+        let mut problems: Vec<Problem> = form_problem(request.spec).into_iter().collect();
+        problems.extend(copies_problems(request.spec));
+        Ok(problems)
     }
 }
 
@@ -165,6 +183,40 @@ fn form_problem(spec: &Value) -> Option<Problem> {
     })
 }
 
+/// Each process that would run an SQLite need more than once. Which needs are SQLite is what the
+/// import made, a file named in the app's `env` (`sqlite://…`): a need may allow other engines too.
+fn copies_problems(spec: &Value) -> Vec<Problem> {
+    let needs = spec["document"]["needs"].as_array();
+    let Some(need) = needs
+        .into_iter()
+        .flatten()
+        .filter_map(|n| n["name"].as_str())
+        .find(|name| {
+            spec["env"][crate::needs::url_name(name)]
+                .as_str()
+                .is_some_and(|url| url.starts_with("sqlite:"))
+        })
+    else {
+        return Vec::new();
+    };
+    spec["processes"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .enumerate()
+        .filter(|(_, p)| p["replicas"].as_u64().is_some_and(|n| n > 1))
+        .map(|(i, _)| {
+            Problem::new(
+                format!("/processes/{i}/replicas"),
+                format!(
+                    "sqlite_one_copy: the need {need} is one SQLite file, which one copy of each \
+                     process writes"
+                ),
+            )
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod bytes;
 
@@ -173,7 +225,9 @@ mod tests {
     use ever_one_deploy_api::workload_target::{TargetKind, TargetRow, VolumeSupport};
     use serde_json::json;
 
-    use super::{document_of, form_problem, refusals, report_of};
+    use ever_one_resources_api::manifests::ManifestFormat as _;
+
+    use super::{copies_problems, document_of, form_problem, refusals, report_of};
 
     fn target(name: &str, volumes: VolumeSupport) -> TargetRow {
         let mut row = TargetRow::new(format!("tgt_{name}"), TargetKind::Node, name);
@@ -238,5 +292,81 @@ mod tests {
             form_problem(&worker).map(|p| p.pointer),
             Some("/document/form".into())
         );
+    }
+
+    /// From the import to the placement: a kind of target the document excludes is refused there,
+    /// under each of One's names for it, and the app is made with its needs for the other kind.
+    #[test]
+    fn an_excluded_target_is_refused_where_the_imported_app_is_placed() {
+        let text = |kind: &str| {
+            serde_json::Value::from(format!(
+                "kind: app\nname: notes\nspec:\n  appSpecVersion: 2\n  build:\n    strategy: dockerfile\n  components:\n    \
+                 - name: web\n      role: web\n      port: 3000\n  needs:\n    - name: db\n      \
+                 type: sql\n      engines: [postgres]\n      purpose: Orders.\n  targets:\n    \
+                 {kind}:\n      supported: false\n      reason: It was not tried there.\n"
+            ))
+        };
+        let on = |kind: TargetKind| {
+            let mut row = TargetRow::new(format!("tgt_{}", kind.as_str()), kind, kind.as_str());
+            row.capabilities.volumes = VolumeSupport::Network;
+            report_of(&row)
+        };
+        let servers = [TargetKind::Node, TargetKind::NodePool];
+        let clusters = [TargetKind::Kubernetes, TargetKind::Gitops];
+        for (excluded, refused, fit) in [
+            ("node", servers, clusters),
+            ("kubernetes", clusters, servers),
+        ] {
+            let decl = crate::format::WorksApp
+                .declare(&text(excluded))
+                .expect("declared");
+            let [db, app] = decl.resources.as_slice() else {
+                panic!("the need's database and the app: {decl:?}");
+            };
+            assert_eq!(db.kind, "database");
+            assert_eq!(app.spec["refs"], json!({ "DB_URL": "notes-db.url" }));
+            assert_eq!(
+                app.spec["document"]["targets"],
+                json!({ excluded: { "supported": false, "reason": "It was not tried there." } })
+            );
+            let doc = document_of(&app.spec).expect("the block");
+            for kind in fit {
+                let problems = refusals(&doc, &on(kind), &[]);
+                assert!(problems.is_empty(), "{kind:?}: {problems:?}");
+            }
+            let named = format!(" Targets that fit: {}.", fit[0].as_str());
+            for kind in refused {
+                let problems = refusals(&doc, &on(kind), &[on(fit[0])]);
+                assert!(
+                    matches!(problems.as_slice(), [one]
+                        if one.pointer == format!("/spec/targets/{excluded}/supported")
+                            && one.message.starts_with("target_excluded: ")
+                            && one.message.ends_with(&named)),
+                    "{kind:?}: {problems:?}"
+                );
+            }
+        }
+    }
+
+    /// The import refuses two copies of a process that writes an SQLite file; so does a later
+    /// change of the app. A need that allows SQLite and was made as PostgreSQL has no such limit.
+    #[test]
+    fn a_second_copy_beside_an_sqlite_file_is_refused_after_the_import_too() {
+        let mut spec = app(&json!([{ "name": "notes", "type": "sql",
+            "engines": ["sqlite", "postgres"], "purpose": "Notes." }]));
+        spec["env"] = json!({ "NOTES_URL": "sqlite:///data/notes/notes.db" });
+        assert!(copies_problems(&spec).is_empty());
+        spec["processes"][0]["replicas"] = json!(1);
+        assert!(copies_problems(&spec).is_empty());
+        spec["processes"][1]["replicas"] = json!(2);
+        let problems = copies_problems(&spec);
+        assert!(
+            matches!(problems.as_slice(), [one] if one.pointer == "/processes/1/replicas"
+                && one.message.starts_with("sqlite_one_copy: ")),
+            "{problems:?}"
+        );
+        spec["env"] = json!({});
+        spec["refs"] = json!({ "NOTES_URL": "notes-notes.url" });
+        assert!(copies_problems(&spec).is_empty());
     }
 }

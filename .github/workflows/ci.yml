@@ -498,7 +498,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # The action fetches pnpm before the install step below sets the registry: `npm ci` of a
+      # bootstrap pnpm, then `pnpm self-update` to the packageManager version. A connection reset
+      # there fails this job in its first seconds, so let both retry more, and send both through the
+      # npm cache where the install step uses it too: never for a pull request, and only where the
+      # variable is set. npm reads npm_config_*; the bootstrap pnpm (11) reads only pnpm_config_*.
       - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        env:
+          npm_config_registry: ${{ github.event_name != 'pull_request' && vars.VERDACCIO_REGISTRY || 'https://registry.npmjs.org/' }}
+          pnpm_config_registry: ${{ github.event_name != 'pull_request' && vars.VERDACCIO_REGISTRY || 'https://registry.npmjs.org/' }}
+          npm_config_fetch_retries: "5"
+          pnpm_config_fetch_retries: "5"
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 26.12.1

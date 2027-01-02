@@ -499,6 +499,35 @@ fn a_workload_compiles_to_named_processes_on_its_network() {
     assert_ne!(other[0].container_name(0), web.container_name(0));
 }
 
+/// Spec 026 / H05 decision 5: a resource id belongs to one environment (spec 022), so the same
+/// workload in two environments of one node, as a promotion runs it (the same-named resource of
+/// the other environment, another id), takes two names, and so does a ref's own instance.
+#[test]
+fn two_environments_processes_take_distinct_names() {
+    let workspace = WorkspaceId::new();
+    let staging = Subject::new(workspace, "prj_1", "env_staging", "res_staging");
+    let prod = Subject::new(workspace, "prj_1", "env_prod", "res_prod");
+    let preview = staging.clone().with_instance("pr-7");
+    let w = workload(&digest('1'), 2, "a");
+    let names = |s: &Subject| -> Vec<String> {
+        let processes = crate::compile::compile(s, &w).unwrap();
+        processes
+            .iter()
+            .flat_map(|p| (0..p.replicas).map(|r| p.container_name(r)))
+            .collect()
+    };
+    let (staging, prod, preview) = (names(&staging), names(&prod), names(&preview));
+    assert_eq!(staging.len(), 3, "two of `web`, one of `worker`");
+    for name in &staging {
+        assert!(!prod.contains(name), "{name} in {prod:?}");
+        assert!(!preview.contains(name), "{name} in {preview:?}");
+    }
+    assert!(
+        prod.iter().all(|n| n.starts_with("ever-res_prod-")),
+        "{prod:?}"
+    );
+}
+
 /// Spec 037 / H16 decision 16: a process's metrics endpoint reaches the node's process, and so
 /// its replicas' label; a process without one has neither.
 #[test]
@@ -2337,7 +2366,7 @@ fn shop_db() -> Workload {
     .unwrap()
 }
 
-/// The review of H68-3 (S1): a ref's own instance of an app has an app network of its own, which
+/// Spec 089 / H68 decision 12: a ref's own instance of an app has an app network of its own, which
 /// the database made for that instance names too, and neither answers there by the host the
 /// environment's instance answers by (spec 026 / H05 decision 5a: a ref's instance answers on no
 /// host). So two refs on one node share no app network and no host, and one ref's helper never
@@ -2389,7 +2418,7 @@ fn two_instances_of_an_app_share_no_app_network_and_no_host() {
     assert_eq!(seen.len(), 3);
 }
 
-/// The review of H68-3 (N1, N4, N5): on its app's network only the process that answers for the
+/// Spec 089 / H68 decision 12: on its app's network only the process that answers for the
 /// resource (`internal_host.process`) answers by the resource's host: the app's primary process by
 /// the app's host (its helpers are given it, `EVER_ONE_INTERNAL_HOST`, and reach it there alone),
 /// a database's process by its URL's host, and never a second process with a port. A helper only
@@ -2413,17 +2442,24 @@ fn only_the_answering_process_answers_by_a_host_on_the_app_network() {
         names(&specs, "web"),
         (vec![host.clone()], vec![host.clone()])
     );
-    for process in ["worker", "search"] {
-        assert_eq!(names(&specs, process), (vec![], vec![]), "{process}");
-    }
+    assert_eq!(names(&specs, "worker"), (vec![], vec![]));
+    // The helper has a host of its own on the app's network, its home: its bare name may be
+    // another app's process on the environment's network, where the app's other processes are too.
+    let by_host = (vec!["search.shop.production.internal".to_owned()], vec![]);
+    assert_eq!(names(&specs, "search"), by_host);
+    let preview = subject("res_shop").with_instance("pr:42");
+    let specs = crate::compile::compile(&preview, &helped).unwrap();
+    assert_eq!(names(&specs, "search"), by_host, "a ref's own helper");
+    assert_eq!(names(&specs, "web"), (vec![], vec![]), "a ref's own app");
     helped.internal_host = Some(InternalHost {
         host: host.clone(),
         process: "search".into(),
     });
     let specs = crate::compile::compile(&subject("res_shop"), &helped).unwrap();
-    for process in ["web", "worker", "search"] {
+    for process in ["web", "worker"] {
         assert_eq!(names(&specs, process), (vec![], vec![]), "{process}");
     }
+    assert_eq!(names(&specs, "search"), by_host);
 
     let mut db = serde_json::to_value(shop_db()).unwrap();
     db["processes"].as_array_mut().unwrap().push(json!({
@@ -2598,10 +2634,14 @@ async fn a_helper_is_reached_by_its_app_alone() {
     let postgres = node.engine().running(&db.key(), "postgres").unwrap();
     let calls = node.engine().take_calls();
     assert!(
-        calls.contains(&format!(
-            "connect {postgres} to {own} as postgres, shop-db.production.internal"
-        )),
+        calls.contains(&format!("connect {postgres} {own}")),
         "{calls:?}"
+    );
+    let names = ["postgres", "shop-db.production.internal"].map(str::to_owned);
+    assert!(
+        node.engine()
+            .joined(&own)
+            .contains(&(postgres, names.to_vec()))
     );
     deploy(&adapter, &target, &app, &helped, &key("reach-shop-2")).await;
     assert!(look(&adapter, &target, &app).await.converged(&helped));
@@ -2695,7 +2735,7 @@ async fn a_helper_is_reached_by_its_app_alone() {
     assert!(left.contains(&env), "{left:?}");
 }
 
-/// The review of H68-3 (N3): the fake engine answers for the networks a container is on now, as
+/// Spec 089 / H68 decision 12: the fake engine answers for the networks a container is on now, as
 /// an engine does. On a network it joined after its create it has the names it joined by; on one
 /// it is not on, or has left, it has no names and no address and cannot rejoin it.
 #[tokio::test]
