@@ -71,6 +71,24 @@ async fn host_tasks_need_their_permission_and_the_servers_flag_and_run_as_its_us
         "{refused}"
     );
 
+    let (status, listed) = alice.call(Method::GET, &tasks, None).await;
+    assert_eq!(status, StatusCode::OK, "{listed}");
+    assert_eq!(listed["host_tasks"]["enabled"], json!(false), "{listed}");
+    // A server (`srv_…`) that is not there is not found, as a target that is not is.
+    for unknown in [
+        "srv_01jc0000000000000000000000",
+        "tgt_01jc0000000000000000000000",
+    ] {
+        let (status, body) = alice
+            .call(
+                Method::GET,
+                &format!("/v1/jobs/servers/{unknown}/tasks"),
+                None,
+            )
+            .await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{unknown}: {body}");
+    }
+
     // ── the flag on: a host task runs as the flag's user ───────────────────────────────────
     let (status, on) = alice
         .call(Method::POST, &flag, Some(json!({ "enabled": true })))
@@ -88,6 +106,15 @@ async fn host_tasks_need_their_permission_and_the_servers_flag_and_run_as_its_us
     );
     let (_, listed) = alice.call(Method::GET, &tasks, None).await;
     assert_eq!(listed["jobs"].as_array().map(Vec::len), Some(3), "{listed}");
+    // The list says that host tasks are on, as whom they run, and the server's target.
+    assert_eq!(
+        (&listed["host_tasks"], &listed["server"]),
+        (
+            &json!({ "enabled": true, "run_as": "root" }),
+            &json!(server)
+        ),
+        "{listed}"
+    );
     let (status, _) = carol
         .call(Method::POST, &format!("{tasks}/disk/trigger"), None)
         .await;

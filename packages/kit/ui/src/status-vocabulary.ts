@@ -1,7 +1,7 @@
 /**
  * The console's one status vocabulary (spec 046 decision 20). Every state a page shows (a
- * resource's phase, a deployment, a build, a long-running operation and its steps) maps here to one
- * of six tones and a plain label, so "running" never means green on one page and blue on the next.
+ * resource's phase, a deployment, a build, a job's run, a long-running operation and its steps) maps
+ * here to one of six tones and a plain label, so "running" never means green on one page and blue on the next.
  * Pure: no DOM, no JSX. `StatusChip` (`status.tsx`) draws it with an icon and the text.
  */
 
@@ -9,7 +9,7 @@
 export type StatusTone = "neutral" | "info" | "progress" | "success" | "warning" | "danger";
 
 /** What kind of thing the state belongs to. */
-export type StatusDomain = "resource" | "deployment" | "build" | "program" | "step";
+export type StatusDomain = "resource" | "deployment" | "build" | "run" | "program" | "step";
 
 /** The icon a state shows; a tone has a default, a few states have their own. */
 export type StatusIcon =
@@ -86,6 +86,21 @@ const VOCABULARY: Record<StatusDomain, Record<string, Entry>> = {
     failed: { label: "Failed", tone: "danger" },
     canceled: { label: "Canceled", tone: "neutral", icon: "canceled" },
     skipped: { label: "Skipped", tone: "neutral" },
+  },
+  // A run of a job, or of a command run once (spec 040).
+  run: {
+    pending: { label: "Pending", tone: "info" },
+    running: { label: "Running", tone: "progress" },
+    succeeded: { label: "Succeeded", tone: "success" },
+    failed: { label: "Failed", tone: "danger" },
+    timed_out: { label: "Timed out", tone: "danger", icon: "clock" },
+    canceled: { label: "Canceled", tone: "neutral", icon: "canceled" },
+    // Its job's concurrency rule stopped it for a newer run.
+    replaced: { label: "Replaced", tone: "neutral", icon: "canceled" },
+    // Its job's concurrency rule kept it from starting.
+    skipped: { label: "Skipped", tone: "neutral" },
+    missed: { label: "Missed", tone: "warning" },
+    unknown: { label: "Unknown", tone: "neutral" },
   },
   // A long-running operation (a durable program, spec 023).
   program: {

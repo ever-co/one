@@ -1664,6 +1664,19 @@ async fn a_server_is_read_by_id_with_its_link_history() {
         .call(Method::GET, "/v1/compute/servers/srv_nope", None)
         .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
+    // Its page reads its tasks by its own id: they are its node target's (spec 040 decision 26).
+    let target = node_target(&mut owner).await["id"].clone();
+    let (status, tasks) = owner
+        .call(Method::GET, &format!("/v1/jobs/servers/{id}/tasks"), None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{tasks}");
+    assert_eq!(tasks["server"], target, "{tasks}");
+    assert_eq!(tasks["jobs"].as_array().map(Vec::len), Some(2), "{tasks}");
+    let mut other = app.sign_in(&unique("history-other")).await;
+    let (status, hidden) = other
+        .call(Method::GET, &format!("/v1/jobs/servers/{id}/tasks"), None)
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{hidden}");
     let (_, empty) = owner.call(Method::GET, &history, None).await;
     assert_eq!(empty["events"], json!([]), "{empty}");
 

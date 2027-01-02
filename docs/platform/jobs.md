@@ -1,10 +1,10 @@
 # Jobs
 
 How Ever One runs a command in a resource's image and configuration. This page describes what
-exists today: **one-off runs** and their history, and **scheduled jobs on a server**, which the
+exists today: **one-off runs** and their history; **scheduled jobs on a server**, which the
 server's agent fires and One keeps the history of, watches for occurrences nobody reported,
-suspends after failures in a row, and tells people about. Spec 040 still adds Kubernetes,
-the `exec` mode, interactive runs and server tasks.
+suspends after failures in a row, and tells people about; **a server's tasks**; and where all of
+it is [in the console](#in-the-console). Spec 040 still adds Kubernetes and interactive runs.
 
 ## A one-off run
 
@@ -313,9 +313,32 @@ ever-one call jobs.server_tasks.trigger '{"server": "tgt_…", "task": "disk-rep
 ever-one call jobs.server_tasks.delete '{"server": "tgt_…", "task": "disk-report"}'
 ```
 
+## In the console
+
+- **A resource's Jobs tab** (`app`, `stack` and `job` resources) lists its jobs, each with its
+  schedule, its state and how its newest run ended, and every run of the resource, newest first:
+  its jobs' runs and the commands run once, each with the last lines of its output. **Run a
+  command** runs one once (`jobs.run`): the line is split into arguments as a shell splits words,
+  and no shell runs it.
+- **A job** opens in a panel beside its list: its next five occurrences in its own time zone and in
+  the viewer's, its runs, and **Run now**, **Suspend** and **Resume**.
+- **Jobs**, in the workspace's navigation, lists every job of every resource and server. The
+  failing, the suspended and those that missed their last occurrence are each a filter, kept in the
+  address.
+- **Tasks**, on a server's page, lists the server's built-in tasks and its host tasks. Who holds
+  `jobs:host-tasks` turns host tasks on and off there, adds one, and removes one.
+
+A run that goes has **Stop** (`jobs.cancel`) in every list of runs. A run that a server started on
+its own schedule has none: no program of One holds it, and it stops at its own deadline.
+
+Each button is shown to who may use it, by the rights in the table below. In a protected
+environment, somebody without `jobs:run-protected` is told so in place of the buttons that run
+something. The server checks each request again.
+
 ## Actions and routes
 
-Each action is a route under `/v1/jobs`, an assistant tool and an MCP tool.
+Each action is a route under `/v1/jobs`, an assistant tool and an MCP tool. `{server}` is a server
+of the workspace, by its own id (`srv_…`) or its target's (`tgt_…`).
 
 | Action | Route | Permission |
 |---|---|---|

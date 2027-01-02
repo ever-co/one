@@ -192,7 +192,7 @@ action!(
 /// A server's task: the server, and the task by its name.
 fn server_task_input(with: Value) -> Value {
     let mut schema = json!({ "type": "object", "properties": {
-        "server": id_prop("A server of this workspace: its target id (tgt_…)."),
+        "server": id_prop("A server of this workspace: the server (srv_…) or its target (tgt_…)."),
         "task": { "type": "string", "minLength": 1, "maxLength": 41,
                   "description": "The task: a built-in one (engine.prune, os.updates_check) or a host task's name." }
     }, "required": ["server", "task"], "additionalProperties": false });
@@ -208,7 +208,7 @@ action!(
     "List a server's built-in maintenance tasks (engine.prune: the images nothing needs; os.updates_check: the pending updates, security ones apart), each with its schedule, zone, suspension, failure count and how its newest run ended.",
     "jobs:read",
     json!({ "type": "object", "properties": {
-        "server": id_prop("A server of this workspace: its target id (tgt_…).")
+        "server": id_prop("A server of this workspace: the server (srv_…) or its target (tgt_…).")
     }, "required": ["server"], "additionalProperties": false }),
     |deps, cx, input| server_tasks::list(deps, cx, &input).await
 );
@@ -242,7 +242,7 @@ action!(
     "Turn a workspace server's host tasks on or off (off by default): commands run on the server itself, outside every container, as root or the host user named here. Audited. Never on a platform server.",
     "jobs:host-tasks",
     json!({ "type": "object", "properties": {
-        "server": id_prop("A server of this workspace: its target id (tgt_…)."),
+        "server": id_prop("A server of this workspace: the server (srv_…) or its target (tgt_…)."),
         "enabled": { "type": "boolean" },
         "run_as": { "type": "string", "minLength": 1, "maxLength": 32,
                     "description": "The host user host tasks run as (root by default)." }
@@ -256,7 +256,7 @@ action!(
     "Add a host task to a workspace server whose host tasks are on: a command, or a script of at most 64 KiB run as `sh -c`, on the server itself, with a timeout (an hour by default) and a schedule or none (run now only). Audited.",
     "jobs:host-tasks",
     json!({ "type": "object", "properties": {
-        "server": id_prop("A server of this workspace: its target id (tgt_…)."),
+        "server": id_prop("A server of this workspace: the server (srv_…) or its target (tgt_…)."),
         "name": { "type": "string", "minLength": 1, "maxLength": 41 },
         "command": { "type": "array", "minItems": 1, "maxItems": 256,
                      "items": { "type": "string", "maxLength": 8192 } },
@@ -274,7 +274,7 @@ action!(
     "Remove a host task from a workspace server (a built-in task cannot go: suspend it). Audited.",
     "jobs:host-tasks",
     json!({ "type": "object", "properties": {
-        "server": id_prop("A server of this workspace: its target id (tgt_…)."),
+        "server": id_prop("A server of this workspace: the server (srv_…) or its target (tgt_…)."),
         "task": { "type": "string", "minLength": 1, "maxLength": 41 }
     }, "required": ["server", "task"], "additionalProperties": false }),
     |deps, cx, input| host_tasks::delete(deps, cx, &input).await

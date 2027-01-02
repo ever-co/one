@@ -66,6 +66,7 @@ pub static MANIFEST: PluginManifest = PluginManifest {
     capabilities: &[
         Capability::DbOwnSchema,
         Capability::PluginRoute,
+        Capability::Page,
         Capability::RealtimeTopic,
         Capability::AssistantTool,
         Capability::McpTool,
@@ -185,8 +186,10 @@ impl Plugin for JobsPlugin {
         Ok(())
     }
 
-    fn register(&self, _registrar: &mut Registrar<'_>) -> PluginResult<Vec<Registration>> {
-        Ok(Vec::new())
+    fn register(&self, registrar: &mut Registrar<'_>) -> PluginResult<Vec<Registration>> {
+        // The workspace's Jobs page (spec 040 decision 30); the tab of a resource and the section
+        // of a server sit in the pages of the plugins that own those.
+        Ok(vec![registrar.page("/jobs")?])
     }
 
     fn actions(&self) -> Vec<Arc<dyn Action>> {
