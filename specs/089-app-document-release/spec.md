@@ -180,13 +180,14 @@ one more way to describe an app, the **package** (S6) as one more thing a releas
     into the configuration (S6 §2) and shown in the plan. The scan takes the shapes the redaction hides and `looks`' URL and named-value rules; the hash is `sha256:` of the value. A link
     to a file inside its part's folder is packed as a copy; a link to a folder is not followed. Version control folders are left out without an issue, and the pack's result lists them.
 38. **Limits of the packer:** 64 MiB of code, 100,000 static files, 2 GiB in all, checked on the sizes before a byte is read (`package_too_large`). The target's own limits come
-    from its report and are checked by decision 22; start time and memory by decision 63.
+    from its report and are checked by decision 22; start time and memory by decision 63. Files filled at an installation (decision 40) keep to the packer's limits too, checked
+    before one is written.
 39. **Attached:** parts list, licence notices of every bundled library, provenance (source commit, builder, strategy, packer, run), signature. A library without a known licence is
     a warning; the licence class of the app follows S6 §5. The tools part of S6 §1 is made by a builder of its own, which the packer calls; until that ships, a document with `tools` packs
     without that part and the plan says that its tools are not offered.
 40. **Public values**. A page reads `/.ever/app.json`. Where a value must stand inside a file, marks `@@EVER:<NAME>@@` with a declared file and context are filled at
     `uploaded`, in memory, encoded for the context. A mark that is left, undeclared, or in a file whose name or integrity value has its hash, stops the build; the installer looks
-    again after filling and refuses the release. The hash of the filled bytes goes to the ledger. Where a mark may stand for its context, and how a value is encoded: S6 §2.3.
+    again after filling and refuses the release. At most 200 such issues are told at once. The hash of the filled bytes goes to the ledger. Where a mark may stand for its context, and how a value is encoded: S6 §2.3.
 41. **Signed and checked**. The product's builder signs with the workspace's key (H11 decision 31). An author signs with their own P-256 key, made by `ever-one app
     keygen`. A workspace accepts its own key, our builder and the signers an owner listed (name, public key, from when, until when). The signature is checked at `checked` and again
     before `created`. Unsigned packages run only on this computer in development (S6 §1). A signer that is withdrawn stops new releases; what runs, runs on, with a notice.

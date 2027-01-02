@@ -9,7 +9,7 @@
 //! its context makes its value safe (`mark_unsafe_place`):
 //! - `script` and `json`: inside the text of a string literal, `"…"`, `'…'` or the text of an
 //!   untagged template, never in code, a comment, a regular expression, a template's `${…}` or a
-//!   tagged template; only in a script or a JSON file, or in an HTML file inside a `<script>` of
+//!   tagged template, nor right after a backslash that escapes; only in a script or a JSON file, or in an HTML file inside a `<script>` of
 //!   no type, `module`, a JavaScript or a JSON type;
 //! - `html`: only in an HTML file, in text between tags or in a quoted attribute value, never in a
 //!   tag or attribute name, an unquoted value, a comment, an event handler (`on…`), `style` or
@@ -25,7 +25,8 @@
 //! installer trusts no package), then each mark is replaced by its value encoded for its context
 //! ([`encode`]), then no `@@EVER:` may be left (`mark_left`). A value is at most
 //! [`VALUE_LIMIT`] bytes, never holds `@@EVER:` and no control character but a tab or a line feed;
-//! a `plain` one is printable ASCII (`mark_value_unsafe`). The package and its digest never change;
+//! a `plain` one is printable ASCII (`mark_value_unsafe`). The filled files keep to the packer's
+//! limits ([`Limits::PACKER`], `package_too_large`). The package and its digest never change;
 //! [`Filled::digest`] is the hash of the filled files that the ledger takes.
 
 use std::collections::BTreeMap;
@@ -35,7 +36,7 @@ use base64::Engine as _;
 use base64::engine::general_purpose::{STANDARD_NO_PAD, URL_SAFE_NO_PAD};
 use sha2::{Digest, Sha256, Sha384, Sha512};
 
-use crate::{MarkContext, PackIssue, PackageMark};
+use crate::{Limits, MarkContext, PackIssue, PackageMark};
 
 /// A mark that is still there after filling, or one without a value (decision 40).
 pub const MARK_LEFT: &str = "mark_left";
@@ -51,10 +52,13 @@ pub const MARK_UNSAFE_PLACE: &str = "mark_unsafe_place";
 /// The most bytes a value takes.
 pub const VALUE_LIMIT: usize = 4096;
 
+/// The most issues one check or one installation tells, as many as the document's reader.
+const ISSUES_LIMIT: usize = ever_one_app_document::ISSUES_MAX;
+
 /// What opens a mark.
 const OPEN: &[u8] = b"@@EVER:";
-/// The longest name of a mark: `[A-Z][A-Z0-9_]{0,126}`, as the shared crate declares them.
-const NAME_LIMIT: usize = 127;
+/// The longest name of a mark: `[A-Z][A-Z0-9_]{0,127}`, as the shared crate declares them.
+const NAME_LIMIT: usize = 128;
 
 /// One file of a package at its place: `worker/…`, `assets/…` or `migrations/…`.
 #[derive(Clone, Copy, Debug)]
@@ -76,7 +80,7 @@ pub struct Filled {
 }
 
 /// What is wrong with the marks of `files` as `marks` declares them, at build: each at its file
-/// and line.
+/// and line, the first [`ISSUES_LIMIT`] of them.
 #[must_use]
 pub fn check_marks(files: &[MarkedFile<'_>], marks: &[PackageMark]) -> Vec<PackIssue> {
     read(files, marks).0
@@ -86,20 +90,24 @@ pub fn check_marks(files: &[MarkedFile<'_>], marks: &[PackageMark]) -> Vec<PackI
 /// context, after the checks of [`check_marks`].
 ///
 /// # Errors
-/// Every issue found: the build's, `mark_value_unsafe` for a value, `mark_left` for a mark
-/// without a value or one still there after filling.
+/// The issues found, at most [`ISSUES_LIMIT`]: the build's, `mark_value_unsafe` for a value,
+/// `mark_left` for a mark without a value or one still there after filling, `package_too_large`
+/// when the filled files would not keep to [`Limits::PACKER`].
 pub fn fill(
     files: &[MarkedFile<'_>],
     marks: &[PackageMark],
     values: &BTreeMap<String, String>,
 ) -> Result<Filled, Vec<PackIssue>> {
     let (mut issues, marked) = read(files, marks);
-    let mut written: BTreeMap<(&str, &str), String> = BTreeMap::new();
+    let mut written = Written::new();
     for (file, placed) in &marked {
         for mark in placed {
             let key = (mark.name, context_name(mark.context));
             if written.contains_key(&key) {
                 continue;
+            }
+            if issues.len() >= ISSUES_LIMIT {
+                return Err(issues);
             }
             let Some(value) = values.get(mark.name) else {
                 issues.push(at_line(
@@ -132,6 +140,10 @@ pub fn fill(
     if !issues.is_empty() {
         return Err(issues);
     }
+    let large = too_large(files, &marked, &written);
+    if !large.is_empty() {
+        return Err(large);
+    }
     let mut changed = BTreeMap::new();
     for (file, placed) in &marked {
         let mut out = Vec::with_capacity(file.bytes.len());
@@ -144,7 +156,7 @@ pub fn fill(
             from = mark.end;
         }
         out.extend_from_slice(&file.bytes[from..]);
-        for left in scan(&out) {
+        for left in scan(&out).take(ISSUES_LIMIT - issues.len()) {
             issues.push(at_line(
                 MARK_LEFT,
                 file.path,
@@ -161,6 +173,38 @@ pub fn fill(
         digest: digest(files, &changed),
         files: changed,
     })
+}
+
+/// Each value as it is written, by its mark's name and context.
+type Written<'a> = BTreeMap<(&'a str, &'static str), String>;
+
+/// Why the filled files would not keep to the packer's limits, told before one is written: a small
+/// file with many marks may fill to gigabytes.
+fn too_large(
+    files: &[MarkedFile<'_>],
+    marked: &Marked<'_, '_>,
+    written: &Written<'_>,
+) -> Vec<PackIssue> {
+    let in_worker = |file: &MarkedFile<'_>| file.path.starts_with("worker/");
+    let (mut code, mut all, mut static_files) = (0, 0, 0);
+    for file in files {
+        let bytes = file.bytes.len() as u64;
+        all += bytes;
+        code += if in_worker(file) { bytes } else { 0 };
+        static_files += usize::from(file.path.starts_with("assets/"));
+    }
+    for (file, placed) in marked {
+        for mark in placed {
+            let text = written.get(&(mark.name, context_name(mark.context)));
+            let text = text.map_or(0, |text| text.len() as u64);
+            let gone = (mark.end - mark.at) as u64;
+            all = all + text - gone;
+            if in_worker(file) {
+                code = code + text - gone;
+            }
+        }
+    }
+    crate::over_limits(code, static_files, all, Limits::PACKER)
 }
 
 /// `value` written for `context`: as is for `plain`; `&`, `<`, `>`, `"` and `'` as entities, and
@@ -304,38 +348,29 @@ struct Placed<'a> {
     line: usize,
 }
 
-/// Each `@@EVER:` of `bytes` in order. A mark is `@@EVER:`, a name of `[A-Z][A-Z0-9_]{0,126}`,
+/// Each `@@EVER:` of `bytes` in order. A mark is `@@EVER:`, a name of `[A-Z][A-Z0-9_]{0,127}`,
 /// then `@@`, and the reading goes on after it; any other `@@EVER:` is no mark, and the reading
 /// goes on after its `@@EVER:`.
-fn scan(bytes: &[u8]) -> Vec<Found<'_>> {
-    let mut found = Vec::new();
+fn scan(bytes: &[u8]) -> impl Iterator<Item = Found<'_>> {
     let (mut from, mut line, mut counted) = (0, 1, 0);
-    while let Some(offset) = position(&bytes[from..], OPEN) {
-        let at = from + offset;
+    std::iter::from_fn(move || {
+        let at = from + position(&bytes[from..], OPEN)?;
         line += newlines(&bytes[counted..at]);
         counted = at;
         let name_at = at + OPEN.len();
         let after = name_at + name_length(&bytes[name_at..]);
-        if (1..=NAME_LIMIT).contains(&(after - name_at)) && bytes[after..].starts_with(b"@@") {
-            let name = std::str::from_utf8(&bytes[name_at..after]).ok();
-            found.push(Found {
-                at,
-                end: after + 2,
-                name,
-                line,
-            });
-            from = after + 2;
-        } else {
-            found.push(Found {
-                at,
-                end: name_at,
-                name: None,
-                line,
-            });
-            from = name_at;
-        }
-    }
-    found
+        let is_mark =
+            (1..=NAME_LIMIT).contains(&(after - name_at)) && bytes[after..].starts_with(b"@@");
+        from = if is_mark { after + 2 } else { name_at };
+        Some(Found {
+            at,
+            end: from,
+            name: std::str::from_utf8(&bytes[name_at..after])
+                .ok()
+                .filter(|_| is_mark),
+            line,
+        })
+    })
 }
 
 /// The length of the name `bytes` starts with: a capital letter, then capital letters, digits
@@ -365,7 +400,8 @@ fn newlines(bytes: &[u8]) -> usize {
 /// Each file with a declared mark, and its marks.
 type Marked<'f, 'a> = Vec<(&'f MarkedFile<'a>, Vec<Placed<'a>>)>;
 
-/// The issues of `files` and, for each file with a declared mark, its marks.
+/// The issues of `files` and, for each file with a declared mark, its marks. The reading stops at
+/// [`ISSUES_LIMIT`] issues, and then not every mark is there.
 fn read<'f, 'a>(
     files: &'f [MarkedFile<'a>],
     marks: &[PackageMark],
@@ -378,12 +414,8 @@ fn read<'f, 'a>(
     let mut marked = Vec::new();
     let mut integrity = None;
     for file in files {
-        let found = scan(file.bytes);
-        if found.is_empty() {
-            continue;
-        }
         let mut placed = Vec::new();
-        for one in found {
+        for one in scan(file.bytes) {
             let context = one
                 .name
                 .filter(|_| fillable(file.path))
@@ -398,6 +430,9 @@ fn read<'f, 'a>(
                 });
             } else {
                 issues.push(undeclared(file.path, &one));
+                if issues.len() == ISSUES_LIMIT {
+                    return (issues, marked);
+                }
             }
         }
         if placed.is_empty() {
@@ -406,8 +441,11 @@ fn read<'f, 'a>(
         if let Some(why) = hashed(file, files, &mut integrity) {
             issues.push(PackIssue::new(MARK_IN_HASHED_FILE, file.path, why));
         }
-        issues.extend(unsafe_places(file, &placed));
+        issues.extend(unsafe_places(file, &placed, ISSUES_LIMIT - issues.len()));
         marked.push((file, placed));
+        if issues.len() == ISSUES_LIMIT {
+            break;
+        }
     }
     (issues, marked)
 }
@@ -484,28 +522,31 @@ fn integrity_values<'a>(files: &[MarkedFile<'a>]) -> BTreeMap<String, &'a str> {
         while let Some(offset) = position(&file.bytes[from..], b"sha") {
             let at = from + offset;
             from = at + 3;
-            let Some(prefix) = ["sha256-", "sha384-", "sha512-"]
+            // Each with the characters its hash takes: no more are read, whatever follows.
+            let Some((prefix, length)) = [("sha256-", 43), ("sha384-", 64), ("sha512-", 86)]
                 .into_iter()
-                .find(|prefix| file.bytes[at..].starts_with(prefix.as_bytes()))
+                .find(|(prefix, _)| file.bytes[at..].starts_with(prefix.as_bytes()))
             else {
                 continue;
             };
             let value: String = file.bytes[at + prefix.len()..]
                 .iter()
-                .take_while(|b| {
-                    b.is_ascii_alphanumeric()
-                        || matches!(b, b'+' | b'/' | b'-' | b'_' | b'=' | b'\\')
-                })
-                .filter_map(|b| match b {
+                // A JSON text may write `/` as `\\/`.
+                .filter(|b| **b != b'\\')
+                .take(length)
+                .map_while(|b| match b {
                     b'-' => Some('+'),
                     b'_' => Some('/'),
-                    b'=' | b'\\' => None,
-                    other => Some(char::from(*other)),
+                    b'+' | b'/' => Some(char::from(*b)),
+                    b if b.is_ascii_alphanumeric() => Some(char::from(*b)),
+                    _ => None,
                 })
                 .collect();
-            values
-                .entry(format!("{prefix}{value}"))
-                .or_insert(file.path);
+            if value.len() == length {
+                values
+                    .entry(format!("{prefix}{value}"))
+                    .or_insert(file.path);
+            }
         }
     }
     values
@@ -541,16 +582,29 @@ fn kind_of(path: &str) -> Kind {
     }
 }
 
+/// Whether an HTML file of this name is XML, where `/>` closes any element.
+fn is_xml(path: &str) -> bool {
+    path.rsplit_once('.').is_some_and(|(_, extension)| {
+        ["svg", "xhtml", "xht"]
+            .iter()
+            .any(|xml| extension.eq_ignore_ascii_case(xml))
+    })
+}
+
 /// `mark_unsafe_place` for each mark of `file` that stands where its context does not keep its
-/// value in place.
-fn unsafe_places(file: &MarkedFile<'_>, placed: &[Placed<'_>]) -> Vec<PackIssue> {
+/// value in place, the first `most` of them.
+fn unsafe_places(file: &MarkedFile<'_>, placed: &[Placed<'_>], most: usize) -> Vec<PackIssue> {
     let kind = kind_of(file.path);
     let spans: Vec<(usize, usize)> = placed.iter().map(|mark| (mark.at, mark.end)).collect();
-    let html = (kind == Kind::Html).then(|| html_regions(file.bytes));
+    let html = (kind == Kind::Html).then(|| html_regions(file.bytes, is_xml(file.path)));
     let mut whole: Option<Vec<Text>> = None;
     let mut scripts: BTreeMap<usize, Vec<Text>> = BTreeMap::new();
+    let mut settled = None;
     let mut issues = Vec::new();
     for mark in placed {
+        if issues.len() == most {
+            break;
+        }
         let why = match (mark.context, &html) {
             (MarkContext::Plain, _) => (kind != Kind::Text).then(|| {
                 "A `plain` value is written as it is, so a plain mark stands only in a text file \
@@ -559,7 +613,9 @@ fn unsafe_places(file: &MarkedFile<'_>, placed: &[Placed<'_>]) -> Vec<PackIssue>
                  context."
                     .to_owned()
             }),
-            (MarkContext::Html, Some(regions)) => html_place(regions, mark, file.bytes),
+            (MarkContext::Html, Some(regions)) => {
+                html_place(regions, mark, file.bytes, &mut settled)
+            }
             (MarkContext::Html, None) => Some(
                 "An `html` mark stands only in an HTML file (`.html`, `.htm`, `.xhtml`, `.svg`): \
                  elsewhere its value is not read as HTML."
@@ -571,7 +627,7 @@ fn unsafe_places(file: &MarkedFile<'_>, placed: &[Placed<'_>]) -> Vec<PackIssue>
                         let texts = scripts.entry(span.start).or_insert_with(|| {
                             string_texts(file.bytes, span.start, span.end, &spans)
                         });
-                        string_place(texts, mark)
+                        string_place(texts, mark, file.bytes)
                     }
                     _ => Some(format!(
                         "In an HTML file a `{}` mark stands inside a `<script>` element of no type, \
@@ -586,7 +642,7 @@ fn unsafe_places(file: &MarkedFile<'_>, placed: &[Placed<'_>]) -> Vec<PackIssue>
                     let texts = whole.get_or_insert_with(|| {
                         string_texts(file.bytes, 0, file.bytes.len(), &spans)
                     });
-                    string_place(texts, mark)
+                    string_place(texts, mark, file.bytes)
                 } else {
                     Some(format!(
                         "A `{}` value is written with the escapes of script and JSON (`\\\"`, \
@@ -605,25 +661,37 @@ fn unsafe_places(file: &MarkedFile<'_>, placed: &[Placed<'_>]) -> Vec<PackIssue>
     issues
 }
 
-/// Why a `script` or `json` mark is not in the text of a string or an untagged template.
-fn string_place(texts: &[Text], mark: &Placed<'_>) -> Option<String> {
-    match texts
-        .iter()
-        .find(|text| text.start <= mark.at && mark.end <= text.end)
-    {
-        Some(text) if !text.tagged => None,
-        Some(_) => Some(
-            "A tagged template's tag reads its text cooked, where `\\u003C` is `<` again, and may \
-             take it as trusted markup: put the mark in a string, or in a template without a tag."
-                .to_owned(),
-        ),
-        None => Some(format!(
+/// Why a `script` or `json` mark is not in the text of a string or an untagged template, or stands
+/// after a backslash that would escape its value's first character.
+fn string_place(texts: &[Text], mark: &Placed<'_>, bytes: &[u8]) -> Option<String> {
+    let found = texts
+        .get(texts.partition_point(|text| text.end < mark.end))
+        .filter(|text| text.start <= mark.at);
+    let Some(text) = found else {
+        return Some(format!(
             "A `{}` mark stands inside the text of a string literal (`\"…\"`, `'…'` or an \
              untagged template's text), never in code, a comment, a regular expression or a \
              template's `${{…}}`: its value is written as string text.",
             context_name(mark.context)
-        )),
+        ));
+    };
+    if text.tagged {
+        return Some(
+            "A tagged template's tag reads its text cooked, where `\\u003C` is `<` again, and may \
+             take it as trusted markup: put the mark in a string, or in a template without a tag."
+                .to_owned(),
+        );
     }
+    let backslashes = bytes[text.start..mark.at]
+        .iter()
+        .rev()
+        .take_while(|byte| **byte == b'\\')
+        .count();
+    (backslashes % 2 == 1).then(|| {
+        "The `\\` right before the mark would take the escape of the value's first character, and \
+         a `\"` in the value would end the string: take the backslash out, or write it as `\\\\`."
+            .to_owned()
+    })
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -673,7 +741,7 @@ const BEFORE_EXPRESSION: &[&[u8]] = &[
 /// The words whose `(…)` a statement follows, so a `/` after its `)` begins a regular expression.
 const BEFORE_CONDITION: &[&[u8]] = &[b"if", b"while", b"for", b"with"];
 
-/// The texts of the strings and templates of `bytes[start..end]` read as script, where each of
+/// The texts of the strings and templates of `bytes[start..end]` read as script, in order, where each of
 /// `marks` (sorted, start and end) that stands in code reads as a value.
 fn string_texts(bytes: &[u8], start: usize, end: usize, marks: &[(usize, usize)]) -> Vec<Text> {
     let mut script = Script {
@@ -905,8 +973,8 @@ enum Region {
     Srcset,
     /// The text of a `<script>` element.
     Script,
-    /// The text of `<style>` and the like, of a `<script>` whose type is not script or JSON, or a
-    /// CDATA section.
+    /// The text of `<style>` and the like, of a `<script>` whose type is not script or JSON or
+    /// that ends with `/>` in an HTML file, or a CDATA section.
     RawText,
 }
 
@@ -916,9 +984,9 @@ struct Span {
     region: Region,
 }
 
-/// The parts of `bytes` read as HTML that are no text between tags, in order. A `<` starts a tag
-/// when a letter, `/` or `@` follows it, and is text otherwise.
-fn html_regions(bytes: &[u8]) -> Vec<Span> {
+/// The parts of `bytes` read as HTML (as XML when `xml`) that are no text between tags, in order. A
+/// `<` starts a tag when a letter, `/` or `@` follows it, and is text otherwise.
+fn html_regions(bytes: &[u8], xml: bool) -> Vec<Span> {
     let mut spans = Vec::new();
     let mut from = 0;
     while let Some(offset) = bytes[from..].iter().position(|byte| *byte == b'<') {
@@ -944,7 +1012,7 @@ fn html_regions(bytes: &[u8]) -> Vec<Span> {
                 end
             }
             None if matches!(rest.get(1), Some(b'/' | b'@' | b'a'..=b'z' | b'A'..=b'Z')) => {
-                tag(bytes, start, &mut spans)
+                tag(bytes, start, xml, &mut spans)
             }
             None => start + 1,
         };
@@ -958,7 +1026,7 @@ fn ends_name(byte: u8) -> bool {
 
 /// A tag from its `<`, and the text of the element it opens where that is not HTML: where the
 /// reading goes on.
-fn tag(bytes: &[u8], start: usize, spans: &mut Vec<Span>) -> usize {
+fn tag(bytes: &[u8], start: usize, xml: bool, spans: &mut Vec<Span>) -> usize {
     let closing = bytes.get(start + 1) == Some(&b'/');
     let name_at = start + 1 + usize::from(closing);
     let mut at = name_at;
@@ -999,10 +1067,26 @@ fn tag(bytes: &[u8], start: usize, spans: &mut Vec<Span>) -> usize {
         }
     }
     at += 1;
-    if closing || self_closing {
+    if closing || (self_closing && xml) {
         return at;
     }
-    raw_text(bytes, at, &name, script_type, spans)
+    let opened = Opened {
+        name: &name,
+        script_type,
+        self_closing,
+    };
+    raw_text(bytes, at, &opened, spans)
+}
+
+/// A tag that opens an element.
+struct Opened<'a> {
+    /// The element's name in small letters.
+    name: &'a [u8],
+    /// The value of its `type`.
+    script_type: Option<&'a [u8]>,
+    /// It ends with `/>` in an HTML file, where that closes an element of an SVG and no other: what
+    /// follows may be the element's text or markup.
+    self_closing: bool,
 }
 
 /// An attribute from its name, and its value: where the reading goes on.
@@ -1071,16 +1155,10 @@ fn attribute_region(name: &[u8]) -> Region {
     }
 }
 
-/// The text of the element `name` from `start`, when it is not HTML: where the reading goes on.
-fn raw_text(
-    bytes: &[u8],
-    start: usize,
-    name: &[u8],
-    script_type: Option<&[u8]>,
-    spans: &mut Vec<Span>,
-) -> usize {
-    let region = match name {
-        b"script" if runs_script(script_type) => Region::Script,
+/// The text of the element `opened` from `start`, when it is not HTML: where the reading goes on.
+fn raw_text(bytes: &[u8], start: usize, opened: &Opened<'_>, spans: &mut Vec<Span>) -> usize {
+    let region = match opened.name {
+        b"script" if !opened.self_closing && runs_script(opened.script_type) => Region::Script,
         b"script" | b"style" | b"xmp" | b"iframe" | b"noembed" | b"noframes" => Region::RawText,
         b"plaintext" => {
             spans.push(Span {
@@ -1091,10 +1169,12 @@ fn raw_text(
             return bytes.len();
         }
         // Text whose tags are not read, and whose entities are.
-        b"textarea" | b"title" => return closing_tag(bytes, start, name),
+        b"textarea" | b"title" if !opened.self_closing => {
+            return closing_tag(bytes, start, opened.name);
+        }
         _ => return start,
     };
-    let end = closing_tag(bytes, start, name);
+    let end = closing_tag(bytes, start, opened.name);
     spans.push(Span { start, end, region });
     end
 }
@@ -1142,8 +1222,18 @@ fn region_of<'r>(regions: &'r [Span], mark: &Placed<'_>) -> Option<&'r Span> {
     regions.get(index).filter(|span| span.start <= mark.at)
 }
 
+/// The last `html` mark found in its place in a URL: where the URL's attribute value starts, and
+/// where the mark does. What stands before it in the value is not read again for the marks after
+/// it, so a value with very many marks is read once.
+type Settled = Option<(usize, usize)>;
+
 /// Why an `html` mark of an HTML file is not in text or a quoted attribute that keeps it.
-fn html_place(regions: &[Span], mark: &Placed<'_>, bytes: &[u8]) -> Option<String> {
+fn html_place(
+    regions: &[Span],
+    mark: &Placed<'_>,
+    bytes: &[u8],
+    settled: &mut Settled,
+) -> Option<String> {
     let span = region_of(regions, mark)?;
     if mark.end > span.end {
         return Some(
@@ -1154,15 +1244,23 @@ fn html_place(regions: &[Span], mark: &Placed<'_>, bytes: &[u8]) -> Option<Strin
     }
     let why = match span.region {
         Region::Quoted => return None,
-        Region::Url => return url_place(&bytes[span.start..mark.at]),
-        Region::Srcset => {
-            // Only the candidate after the last `,` counts.
-            let before = &bytes[span.start..mark.at];
-            let candidate = before
-                .iter()
-                .rposition(|byte| *byte == b',')
-                .map_or(before, |comma| &before[comma + 1..]);
-            return url_place(candidate);
+        Region::Url | Region::Srcset => {
+            let before = settled.filter(|(value, _)| *value == span.start);
+            let from = before.map_or(span.start, |(_, at)| at);
+            // In `srcset`, only the candidate after the last `,` counts.
+            let comma = (span.region == Region::Srcset)
+                .then(|| bytes[from..mark.at].iter().rposition(|byte| *byte == b','))
+                .flatten();
+            let why = match comma {
+                Some(comma) => url_place(&bytes[from + comma + 1..mark.at]),
+                // The same URL as the mark before, which stands after its scheme.
+                None if before.is_some() => None,
+                None => url_place(&bytes[from..mark.at]),
+            };
+            if why.is_none() {
+                *settled = Some((span.start, mark.at));
+            }
+            return why;
         }
         Region::Tag => {
             "In a tag or an attribute name a value becomes markup: put the mark in text, or in a \

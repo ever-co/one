@@ -11,11 +11,11 @@ use base64::Engine as _;
 use sha2::{Digest, Sha256, Sha384, Sha512};
 
 use super::{
-    MARK_IN_HASHED_FILE, MARK_LEFT, MARK_UNDECLARED, MARK_UNSAFE_PLACE, MARK_VALUE_UNSAFE,
-    MarkedFile, VALUE_LIMIT, check_marks, encode, fill,
+    ISSUES_LIMIT, MARK_IN_HASHED_FILE, MARK_LEFT, MARK_UNDECLARED, MARK_UNSAFE_PLACE,
+    MARK_VALUE_UNSAFE, MarkedFile, VALUE_LIMIT, check_marks, encode, fill,
 };
 use crate::MarkContext::{self, Html, Json, Plain, Script};
-use crate::{PackIssue, PackageMark};
+use crate::{PACKAGE_TOO_LARGE, PackIssue, PackageMark};
 
 fn mark(name: &str, file: &str, context: MarkContext) -> PackageMark {
     PackageMark {
@@ -217,6 +217,17 @@ const UNSAFE_PLACES: &[(&str, &str, MarkContext, usize)] = &[
         Script,
         2,
     ),
+    // Script and JSON: after a backslash that escapes, which would take the escape of the value's
+    // first character and let its `"` end the string.
+    ("worker/a.js", "const x = \"\\@@EVER:X@@\";\n", Script, 1),
+    ("worker/a.js", "const x = `\\@@EVER:X@@`;\n", Script, 1),
+    ("assets/a.json", "{\"a\": \"b\\\\\\@@EVER:X@@\"}\n", Json, 1),
+    (
+        "assets/a.html",
+        "<script>var a = '\\@@EVER:X@@';</script>\n",
+        Script,
+        1,
+    ),
     // A `<script>` whose type holds HTML or another language, in any case, quoted or not.
     (
         "assets/a.html",
@@ -341,6 +352,12 @@ const UNSAFE_PLACES: &[(&str, &str, MarkContext, usize)] = &[
         1,
     ),
     (
+        "assets/a.html",
+        "<img srcset=\"/@@EVER:X@@ 1x, @@EVER:X@@ 2x\">\n",
+        Html,
+        1,
+    ),
+    (
         "assets/a.svg",
         "<svg><use xlink:href=\"@@EVER:X@@\"/></svg>\n",
         Html,
@@ -382,6 +399,27 @@ const UNSAFE_PLACES: &[(&str, &str, MarkContext, usize)] = &[
         Html,
         1,
     ),
+    // HTML does not close an element with `/>`, so what follows `<script/>` or `<style/>` is still
+    // its text; inside an SVG it does, so it may be markup too, and no context is safe.
+    (
+        "assets/a.html",
+        "<script src=\"/a.js\"/>var a = \"@@EVER:X@@\";</script>\n",
+        Html,
+        1,
+    ),
+    (
+        "assets/a.html",
+        "<svg><script href=\"/a.js\"/></svg><p title=\"@@EVER:X@@\">a</p>\n",
+        Script,
+        1,
+    ),
+    ("assets/a.html", "<style/>@@EVER:X@@</style>\n", Html, 1),
+    (
+        "assets/a.html",
+        "<svg><title/><a href=\"@@EVER:X@@\">a</a></svg>\n",
+        Html,
+        1,
+    ),
     ("worker/a.js", "const t = \"<p>@@EVER:X@@</p>\";\n", Html, 1),
     // Plain: never encoded, so never in HTML, script, JSON, CSS or XML, in any case of the name.
     ("assets/a.html", "<p>@@EVER:X@@</p>\n", Plain, 1),
@@ -418,6 +456,8 @@ const SAFE_PLACES: &[(&str, &str, MarkContext)] = &[
         Script,
     ),
     ("worker/a.js", "const x = 'it\\'s @@EVER:X@@';\n", Script),
+    // A backslash that is itself escaped.
+    ("worker/a.js", "const x = \"\\\\@@EVER:X@@\";\n", Script),
     (
         "worker/a.js",
         "const r = /a\"/; const x = \"@@EVER:X@@\";\n",
@@ -523,6 +563,28 @@ const SAFE_PLACES: &[(&str, &str, MarkContext)] = &[
         Html,
     ),
     ("assets/a.html", "<a data-href=\"@@EVER:X@@\">a</a>\n", Html),
+    // XML closes an element with `/>`.
+    (
+        "assets/a.svg",
+        "<svg><style/><text>@@EVER:X@@</text></svg>\n",
+        Html,
+    ),
+    (
+        "assets/a.xhtml",
+        "<script src=\"/a.js\"/><p>@@EVER:X@@</p>\n",
+        Html,
+    ),
+    // Every mark of one URL after its scheme, and of one candidate of `srcset`.
+    (
+        "assets/a.html",
+        "<a href=\"https://@@EVER:X@@/@@EVER:X@@?a=@@EVER:X@@\">a</a>\n",
+        Html,
+    ),
+    (
+        "assets/a.html",
+        "<img srcset=\"/@@EVER:X@@/@@EVER:X@@ 1x, /@@EVER:X@@ 2x\">\n",
+        Html,
+    ),
 ];
 
 /// Escaping alone cannot make a value safe where its mark
@@ -908,9 +970,30 @@ fn every_encoded_value_reads_back_and_stays_in_its_place() {
     }
 }
 
+/// `files` filled with `values`; `None` when a value and the text beside it make a `@@EVER:`,
+/// which `joined` (each place as it is filled) says and the installation must refuse.
+fn filled_or_left(
+    files: &[MarkedFile<'_>],
+    marks: &[PackageMark],
+    values: &BTreeMap<String, String>,
+    joined: &[String],
+) -> Option<super::Filled> {
+    let filled = fill(files, marks, values);
+    if joined.iter().any(|text| text.contains("@@EVER:")) {
+        let refused = found(&filled.unwrap_err());
+        assert!(
+            !refused.is_empty() && refused.iter().all(|(code, _, _)| *code == MARK_LEFT),
+            "{joined:?}: {refused:?}"
+        );
+        return None;
+    }
+    Some(filled.unwrap_or_else(|issues| panic!("{joined:?}: {issues:?}")))
+}
+
 /// T20's fuzz, placement: a mark the build accepts inside a string or an attribute keeps any value
 /// inside it once filled (the filled literal reads back as its text around the value), and a mark
-/// in code is always refused.
+/// in code is always refused. Where a value and the text beside it make a `@@EVER:`, the
+/// installation is refused (`mark_left`).
 #[test]
 fn a_filled_value_never_leaves_its_place() {
     let mut seeded = Seeded(0x7420_706c_6163_6502);
@@ -924,23 +1007,27 @@ fn a_filled_value_never_leaves_its_place() {
         let marks = [mark("X", "worker/a.js", MarkContext::Script)];
         let files = [file("worker/a.js", &script)];
         assert_eq!(found(&check_marks(&files, &marks)), [], "{script:?}");
-        let filled = fill(&files, &marks, &values(&[("X", one.as_str())])).unwrap();
-        let text = String::from_utf8(filled.files["worker/a.js"].clone()).unwrap();
-        let inside = text
-            .strip_prefix(&head)
-            .and_then(|t| t.strip_suffix(&tail))
-            .unwrap_or_else(|| panic!("{text:?}"));
-        // The literal's quote stands in the value only escaped, so the literal ends where it did.
-        for (at, _) in inside.match_indices(quote) {
-            let slashes = inside[..at]
-                .chars()
-                .rev()
-                .take_while(|c| *c == '\\')
-                .count();
-            assert_eq!(slashes % 2, 1, "{inside:?}");
+        let joined = [format!("{pre}{}{post}", encode(Script, &one).unwrap())];
+        let value = values(&[("X", one.as_str())]);
+        if let Some(filled) = filled_or_left(&files, &marks, &value, &joined) {
+            let text = String::from_utf8(filled.files["worker/a.js"].clone()).unwrap();
+            let inside = text
+                .strip_prefix(&head)
+                .and_then(|t| t.strip_suffix(&tail))
+                .unwrap_or_else(|| panic!("{text:?}"));
+            // The literal's quote stands in the value only escaped, so the literal ends where it
+            // did.
+            for (at, _) in inside.match_indices(quote) {
+                let slashes = inside[..at]
+                    .chars()
+                    .rev()
+                    .take_while(|c| *c == '\\')
+                    .count();
+                assert_eq!(slashes % 2, 1, "{inside:?}");
+            }
+            let read: String = serde_json::from_str(&format!("\"{inside}\"")).unwrap();
+            assert_eq!(read, one, "{script:?}");
         }
-        let read: String = serde_json::from_str(&format!("\"{inside}\"")).unwrap();
-        assert_eq!(read, one, "{script:?}");
 
         let open = seeded.pick(&[
             "", "1 + ", "f(", "[", "x ? ", "a, ", "-", "!", "html`", "a.b`", "f()`", "a[0] `",
@@ -963,12 +1050,12 @@ fn a_filled_value_never_leaves_its_place() {
         ];
         let files = [file("assets/a.html", &page)];
         assert_eq!(found(&check_marks(&files, &marks)), [], "{page:?}");
-        let filled = fill(
-            &files,
-            &marks,
-            &values(&[("X", one.as_str()), ("Y", two.as_str())]),
-        )
-        .unwrap();
+        let joined =
+            [&one, &two].map(|value| format!("{pre}{}{post}", encode(Html, value).unwrap()));
+        let both = values(&[("X", one.as_str()), ("Y", two.as_str())]);
+        let Some(filled) = filled_or_left(&files, &marks, &both, &joined) else {
+            continue;
+        };
         let text = String::from_utf8(filled.files["assets/a.html"].clone()).unwrap();
         let rest = text
             .strip_prefix(&format!("<p title={attribute_quote}"))
@@ -1003,7 +1090,7 @@ fn naive(bytes: &[u8]) -> Vec<(usize, bool)> {
         {
             end += 1;
         }
-        let closed = end > name_at && end - name_at <= 127 && bytes[end..].starts_with(b"@@");
+        let closed = end > name_at && end - name_at <= 128 && bytes[end..].starts_with(b"@@");
         if closed {
             out.push((at, bytes[name_at..end] == *b"A"));
             at = end + 2;
@@ -1074,4 +1161,110 @@ fn any_bytes_are_scanned_like_the_slow_reading() {
             Err(issues) => assert_eq!(found(&issues), expected, "{bytes:?}"),
         }
     }
+}
+
+/// The configuration takes a name of 128 characters, so the scan does too.
+#[test]
+fn the_longest_name_a_configuration_takes_is_a_mark() {
+    let longest = format!("A{}", "B".repeat(127));
+    let text = format!("@@EVER:{longest}@@\n");
+    let marks = [mark(&longest, "assets/a.txt", Plain)];
+    let files = [file("assets/a.txt", &text)];
+    assert_eq!(found(&check_marks(&files, &marks)), []);
+    let filled = fill(&files, &marks, &values(&[(&longest, "v")])).unwrap();
+    assert_eq!(filled.files["assets/a.txt"], b"v\n");
+
+    let longer = format!("@@EVER:{longest}B@@\n");
+    assert_eq!(
+        found(&check_marks(&[file("assets/a.txt", &longer)], &marks)),
+        [(MARK_UNDECLARED, "assets/a.txt".to_owned(), Some(1))]
+    );
+}
+
+/// What one file may make of the check is bounded: at most [`ISSUES_LIMIT`] issues are told,
+/// whether the marks, their places or their values are wrong.
+#[test]
+fn a_file_full_of_wrong_marks_tells_the_first_ones() {
+    let many = ISSUES_LIMIT * 3;
+    let undeclared = "@@EVER:B@@\n".repeat(many);
+    let in_code = "f(@@EVER:A@@);\n".repeat(many);
+    let files = [
+        file("assets/a.txt", &undeclared),
+        file("worker/a.js", &in_code),
+    ];
+    let marks = [
+        mark("A", "worker/a.js", Script),
+        mark("A", "assets/b.txt", Plain),
+    ];
+    for files in [&files[..1], &files[1..], &files[..]] {
+        let issues = check_marks(files, &marks);
+        assert_eq!(issues.len(), ISSUES_LIMIT);
+        assert_eq!(issues[0].line, Some(1));
+        assert_eq!(issues[ISSUES_LIMIT - 1].line, Some(ISSUES_LIMIT));
+    }
+    let plain = "@@EVER:A@@\n".repeat(many);
+    let files = [file("assets/b.txt", &plain)];
+    for values in [values(&[]), values(&[("A", "é")])] {
+        assert_eq!(
+            fill(&files, &marks, &values).unwrap_err().len(),
+            ISSUES_LIMIT
+        );
+    }
+    // Each value makes a mark with the text beside it.
+    let beside = "@@EVER:A@@:\n".repeat(many);
+    let files = [file("assets/b.txt", &beside)];
+    let left = fill(&files, &marks, &values(&[("A", "@@EVER")])).unwrap_err();
+    assert_eq!(left.len(), ISSUES_LIMIT);
+    assert!(left.iter().all(|issue| issue.code == MARK_LEFT));
+}
+
+/// A small file with many marks and a long value would fill to gigabytes: the packer's limits
+/// (decision 38) hold for the filled files too, before one is written.
+#[test]
+fn filling_keeps_to_the_limits_of_a_package() {
+    let value = "'".repeat(VALUE_LIMIT);
+    let written = encode(Script, &value).unwrap().len();
+    let most = usize::try_from(crate::Limits::PACKER.code_bytes).unwrap() / written;
+    let line = "f(\"@@EVER:A@@\");\n";
+    let marks = [mark("A", "worker/a.js", Script)];
+    let value = values(&[("A", &value)]);
+
+    let script = line.repeat(most + 1);
+    let refused = fill(&[file("worker/a.js", &script)], &marks, &value).unwrap_err();
+    assert_eq!(
+        found(&refused),
+        [(PACKAGE_TOO_LARGE, "worker".to_owned(), None)]
+    );
+
+    let script = line.repeat(8);
+    let filled = fill(&[file("worker/a.js", &script)], &marks, &value).unwrap();
+    assert_eq!(
+        filled.files["worker/a.js"].len(),
+        8 * (line.len() - "@@EVER:A@@".len() + written)
+    );
+}
+
+/// The reading takes time in step with a file's size: a long run of `sha256-`, very many strings,
+/// and a URL with very many marks are each read once (read again for every mark or hash, each of
+/// these would take minutes).
+#[test]
+fn a_long_file_is_read_once() {
+    const MANY: usize = 40_000;
+    let hashes = "sha256-".repeat(MANY);
+    let strings = "f(\"@@EVER:X@@\", 'b');\n".repeat(MANY);
+    let marks_in_url = "@@EVER:X@@".repeat(MANY);
+    let url = format!("<a href=\"{}/{marks_in_url}\">a</a>\n", " ".repeat(MANY));
+    let srcset = format!("<img srcset=\"/{marks_in_url} 1x, /{marks_in_url} 2x\">\n");
+    let files = [
+        file("assets/hashes.txt", &hashes),
+        file("worker/a.js", &strings),
+        file("assets/a.html", &url),
+        file("assets/b.html", &srcset),
+    ];
+    let marks = [
+        mark("X", "assets/a.html", Html),
+        mark("X", "assets/b.html", Html),
+        mark("X", "worker/a.js", Script),
+    ];
+    assert_eq!(found(&check_marks(&files, &marks)), []);
 }
