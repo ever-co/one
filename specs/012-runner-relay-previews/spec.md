@@ -60,6 +60,8 @@ A session without a clone URL has no checkout at all, and its push-back result i
 - **The console** (`crates/plugins/console/src/lib.rs`) ends a session with a reason. It sends `Frame::event("ended", {why})` through `Relay::note`, which keeps and broadcasts it like a runner's `log` frame, and then the exit.
   - The reaper passes its own reason; a member who ends the session gives `ended-by-member`.
   - This is best-effort: a reaper on another replica reaches only the browsers attached to it. The reason is also stored in `p_console.sessions.ended_detail`, so a later page load can explain the end.
+  - The job is stopped last, after the end is kept and sent. Its stop is owed from the moment the end is kept (`p_console.sessions.stop_asked_at`, written with the end) until the runner answers, because a runner need not give a job a deadline of its own, and a job whose stop is lost runs, billed, until it exits. Each ask is bounded to 10 seconds. The reaper asks again each pass for the stops that had no answer, at most 20 at a time and the longest waiting first. That covers a refusal, a runner that hangs, a runner the process does not have, and an ask cut off with its request or its process. A runner's `end` is idempotent, so asking again for a job that did stop costs one call.
+  - A runner's `end` returns an error when the job was not stopped. Kubernetes reads a missing Job as stopped and any other refusal as an error, Docker reads only "no such container" as stopped, and Trigger.dev reads every non-2xx answer as an error.
 
 ### 1.4 The page
 
@@ -314,6 +316,8 @@ The pull-request ref comes first because a fork's `main`, sent as a branch, woul
 - `crates/plugins/console/src/relay.rs`: `scrollback_is_64_kib_and_logs_replay_before_the_exit`, `log_frames_take_both_carriers` (an `entry` object and a `data` string parse; a frame with neither, a non-string `data` or a malformed `entry` does not), `an_inline_entry_passes_through_as_sent`, `agent_notes_are_normalized`, `absent_carriers_are_not_serialized`, `platform_notes_are_kept_and_fanned_out`.
 - `crates/runner-agent/src/lib.rs`: `notes_keep_the_shape_every_relay_reads`.
 - `crates/plugins/console/src/lib.rs`: `relay_urls_follow_the_scheme`, including a refused `ftp://` base.
+- e2e `console_stops`: a refused stop is asked again until the runner answers and never after that; a stop whose request went away is asked again; a stop waits for a runner that is not there.
+- runner-docker `a_container_docker_did_not_remove_is_not_stopped`; runner-k8s `a_job_the_api_did_not_delete_is_not_stopped`; runner-triggerdev `a_run_the_api_did_not_cancel_is_not_stopped`.
 - e2e `console_runs_a_program_and_streams_it`: with `vcs-fake` there is no clone URL, so a `log` frame before `exit` decodes to `{"name":"push-back","data":{"ok":true,"result":"disabled"}}`, and it is replayed on re-attach.
 - `packages/plugins/console/src/log-frame.test.mjs`: "decodes both Labs carriers", "reads a log line as Zero 050's codec writes it", "drops a frame with neither carrier", "reads legacy runner notes", "a log line is one safe terminal line".
 

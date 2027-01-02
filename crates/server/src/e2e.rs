@@ -46,6 +46,7 @@ mod approvals;
 mod backups;
 #[cfg(all(feature = "plugin-backups", feature = "plugin-backup-s3"))]
 mod backups_runs;
+mod console_stops;
 mod databases;
 mod databases_ops;
 #[cfg(all(
