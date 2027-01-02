@@ -124,6 +124,11 @@ const MIGRATIONS: &[Migration] = &[
         name: "scoped",
         sql: include_str!("../migrations/20261030000000_scoped.sql"),
     },
+    Migration {
+        version: 20_261_221_000_000,
+        name: "stop_asked",
+        sql: include_str!("../migrations/20261221000000_stop_asked.sql"),
+    },
 ];
 
 const REAP_JOB: &str = "console.reap";
@@ -1026,9 +1031,8 @@ async fn end_session(
         );
     }
     deps.relay.end(&s.id);
-    // Nothing asks again: the reaper reads only sessions not yet ended, and a job has no deadline
-    // of its own at the runner. A stop that fails leaves the job running (and billed) until it
-    // exits or is stopped by hand, so it is said here, with the job.
+    // A job has no deadline of its own at the runner: a stop that fails would leave it running
+    // (and billed) until it exits. So the stop is kept owed, and the reaper asks again.
     if let (Some(job), Some(runner)) = (job, deps.runners.get(&s.runner))
         && let Err(error) = runner.end(job, EndedReason::Closed).await
     {
@@ -1037,9 +1041,108 @@ async fn end_session(
             job,
             runner = %s.runner,
             %error,
-            "console: the session is ended but its job was not stopped; it runs until it exits or \
-             is stopped by hand"
+            "console: the session is ended but its job was not stopped; the reaper asks again"
         );
+        stop_asked(&deps.pool, &s.id, Stop::Owed).await;
+    }
+}
+
+/// What became of an ask to stop an ended session's job.
+#[derive(Clone, Copy)]
+enum Stop {
+    /// [`end_session`]'s ask had no answer: the stop is owed from now.
+    Owed,
+    /// The reaper's ask had no answer: the session goes to the back of its line. A stop another
+    /// pass has cleared meanwhile stays cleared.
+    Unanswered,
+    /// The runner answered: nothing is owed.
+    Answered,
+}
+
+async fn stop_asked(pool: &PgPool, id: &str, stop: Stop) {
+    let sql = match stop {
+        Stop::Owed => "UPDATE p_console.sessions SET stop_asked_at = now() WHERE id = $1",
+        Stop::Unanswered => {
+            "UPDATE p_console.sessions SET stop_asked_at = now()
+              WHERE id = $1 AND stop_asked_at IS NOT NULL"
+        }
+        Stop::Answered => "UPDATE p_console.sessions SET stop_asked_at = NULL WHERE id = $1",
+    };
+    if let Err(error) = sqlx::query(sql).bind(id).execute(pool).await {
+        tracing::error!(session = id, %error, "console: an owed stop was not recorded");
+    }
+}
+
+/// How many owed stops one reaper pass asks again, and how long each ask may take. The asks run
+/// together, so a runner that hangs holds the pass back by one bound, not by one per job.
+const OWED_PER_PASS: i64 = 20;
+const OWED_ASK: Duration = Duration::from_secs(10);
+
+/// Asks the runners again to stop the jobs of ended sessions whose stop had no answer
+/// (`stop_asked_at`), the longest waiting first. An ask without an answer, or for a runner this
+/// process does not have, moves the session to the back of the line; an answer clears it.
+async fn ask_again(deps: &Deps) {
+    let rows = sqlx::query(
+        "SELECT id, runner, job_id FROM p_console.sessions
+          WHERE stop_asked_at IS NOT NULL ORDER BY stop_asked_at LIMIT $1",
+    )
+    .bind(OWED_PER_PASS)
+    .fetch_all(&deps.pool)
+    .await;
+    let rows = match rows {
+        Ok(rows) => rows,
+        Err(error) => {
+            tracing::error!(%error, "console: the owed stops were not read");
+            return;
+        }
+    };
+    let asks = rows.iter().map(|row| async move {
+        let id: String = row.try_get("id").unwrap_or_default();
+        let runner: String = row.try_get("runner").unwrap_or_default();
+        let job: Option<String> = row.try_get("job_id").unwrap_or(None);
+        let Some(job) = job else {
+            // Nothing to stop.
+            return (id, None, Stop::Answered);
+        };
+        let Some(at) = deps.runners.get(&runner) else {
+            return (id, Some(job), Stop::Unanswered);
+        };
+        let asked = tokio::time::timeout(OWED_ASK, at.end(&job, EndedReason::Closed)).await;
+        let stop = match asked {
+            Ok(Ok(())) => Stop::Answered,
+            Ok(Err(error)) => {
+                tracing::debug!(
+                    session = %id,
+                    job = %job,
+                    runner = %runner,
+                    %error,
+                    "console: an owed stop failed again"
+                );
+                Stop::Unanswered
+            }
+            Err(_) => {
+                tracing::debug!(
+                    session = %id,
+                    job = %job,
+                    runner = %runner,
+                    "console: an owed stop had no answer in time"
+                );
+                Stop::Unanswered
+            }
+        };
+        (id, Some(job), stop)
+    });
+    for (id, job, stop) in futures_util::future::join_all(asks).await {
+        if matches!(stop, Stop::Answered)
+            && let Some(job) = job.as_deref()
+        {
+            tracing::info!(
+                session = %id,
+                job,
+                "console: the job of an ended session is stopped, asked again"
+            );
+        }
+        stop_asked(&deps.pool, &id, stop).await;
     }
 }
 
@@ -1822,6 +1925,7 @@ impl JobHandler for Reap {
             let only_while = (why == "never-ready").then_some("starting");
             end_session(deps, &s, job.as_deref(), reason, &why, only_while).await;
         }
+        ask_again(deps).await;
         let _ = deps.relay.sweep();
         JobOutcome::Done
     }

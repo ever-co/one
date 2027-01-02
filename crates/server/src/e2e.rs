@@ -12427,6 +12427,143 @@ async fn the_reaper_ends_only_sessions_that_will_never_be_ready() {
         .unwrap();
 }
 
+/// Spec 012 §1.3: a session the platform ends whose runner does not stop its job keeps the stop
+/// owed, and the reaper asks again each pass until the runner answers, then never again. The
+/// member's end is kept either way.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_stop_the_runner_refuses_is_asked_again_until_it_answers() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{Arc, Mutex};
+
+    use ever_one_core::OneError;
+    use ever_one_runner_api::{EndedReason, JobHandle, JobSpec, JobState, Runner, Runners};
+    use sqlx::Row as _;
+
+    const STUBBORN: &str = "e2e-stubborn";
+
+    /// A runner that refuses to stop jobs while `refuse` is set, and keeps every ask.
+    struct Stubborn {
+        refuse: Arc<AtomicBool>,
+        asked: Arc<Mutex<Vec<String>>>,
+    }
+
+    #[async_trait::async_trait]
+    impl Runner for Stubborn {
+        fn id(&self) -> &str {
+            STUBBORN
+        }
+
+        async fn start(&self, _spec: &JobSpec) -> Result<JobHandle, OneError> {
+            Err(OneError::invalid("this runner only stops"))
+        }
+
+        async fn status(&self, job: &str) -> Result<JobHandle, OneError> {
+            Ok(JobHandle::new(job, STUBBORN, JobState::Running, None))
+        }
+
+        async fn end(&self, job: &str, _reason: EndedReason) -> Result<(), OneError> {
+            self.asked.lock().unwrap().push(job.to_owned());
+            if self.refuse.load(Ordering::SeqCst) {
+                return Err(OneError::Upstream {
+                    service: "stubborn".into(),
+                    message: "503 Service Unavailable".into(),
+                });
+            }
+            Ok(())
+        }
+    }
+
+    /// The session's state, and whether a stop is owed.
+    async fn owed(pool: &sqlx::PgPool, id: &str) -> (String, bool) {
+        let row = sqlx::query(
+            "SELECT state, stop_asked_at IS NOT NULL AS owed FROM p_console.sessions WHERE id = $1",
+        )
+        .bind(id)
+        .fetch_one(pool)
+        .await
+        .unwrap();
+        (row.get("state"), row.get("owed"))
+    }
+
+    let Some(app) = app().await else { return };
+    let pool = app.inspect();
+    let runners = app
+        .assembled
+        .composition
+        .host
+        .resources()
+        .get::<Runners>()
+        .unwrap();
+    let refuse = Arc::new(AtomicBool::new(true));
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    runners.register(Arc::new(Stubborn {
+        refuse: refuse.clone(),
+        asked: asked.clone(),
+    }));
+    let mut alice = app.sign_in(&unique("stubborn")).await;
+    let (_, me) = alice.call(Method::GET, "/v1/auth/me", None).await;
+    let workspace = me["workspace"]["id"].as_str().unwrap().to_owned();
+    let tag = ulid::Ulid::new().to_string().to_lowercase();
+    let id = format!("stubborn-{tag}");
+    let job = format!("job-stubborn-{tag}");
+    // Running and fresh, so no reaper ends it (another test's included): its member does.
+    sqlx::query(
+        "INSERT INTO p_console.sessions
+             (id, workspace_id, project_id, project_slug, runner, job_id, state, token_hash,
+              started_at, runner_seen_at, last_activity_at)
+         VALUES ($1, $2, 'p', 'p', $3, $4, 'running', 'x', now(), now(), now())",
+    )
+    .bind(&id)
+    .bind(&workspace)
+    .bind(STUBBORN)
+    .bind(&job)
+    .execute(pool)
+    .await
+    .unwrap();
+    let asks = || asked.lock().unwrap().iter().filter(|j| **j == job).count();
+    let reap = app.jobs.handler("console.reap").unwrap();
+
+    let (status, _) = alice
+        .call(Method::DELETE, &format!("/v1/console/sessions/{id}"), None)
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert_eq!(asks(), 1, "the member's end asks for the stop");
+    assert_eq!(
+        owed(pool, &id).await,
+        ("ended".to_owned(), true),
+        "the end is kept, and the refused stop is owed"
+    );
+
+    let outcome = reap.run(json!({})).await;
+    assert!(matches!(outcome, ever_one_plugin_api::JobOutcome::Done));
+    assert_eq!(asks(), 2, "the reaper asks again");
+    assert_eq!(
+        owed(pool, &id).await,
+        ("ended".to_owned(), true),
+        "still owed"
+    );
+
+    refuse.store(false, Ordering::SeqCst);
+    let outcome = reap.run(json!({})).await;
+    assert!(matches!(outcome, ever_one_plugin_api::JobOutcome::Done));
+    assert_eq!(asks(), 3, "and again, now answered");
+    assert_eq!(
+        owed(pool, &id).await,
+        ("ended".to_owned(), false),
+        "nothing is owed once the runner answered"
+    );
+
+    let outcome = reap.run(json!({})).await;
+    assert!(matches!(outcome, ever_one_plugin_api::JobOutcome::Done));
+    assert_eq!(asks(), 3, "an answered stop is not asked again");
+
+    sqlx::query("DELETE FROM p_console.sessions WHERE id = $1")
+        .bind(&id)
+        .execute(pool)
+        .await
+        .unwrap();
+}
+
 /// Spec 008 (R66): a console started with a profile runs `0 --profile <name> …` and records the
 /// profile's name in the session's primitive state, where a re-attaching page reads it. (`0`
 /// need not exist here: the record is made before the runner starts.)

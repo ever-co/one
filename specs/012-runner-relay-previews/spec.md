@@ -60,6 +60,7 @@ A session without a clone URL has no checkout at all, and its push-back result i
 - **The console** (`crates/plugins/console/src/lib.rs`) ends a session with a reason. It sends `Frame::event("ended", {why})` through `Relay::note`, which keeps and broadcasts it like a runner's `log` frame, and then the exit.
   - The reaper passes its own reason; a member who ends the session gives `ended-by-member`.
   - This is best-effort: a reaper on another replica reaches only the browsers attached to it. The reason is also stored in `p_console.sessions.ended_detail`, so a later page load can explain the end.
+  - The job is stopped last, after the end is kept and sent. A stop the runner does not answer is kept owed in `p_console.sessions.stop_asked_at`, because a console job has no deadline of its own at the runner and would otherwise run, billed, until it exits. The reaper asks again each pass, at most 20 at a time and the longest waiting first, each ask bounded to 10 seconds, until the runner answers. A runner's `end` is idempotent, so asking again for a job that did stop costs one call.
 
 ### 1.4 The page
 
