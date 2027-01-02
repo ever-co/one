@@ -953,3 +953,75 @@ async fn an_app_without_a_repository_keeps_its_document_in_one() {
             .replace("x-other: none", "x-other: second")
     );
 }
+
+/// Decision 8 (T17): the published schema answers anyone, without a session: the shared bytes,
+/// a fixed type and a cache header, nothing from the request; `app-document.schema` names where.
+/// The editor's check reads a text as a push's is read: an unknown key at its line and column,
+/// with the fix as a change of the text.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_schema_is_published_and_the_editor_checks_the_text_as_a_push_is_read() {
+    let Some(app) = app().await else { return };
+    let mut anonymous = app.client();
+    let (status, headers, body) = anonymous
+        .call_raw(
+            Method::GET,
+            "/v1/app-document/schema/2.json?workspace=ws_x",
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        headers[axum::http::header::CONTENT_TYPE],
+        "application/schema+json"
+    );
+    assert_eq!(
+        headers[axum::http::header::CACHE_CONTROL],
+        "public, max-age=3600"
+    );
+    let schema: Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(schema["title"], "App document, version 2", "{schema}");
+
+    let mut alice = app.sign_in(&unique("doc-check")).await;
+    let (status, named) = act(&mut alice, "schema", json!({})).await;
+    assert_eq!(status, StatusCode::OK, "{named}");
+    assert_eq!(named["url"], "/v1/app-document/schema/2.json", "{named}");
+    assert_eq!(named["schema"], schema, "the same schema");
+
+    let text =
+        "kind: app\nname: notes\nspec:\n  appSpecVersion: 2\n  runtim:\n    form: container\n";
+    let (status, checked) = act(&mut alice, "check", json!({ "text": text })).await;
+    assert_eq!(status, StatusCode::OK, "{checked}");
+    assert_eq!(checked["version"], 2, "{checked}");
+    let issue = checked["issues"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["path"] == "/spec/runtim")
+        .unwrap_or_else(|| panic!("{checked}"))
+        .clone();
+    assert_eq!(issue["code"], "unknown_field", "{issue}");
+    assert_eq!(
+        (issue["line"].as_u64(), issue["column"].as_u64()),
+        (Some(5), Some(3)),
+        "{issue}"
+    );
+    let (start, end) = (
+        usize::try_from(issue["fix"]["start"].as_u64().unwrap()).unwrap(),
+        usize::try_from(issue["fix"]["end"].as_u64().unwrap()).unwrap(),
+    );
+    let fixed = format!(
+        "{}{}{}",
+        &text[..start],
+        issue["fix"]["text"].as_str().unwrap(),
+        &text[end..]
+    );
+    assert_eq!(fixed, text.replace("runtim:", "runtime:"), "{issue}");
+    // Nothing is stored: the check is of the text alone.
+    let stored: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM p_app_document.documents WHERE hash = $1")
+            .bind(checked["hash"].as_str().unwrap())
+            .fetch_one(app.inspect())
+            .await
+            .unwrap();
+    assert_eq!(stored, 0);
+}

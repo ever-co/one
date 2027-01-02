@@ -34,6 +34,7 @@
 mod actions;
 mod check;
 mod format;
+mod http;
 mod kept;
 mod needs;
 mod notices;
@@ -47,6 +48,7 @@ use async_trait::async_trait;
 use ever_one_core::{Event, OneError, WorkspaceId};
 use ever_one_db::PgPool;
 use ever_one_deploy_api::pipeline::{DeployRequests, PushGate, PushGates, PushQuery, PushVerdict};
+use ever_one_http_api::HttpSurface;
 use ever_one_plugin_api::{
     Action, Capability, EventConsumer, Migration, MigrationSet, Plugin, PluginContext, PluginError,
     PluginId, PluginManifest, PluginResult, Registrar, Registration,
@@ -80,6 +82,8 @@ pub static MANIFEST: PluginManifest = PluginManifest {
         Capability::Gate,
         // A value changed on the screen is a commit in the person's repository (decision 29).
         Capability::VcsWrite,
+        // The published schema, `/v1/app-document/schema/2.json` (decision 8).
+        Capability::PluginRoute,
     ],
     permissions: &[READ, WRITE],
     outbound_hosts: &[],
@@ -243,6 +247,16 @@ impl Plugin for AppDocumentPlugin {
 
     fn actions(&self) -> Vec<Arc<dyn Action>> {
         self.deps.get().map(actions::all).unwrap_or_default()
+    }
+}
+
+impl HttpSurface for AppDocumentPlugin {
+    fn plugin(&self) -> PluginId {
+        MANIFEST.id
+    }
+
+    fn router(&self) -> axum::Router {
+        http::router(self.on())
     }
 }
 

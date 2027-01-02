@@ -24,6 +24,8 @@ pub(crate) fn all(deps: &Deps) -> Vec<Arc<dyn Action>> {
         Arc::new(ReadDocuments(deps.clone())),
         Arc::new(Accept(deps.clone())),
         Arc::new(Update(deps.clone())),
+        Arc::new(Check(deps.clone())),
+        Arc::new(Schema(deps.clone())),
     ]
 }
 
@@ -349,4 +351,83 @@ async fn audit(
         .map_err(OneError::from)?;
     tx.commit().await.map_err(store::pg)?;
     Ok(())
+}
+
+/// `app-document.check` — the check the editor calls while typing (decision 8): the text's
+/// issues, each at its line and column with its fix as a change of the text when one is proven,
+/// and the data it holds for the form. The form only: no target, no repository, nothing stored.
+struct Check(Deps);
+
+#[async_trait]
+impl Action for Check {
+    fn name(&self) -> &'static str {
+        "app-document.check"
+    }
+    fn description(&self) -> &'static str {
+        "Check the text of an App document as the editor does while typing: its issues with line, column and a fix as a text change when one is proven, its version and the data it holds. Nothing is stored."
+    }
+    fn input_schema(&self) -> Value {
+        json!({
+            "type": "object",
+            "properties": { "text": { "type": "string" } },
+            "required": ["text"],
+            "additionalProperties": false
+        })
+    }
+    // Decision 57 names `:check` for developers; a plugin's own verbs are its read and write here,
+    // so the developer's `write` stands for it (a viewer does not check).
+    fn permission(&self) -> &'static str {
+        WRITE
+    }
+    async fn run(&self, _cx: &ActionContext, input: Value) -> Result<Value, OneError> {
+        if !self.0.on {
+            return Err(feature_off());
+        }
+        let text = required_str(&input, "text")?;
+        let read = ever_one_app_document::read(text);
+        let errors = read
+            .issues
+            .iter()
+            .filter(|i| i.level == ever_one_app_document::AppIssueLevel::Error)
+            .count();
+        Ok(json!({
+            "hash": read.hash,
+            "version": read.version,
+            "errors": errors,
+            "issues": read.issues,
+            "value": read.value,
+        }))
+    }
+}
+
+/// `app-document.schema` — the JSON Schema of an App document of version 2, as the route
+/// `/v1/app-document/schema/2.json` publishes it (decision 8).
+struct Schema(Deps);
+
+#[async_trait]
+impl Action for Schema {
+    fn name(&self) -> &'static str {
+        "app-document.schema"
+    }
+    fn description(&self) -> &'static str {
+        "The JSON Schema of an App document of version 2, and where it is published for editors."
+    }
+    fn input_schema(&self) -> Value {
+        json!({ "type": "object", "properties": {}, "additionalProperties": false })
+    }
+    fn permission(&self) -> &'static str {
+        READ
+    }
+    async fn run(&self, _cx: &ActionContext, _input: Value) -> Result<Value, OneError> {
+        if !self.0.on {
+            return Err(feature_off());
+        }
+        let schema: Value = serde_json::from_str(ever_one_app_document::APP_DOCUMENT_SCHEMA)
+            .map_err(|e| OneError::internal(format!("the App document schema: {e}")))?;
+        Ok(json!({
+            "version": 2,
+            "url": format!("/v1/{}{}", crate::MANIFEST.id.as_str(), crate::http::SCHEMA_ROUTE),
+            "schema": schema,
+        }))
+    }
 }

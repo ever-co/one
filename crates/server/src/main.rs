@@ -34,6 +34,7 @@ mod access_cli;
 mod accounts_cli;
 mod actions;
 mod app;
+mod app_document_cli;
 mod apps;
 mod build_cli;
 mod builds_cli;
@@ -425,6 +426,13 @@ enum Command {
         #[command(subcommand)]
         action: apps::Action,
     },
+    /// The App document of a checkout (spec 089): `init` writes `.works/works.yml`, `check` reads
+    /// it as One reads a push's. No server. Exit codes: 0 done, 1 the document has errors, 2 an
+    /// error.
+    App {
+        #[command(subcommand)]
+        action: app_document_cli::Action,
+    },
     /// Print a fresh `ONE_SEAL_KEYS` entry (`kid:base64`) for sealing secrets at rest.
     Keygen {
         /// Key id (bump it when rotating: `k2`, `k3`, …; list the new key first).
@@ -498,6 +506,7 @@ async fn run() -> anyhow::Result<()> {
             | Command::Platform { .. }
             | Command::Provision { .. }
             | Command::Apps { .. }
+            | Command::App { .. }
             | Command::Env { .. }
             | Command::Resources { .. }
             | Command::Releases { .. }
@@ -546,6 +555,23 @@ async fn run() -> anyhow::Result<()> {
             Err(error) => {
                 writeln!(std::io::stderr(), "ever-one apps: {error:#}")?;
                 std::process::exit(apps::EXIT_ERROR);
+            }
+        };
+        if !outcome.stdout.is_empty() {
+            writeln!(std::io::stdout(), "{}", outcome.stdout.trim_end())?;
+        }
+        if !outcome.stderr.is_empty() {
+            write!(std::io::stderr(), "{}", outcome.stderr)?;
+        }
+        std::process::exit(outcome.code);
+    }
+    // `ever-one app …` reads and writes files only: no database, no server (spec 089).
+    if let Command::App { action } = cli.command {
+        let outcome = match app_document_cli::command(action) {
+            Ok(outcome) => outcome,
+            Err(error) => {
+                writeln!(std::io::stderr(), "ever-one app: {error:#}")?;
+                std::process::exit(app_document_cli::EXIT_ERROR);
             }
         };
         if !outcome.stdout.is_empty() {
@@ -936,6 +962,7 @@ async fn run() -> anyhow::Result<()> {
         | Command::Platform { .. }
         | Command::Provision { .. }
         | Command::Apps { .. }
+        | Command::App { .. }
         | Command::Build { .. }
         | Command::Builds { .. }
         | Command::Registry { .. }
