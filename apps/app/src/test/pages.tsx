@@ -22,6 +22,7 @@ import discovery from "@ever-one/plugin-discovery";
 import domains from "@ever-one/plugin-domains";
 import hello from "@ever-one/plugin-hello";
 import integrations from "@ever-one/plugin-integrations";
+import jobs from "@ever-one/plugin-jobs";
 import logs from "@ever-one/plugin-logs";
 import mcp from "@ever-one/plugin-mcp";
 import notifications from "@ever-one/plugin-notifications";
@@ -69,6 +70,7 @@ export const byPackage: Record<string, FrontendPlugin> = {
   "@ever-one/plugin-domains": domains,
   "@ever-one/plugin-hello": hello,
   "@ever-one/plugin-integrations": integrations,
+  "@ever-one/plugin-jobs": jobs,
   "@ever-one/plugin-logs": logs,
   "@ever-one/plugin-mcp": mcp,
   "@ever-one/plugin-notifications": notifications,
@@ -675,6 +677,9 @@ export const PAGES: Page[] = [
   page("a resource's build", resources, RESOURCE, "Deploy 4f2a9c1", {
     url: "/projects/acme-site/env/production/r/web/build",
   }),
+  page("a resource's jobs", resources, RESOURCE, "Run a command", {
+    url: "/projects/acme-site/env/production/r/web/jobs",
+  }),
   page("a resource without a Git source", resources, RESOURCE, "Where the code comes from", {
     url: "/projects/acme-site/env/production/r/web/source",
     fixtures: {
@@ -850,6 +855,10 @@ export const PAGES: Page[] = [
   }),
 
   // ── durable programs (spec 023) ──
+  page("the jobs", jobs, "/jobs", "nightly"),
+  page("the jobs, filtered to nothing", jobs, "/jobs", "No suspended jobs", {
+    url: "/jobs?state=suspended",
+  }),
   page("operations", programs, "/operations", "hello.wave"),
   page("operations, filtered to nothing", programs, "/operations", "No operations match", {
     url: "/operations?status=failed",

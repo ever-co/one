@@ -125,7 +125,12 @@ fn insert(text: &str, spot: &Spot, entry: &str) -> Option<(usize, usize, String)
 }
 
 /// Where a scalar that starts at `start` ends, when it is written on one line.
-fn scalar_end(text: &str, start: usize, style: TScalarStyle, flow: bool) -> Option<usize> {
+pub(crate) fn scalar_end(
+    text: &str,
+    start: usize,
+    style: TScalarStyle,
+    flow: bool,
+) -> Option<usize> {
     let rest = text.get(start..)?;
     let line = &rest[..rest.find(['\n', '\r']).unwrap_or(rest.len())];
     let length = match style {
@@ -166,13 +171,22 @@ fn scalar_end(text: &str, start: usize, style: TScalarStyle, flow: bool) -> Opti
 }
 
 /// A value as the text writes it at a place written in `style` (`None`: a new place).
-fn written(value: &Value, style: Option<TScalarStyle>) -> String {
+pub(crate) fn written(value: &Value, style: Option<TScalarStyle>) -> String {
     let Value::String(text) = value else {
         return value.to_string();
     };
-    let json = || serde_json::to_string(text).unwrap_or_default();
+    // JSON's escapes are the double-quoted text's, and JSON leaves these three as they are.
+    let json = || {
+        serde_json::to_string(text)
+            .unwrap_or_default()
+            .replace('\u{85}', "\\u0085")
+            .replace('\u{2028}', "\\u2028")
+            .replace('\u{2029}', "\\u2029")
+    };
     match style {
-        Some(TScalarStyle::SingleQuoted) if !text.contains(['\n', '\r']) => {
+        Some(TScalarStyle::SingleQuoted)
+            if !text.contains(['\n', '\r']) && !text.contains(odd_break) =>
+        {
             format!("'{}'", text.replace('\'', "''"))
         }
         Some(TScalarStyle::DoubleQuoted | TScalarStyle::SingleQuoted) => json(),
@@ -181,8 +195,15 @@ fn written(value: &Value, style: Option<TScalarStyle>) -> String {
     }
 }
 
+/// Whether some readers take `c` as a line break where YAML 1.2 does not: the next line (U+0085),
+/// the line separator (U+2028) and the paragraph separator (U+2029). A text that holds one is
+/// written double-quoted, each of them escaped (spec 089 / H68 decision 27, T48).
+pub(crate) const fn odd_break(c: char) -> bool {
+    matches!(c, '\u{85}' | '\u{2028}' | '\u{2029}')
+}
+
 /// Whether a text may stand without quotes and read as the same text.
-fn plain_safe(text: &str) -> bool {
+pub(crate) fn plain_safe(text: &str) -> bool {
     let indicator = text.starts_with([
         '-', '?', ':', ',', '[', ']', '{', '}', '#', '&', '*', '!', '|', '>', '\'', '"', '%', '@',
         '`', ' ',
@@ -194,6 +215,6 @@ fn plain_safe(text: &str) -> bool {
         && !text.contains(": ")
         && !text.contains(" #")
         && !text.ends_with(':')
-        && !text.chars().any(char::is_control)
+        && !text.chars().any(|c| c.is_control() || odd_break(c))
         && crate::text::plain(text) == Ok(Value::String(text.to_owned()))
 }

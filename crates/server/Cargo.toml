@@ -259,7 +259,7 @@ plugin-inference-gateway = ["dep:ever-one-plugin-inference-gateway"]
 # Ever One Apps (spec 021): app manifests, the catalogue (`/v1/apps`) and `ever-one apps`.
 plugin-apps = ["dep:ever-one-plugin-apps"]
 # The App document (spec 089 / H68): each push's document read and kept, the version in force.
-plugin-app-document = ["dep:ever-one-plugin-app-document"]
+plugin-app-document = ["dep:ever-one-plugin-app-document", "dep:ever-one-app-document"]
 # The resource model (spec 022 / H01): environments, resources, releases under `/v1/resources`.
 plugin-resources = ["dep:ever-one-plugin-resources"]
 # Sources (spec 029 / H08): Git connections, bindings and push routing under `/v1/sources`.
@@ -471,6 +471,8 @@ ever-one-plugin-agent-runtime = { workspace = true, optional = true }
 ever-one-plugin-inference-gateway = { workspace = true, optional = true }
 ever-one-plugin-apps = { workspace = true, optional = true }
 ever-one-plugin-app-document = { workspace = true, optional = true }
+# `ever-one app init|check`: the reader on a checkout, with no server (spec 089).
+ever-one-app-document = { workspace = true, optional = true }
 ever-one-plugin-kubernetes = { workspace = true, optional = true }
 ever-one-plugin-discovery = { workspace = true, optional = true }
 ever-one-plugin-discovery-fake = { workspace = true, optional = true }

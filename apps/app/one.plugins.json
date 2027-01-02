@@ -11,6 +11,7 @@
     "@ever-one/plugin-resources",
     "@ever-one/plugin-sources",
     "@ever-one/plugin-logs",
+    "@ever-one/plugin-jobs",
     "@ever-one/plugin-compute",
     "@ever-one/plugin-apps",
     "@ever-one/plugin-discovery",

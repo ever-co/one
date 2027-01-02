@@ -127,6 +127,8 @@ struct Repo {
     notes: Vec<(u64, u64, String)>,
     /// Deployment reports, oldest first: `(sha, environment, state, url)`.
     deployments: Vec<(String, String, CommitState, Option<String>)>,
+    /// Protected branches: they take no commit, as GitHub refuses one (spec 089 / H68).
+    protected: HashSet<String>,
 }
 
 fn sha(n: u64, salt: &str) -> String {
@@ -784,6 +786,22 @@ impl Fake {
         let created = self.create_with(owner, name, &list)?;
         self.set_private(&created, visibility == Visibility::Private)?;
         Ok(created)
+    }
+
+    /// Protects `branch` of `repo`: a commit to it is refused as GitHub refuses one (a conflict,
+    /// and the branch does not move), so a writer opens a pull request instead.
+    ///
+    /// # Errors
+    /// [`OneError::NotFound`] for an unknown repository.
+    pub fn protect(&self, repo: &RepoRef, branch: &str) -> Result<(), OneError> {
+        self.with(|s| {
+            let r = s
+                .repos
+                .get_mut(&key(repo))
+                .ok_or_else(|| OneError::not_found(repo.full_name()))?;
+            r.protected.insert(branch.to_owned());
+            Ok(())
+        })
     }
 
     /// Makes a repository private or public.
@@ -1581,6 +1599,11 @@ impl VcsProvider for Fake {
                 .get(branch)
                 .cloned()
                 .ok_or_else(|| OneError::not_found(format!("branch {branch}")))?;
+            if r.protected.contains(branch) {
+                return Err(OneError::Conflict(format!(
+                    "Protected branch update failed for {branch}"
+                )));
+            }
             if head != parent_sha {
                 return Err(OneError::Conflict(format!(
                     "{branch} moved past {parent_sha} (not a fast-forward)"

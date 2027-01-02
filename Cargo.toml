@@ -99,6 +99,7 @@ members = [
   "crates/adopted",                 # ever-one-adopted        acting on adopted things in place: containers and stacks through the engine, services through the service manager
   "crates/formats",                 # ever-one-formats        files from elsewhere read with every key accounted for: Compose (spec 026 / H05 decision 17); H37 adds more
   "crates/app-document",            # ever-one-app-document  the App document (spec 089 / H68): its text read with places, the shared rules joined to lines, fixes as text changes
+  "crates/app-package",             # ever-one-app-package   the App package (spec 089 / H68): a build result packed over the shared writer as the document lays it out, under the packer's limits
   # The Ever One platform API's consumer side (spec 014): what Ever Ops (and any caller) builds against.
   "crates/platform-client",         # ever-one-platform-client     typed client, mTLS identity per consumer
   "crates/platform-fake",           # ever-one-platform-fake       the Provisioner + Inference APIs in memory, for consumers' tests
@@ -556,6 +557,7 @@ ever-one-build-step = { path = "crates/build-step" }
 ever-one-adopted = { path = "crates/adopted" }
 ever-one-formats = { path = "crates/formats" }
 ever-one-app-document = { path = "crates/app-document" }
+ever-one-app-package = { path = "crates/app-package" }
 ever-one-logs-api = { path = "crates/contracts/logs" }
 ever-one-metrics-api = { path = "crates/contracts/metrics" }
 ever-one-payments-api = { path = "crates/contracts/payments" }
@@ -645,6 +647,7 @@ ever-app-policy = { version = "=0.2.1", git = "https://github.com/ever-co/primit
 ever-app-route = { version = "=0.5.1", git = "https://github.com/ever-co/primitives", rev = "f05f209e5d8b0af0715a1f4b5d03ff5c081ac0b1" }
 ever-app-capability = { version = "=0.1.0", git = "https://github.com/ever-co/primitives", rev = "f05f209e5d8b0af0715a1f4b5d03ff5c081ac0b1" }
 ever-app-spec = { version = "=0.9.0", git = "https://github.com/ever-co/primitives", rev = "f05f209e5d8b0af0715a1f4b5d03ff5c081ac0b1" }
+ever-app-package = { version = "=0.3.1", git = "https://github.com/ever-co/primitives", rev = "f05f209e5d8b0af0715a1f4b5d03ff5c081ac0b1" }
 ever-crypto-envelope = { version = "=0.1.0", git = "https://github.com/ever-co/primitives", rev = "f05f209e5d8b0af0715a1f4b5d03ff5c081ac0b1" }
 
 [profile.release]

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { StatusChip, type StatusDomain, type StatusTone, statusStates, statusView } from "./index";
 
 const TONES: StatusTone[] = ["neutral", "info", "progress", "success", "warning", "danger"];
-const DOMAINS: StatusDomain[] = ["resource", "deployment", "build", "program", "step"];
+const DOMAINS: StatusDomain[] = ["resource", "deployment", "build", "run", "program", "step"];
 
 describe("the status vocabulary", () => {
   it("gives every known state a label and one of the six tones", () => {
@@ -23,12 +23,14 @@ describe("the status vocabulary", () => {
     expect(statusView("resource", "deploying").tone).toBe("progress");
     expect(statusView("deployment", "building").tone).toBe("progress");
     expect(statusView("build", "running").tone).toBe("progress");
+    expect(statusView("run", "running").tone).toBe("progress");
     expect(statusView("program", "running").tone).toBe("progress");
     expect(statusView("step", "active").tone).toBe("progress");
     for (const [domain, state] of [
       ["resource", "failed"],
       ["deployment", "error"],
       ["build", "failed"],
+      ["run", "failed"],
       ["program", "failed"],
       ["step", "failed"],
     ] as [StatusDomain, string][]) {
@@ -37,6 +39,7 @@ describe("the status vocabulary", () => {
     expect(statusView("resource", "running").tone).toBe("success");
     expect(statusView("deployment", "ready").tone).toBe("success");
     expect(statusView("build", "done").tone).toBe("success");
+    expect(statusView("run", "succeeded").tone).toBe("success");
     expect(statusView("program", "succeeded").tone).toBe("success");
   });
 

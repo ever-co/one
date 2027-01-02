@@ -18,7 +18,7 @@ The console is the web app you sign in to. Every action in it is the same action
 | Group | Top | Sections |
 |---|---|---|
 | Project | Overview, Resources, Environments | Deliver (Deployments, Builds) · Network (Domains) · Observe (Logs) · Configure (Secrets, Compute) · Ever Zero (Dashboard, Console, Integrations; only on Ever Zero projects) |
-| Team | Projects | Infrastructure (Targets, Servers, Cloud providers) · Network & domains · Observe · Activity (Operations, Deployments, Builds) · Marketplace (Apps) · Ever Zero (Console) |
+| Team | Projects | Infrastructure (Targets, Servers, Cloud providers) · Network & domains · Observe · Activity (Operations, Deployments, Builds, Jobs) · Marketplace (Apps) · Ever Zero (Console) |
 | Team settings | Billing, Compute, Webhooks, Git & registry, Secrets, Single sign-on, Team settings | |
 
 Old addresses keep working. Search (Ctrl/Cmd+K) is the button at the right of the header.
