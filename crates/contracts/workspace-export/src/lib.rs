@@ -36,7 +36,9 @@ use serde::{Deserialize, Serialize};
 
 pub use pack::pack;
 pub use packer::Packer;
-pub use read::{reencrypt, unpack, verify, verify_in};
+pub use read::{
+    Restored, check_targets, discard_staging, is_stage, reencrypt, unpack, verify, verify_in,
+};
 
 /// The format name a manifest carries.
 pub const FORMAT: &str = "tar+zstd+age/v1";
@@ -45,8 +47,21 @@ pub const FORMAT: &str = "tar+zstd+age/v1";
 /// `/srv/state/home-agent`). `/srv/agent` is never one.
 pub const ROOTS: [&str; 4] = ["workspace", "work", "memory", "home-agent"];
 
-/// Directory names excluded at any depth (PS §7.6), besides `.cargo/registry`.
+/// Directory names excluded at any depth (PS §7.6), besides [`CARGO_REGISTRY`] and
+/// [`DOCKER_DATA`].
 pub const EXCLUDED_DIRS: [&str; 6] = [".cache", ".npm", "node_modules", "target", ".next", "dist"];
+
+/// Cargo's registry cache, excluded wherever it ends a path.
+pub const CARGO_REGISTRY: &str = ".cargo/registry";
+
+/// Rootless Docker's data root, excluded below the export roots: images, containers **and volumes**.
+/// Most of it is owned by sub-uids the packer cannot read, so an export that included it would fail.
+pub const DOCKER_DATA: &str = ".local/share/docker";
+
+/// The most entries (files, directories and links together) an export holds: [`pack`] refuses to
+/// write more, and [`unpack`] stops there, so no archive can use up a restoring machine's inodes.
+/// Small in this crate's tests, so the control stays fast.
+pub const MAX_ENTRIES: u64 = if cfg!(test) { 300 } else { 20_000_000 };
 
 /// `*.log` files larger than this are left out (PS §7.6).
 pub const MAX_LOG_BYTES: u64 = 50 * 1024 * 1024;
