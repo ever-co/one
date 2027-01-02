@@ -208,7 +208,10 @@ export function meterLabel(meter: unknown): string {
   return lookup(METER, meter)?.label ?? (typeof meter === "string" && meter ? meter : "Meter");
 }
 
-/** A meter's one-line explanation, with the server's rates when they are known. */
+/**
+ * A meter's one-line explanation, with the server's rates when they are known (`null`: nothing is
+ * charged).
+ */
 export function meterHint(
   meter: unknown,
   rates?: Pick<
@@ -221,6 +224,9 @@ export function meterHint(
   }
   if (rates && meter === "control_plane_cents") {
     return `${wholeDollars(rates.node_month_minor)} per node per month, billed by the hour, with a ${wholeDollars(rates.cluster_minimum_minor)} minimum per cluster each month.`;
+  }
+  if (rates === null && meter === "control_plane_cents") {
+    return "Clouds and clusters under management, by the node.";
   }
   return lookup(METER, meter)?.hint ?? "";
 }

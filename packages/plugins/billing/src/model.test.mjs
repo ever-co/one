@@ -159,6 +159,7 @@ test("where nothing is sold, no limit and no price is named", () => {
     "On Hobby the cap doesn't apply: past the included time, only credit ($5.00) keeps metered work going.",
   );
   assert.doesNotMatch(meterHint("byo_server_minutes", null), /\$/);
+  assert.doesNotMatch(meterHint("control_plane_cents", null), /billed|minimum|\$/);
   const cluster = { cluster: "cloud:hetzner", node_minutes: 60, fee_minor: 0 };
   assert.equal(clusterLine(cluster, null), "Hetzner · 1 node-hours · $0.00");
 });
