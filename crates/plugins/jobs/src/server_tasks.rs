@@ -43,16 +43,19 @@ pub(crate) fn schedule() -> CronSchedule {
     CronSchedule::new(KIND, "* * * * *", json!({}))
 }
 
-/// The server `server` of `workspace`: a target the workspace owns, or not found.
+/// The server `server` of `workspace`, named by its target (`tgt_…`) or by itself (`srv_…`, as
+/// its page in the console knows it): a target the workspace owns, or not found.
 pub(crate) async fn server_of(
     deps: &Deps,
     workspace: WorkspaceId,
     server: &str,
 ) -> Result<TargetRow, OneError> {
-    deps.directory
-        .resolve(server)
-        .await?
-        .filter(|row| row.workspace == Some(workspace))
+    let row = if server.starts_with("srv_") {
+        deps.directory.of_server(server).await?
+    } else {
+        deps.directory.resolve(server).await?
+    };
+    row.filter(|row| row.workspace == Some(workspace))
         .ok_or_else(|| OneError::not_found(format!("server {server}")))
 }
 
@@ -371,7 +374,8 @@ impl EventConsumer for ServersConsumer {
     }
 }
 
-/// `jobs.server_tasks.list`: `server`'s tasks, made when they are not yet.
+/// `jobs.server_tasks.list`: `server`'s tasks, made when they are not yet, and whether its host
+/// tasks are on and as which host user they run.
 ///
 /// # Errors
 /// A server not of this workspace; storage failures.
@@ -383,7 +387,11 @@ pub(crate) async fn list(
     let server = ever_one_plugin_api::actions::required_str(input, "server")?;
     let target = server_of(deps, cx.workspace, server).await?;
     ensure(deps, cx.workspace, &target.id).await?;
-    listing::list(deps, cx.workspace, Some(&target.id), None, None, 100).await
+    let mut out = listing::list(deps, cx.workspace, Some(&target.id), None, None, 100).await?;
+    let (enabled, run_as) = crate::host_tasks::flag(deps, &target.id).await?;
+    out["host_tasks"] = json!({ "enabled": enabled, "run_as": run_as });
+    out["server"] = json!(target.id);
+    Ok(out)
 }
 
 /// `jobs.server_tasks.update`: a task's `schedule`, `timezone` or `suspended`; answers the task.
