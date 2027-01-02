@@ -161,7 +161,7 @@ mod tests {
         let mut offset = Some(0);
         while let Some(at) = offset {
             let one = page("scan-1", &whole, at, 2_000);
-            assert!(!one.inventory.items.is_empty());
+            assert_ne!(one.inventory.items, [] as [crate::inventory::Item; 0]);
             assert_eq!(one.total, 50);
             assert_eq!(one.inventory.in_place, whole.in_place);
             offset = one.next;

@@ -181,10 +181,9 @@ async fn a_body_over_the_limit_is_not_sent() {
         .answer(ask("POST", "/v1/app-gateway/link/report", big))
         .await;
     assert_eq!(answer.status(), StatusCode::PAYLOAD_TOO_LARGE);
-    assert!(
-        seen.lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .is_empty()
+    assert_eq!(
+        *seen.lock().unwrap_or_else(PoisonError::into_inner),
+        [] as [(String, String, Vec<(String, String)>, Vec<u8>); 0]
     );
 }
 

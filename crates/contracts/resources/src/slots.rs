@@ -2212,7 +2212,7 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(first.asked(), ["may", "create"]);
-        assert!(rogue.asked().is_empty());
+        assert_eq!(rogue.asked(), [] as [&str; 0]);
 
         // Controls: the providing plugin's copy installs, and every copy reaches what it installed.
         let resources = root.bound_as_provider("resources").unwrap();
@@ -2456,7 +2456,7 @@ mod tests {
             })
             .await
             .unwrap();
-        assert!(problems.is_empty());
+        assert_eq!(problems, [] as [crate::schema::Problem; 0]);
     }
 
     /// Spec 035 / H14: an address output inside a cluster namespace reaches only consumers in it;

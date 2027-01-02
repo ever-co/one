@@ -1174,7 +1174,10 @@ mod tests {
                 { "name": "worker" },
             ],
         });
-        assert!(kinds.validate("app", &spec).unwrap().is_empty());
+        assert_eq!(
+            kinds.validate("app", &spec).unwrap(),
+            [] as [ever_one_resources_api::schema::Problem; 0]
+        );
         let w = kinds.compile("app", &spec, &cx(), &Refs).unwrap().unwrap();
         let internal = w.internal_host.clone().unwrap();
         assert_eq!(internal.host, "web.production.internal");

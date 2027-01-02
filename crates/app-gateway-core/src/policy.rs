@@ -246,7 +246,7 @@ mod tests {
     fn groups_come_from_a_trusted_source_only_and_have_limits() {
         let mut person = Person::default();
         person.state_groups(vec!["editors".into()], false);
-        assert!(person.stated_groups.is_empty());
+        assert_eq!(person.stated_groups, [] as [String; 0]);
         let longest = "\u{e9}".repeat(256);
         let names = vec![longest.clone(), "x".repeat(257), "editors".into()];
         person.state_groups(names, true);

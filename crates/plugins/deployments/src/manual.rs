@@ -661,7 +661,10 @@ mod tests {
         let text = d.to_string();
         assert!(!text.contains("kv/app#key"), "no secret address: {text}");
         assert!(!text.contains("vault"), "no backend: {text}");
-        assert!(d["routes"].as_array().unwrap().is_empty());
+        assert_eq!(
+            d["routes"].as_array().unwrap().as_slice(),
+            [] as [serde_json::Value; 0]
+        );
     }
 
     #[test]

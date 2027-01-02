@@ -634,8 +634,11 @@ mod tests {
 
     #[test]
     fn a_kind_without_the_new_fields_gets_empty_defaults() {
-        assert!(PLAIN.outputs.is_empty());
-        assert!((PLAIN.edges)(&json!({ "image": "x" })).is_empty());
+        assert_eq!(PLAIN.outputs, []);
+        assert_eq!(
+            (PLAIN.edges)(&json!({ "image": "x" })),
+            [] as [crate::kinds::EdgeDecl; 0]
+        );
         const { assert!(!PLAIN.data_bearing && !PLAIN.provisional) };
         assert_eq!(RICH.outputs.len(), 1);
         assert_eq!((RICH.edges)(&json!({ "image": "x" })).len(), 1);

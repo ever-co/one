@@ -423,7 +423,7 @@ mod tests {
                 (LogStream::Stdout, "done".into()),
             ]
         );
-        assert!(p.finish().is_empty());
+        assert_eq!(p.finish(), [] as [ever_one_build_api::BuildEvent; 0]);
     }
 
     #[test]
@@ -495,6 +495,6 @@ mod tests {
             &json!({ "statuses": [{ "id": "pushing layers", "current": 3, "total": 3, "timestamp": "2026-11-16T03:00:02Z", "completed": "2026-11-16T03:00:02Z" }] })
                 .to_string(),
         );
-        assert!(events.is_empty());
+        assert_eq!(events, [] as [ever_one_build_api::BuildEvent; 0]);
     }
 }

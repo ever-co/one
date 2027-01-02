@@ -277,7 +277,10 @@ async fn snapshots_are_recorded_and_kept_to_decision_25s_limits() {
 
     // Another workspace sees none of it, and cannot snapshot or delete it.
     let other = WorkspaceId::new();
-    assert!(store.list(other, &v.id).await.unwrap().is_empty());
+    assert_eq!(
+        store.list(other, &v.id).await.unwrap(),
+        [] as [ever_one_plugin_volumes::snapshots::SnapshotRow; 0]
+    );
     let foreign = store
         .take(
             other,

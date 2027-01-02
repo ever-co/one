@@ -975,11 +975,9 @@ mod tests {
             .is_err(),
             "the token's variable is required"
         );
-        assert!(
-            super::settings(&json!({}))
-                .unwrap()
-                .installation_dns
-                .is_empty()
+        assert_eq!(
+            super::settings(&json!({})).unwrap().installation_dns,
+            [] as [crate::dns::InstallationZone; 0]
         );
     }
 }

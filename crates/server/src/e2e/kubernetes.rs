@@ -977,7 +977,10 @@ async fn a_release_on_a_gitops_target_is_one_commit_and_one_change_request() {
     )
     .await;
     assert!(matches!(secret, Err(TargetError::Invalid(_))), "{secret:?}");
-    assert!(fake.fake().change_requests(&repo).is_empty());
+    assert_eq!(
+        fake.fake().change_requests(&repo),
+        [] as [ever_one_vcs_api::PullRequestInfo; 0]
+    );
 
     let first = propose(workload(1, json!([])), "g:1").await.unwrap();
     assert!(!first.replayed && !first.changed.is_empty(), "{first:?}");

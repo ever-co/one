@@ -145,7 +145,10 @@ async fn a_cpu_alert_pends_fires_reaches_the_channel_and_resolves() {
     }
     let t0 = base + Duration::seconds(5);
     assert_eq!(step(&app, ws, t0).await, ["alert.pending"]);
-    assert!(step(&app, ws, t0 + Duration::seconds(30)).await.is_empty());
+    assert_eq!(
+        step(&app, ws, t0 + Duration::seconds(30)).await,
+        [] as [String; 0]
+    );
     assert_eq!(
         step(&app, ws, t0 + Duration::seconds(60)).await,
         ["alert.firing"]
@@ -212,7 +215,7 @@ async fn a_cpu_alert_pends_fires_reaches_the_channel_and_resolves() {
     cpu(&app, ws, "res_web", base + Duration::minutes(2), 10.0).await;
     cpu(&app, ws, "res_web", base + Duration::minutes(3), 10.0).await;
     let t2 = base + Duration::minutes(4) + Duration::seconds(5);
-    assert!(step(&app, ws, t2).await.is_empty());
+    assert_eq!(step(&app, ws, t2).await, [] as [String; 0]);
     assert_eq!(
         step(&app, ws, t2 + Duration::seconds(60)).await,
         ["alert.resolved"]
@@ -354,14 +357,17 @@ async fn a_silence_keeps_the_state_and_the_defaults_are_made_once() {
     assert_eq!(status, StatusCode::NO_CONTENT);
     cpu(&app, ws, "res_quiet", base, 5.0).await;
     let t1 = base + Duration::minutes(1) + Duration::seconds(5);
-    assert!(step(&app, ws, t1).await.is_empty());
+    assert_eq!(step(&app, ws, t1).await, [] as [String; 0]);
     assert_eq!(
         step(&app, ws, t1 + Duration::seconds(60)).await,
         ["silenced:resolved"]
     );
     app.drain_consumers().await;
     settle(&app, &workspace).await;
-    assert!(FakeChannel::shared().received_by(&label).is_empty());
+    assert_eq!(
+        FakeChannel::shared().received_by(&label),
+        [] as [ever_one_plugin_notify_fake::Received; 0]
+    );
 }
 
 /// A stored hosting line of `resource` at `level`, `ago_s` seconds back.

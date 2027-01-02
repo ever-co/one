@@ -101,7 +101,10 @@ async fn servers_are_node_targets() {
     let mut owner = app.sign_in(&unique("tgt")).await;
     let ws = team(&mut owner, &format!("Targets {}", tag())).await;
     pro(&app, &mut owner).await;
-    assert!(targets(&mut owner, "all").await.is_empty());
+    assert_eq!(
+        targets(&mut owner, "all").await,
+        [] as [serde_json::Value; 0]
+    );
 
     let (status, server) = owner
         .call(
@@ -834,12 +837,9 @@ async fn the_directory_lists_only_the_asking_workspaces_targets() {
     assert_eq!(others, vec![theirs.clone()]);
     assert!(!others.contains(&platform));
     // By kind: a workspace without servers has no node targets.
-    assert!(
-        directory
-            .list(a, Some(TargetKind::Node))
-            .await
-            .unwrap()
-            .is_empty()
+    assert_eq!(
+        directory.list(a, Some(TargetKind::Node)).await.unwrap(),
+        [] as [ever_one_deploy_api::workload_target::ListedTarget; 0]
     );
     assert_eq!(
         directory
@@ -851,5 +851,8 @@ async fn the_directory_lists_only_the_asking_workspaces_targets() {
     );
     // A removed target is not listed.
     directory.remove(&mine).await.unwrap();
-    assert!(directory.list(a, None).await.unwrap().is_empty());
+    assert_eq!(
+        directory.list(a, None).await.unwrap(),
+        [] as [ever_one_deploy_api::workload_target::ListedTarget; 0]
+    );
 }

@@ -554,7 +554,7 @@ async fn without_the_plugin_the_link_is_away() {
     let ask = Ask::get("policy?after=0", 1);
     let answer = send(&one, ask.request(&ask.field(&gateway))).await;
     assert_eq!(answer.status, StatusCode::SERVICE_UNAVAILABLE, "{answer:?}");
-    assert!(answer.body.is_empty());
+    assert_eq!(answer.body, [] as [u8; 0]);
 }
 
 #[test]

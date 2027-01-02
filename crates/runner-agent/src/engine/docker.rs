@@ -1571,7 +1571,10 @@ mod tests {
         assert_eq!(plan.remove, [sleeper.container_name(1)]);
         assert_eq!(running(&w.observe(Some(&scope)).await.unwrap()), 1);
         w.apply(&state(6, vec![])).await.unwrap();
-        assert!(w.observe(Some(&scope)).await.unwrap().containers.is_empty());
+        assert_eq!(
+            w.observe(Some(&scope)).await.unwrap().containers,
+            [] as [ever_one_node_proto::runtime::ObservedContainer; 0]
+        );
         assert!(
             !engine
                 .networks()
@@ -1791,7 +1794,10 @@ exec sleep 600"#;
         let again = w.apply(&state(3, wanted)).await.unwrap();
         assert!(again.is_empty(), "{again:?}");
         w.apply(&state(4, vec![])).await.unwrap();
-        assert!(w.observe(Some(&scope)).await.unwrap().containers.is_empty());
+        assert_eq!(
+            w.observe(Some(&scope)).await.unwrap().containers,
+            [] as [ever_one_node_proto::runtime::ObservedContainer; 0]
+        );
     }
 
     /// A-H05-11 and A-H05-14 at the engine's door: every capability dropped and only the

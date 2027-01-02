@@ -473,10 +473,9 @@ async fn a_project_of_an_account_is_planned_as_the_deploy_flows_input() {
     assert_eq!(got["plan"]["flow_input"], planned["flow_input"]);
     assert_eq!(got["project"], "shop");
     // Names, never a value: the source's default is in no table; its name is in the row.
-    assert!(
-        tables_holding(&app, "https://shop.example.test")
-            .await
-            .is_empty()
+    assert_eq!(
+        tables_holding(&app, "https://shop.example.test").await,
+        [] as [String; 0]
     );
     assert!(
         tables_holding(&app, "NEXT_PUBLIC_SITE")
@@ -552,7 +551,7 @@ async fn applying_gives_the_flow_its_input_and_the_values_once_per_key() {
     assert_eq!(status, StatusCode::CONFLICT, "{refused}");
     assert_eq!(refused["reason"], "import_state");
     assert_eq!(flow.creates.lock().unwrap().len(), 1);
-    assert!(tables_holding(&app, &value).await.is_empty());
+    assert_eq!(tables_holding(&app, &value).await, [] as [String; 0]);
 
     // Control: `copy_values` reads the project once with its values, which reach the create.
     let (status, second) = plan(&mut alice, json!({ "item": item })).await;
@@ -582,7 +581,10 @@ async fn applying_gives_the_flow_its_input_and_the_values_once_per_key() {
         creates[1]["values"]["DATABASE_URL"],
         "postgres://shop:small-fixture-value@db.example.test/shop"
     );
-    assert!(tables_holding(&app, "small-fixture-value").await.is_empty());
+    assert_eq!(
+        tables_holding(&app, "small-fixture-value").await,
+        [] as [String; 0]
+    );
 }
 
 /// A plan that changed since it was confirmed is refused with the new plan, which the row keeps,
@@ -1084,10 +1086,9 @@ async fn the_assistant_never_applies_an_import() {
     }
     assert!(flow.creates.lock().unwrap().is_empty(), "nothing created");
     assert_eq!(import(&mut alice, &id).await["state"], "planned");
-    assert!(
-        events_of(&app, ws, &id, "accounts.import_started")
-            .await
-            .is_empty()
+    assert_eq!(
+        events_of(&app, ws, &id, "accounts.import_started").await,
+        [] as [serde_json::Value; 0]
     );
     let (status, applied) = apply(
         &mut alice,
@@ -1230,7 +1231,7 @@ async fn a_project_file_plans_as_the_same_project_in_an_account() {
         .unwrap()
         .to_owned();
     assert_eq!(digest.len(), 64);
-    assert!(tables_holding(&app, &marker).await.is_empty());
+    assert_eq!(tables_holding(&app, &marker).await, [] as [String; 0]);
     assert!(
         tables_holding(&app, &digest)
             .await
@@ -1309,10 +1310,9 @@ async fn a_planned_import_is_discarded_after_seven_days() {
     .await
     .unwrap();
     assert_eq!(audits, 1);
-    assert!(
-        events_of(&app, ws, &newer, "accounts.import_discarded")
-            .await
-            .is_empty()
+    assert_eq!(
+        events_of(&app, ws, &newer, "accounts.import_discarded").await,
+        [] as [serde_json::Value; 0]
     );
 }
 

@@ -2060,7 +2060,7 @@ mod tests {
         assert_eq!(found.v6, ["2001:db8::1"]);
         // An IPv6-only node.
         let only = public_addresses(&json!({ "public_v6": ["2001:db8::2"] }));
-        assert!(only.v4.is_empty());
+        assert_eq!(only.v4, [] as [String; 0]);
         assert_eq!(only.v6, ["2001:db8::2"]);
         assert!(public_addresses(&json!({})).is_empty());
     }
@@ -2085,7 +2085,7 @@ mod tests {
             assert_eq!(arch_of(&json!({ "arch": reported })).unwrap(), read);
         }
         // A server that never reported: nothing is claimed, nothing invented.
-        assert!(node_capabilities(None, None, None).arch.is_empty());
+        assert_eq!(node_capabilities(None, None, None).arch, [] as [String; 0]);
         assert_eq!(node_capacity(None, None), json!({}));
     }
 
@@ -2180,7 +2180,7 @@ mod tests {
         assert_eq!(caps.edge_modules, ["layer4", "rate_limit"]);
         // Known-good control: an agent from before reports nothing, and claims nothing.
         let caps = node_capabilities(None, None, Some(&json!({ "extra": {} })));
-        assert!(caps.edge_modules.is_empty());
+        assert_eq!(caps.edge_modules, [] as [String; 0]);
     }
 
     #[test]

@@ -523,10 +523,19 @@ mod tests {
     fn zero_fixtures_pass_zero_rules() {
         let get =
             |n: &str| Node::parse(&lf(FIXTURES.iter().find(|(f, _)| *f == n).unwrap().1)).unwrap();
-        assert!(validate_workspace(&get("ever.yml")).is_empty());
-        assert!(validate_team(&get("team.yml")).is_empty());
-        assert!(validate_project(&get("projects/acme-careers.yml")).is_empty());
-        assert!(validate_project(&get("projects/docs-site.yml")).is_empty());
+        assert_eq!(
+            validate_workspace(&get("ever.yml")),
+            [] as [crate::Issue; 0]
+        );
+        assert_eq!(validate_team(&get("team.yml")), [] as [crate::Issue; 0]);
+        assert_eq!(
+            validate_project(&get("projects/acme-careers.yml")),
+            [] as [crate::Issue; 0]
+        );
+        assert_eq!(
+            validate_project(&get("projects/docs-site.yml")),
+            [] as [crate::Issue; 0]
+        );
     }
 
     /// The entry Ever One writes equals the fixture `0 ui` wrote for the same facts.
@@ -542,7 +551,7 @@ mod tests {
             ..NewProject::default()
         };
         assert_eq!(docs.to_node().to_yaml(), lf(FIXTURES[3].1));
-        assert!(validate_project(&docs.to_node()).is_empty());
+        assert_eq!(validate_project(&docs.to_node()), [] as [crate::Issue; 0]);
     }
 
     /// R8: an out-of-band key survives a read-merge write, in place.
@@ -589,7 +598,7 @@ mod tests {
             ("ana".into(), "owner".into()),
             ("bo".into(), "auditor".into()),
         ]);
-        assert!(validate_team(&team).is_empty());
+        assert_eq!(validate_team(&team), [] as [crate::Issue; 0]);
         assert_eq!(
             team.to_yaml(),
             "members:\n  - handle: ana\n    role: owner\n  - handle: bo\n    role: member\n"

@@ -499,7 +499,7 @@ mod tests {
         };
         assert_eq!(parsed(&csr), parsed(&again.csr().unwrap()));
         let (_, proof) = again.hello_proof("boot-1", 1).unwrap();
-        assert!(!proof.is_empty());
+        assert_ne!(proof, "");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

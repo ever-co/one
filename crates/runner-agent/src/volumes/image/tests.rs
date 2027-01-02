@@ -221,7 +221,7 @@ async fn an_image_volume_is_the_helpers_mount_bound_as_an_engine_volume() {
     crate::volumes::ensure(&engine, Some(&driver), &ask("res_v"))
         .await
         .unwrap();
-    assert!(helper.ran().is_empty());
+    assert_eq!(helper.ran(), [] as [String; 0]);
 
     // The agent restarts (a new driver over the same engine): the next apply opens it.
     let restarted = ImageDriver::new(helper.clone());
@@ -372,7 +372,10 @@ async fn nothing_starts_on_an_image_volume_that_is_not_open() {
     );
 
     helper.refused.lock().unwrap().clear();
-    assert!(driver.reopen(engine.as_ref()).await.is_empty());
+    assert_eq!(
+        driver.reopen(engine.as_ref()).await,
+        [] as [(String, String); 0]
+    );
     w.apply(&state(2)).await.unwrap();
     let spec = engine.spec(&p.container_name(0)).unwrap();
     assert!(
@@ -395,7 +398,10 @@ async fn deleting_an_image_volume_removes_the_engine_volume_then_the_image() {
     let _ = helper.ran();
     assert!(volumes.delete("ever-res_v").await.unwrap());
     assert_eq!(helper.ran(), [format!("delete {IMAGE} {AT}")]);
-    assert!(engine.volumes().await.unwrap().is_empty());
+    assert_eq!(
+        engine.volumes().await.unwrap(),
+        [] as [crate::engine::EngineVolume; 0]
+    );
     assert!(!driver.is_open("ever-res_v"));
 }
 
@@ -1025,7 +1031,10 @@ async fn an_encrypted_image_volume_takes_its_key_from_one() {
     assert!(needs_key(&failed[0].1), "{failed:?}");
     assert!(!restarted.is_open("ever-res_v") && helper.ran().is_empty());
     restarted.set_key_source(source.clone());
-    assert!(restarted.reopen(engine.as_ref()).await.is_empty());
+    assert_eq!(
+        restarted.reopen(engine.as_ref()).await,
+        [] as [(String, String); 0]
+    );
     assert_eq!(
         helper.ran(),
         [format!("open {IMAGE} {AT} with key-of-res_v")]
@@ -1081,13 +1090,19 @@ async fn a_locked_volume_says_so_and_unlocks_when_its_key_comes() {
 
     // The link is up: the next pass opens it, with its key, and the one after does nothing.
     driver.set_key_source(source.clone());
-    assert!(driver.unlock(engine.as_ref()).await.is_empty());
+    assert_eq!(
+        driver.unlock(engine.as_ref()).await,
+        [] as [(String, String); 0]
+    );
     assert_eq!(
         helper.ran(),
         [format!("open {IMAGE} {AT} with key-of-res_v")]
     );
     assert!(!volumes.inspect("ever-res_v").await.unwrap().locked);
-    assert!(driver.unlock(engine.as_ref()).await.is_empty());
+    assert_eq!(
+        driver.unlock(engine.as_ref()).await,
+        [] as [(String, String); 0]
+    );
     assert!(helper.ran().is_empty() && source.asked() == ["res_v"]);
 }
 
@@ -1460,7 +1475,7 @@ async fn an_image_volumes_snapshot_is_the_helpers_copy() {
         .await
         .unwrap_err();
     assert_eq!(copy.0, "unsupported", "{copy:?}");
-    assert!(helper.ran().is_empty());
+    assert_eq!(helper.ran(), [] as [String; 0]);
 }
 
 /// Decision 26 on the node: a restore is refused while a running container mounts the volume,

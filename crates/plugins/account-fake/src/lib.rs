@@ -824,7 +824,7 @@ mod tests {
         assert!(provider.verify(&cx(other)).await.is_ok());
         assert_eq!(fake.calls(ws).len(), 3);
         fake.reset(ws);
-        assert!(fake.calls(ws).is_empty());
+        assert_eq!(fake.calls(ws), [] as [crate::Call; 0]);
     }
 
     #[tokio::test]

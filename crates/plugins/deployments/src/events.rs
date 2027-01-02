@@ -216,8 +216,8 @@ mod tests {
         );
         assert_eq!(on_move(Some("building"), "skipped"), ["deployment.skipped"]);
         // A step inside one status, or a move between working statuses, announces nothing.
-        assert!(on_move(Some("building"), "building").is_empty());
-        assert!(on_move(Some("building"), "releasing").is_empty());
+        assert_eq!(on_move(Some("building"), "building"), [] as [&str; 0]);
+        assert_eq!(on_move(Some("building"), "releasing"), [] as [&str; 0]);
         // Every name it can return is a listed event.
         for (was, now) in [
             ("queued", "building"),

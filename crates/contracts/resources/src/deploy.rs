@@ -677,10 +677,9 @@ mod tests {
                                "properties": { "image": { "type": "string" } } });
         compose(&mut kind).unwrap();
         let schema = Schema::compile(kind.clone()).unwrap();
-        assert!(
-            schema
-                .validate(&json!({ "image": "x", "deploy": { "queue": "all" } }))
-                .is_empty()
+        assert_eq!(
+            schema.validate(&json!({ "image": "x", "deploy": { "queue": "all" } })),
+            [] as [crate::schema::Problem; 0]
         );
         let bad = schema.validate(&json!({ "deploy": { "queue": 1 } }));
         assert!(
@@ -697,10 +696,9 @@ mod tests {
         crate::source::compose(&mut both).unwrap();
         compose(&mut both).unwrap();
         let schema = Schema::compile(both).unwrap();
-        assert!(
-            schema
-                .validate(&json!({ "source": { "kind": "none" }, "deploy": {} }))
-                .is_empty()
+        assert_eq!(
+            schema.validate(&json!({ "source": { "kind": "none" }, "deploy": {} })),
+            [] as [crate::schema::Problem; 0]
         );
     }
 }

@@ -383,7 +383,7 @@ mod tests {
             } }),
             "Docker Hub under its legacy key; nothing for an anonymous grant"
         );
-        assert!(skipped.is_empty());
+        assert_eq!(skipped, [] as [String; 0]);
         let reader = Reader::new(&job.outputs[0].grant, None).unwrap();
         assert_eq!(reader.base, "https://registry-1.docker.io");
     }

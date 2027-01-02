@@ -151,7 +151,10 @@ async fn a_streamed_copy_moves_every_part() {
         streamed_copy(&a, "absent", &b, "z").await,
         Err(BackupError::NotFound(_))
     ));
-    assert!(b.list_incomplete_uploads("").await.unwrap().is_empty());
+    assert_eq!(
+        b.list_incomplete_uploads("").await.unwrap(),
+        [] as [crate::IncompleteUpload; 0]
+    );
 }
 
 /// The registry opens a destination with its provider, and names a provider not in the build.

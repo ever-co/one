@@ -176,7 +176,10 @@ async fn a_team_event_reaches_the_channels_its_rules_name() {
         "A role in the team is now admin"
     );
     assert_eq!(got[0].payload.body["event_type"], "member.role_changed");
-    assert!(FakeChannel::shared().received_by(&unrouted).is_empty());
+    assert_eq!(
+        FakeChannel::shared().received_by(&unrouted),
+        [] as [ever_one_plugin_notify_fake::Received; 0]
+    );
     let delivered: Vec<(String, String)> = sqlx::query_as(
         "SELECT channel_id, status FROM p_notifications.deliveries d
            JOIN p_notifications.notices n ON n.id = d.notice_id
@@ -1470,8 +1473,8 @@ async fn quiet_hours_hold_until_their_local_end_and_criticals_pass() {
         .filter_map(|r| r.payload.body["digest"].as_array().map(Vec::len))
         .sum();
     assert_eq!(listed, 2, "both notices went in the daily digests");
-    assert!(items_of(&app, &fake).await.is_empty());
-    assert!(items_of(&app, &email).await.is_empty());
+    assert_eq!(items_of(&app, &fake).await, [] as [(String, String); 0]);
+    assert_eq!(items_of(&app, &email).await, [] as [(String, String); 0]);
     // The mails are jobs of their own: wait for them (another test's drain may be sending them).
     let wants = [
         "[Critical] web-1 is down",
@@ -2101,7 +2104,10 @@ async fn an_older_router_moves_past_a_held_event_after_the_bound() {
         "within the bound the 1.4 router waits before the type only 1.5 knows, and so before \
          what follows it"
     );
-    assert!(passed_by(&old_app, name).await.is_empty());
+    assert_eq!(
+        passed_by(&old_app, name).await,
+        [] as [(String, String, String); 0]
+    );
     tokio::time::sleep(bound + std::time::Duration::from_millis(500)).await;
     drain_as(&pool, &old, Some(&v14)).await;
     assert_eq!(

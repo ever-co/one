@@ -341,7 +341,7 @@ async fn a_switch_hands_the_requests_to_the_next_and_the_one_before_goes() {
     assert_eq!(own.labels.get(LABEL).map(String::as_str), Some(KIND));
     assert!(!own.labels.contains_key("ever.managed"));
     assert_eq!(spec.runtime.read_only_root, Some(true));
-    assert!(spec.runtime.cap_add.is_empty());
+    assert_eq!(spec.runtime.cap_add, [] as [String; 0]);
     // It routes nothing between the environments' networks.
     assert_eq!(
         spec.runtime
@@ -418,7 +418,7 @@ async fn no_gateway_starts_unless_the_group_is_the_edges_alone() {
     let crowded = Node::new("ever-app-gateway,mallory", true).await;
     let refused = crowded.gateway.switch().await.unwrap_err();
     assert!(refused.contains("mallory"), "{refused}");
-    assert!(crowded.running().await.is_empty());
+    assert_eq!(crowded.running().await, [] as [String; 0]);
     assert!(
         !crowded.config.layout.gateway_folder().exists(),
         "no folder made"
@@ -427,7 +427,7 @@ async fn no_gateway_starts_unless_the_group_is_the_edges_alone() {
     let ungrouped = Node::new("", false).await;
     let refused = ungrouped.gateway.switch().await.unwrap_err();
     assert!(refused.contains("without the group"), "{refused}");
-    assert!(ungrouped.running().await.is_empty());
+    assert_eq!(ungrouped.running().await, [] as [String; 0]);
 
     let loose = Node::new("", true).await;
     let (uid, gid) = ids();
@@ -439,7 +439,7 @@ async fn no_gateway_starts_unless_the_group_is_the_edges_alone() {
     .unwrap();
     let refused = loose.gateway.switch().await.unwrap_err();
     assert!(refused.contains("mode 777"), "{refused}");
-    assert!(loose.running().await.is_empty());
+    assert_eq!(loose.running().await, [] as [String; 0]);
 }
 
 /// After the agent starts again: the newest gateway that listens gets the requests, the others go.
@@ -1144,13 +1144,9 @@ async fn the_internal_networks_follow_the_routes() {
     node.routes.containers("staging/res_a/web", &["stage-0"]);
     let one = node.program(1);
     let applier = Arc::new(node.applier());
-    assert!(
-        applier
-            .apply(&wanted('a'))
-            .await
-            .unwrap()
-            .networks
-            .is_empty()
+    assert_eq!(
+        applier.apply(&wanted('a')).await.unwrap().networks,
+        [] as [String; 0]
     );
     assert_eq!(node.on("ever-app-gateway-1").await, ["ever-app-gateway"]);
 

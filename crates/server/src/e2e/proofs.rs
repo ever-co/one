@@ -1742,11 +1742,11 @@ async fn the_facebook_clean_up_closes_every_way_in() {
     assert_eq!(links, 0, "a link under way is dropped");
 
     // Started: Facebook made it and its owner never signed in. Closed, and the address is free.
-    assert!(identities(&started).await.is_empty());
-    assert!(live_sessions(&started).await.is_empty());
-    assert!(live_keys(&started).await.is_empty());
+    assert_eq!(identities(&started).await, [] as [String; 0]);
+    assert_eq!(live_sessions(&started).await, [] as [String; 0]);
+    assert_eq!(live_keys(&started).await, [] as [String; 0]);
     assert!(deleted(&started).await);
-    assert!(emails(&started).await.is_empty());
+    assert_eq!(emails(&started).await, [] as [String; 0]);
     let mut tx = pool.begin().await.unwrap();
     let (fresh, _) = ever_one_auth::find_or_create_by_email(&mut tx, &started_email, None, None)
         .await

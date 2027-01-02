@@ -227,7 +227,7 @@ mod tests {
             [12_300, 500_000, MAX_SPAN_MICRO],
             "zero, dust and other spans out; a huge claim capped"
         );
-        assert!(costs(&json!({})).is_empty());
+        assert_eq!(costs(&json!({})), [] as [crate::ai_cost::Spent; 0]);
     }
 
     #[test]

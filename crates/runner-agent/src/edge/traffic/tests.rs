@@ -231,7 +231,10 @@ fn what_is_not_counted() {
     traffic.record(&own);
     traffic.record(&line(MINUTE, "a.test", "/", 0, 1));
     traffic.record(&line(MINUTE, "", "/", 200, 1));
-    assert!(traffic.finished(MINUTE + 120_000).0.is_empty());
+    assert_eq!(
+        traffic.finished(MINUTE + 120_000).0,
+        [] as [ever_one_node_proto::frame::Sample; 0]
+    );
     traffic.record(&line(MINUTE + 30_000, "a.test", "/", 200, 1));
     assert!(
         traffic.finished(MINUTE + 120_000).0.is_empty(),

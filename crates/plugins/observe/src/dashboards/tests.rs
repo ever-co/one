@@ -243,7 +243,10 @@ async fn rendering_fills_the_variables_and_answers_each_panel() {
         values.iter().all(|v| (v - 40.0).abs() < 1e-9),
         "res_1 only: {values:?}"
     );
-    assert!(panels[1]["result"]["series"].as_array().unwrap().is_empty());
+    assert_eq!(
+        panels[1]["result"]["series"].as_array().unwrap().as_slice(),
+        [] as [serde_json::Value; 0]
+    );
     // Without the variable, each panel says why; a bad value refuses the render.
     let none = render(&store, ws, &d, &RenderAsk::default()).await.unwrap();
     assert!(
@@ -257,7 +260,10 @@ async fn rendering_fills_the_variables_and_answers_each_panel() {
     assert!(render(&store, ws, &d, &bad).await.is_err());
     // Another workspace sees nothing of it.
     let other = render(&store, WorkspaceId::new(), &d, &ask).await.unwrap();
-    assert!(other[0]["result"]["series"].as_array().unwrap().is_empty());
+    assert_eq!(
+        other[0]["result"]["series"].as_array().unwrap().as_slice(),
+        [] as [serde_json::Value; 0]
+    );
     // A range wider than the store answers is the panel's error, not the render's.
     let wide = RenderAsk {
         from: Some(now - Duration::days(401)),

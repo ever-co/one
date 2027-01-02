@@ -1401,7 +1401,7 @@ mod tests {
         assert_eq!(planned.plan.notes, vec!["backup.unknown"]);
         // Without the source's plugin, nothing can be carried out.
         let off = plan_one(&chosen("stack"), kinds.get("stack"), None, None).unwrap();
-        assert!(off.plan.verbs.is_empty());
+        assert_eq!(off.plan.verbs, [] as [ever_one_discovery_api::Verb; 0]);
         assert!(off.missing.iter().all(|m| m.why == "source_unavailable"));
     }
 
@@ -1425,7 +1425,7 @@ mod tests {
         // Control: the same unit without the note answers to every verb of its kind.
         let free = plan_one(&chosen("unit"), kinds.get("unit"), Some(all), None).unwrap();
         assert_eq!(free.plan.verbs.len(), 6);
-        assert!(free.missing.is_empty());
+        assert_eq!(free.missing, [] as [crate::adopt::Missing; 0]);
         assert!(plan_one(&process, kinds.get("process"), Some(all), None).is_ok());
     }
 
@@ -1578,7 +1578,7 @@ mod tests {
             Some(&[]),
         )
         .unwrap();
-        assert!(off.plan.verbs.is_empty());
+        assert_eq!(off.plan.verbs, [] as [ever_one_discovery_api::Verb; 0]);
         let not_offered: Vec<Verb> = off
             .missing
             .iter()

@@ -3827,7 +3827,7 @@ mod job_tests {
         assert_eq!((job.keep.runs, job.keep.days), (100, 30));
         // Serialised as before, so a release's hash does not move.
         assert_eq!(serde_json::to_value(&job).unwrap(), old);
-        assert!(messages(&with_jobs(json!([old]))).is_empty());
+        assert_eq!(messages(&with_jobs(json!([old]))), [] as [String; 0]);
     }
 
     #[test]
@@ -3859,7 +3859,7 @@ mod job_tests {
         // takes no limits or mounts of its own, spec 040 / H19).
         let mut container = full;
         container.as_object_mut().unwrap().remove("mode");
-        assert!(messages(&with_jobs(json!([container]))).is_empty());
+        assert_eq!(messages(&with_jobs(json!([container]))), [] as [String; 0]);
     }
 
     #[test]
@@ -3893,11 +3893,11 @@ mod job_tests {
             assert!(got.iter().any(|m| m == want), "{want} in {got:#?}");
         }
         // Control: a job that is right has no problem at all.
-        assert!(
+        assert_eq!(
             messages(&with_jobs(
                 json!([{ "name": "ok", "process": "web", "command": ["x"] }])
-            ))
-            .is_empty()
+            )),
+            [] as [String; 0]
         );
     }
 
@@ -3911,7 +3911,10 @@ mod job_tests {
             got.contains(&"/jobs at most 50 jobs per workload".to_owned()),
             "{got:#?}"
         );
-        assert!(messages(&with_jobs(Value::Array(jobs[..50].to_vec()))).is_empty());
+        assert_eq!(
+            messages(&with_jobs(Value::Array(jobs[..50].to_vec()))),
+            [] as [String; 0]
+        );
     }
 
     #[test]

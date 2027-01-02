@@ -386,8 +386,8 @@ MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMA==
         assert_eq!(pem_certificates(&broken).len(), 1);
         let nested =
             format!("-----BEGIN CERTIFICATE-----\nAAAA\n{FAKE_KEY}-----END CERTIFICATE-----\n");
-        assert!(pem_certificates(&nested).is_empty());
-        assert!(pem_certificates("no pem here").is_empty());
+        assert_eq!(pem_certificates(&nested), [] as [Vec<u8>; 0]);
+        assert_eq!(pem_certificates("no pem here"), [] as [Vec<u8>; 0]);
     }
 
     #[test]
@@ -408,7 +408,7 @@ MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMA==
         assert_eq!((api.key_type, api.key_bits), (Some("ec"), Some(256)));
 
         let root = parse_certificate(&pem_certificates(ROOT)[0]).unwrap();
-        assert!(root.dns.is_empty());
+        assert_eq!(root.dns, [] as [String; 0]);
         assert_eq!(root.common_name.as_deref(), Some("Internal Root"));
         assert!(root.self_signed);
         assert!(parse_certificate(b"not der").is_none());

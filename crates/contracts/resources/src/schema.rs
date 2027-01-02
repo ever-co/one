@@ -561,11 +561,13 @@ mod tests {
         }))
         .expect("compiles");
         // Known-good controls: each alternative holds on its own.
-        assert!(schema.validate(&json!({ "kind": "a", "n": 1 })).is_empty());
-        assert!(
-            schema
-                .validate(&json!({ "kind": "b", "x": "1" }))
-                .is_empty()
+        assert_eq!(
+            schema.validate(&json!({ "kind": "a", "n": 1 })),
+            [] as [crate::schema::Problem; 0]
+        );
+        assert_eq!(
+            schema.validate(&json!({ "kind": "b", "x": "1" })),
+            [] as [crate::schema::Problem; 0]
         );
         let text = |doc| -> Vec<String> {
             schema
@@ -595,7 +597,10 @@ mod tests {
             json!({ "oneOf": [{ "type": "string" }, { "type": "integer", "minimum": 5 }] }),
         )
         .expect("compiles");
-        assert!(plain.validate(&json!("s")).is_empty());
+        assert_eq!(
+            plain.validate(&json!("s")),
+            [] as [crate::schema::Problem; 0]
+        );
         assert_eq!(
             plain
                 .validate(&json!(3))
@@ -634,7 +639,10 @@ mod tests {
             "$defs": { "name": { "type": "string", "maxLength": 1 } }
         }))
         .expect("compiles");
-        assert!(schema.validate(&json!({ "a": "xx" })).is_empty());
+        assert_eq!(
+            schema.validate(&json!({ "a": "xx" })),
+            [] as [crate::schema::Problem; 0]
+        );
         let problems = schema.validate(&json!({
             "a": "yyyy", "b": 3, "c": ["p", "p", "r"], "d": 2, "e": "long",
             "f": { "A": true, "b": 1 }, "z": null

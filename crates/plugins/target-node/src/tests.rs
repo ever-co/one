@@ -303,7 +303,7 @@ async fn a_running_process_answers_on_its_resources_host_without_a_restart() {
     let web = specs.iter().find(|p| p.process == "web").unwrap();
     assert_eq!(web.aliases, [host]);
     let worker = specs.iter().find(|p| p.process == "worker").unwrap();
-    assert!(worker.aliases.is_empty());
+    assert_eq!(worker.aliases, [] as [String; 0]);
 }
 
 /// Two workloads on one node never overwrite each other; destroying one leaves the other, and
@@ -1800,7 +1800,7 @@ fn route_options_reach_the_node_route() {
     // Spec 088 decision 70: without an app gateway nobody could say who may open it.
     let mut app = limited;
     app.routes[0].rate_limit = None;
-    assert!(crate::edge::problems(&app).is_empty());
+    assert_eq!(crate::edge::problems(&app), [] as [String; 0]);
     app.routes[0].auth = ever_one_deploy_api::workload::RouteAuth::App;
     let refused = crate::edge::problems(&app);
     assert!(

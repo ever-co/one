@@ -416,7 +416,10 @@ async fn another_workspaces_place_scan_item_and_adoption_are_not_found() {
         let (status, body) = bob.call(Method::GET, &path, None).await;
         assert_eq!(status, StatusCode::NOT_FOUND, "{path}: {body}");
     }
-    assert!(items(&mut bob, &box_, "").await.is_empty());
+    assert_eq!(
+        items(&mut bob, &box_, "").await,
+        [] as [serde_json::Value; 0]
+    );
     let (_, scans) = bob.call(Method::GET, "/v1/discovery/scans", None).await;
     assert!(scans["scans"].as_array().unwrap().is_empty(), "{scans}");
     let (_, theirs) = bob.call(Method::GET, "/v1/discovery/adoptions", None).await;
@@ -5890,15 +5893,18 @@ async fn what_changed_after_the_first_scan_reaches_who_may_read_discovery_once()
         .filter(|(t, _)| t == "discovery.item.found")
         .map(|(_, d)| d)
         .collect();
-    assert!(!published.is_empty());
+    assert_ne!(published, [] as [serde_json::Value; 0]);
     assert!(
         published
             .iter()
             .all(|d| d["first_scan"] == true && d["workspace_id"] == ws.to_string()),
         "{published:?}"
     );
-    assert!(notices(&app, ws, "discovery.item.found").await.is_empty());
-    assert!(discovery_inbox(&mut alice).await.is_empty());
+    assert_eq!(
+        notices(&app, ws, "discovery.item.found").await,
+        [] as [String; 0]
+    );
+    assert_eq!(discovery_inbox(&mut alice).await, [] as [String; 0]);
 
     // ── 2: a new container and changed items: the owner and the viewer are told once ───────────
     let second = scan_ok(&mut alice, &box_).await;
@@ -5981,7 +5987,7 @@ async fn what_changed_after_the_first_scan_reaches_who_may_read_discovery_once()
             .await
             .contains(&"shop-cache-1 is gone".to_owned())
     );
-    assert!(discovery_inbox(&mut guest).await.is_empty());
+    assert_eq!(discovery_inbox(&mut guest).await, [] as [String; 0]);
 
     assert!(
         notices(&app, ws, "discovery.scan.finished")
@@ -6140,10 +6146,9 @@ async fn a_crowded_scan_tells_one_summary_and_a_calm_one_none() {
     assert_eq!(calm["changed"], 20);
     route(&app, ws).await;
     assert_eq!(notices(&app, ws, "discovery.item.changed").await.len(), 20);
-    assert!(
-        notices(&app, ws, "discovery.scan.finished")
-            .await
-            .is_empty()
+    assert_eq!(
+        notices(&app, ws, "discovery.scan.finished").await,
+        [] as [String; 0]
     );
 
     // ── 21: none tells one by one, the scan tells the count ────────────────────────────────
@@ -6859,8 +6864,14 @@ async fn warning_notes_crowd_into_one_summary_and_a_critical_or_staged_note_is_t
         "the rule on noted hears of the crowd through its summary, and of the critical note and \
          the certificate on their own"
     );
-    assert!(notices(&app, ws, "discovery.item.changed").await.is_empty());
-    assert!(notices(&app, ws, "discovery.item.found").await.is_empty());
+    assert_eq!(
+        notices(&app, ws, "discovery.item.changed").await,
+        [] as [String; 0]
+    );
+    assert_eq!(
+        notices(&app, ws, "discovery.item.found").await,
+        [] as [String; 0]
+    );
 }
 
 /// A certificate is told once, when it first comes within 21 days of its end; its later steps (to
@@ -6907,7 +6918,10 @@ async fn a_certificate_is_told_once_as_it_nears_its_end_and_its_steps_start_work
     // ── 1: a.example is already ending: stored, noted on no first scan ─────────────────────
     let first = scan_ok(&mut alice, &box_).await;
     assert_eq!(first["first_scan"], true);
-    assert!(noted_events(&app, ws).await.is_empty());
+    assert_eq!(
+        noted_events(&app, ws).await,
+        [] as [ever_one_core::Event; 0]
+    );
     let stored = items(&mut alice, &box_, "").await;
     let a = stored.iter().find(|i| i["name"] == "a.example").unwrap();
     assert_eq!(a["notes"][0]["code"], "certificate.expiring");
@@ -7022,7 +7036,10 @@ async fn a_certificate_is_told_once_as_it_nears_its_end_and_its_steps_start_work
     );
     assert_eq!(fired(json!({})).len(), 4, "without days, at each step");
     assert_eq!(fired(json!({ "days": 7, "place": box_ })).len(), 2);
-    assert!(fired(json!({ "place": "elsewhere" })).is_empty());
+    assert_eq!(
+        fired(json!({ "place": "elsewhere" })),
+        [] as [(String, i64); 0]
+    );
     let run = matcher.matches(&json!({ "days": 3 }), &noted[3]).unwrap();
     assert_eq!(run.bucket, b_id);
     assert_eq!(run.fields["place"], json!(box_));

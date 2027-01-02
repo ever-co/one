@@ -197,7 +197,7 @@ mod tests {
                 )
                 .taken()
         );
-        assert!(needs(&doc, &kinds).is_empty());
+        assert_eq!(needs(&doc, &kinds), [] as [crate::template::Need; 0]);
     }
 
     #[test]

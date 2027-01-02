@@ -376,7 +376,10 @@ mod tests {
                 },
             ]
         );
-        assert!(parse_supervisor("[supervisord]\nnodaemon=true\n").is_empty());
+        assert_eq!(
+            parse_supervisor("[supervisord]\nnodaemon=true\n"),
+            [] as [crate::managed::Program; 0]
+        );
     }
 
     #[test]
@@ -385,7 +388,7 @@ mod tests {
             split_environment("A=\"1,2\",B='x,y', C=3,"),
             vec!["A=\"1,2\"", "B='x,y'", "C=3"]
         );
-        assert!(split_environment("").is_empty());
+        assert_eq!(split_environment(""), [] as [String; 0]);
     }
 
     const PM2: &str = r#"[
@@ -424,8 +427,14 @@ mod tests {
         );
         assert_eq!(apps[1].instances, Some(json!("max")));
         assert!(!format!("{apps:?}").contains("hunter2"));
-        assert!(parse_pm2_dump("{\"name\": \"x\"}").is_empty());
-        assert!(parse_pm2_dump("not json").is_empty());
+        assert_eq!(
+            parse_pm2_dump("{\"name\": \"x\"}"),
+            [] as [crate::managed::Pm2App; 0]
+        );
+        assert_eq!(
+            parse_pm2_dump("not json"),
+            [] as [crate::managed::Pm2App; 0]
+        );
     }
 
     fn find<'a>(items: &'a [Item], key: &str) -> &'a Item {

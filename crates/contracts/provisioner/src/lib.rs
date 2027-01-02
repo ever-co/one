@@ -302,7 +302,7 @@ mod tests {
     #[test]
     fn the_registry_registers_replaces_and_lists_by_name() {
         let backends = ProvisionerBackends::new();
-        assert!(backends.list().is_empty());
+        assert_eq!(backends.list(), [] as [crate::registry::BackendInfo; 0]);
         backends.register(BackendRegistration {
             name: "hetzner".into(),
             kind: ProviderKind::Hetzner,

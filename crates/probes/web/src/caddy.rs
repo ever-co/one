@@ -635,7 +635,7 @@ mod tests {
             &file,
         );
         assert_eq!(parsed.len(), 2);
-        assert!(parsed[0].args.is_empty());
+        assert_eq!(parsed[0].args, [] as [String; 0]);
         assert_eq!(
             parsed[0].block.as_ref().unwrap()[0].args,
             vec!["email", "a@b"]

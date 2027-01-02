@@ -475,7 +475,7 @@ mod tests {
         outbox.requeue(vec![taken.clone(), batch]);
         assert_eq!(outbox.take_retry(), vec![taken]);
         assert_eq!(outbox.drops().logs, 1);
-        assert!(outbox.take_retry().is_empty());
+        assert_eq!(outbox.take_retry(), [] as [ever_one_node_proto::Frame; 0]);
     }
 
     #[tokio::test]
@@ -546,7 +546,10 @@ mod tests {
         assert_eq!(taken.len(), 1, "ten, one waiting");
         // Out of the lane but not taken by the writer: none more is queued.
         assert!(outbox.event_once(event("changed")));
-        assert!(waiting(&outbox).await.is_empty());
+        assert_eq!(
+            waiting(&outbox).await,
+            [] as [ever_one_node_proto::Frame; 0]
+        );
         // The writer takes it: the next one is queued, once, while its send is in flight.
         outbox.taken(&taken);
         for _ in 0..10 {

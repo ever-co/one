@@ -753,7 +753,7 @@ mod tests {
         nodes[second[1]].program = Some("prg_worker".into());
         nodes[second[1]].outcome = Some("skipped".into());
         // `web` waited for `api`, which failed: it is not deployed.
-        assert!(next_wave(&mut nodes, 5).is_empty());
+        assert_eq!(next_wave(&mut nodes, 5), [] as [usize; 0]);
         assert_eq!(nodes[0].outcome.as_deref(), Some("blocked"));
     }
 
@@ -811,7 +811,7 @@ mod tests {
             cycles,
         } = super::plan(&members, &refs).unwrap();
         assert_eq!(ordered_by, "refs");
-        assert!(cycles.is_empty());
+        assert_eq!(cycles, [] as [Vec<String>; 0]);
         assert_eq!(
             waves(&nodes),
             [vec!["db", "docs"], vec!["api", "worker"], vec!["web"]]

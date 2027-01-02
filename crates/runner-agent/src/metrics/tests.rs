@@ -189,7 +189,10 @@ fn a_minute_sums_up_its_ten_second_points() {
         3,
         "the points at 100, 110 and 120 s"
     );
-    assert!(ring.points(Some("node_load1"), None, 0).is_empty());
+    assert_eq!(
+        ring.points(Some("node_load1"), None, 0),
+        [] as [ever_one_node_proto::frame::Sample; 0]
+    );
 }
 
 #[test]

@@ -890,7 +890,7 @@ server {
         assert!(found[4].stream && found[5].stream);
         assert_eq!(found[4].upstreams, vec!["10.0.0.20:5432", "10.0.0.21:5432"]);
         assert_eq!(found[5].upstreams, vec!["cache.internal:6379"]);
-        assert!(found[4].locations.is_empty());
+        assert_eq!(found[4].locations, [] as [crate::site::Location; 0]);
     }
 
     #[test]

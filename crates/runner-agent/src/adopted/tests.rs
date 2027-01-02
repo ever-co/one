@@ -977,7 +977,10 @@ async fn a_hanging_probe_holds_up_no_map_naming_only_what_other_probes_find() {
     assert_eq!(value["refused"][0]["resource"], "res_ssh", "{value}");
     assert_eq!(code(&acted), "ok", "{acted:?}");
     assert_eq!(units.calls().len(), 1);
-    assert!(containers.calls().is_empty());
+    assert_eq!(
+        containers.calls(),
+        [] as [(String, ever_one_discovery_api::Verb, serde_json::Value); 0]
+    );
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -1343,7 +1346,10 @@ async fn a_changing_verb_needs_the_plan_id_and_a_reading_one_does_not() {
             assert_eq!(code(&outcome), "forbidden", "{verb:?} {plan:?}");
         }
     }
-    assert!(recorder.calls().is_empty());
+    assert_eq!(
+        recorder.calls(),
+        [] as [(String, ever_one_discovery_api::Verb, serde_json::Value); 0]
+    );
     // Control: with the plan id it is done.
     let outcome = adopted
         .act(
@@ -1394,7 +1400,10 @@ async fn no_change_is_made_without_its_line_in_the_actions_log() {
         .await;
     assert_eq!(code(&outcome), "forbidden");
     assert!(message(&outcome).contains("actions log"));
-    assert!(recorder.calls().is_empty());
+    assert_eq!(
+        recorder.calls(),
+        [] as [(String, ever_one_discovery_api::Verb, serde_json::Value); 0]
+    );
     // Reading needs no log (control).
     let outcome = adopted
         .act(
@@ -1426,7 +1435,10 @@ async fn no_change_is_made_without_its_line_in_the_actions_log() {
         )
         .await;
     assert_eq!(code(&outcome), "failed");
-    assert!(recorder.calls().is_empty());
+    assert_eq!(
+        recorder.calls(),
+        [] as [(String, ever_one_discovery_api::Verb, serde_json::Value); 0]
+    );
     // Control: once the log can be written, the change is made.
     std::fs::remove_dir_all(dir.join(ACTIONS_LOG)).unwrap();
     let outcome = adopted
@@ -1534,7 +1546,10 @@ async fn kinds_without_a_provider_verbs_it_does_not_list_and_bad_payloads_are_re
             .await;
         assert_eq!(code(&outcome), "invalid", "{payload}");
     }
-    assert!(recorder.calls().is_empty());
+    assert_eq!(
+        recorder.calls(),
+        [] as [(String, ever_one_discovery_api::Verb, serde_json::Value); 0]
+    );
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

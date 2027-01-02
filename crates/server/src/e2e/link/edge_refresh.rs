@@ -381,7 +381,7 @@ async fn a_binding_change_sends_the_nodes_scope_again_without_a_rollout() {
     let mut hosts = routes[0].2.clone();
     hosts.sort();
     assert_eq!(hosts, want);
-    assert!(certificates.is_empty());
+    assert_eq!(certificates, [] as [(Vec<serde_json::Value>, String); 0]);
 
     // Unbound: the scope goes again without the domain.
     let (status, _) = owner
@@ -656,7 +656,7 @@ async fn a_proxied_domain_is_named_and_served_behind_its_proxy() {
             ),
         ]
     );
-    assert!(certificates.is_empty());
+    assert_eq!(certificates, [] as [(Vec<serde_json::Value>, String); 0]);
     let sent_trusted = {
         let all = edge.0.lock().unwrap();
         all.last().unwrap()["state"]["http_routes"]

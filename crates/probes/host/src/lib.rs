@@ -271,7 +271,7 @@ mod tests {
             "a link to a unit of the inventory survives"
         );
         let listener = inventory.item("listener:tcp/*:8080").unwrap();
-        assert!(!listener.fingerprint.is_empty());
+        assert_ne!(listener.fingerprint, "");
         #[cfg(unix)]
         assert_eq!(
             listener.linked("owned_by").collect::<Vec<_>>(),

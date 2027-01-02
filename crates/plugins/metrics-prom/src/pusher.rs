@@ -275,7 +275,10 @@ mod tests {
             ..target
         };
         pusher.test(&ok).await.unwrap();
-        assert!(ok_seen.lock().unwrap()[0].1.is_empty());
+        assert_eq!(
+            ok_seen.lock().unwrap()[0].1,
+            [] as [crate::remote_write::Series; 0]
+        );
         assert!(seen.lock().unwrap()[0].0.contains_key("authorization"));
     }
 

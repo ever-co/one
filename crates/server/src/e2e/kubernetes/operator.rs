@@ -231,7 +231,10 @@ async fn an_operators_database_on_a_gitops_target_is_its_objects_and_store() {
     backends.register(bao.clone()).unwrap();
     // ── no API server address to open the instances' policy to: refused ──
     refused(propose(blind, "op:b").await, "operator_policy:");
-    assert!(fake.fake().change_requests(&repo).is_empty());
+    assert_eq!(
+        fake.fake().change_requests(&repo),
+        [] as [ever_one_vcs_api::PullRequestInfo; 0]
+    );
     assert_eq!(*bao.writes.lock().unwrap(), 0);
 
     // ── proposed: the objects, the store's entry, the policy; the value copied first ──

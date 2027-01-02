@@ -123,7 +123,7 @@ async fn a_key_the_host_does_not_know_is_refused() {
         .err()
         .expect("refused");
     assert_eq!(refused, SshError::AuthRefused("root".into()));
-    assert!(host.ran().is_empty());
+    assert_eq!(host.ran(), [] as [crate::ssh::testd::Ran; 0]);
 }
 
 #[tokio::test]

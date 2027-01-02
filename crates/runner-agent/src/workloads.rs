@@ -3270,7 +3270,7 @@ mod tests {
             .await
             .unwrap();
         assert!(again.is_empty(), "{again:?}");
-        assert!(engine.take_calls().is_empty());
+        assert_eq!(engine.take_calls(), [] as [String; 0]);
 
         // A new release under `recreate`: new replicas, the old ones removed at once; the
         // environment's network stays.
@@ -3281,7 +3281,7 @@ mod tests {
         });
         let next = w.apply(&state(2, vec![rel_2])).await.unwrap();
         assert_eq!((next.create.len(), next.remove.len()), (2, 2));
-        assert!(next.networks_remove.is_empty());
+        assert_eq!(next.networks_remove, [] as [String; 0]);
 
         // Everything removed: the managed network goes too; the person's containers stay.
         let empty = w.apply(&state(3, vec![])).await.unwrap();
@@ -3403,7 +3403,7 @@ mod tests {
             .await
             .unwrap();
         assert!(again.is_empty(), "{again:?}");
-        assert!(engine.take_calls().is_empty());
+        assert_eq!(engine.take_calls(), [] as [String; 0]);
 
         // An engine that cannot pin the old address: the replica joins at another, and the plan
         // says where.
@@ -3517,18 +3517,16 @@ mod tests {
         );
         assert_eq!(w.networks_of(&scoped).await, ["ever-prj_1-staging"]);
         // On another network the same process has no containers.
-        assert!(
-            w.containers_of(&scoped, "ever-prj_1-prod")
-                .await
-                .unwrap()
-                .is_empty()
+        assert_eq!(
+            w.containers_of(&scoped, "ever-prj_1-prod").await.unwrap(),
+            [] as [String; 0]
         );
-        assert!(w.networks_of("prod/res_z/web").await.is_empty());
-        assert!(
+        assert_eq!(w.networks_of("prod/res_z/web").await, [] as [String; 0]);
+        assert_eq!(
             w.containers_of("prod/res_z/web", "ever-prj_1-prod")
                 .await
-                .unwrap()
-                .is_empty()
+                .unwrap(),
+            [] as [String; 0]
         );
     }
 
@@ -3610,7 +3608,7 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(scaled.create, [a.container_name(1)]);
-        assert!(scaled.remove.is_empty());
+        assert_eq!(scaled.remove, [] as [String; 0]);
         assert_eq!(scaled.keep, [a.container_name(0)]);
 
         // A new definition of a under `recreate`: new containers, the old ones go at once.
@@ -4151,7 +4149,10 @@ mod tests {
             again.create.is_empty() && again.remove.is_empty(),
             "{again:?}"
         );
-        assert!(w.observe(None).await.unwrap().rollouts.is_empty());
+        assert_eq!(
+            w.observe(None).await.unwrap().rollouts,
+            [] as [ever_one_node_proto::runtime::RolloutStatus; 0]
+        );
         w.advance(super::now_ms()).await.unwrap();
         let (new, old) = split(&engine, &a).await;
         assert_eq!((new.len(), old.len()), (2, 0));
@@ -4620,7 +4621,7 @@ mod tests {
             left.contains(&"user/unused:latest".to_owned()),
             "the person's own image, which no apply named"
         );
-        assert!(w.prune().await.unwrap().is_empty());
+        assert_eq!(w.prune().await.unwrap(), [] as [String; 0]);
 
         // The workload goes: its keep set goes with it.
         w.apply(&NodeState {
@@ -4852,7 +4853,7 @@ mod tests {
         assert!(ahead.kept && ahead.managed, "{ahead:?}");
 
         // No apply names it, yet the prune leaves it until it expires; then it is One's to remove.
-        assert!(w.prune().await.unwrap().is_empty());
+        assert_eq!(w.prune().await.unwrap(), [] as [String; 0]);
         w.kept.lock().await.ahead.insert(next.clone(), 1);
         assert_eq!(w.prune().await.unwrap(), std::slice::from_ref(&next));
         assert!(w.kept.lock().await.ahead.is_empty());
@@ -4966,7 +4967,10 @@ mod tests {
         // The node's state holds the references, never a value; the tmpfs holds the file (the
         // scan's control).
         let needles: [&[u8]; 2] = [env_value.as_bytes(), file_value.as_bytes()];
-        assert!(crate::desired::scan(&state_dir, &needles, &[]).is_empty());
+        assert_eq!(
+            crate::desired::scan(&state_dir, &needles, &[]),
+            [] as [std::path::PathBuf; 0]
+        );
         assert!(
             std::fs::read_to_string(state_dir.join("desired.json"))
                 .unwrap()
@@ -5280,7 +5284,7 @@ mod tests {
         // The same certificate as at the start: nothing written, nothing signalled.
         w.deliver(&bundle("crt_0", "db.example.com", 0, to(&a.key())))
             .await;
-        assert!(signals(&engine).is_empty());
+        assert_eq!(signals(&engine), [] as [String; 0]);
         // A renewal: both files rewritten in place, then one signal.
         w.deliver(&bundle("crt_2", "db.example.com", 2, to(&a.key())))
             .await;
@@ -5301,7 +5305,7 @@ mod tests {
         ))
         .await;
         assert_eq!(read(&key), "KEY-2");
-        assert!(signals(&engine).is_empty());
+        assert_eq!(signals(&engine), [] as [String; 0]);
         // A replica started later gets the latest from memory, asking nothing.
         let mut two = a.clone();
         two.replicas = 2;
@@ -5478,7 +5482,7 @@ mod tests {
         assert_eq!(pair.signals(), pair.one_reload());
         // Once both are there, the same certificate writes and reloads nothing.
         pair.w.deliver(&renewal).await;
-        assert!(pair.signals().is_empty());
+        assert_eq!(pair.signals(), [] as [String; 0]);
         // The chain alone changes (the same key): it is written, and the reload the key's file
         // names is sent.
         pair.w
@@ -5516,7 +5520,7 @@ mod tests {
             let mode = std::fs::metadata(&pair.chain).unwrap().permissions().mode();
             assert_eq!(mode & 0o7777, 0o444, "the chain's mode is given back");
         }
-        assert!(pair.signals().is_empty());
+        assert_eq!(pair.signals(), [] as [String; 0]);
     }
 
     /// A pair whose key's file is gone (the part that names the reload) is not written, and a
@@ -5531,7 +5535,7 @@ mod tests {
         pair.w.deliver(&pair.renewal(2)).await;
 
         assert_eq!(std::fs::read_to_string(&pair.chain).unwrap(), "CHAIN-0");
-        assert!(pair.signals().is_empty());
+        assert_eq!(pair.signals(), [] as [String; 0]);
         let said = warnings.text();
         assert!(
             said.contains("WARN") && said.contains("/tls/key.pem") && said.contains("missing"),

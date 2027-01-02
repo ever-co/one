@@ -199,7 +199,7 @@ mod tests {
         let a = json!({ "image": "x:1", "processes": [{ "name": "web" }], "env": { "A": "1", "B": "2" } });
         let b = json!({ "image": "x:2", "processes": [{ "name": "web" }], "env": { "A": "1", "C": "3" } });
         assert_eq!(changed_paths(&a, &b), ["/env/B", "/env/C", "/image"]);
-        assert!(changed_paths(&a, &a).is_empty());
+        assert_eq!(changed_paths(&a, &a), [] as [String; 0]);
         assert_eq!(changed_paths(&json!([1]), &json!([2])), ["/"]);
     }
 }

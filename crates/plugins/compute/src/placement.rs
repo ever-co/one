@@ -786,7 +786,10 @@ mod tests {
     fn a_policy_names_the_rule_it_refuses_with() {
         let target = target();
         // The control: a policy with no rule, and one the target is inside of, refuse nothing.
-        assert!(open().check(&target, Some("trusted")).is_empty());
+        assert_eq!(
+            open().check(&target, Some("trusted")),
+            [] as [ever_one_resources_api::schema::Problem; 0]
+        );
         let inside = Policy {
             kinds: Some(vec!["node".into(), "kubernetes".into()]),
             regions: Some(vec!["fra1".into(), "ams3".into()]),
@@ -794,9 +797,15 @@ mod tests {
             max_hourly_cost_micro_usd: Some(50_000),
             ..open()
         };
-        assert!(inside.check(&target, Some("sandboxed")).is_empty());
+        assert_eq!(
+            inside.check(&target, Some("sandboxed")),
+            [] as [ever_one_resources_api::schema::Problem; 0]
+        );
         // The workspace's own target: isolation from others is not in question.
-        assert!(inside.check(&target, None).is_empty());
+        assert_eq!(
+            inside.check(&target, None),
+            [] as [ever_one_resources_api::schema::Problem; 0]
+        );
 
         let cases = [
             (
@@ -853,13 +862,13 @@ mod tests {
             .len(),
             1
         );
-        assert!(
+        assert_eq!(
             Policy {
                 max_hourly_cost_micro_usd: Some(1),
                 ..open()
             }
-            .check(&vague, None)
-            .is_empty()
+            .check(&vague, None),
+            [] as [ever_one_resources_api::schema::Problem; 0]
         );
     }
 
@@ -867,11 +876,18 @@ mod tests {
     fn constraints_are_checked_against_the_targets_facts() {
         let target = target();
         // The control: constraints the target meets.
-        assert!(
-            constraints(&json!({ "arch": ["arm64", "x86_64"], "region": "fra1", "labels": { "tier": "prod" } }), &target, None)
-            .is_empty()
+        assert_eq!(
+            constraints(
+                &json!({ "arch": ["arm64", "x86_64"], "region": "fra1", "labels": { "tier": "prod" } }),
+                &target,
+                None
+            ),
+            [] as [ever_one_resources_api::schema::Problem; 0]
         );
-        assert!(constraints(&json!({}), &target, None).is_empty());
+        assert_eq!(
+            constraints(&json!({}), &target, None),
+            [] as [ever_one_resources_api::schema::Problem; 0]
+        );
         let refused = constraints(&json!({ "arch": "arm64" }), &target, None);
         assert_eq!(refused.len(), 1);
         assert!(
@@ -902,7 +918,10 @@ mod tests {
     #[test]
     fn a_label_constraint_is_a_string() {
         let target = target();
-        assert!(constraints(&json!({ "labels": { "tier": "prod" } }), &target, None).is_empty());
+        assert_eq!(
+            constraints(&json!({ "labels": { "tier": "prod" } }), &target, None),
+            [] as [ever_one_resources_api::schema::Problem; 0]
+        );
         for bad in [
             json!({ "labels": { "tier": 1 } }),
             json!({ "labels": { "zone": 1 } }),
@@ -921,8 +940,14 @@ mod tests {
     #[test]
     fn selectors_and_groups_select_targets_by_label() {
         let target = target();
-        assert!(constraints(&json!({ "selector": "tier=prod" }), &target, None).is_empty());
-        assert!(constraints(&json!({ "selector": "tier=prod,!spot" }), &target, None).is_empty());
+        assert_eq!(
+            constraints(&json!({ "selector": "tier=prod" }), &target, None),
+            [] as [ever_one_resources_api::schema::Problem; 0]
+        );
+        assert_eq!(
+            constraints(&json!({ "selector": "tier=prod,!spot" }), &target, None),
+            [] as [ever_one_resources_api::schema::Problem; 0]
+        );
         let other = constraints(&json!({ "selector": "tier=test" }), &target, None);
         assert!(other[0].message.contains("does not match"), "{other:?}");
         let broken = constraints(&json!({ "selector": "tier=pr od" }), &target, None);
@@ -930,7 +955,10 @@ mod tests {
         let prod = crate::labels::Selector::parse("tier=prod").unwrap();
         let test = crate::labels::Selector::parse("tier=test").unwrap();
         let spec = json!({ "group": "prod" });
-        assert!(constraints(&spec, &target, Some(("prod", Some(&prod)))).is_empty());
+        assert_eq!(
+            constraints(&spec, &target, Some(("prod", Some(&prod)))),
+            [] as [ever_one_resources_api::schema::Problem; 0]
+        );
         let outside = constraints(&spec, &target, Some(("prod", Some(&test))));
         assert!(
             outside[0].message.contains("not in the server group"),

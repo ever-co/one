@@ -283,11 +283,6 @@ print_stdout = "deny"
 print_stderr = "deny"
 todo = "warn"
 dbg_macro = "deny"
-# New in 1.100 (pedantic): `assert!(x.is_empty())` → `assert_eq!(x, [] as [T; 0])`, which prints the
-# value on failure. Clippy flags about 230 places (it skips asserts with a message, and types
-# without `PartialEq` and `Debug`); the rewrite comes in a change of its own, so this toolchain
-# change stays small. Allowed until then.
-assert_is_empty = "allow"
 
 # =============================================================================
 #  Dependencies. One version of each across the workspace, so its crates do not drift into
