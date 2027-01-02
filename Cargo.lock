@@ -1526,6 +1526,7 @@ version = "0.1.0"
 dependencies = [
  "ever-app-capability",
  "ever-app-spec",
+ "ever-one-secrets-api",
  "ever-one-yaml",
  "hex",
  "serde",

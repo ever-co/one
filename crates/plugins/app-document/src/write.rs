@@ -357,7 +357,8 @@ fn refusal(refused: PatchRefused, asked: &Asked<'_>, head: &str, now: &Read) -> 
 }
 
 /// What in `value`, written at `path`, looks like a secret: a warning for each, with its place and
-/// never the value. It is written all the same: many a long random text is none.
+/// never the value. It is written all the same, as many a long random text is none; in a setting it
+/// is an error of the document (`secret_in_document`), and the change is refused.
 pub(crate) fn looks_secret(path: &str, value: Option<&Value>) -> Vec<Value> {
     fn texts<'a>(path: String, value: &'a Value, found: &mut Vec<(String, &'a str)>) {
         match value {
@@ -1002,6 +1003,8 @@ mod tests {
         let host = Host::new(TEXT, Guard::Open);
         let wrong = json!({ "not": "a command" });
         let secret = json!([{ "name": "KEY", "secret": true, "value": "a1B2c3D4" }]);
+        let key = ["sk", "live", &"a1B2c3D4".repeat(3)].join("_");
+        let looks_secret = json!([{ "name": "REGION", "value": key }]);
         let no_type = json!([{ "name": "db" }]);
         for (path, value, code, at) in [
             (
@@ -1015,6 +1018,12 @@ mod tests {
             (
                 "/spec/env",
                 &secret,
+                "secret_in_document",
+                "/spec/env/0/value",
+            ),
+            (
+                "/spec/env",
+                &looks_secret,
                 "secret_in_document",
                 "/spec/env/0/value",
             ),
@@ -1058,8 +1067,8 @@ mod tests {
         assert!(!host.main().contains("name: a"), "{}", host.main());
     }
 
-    /// A value that looks like a secret is written, and the answer says so, with its place and never
-    /// with the value.
+    /// Where it is no error, a value that looks like a secret is written, and the answer says so, with
+    /// its place and never with the value.
     #[test]
     fn a_value_that_looks_like_a_secret_is_told() {
         let key = ["sk", "live", &"a1B2c3D4".repeat(3)].join("_");

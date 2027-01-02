@@ -169,8 +169,8 @@ impl Action for Accept {
 /// person asks for one or an assistant asks (decision 57); for an app without a repository, the
 /// next version of the document kept in One (its first version comes from an accepted draft,
 /// decision 31). When the same value changed since the person read it, they are asked to choose
-/// (`moved`). A change that adds an error is refused; a value that looks like a secret is written
-/// with a warning. Nothing is pushed by force.
+/// (`moved`). A change that adds an error is refused, as a setting whose value looks like a secret
+/// is; elsewhere such a value is written with a warning. Nothing is pushed by force.
 struct Update(Deps);
 
 #[async_trait]

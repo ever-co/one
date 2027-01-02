@@ -37,6 +37,7 @@ pub use patch::{Change, PatchRefused, patch};
 pub use text::Reading;
 
 use ever_app_spec::{AppIssue, app_spec_version_of, check_document, read_document};
+use ever_one_secrets_api::looks;
 use serde::Serialize;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -212,9 +213,18 @@ impl Read {
 }
 
 /// Reads a document's text and checks it as it stands, knowing nothing else about the repository.
+/// A plain value that looks like a secret, by the rules the console flags values with, is an error
+/// where the document says what a process or a build gets (`secret_in_document`, V2-08).
 #[must_use]
 pub fn read(text: &str) -> Read {
-    read_with(text, AppFacts::default())
+    let looks_secret = |value: &str| looks::secret_value(value).is_some();
+    read_with(
+        text,
+        AppFacts {
+            looks_secret: Some(&looks_secret),
+            ..AppFacts::default()
+        },
+    )
 }
 
 /// Reads a document's text and checks it with what is known beside it (`facts`, `ever-app-spec`).

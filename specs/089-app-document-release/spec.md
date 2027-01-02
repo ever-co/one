@@ -150,7 +150,7 @@ one more way to describe an app, the **package** (S6) as one more thing a releas
     hand. A value that comes from an alias is refused with `aliased_value`, because the change would reach other places. `yaml-rust2` gives an event's start only, and its
     `Marker::index` counts characters, though its documentation says bytes: `patch` finds a node's end itself and works in bytes. Its test list is the patch vectors of
     `ever-co/primitives` (`spec/app-spec/vectors/patch.json`: 234 cases and the refusal `aliased_value`). A change that adds an error to the document is refused with that error, and
-    nothing is written; one that was there before holds no other change up. A value that looks like a secret is written, and the answer's `warnings` name its place, never the value.
+    nothing is written; one that was there before holds no other change up. A value that looks like a secret is such an error in a setting; elsewhere it is written, and the answer's `warnings` name its place, never the value.
 29. **Into Git, safely.** The change is one commit in the person's name through H08, on the connected branch, or as a pull request when the branch is protected or the workspace
     asks for it. It names the version it was based on, by the commit's full id and never by a branch; when the file changed meanwhile, the patch is made again on the new text; when
     the same value changed, or another item of a list stands at its place, the person chooses. Nothing is ever pushed by force. A pull request's branch is a new one: when an earlier

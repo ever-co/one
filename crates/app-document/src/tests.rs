@@ -452,3 +452,43 @@ fn bytes_that_are_not_utf8_are_refused_at_the_first_one() {
     assert!(text.is_clean());
     assert_eq!(text.hash, read(V2).hash);
 }
+
+/// A key in plain text is an error wherever the document says what a process or a build gets, and
+/// the value is never repeated. The same text elsewhere, and a plain value, are none.
+#[test]
+fn a_value_that_looks_like_a_secret_is_an_error_in_a_setting() {
+    let key = ["sk", "live", &"a1B2c3D4".repeat(3)].join("_");
+    for (rest, code, path) in [
+        (
+            format!("  env:\n    - name: REGION\n      value: {key}\n"),
+            "secret_in_document",
+            "/spec/env/0/value",
+        ),
+        (
+            format!(
+                "  env:\n    - name: REGION\n      prompt:\n        label: Region\n        example: {key}\n"
+            ),
+            "prompt_example_secret",
+            "/spec/env/0/prompt/example",
+        ),
+        (
+            format!("  build:\n    args:\n      - name: REGION\n        value: {key}\n"),
+            "literal_secret_in_build_args",
+            "/spec/build/args/0/value",
+        ),
+    ] {
+        let read = read(&format!("{V2}{rest}"));
+        let found = read.issues.iter().find(|issue| issue.code.as_str() == code);
+        let found = found.unwrap_or_else(|| panic!("{code}: {:?}", codes(&read)));
+        assert_eq!(
+            (found.path.as_str(), found.level),
+            (path, AppIssueLevel::Error)
+        );
+        let told = serde_json::to_string(&read.issues).unwrap();
+        assert!(!told.contains("a1B2"), "never the value: {told}");
+    }
+    let plain = read(&format!(
+        "{V2}  env:\n    - name: REGION\n      value: eu-central-1\n  x-note: {key}\n"
+    ));
+    assert!(plain.is_clean(), "{:?}", codes(&plain));
+}
