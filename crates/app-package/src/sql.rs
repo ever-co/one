@@ -17,6 +17,9 @@ pub(crate) struct Removing {
 struct Word {
     text: Option<String>,
     line: usize,
+    /// How many commas outside brackets stand before it in its statement: an `ALTER` makes one
+    /// change in each part between them.
+    part: usize,
 }
 
 /// The index after a block comment that starts at `at`; block comments nest in PostgreSQL.
@@ -40,11 +43,20 @@ fn after_block(chars: &[char], mut at: usize) -> usize {
 }
 
 /// The index after a quoted text or name that starts at `at`. A doubled quote stands for itself;
-/// a backslash does not escape, as in standard SQL, so a statement after `'a\'` is still read.
+/// a backslash does not escape, as in standard SQL, so a statement after `'a\'` is still read,
+/// except in PostgreSQL's `E'…'`.
 fn after_quoted(chars: &[char], mut at: usize) -> usize {
     let quote = chars[at];
+    let is_word = |c: &char| c.is_alphanumeric() || *c == '_';
+    let escapes = quote == '\''
+        && matches!(chars[..at], [.., 'e' | 'E'])
+        && !chars[..at - 1].last().is_some_and(is_word);
     at += 1;
     while at < chars.len() {
+        if escapes && chars[at] == '\\' {
+            at += 2;
+            continue;
+        }
         if chars[at] == quote {
             if chars.get(at + 1) == Some(&quote) {
                 at += 2;
@@ -54,7 +66,7 @@ fn after_quoted(chars: &[char], mut at: usize) -> usize {
         }
         at += 1;
     }
-    at
+    at.min(chars.len())
 }
 
 /// The index after a dollar-quoted body (`$tag$ … $tag$`) that starts at `at`, or `None` when the
@@ -84,6 +96,7 @@ fn statements(sql: &str) -> Vec<Vec<Word>> {
     let lines = |from: usize, to: usize| chars[from..to].iter().filter(|c| **c == '\n').count();
     let (mut all, mut words) = (Vec::new(), Vec::new());
     let (mut at, mut line) = (0, 1);
+    let (mut part, mut depth) = (0, 0_usize);
     while at < chars.len() {
         let c = chars[at];
         let next = chars.get(at + 1).copied();
@@ -96,10 +109,20 @@ fn statements(sql: &str) -> Vec<Vec<Word>> {
             ),
             '/' if next == Some('*') => Some(after_block(&chars, at)),
             '\'' | '"' | '`' => {
-                words.push(Word { text: None, line });
+                words.push(Word {
+                    text: None,
+                    line,
+                    part,
+                });
                 Some(after_quoted(&chars, at))
             }
-            '$' => after_dollar(&chars, at).inspect(|_| words.push(Word { text: None, line })),
+            '$' => after_dollar(&chars, at).inspect(|_| {
+                words.push(Word {
+                    text: None,
+                    line,
+                    part,
+                });
+            }),
             _ => None,
         };
         if let Some(after) = skipped {
@@ -113,6 +136,13 @@ fn statements(sql: &str) -> Vec<Vec<Word>> {
             if !words.is_empty() {
                 all.push(std::mem::take(&mut words));
             }
+            (part, depth) = (0, 0);
+        } else if matches!(c, '(' | '[') {
+            depth += 1;
+        } else if matches!(c, ')' | ']') {
+            depth = depth.saturating_sub(1);
+        } else if c == ',' && depth == 0 {
+            part += 1;
         } else if c.is_alphanumeric() || c == '_' {
             let start = at;
             while at + 1 < chars.len() && (chars[at + 1].is_alphanumeric() || chars[at + 1] == '_')
@@ -123,6 +153,7 @@ fn statements(sql: &str) -> Vec<Vec<Word>> {
             words.push(Word {
                 text: Some(word.to_uppercase()),
                 line,
+                part,
             });
         }
         at += 1;
@@ -213,11 +244,15 @@ fn altered(words: &[Word]) -> Option<String> {
     if holds(words, &["SET", "NOT", "NULL"]) {
         return Some("SET NOT NULL".to_owned());
     }
-    let adds = words.iter().any(|w| w.text.as_deref() == Some("ADD"));
-    if adds && holds(words, &["NOT", "NULL"]) && !holds(words, &["DEFAULT"]) {
-        return Some("a new NOT NULL column without a default".to_owned());
-    }
-    None
+    // Each change on its own: a default of another column is not this one's.
+    words
+        .chunk_by(|a, b| a.part == b.part)
+        .any(|change| {
+            holds(change, &["ADD"])
+                && holds(change, &["NOT", "NULL"])
+                && !holds(change, &["DEFAULT"])
+        })
+        .then(|| "a new NOT NULL column without a default".to_owned())
 }
 
 /// The first statement of `sql` that an `expand` migration may not hold.
@@ -282,6 +317,18 @@ mod tests {
             "CREATE UNIQUE INDEX",
         );
         found("ALTER TYPE mood RENAME VALUE 'sad' TO 'blue';", 1, "RENAME");
+        // The default of another column, or of another change, is not this column's.
+        let no_default = "a new NOT NULL column without a default";
+        found(
+            "ALTER TABLE a ADD COLUMN b int DEFAULT 0, ADD COLUMN c int NOT NULL;",
+            1,
+            no_default,
+        );
+        found(
+            "ALTER TABLE a ADD c numeric(10, 2) NOT NULL, ALTER COLUMN b SET DEFAULT 1;",
+            1,
+            no_default,
+        );
     }
 
     #[test]
@@ -291,7 +338,10 @@ mod tests {
             "ALTER TABLE a ADD COLUMN c int;",
             "ALTER TABLE a ADD COLUMN type text;",
             "ALTER TABLE a ADD COLUMN c int NOT NULL DEFAULT 0;",
+            "ALTER TABLE a ADD COLUMN c numeric(10, 2) NOT NULL DEFAULT 0;",
+            "ALTER TABLE a ADD c int[] NOT NULL DEFAULT ARRAY[1, 2], ADD d text;",
             "ALTER TABLE a ALTER COLUMN b DROP NOT NULL;",
+            "ALTER TABLE a ADD COLUMN c int, ALTER COLUMN b DROP NOT NULL;",
             "CREATE INDEX a_b ON a (b);",
             "ALTER TYPE mood ADD VALUE 'calm';",
             "INSERT INTO a VALUES (1); UPDATE a SET b = 2; DELETE FROM a WHERE b = 3;",
@@ -324,5 +374,19 @@ mod tests {
             what("SELECT $1, 'a\\'; DROP TABLE b; --'"),
             Some((1, "DROP TABLE".to_owned()))
         );
+        // It does in a text after a lone `E`: the text goes on after `\'`.
+        for sql in [
+            "INSERT INTO a VALUES (E'it\\'s; DROP TABLE b;');",
+            "INSERT INTO a VALUES (e'\\\\\\'; DROP TABLE b; --');",
+        ] {
+            assert_eq!(what(sql), None, "{sql}");
+        }
+        for sql in [
+            "SELECT E'a\\'b'; DROP TABLE c;",
+            "SELECT E'a\\\\'; DROP TABLE c; --'",
+            "SELECT date'a\\'; DROP TABLE c; --'",
+        ] {
+            assert_eq!(what(sql), Some((1, "DROP TABLE".to_owned())), "{sql}");
+        }
     }
 }
