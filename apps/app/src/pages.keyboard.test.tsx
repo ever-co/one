@@ -46,6 +46,8 @@ const POPUPS: {
   { page: "webhooks", button: "Add endpoint", opens: "dialog", kind: "Dialog" },
   { page: "webhooks", button: "https://hooks.acme.test/ever", opens: "dialog", kind: "Sheet" },
   { page: "the team's builds", button: "Build", opens: "dialog", kind: "Sheet" },
+  { page: "the jobs", button: "nightly", opens: "dialog", kind: "Sheet" },
+  { page: "a resource's jobs", button: "Run a command", opens: "dialog", kind: "Dialog" },
   { page: "team settings, general", button: "Delete team", opens: "dialog", kind: "Dialog" },
   { page: "a project's settings", button: "Delete project", opens: "dialog", kind: "Dialog" },
   { page: "a project's deployments", button: "Deploy", opens: "dialog", kind: "Dialog" },

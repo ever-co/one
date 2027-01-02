@@ -14,6 +14,7 @@ import {
 } from "@ever-one/plugin-sdk";
 import { createMemoryHistory, MemoryRouter, Route } from "@solidjs/router";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
+import axe from "axe-core";
 import type { Component } from "solid-js";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { stub } from "./test/api-stub";
@@ -126,6 +127,18 @@ async function choose(name: string, item: string) {
 
 const type = (label: string | RegExp, value: string) =>
   fireEvent.input(screen.getByLabelText(label), { target: { value } });
+
+/** axe's faults in one panel or dialog; the page walk sees pages without them open. */
+async function faults(within: HTMLElement): Promise<string[]> {
+  // The two rules that need what jsdom lacks are left out, as in the page walk.
+  const result = await axe.run(within, {
+    rules: {
+      "color-contrast": { enabled: false },
+      "label-content-name-mismatch": { enabled: false },
+    },
+  });
+  return result.violations.flatMap((v) => v.nodes.map((n) => `${v.id}: ${n.target.join(" ")}`));
+}
 
 beforeAll(async () => {
   stub.signedOut = false;
@@ -293,6 +306,26 @@ describe("one job", () => {
     expect(within(panel).getByText("3 failures in a row")).toBeTruthy();
     expect(await within(panel).findByText("12 reports sent", undefined, SLOW)).toBeTruthy();
     expect(within(panel).getByText(/On its schedule · .* · took 29 s · exit code 0/)).toBeTruthy();
+  });
+
+  it("never shows the name of the job opened before", async () => {
+    showPage();
+    fireEvent.click(await button("nightly"));
+    await screen.findByRole("dialog", { name: "nightly" }, SLOW);
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull(), SLOW);
+
+    let answer: (r: Response) => void = () => {};
+    answers.set(
+      "GET /v1/jobs/job_cleanup",
+      new Promise<Response>((resolve) => {
+        answer = resolve;
+      }),
+    );
+    fireEvent.click(await button("cleanup"));
+    expect(await screen.findByRole("dialog", { name: "Job" }, SLOW)).toBeTruthy();
+    answer(json(200, job("job_cleanup")));
+    expect(await screen.findByRole("dialog", { name: "cleanup" }, SLOW)).toBeTruthy();
   });
 
   it("says that a job is gone when a link is too old", async () => {
@@ -688,5 +721,44 @@ describe("a server's tasks", () => {
     expect(await menuOf("engine.prune")).toEqual(["Open", "Run now", "Suspend"]);
     expect(screen.queryByRole("switch", { name: "Host tasks" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Add a host task" })).toBeNull();
+  });
+});
+
+describe("the panel and the dialogs, for assistive technology", () => {
+  it("reports a field without a label (the check works)", async () => {
+    const bad = document.createElement("div");
+    bad.innerHTML = '<input type="text" />';
+    document.body.append(bad);
+    expect(await faults(bad)).not.toEqual([]);
+    bad.remove();
+  });
+
+  it("has no fault in a job's panel", async () => {
+    showPage("/jobs?job=job_nightly");
+    const panel = await screen.findByRole("dialog", { name: "nightly" }, SLOW);
+    await within(panel).findByText("12 reports sent", undefined, SLOW);
+    expect(await faults(panel)).toEqual([]);
+  });
+
+  it("has no fault in the dialogs that run or stop a command", async () => {
+    showTab();
+    fireEvent.click(await button("Run a command"));
+    expect(
+      await faults(await screen.findByRole("dialog", { name: "Run a command" }, SLOW)),
+    ).toEqual([]);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull(), SLOW);
+    fireEvent.click(await button("Stop"));
+    expect(
+      await faults(await screen.findByRole("dialog", { name: "Stop this run?" }, SLOW)),
+    ).toEqual([]);
+  });
+
+  it("has no fault in the dialog that adds a host task", async () => {
+    showServer();
+    fireEvent.click(await button("Add a host task"));
+    expect(
+      await faults(await screen.findByRole("dialog", { name: "Add a host task" }, SLOW)),
+    ).toEqual([]);
   });
 });

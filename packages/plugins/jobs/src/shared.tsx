@@ -482,21 +482,26 @@ export function JobSheet(props: {
   onClose: () => void;
   onChanged: (job?: Job) => void;
 }) {
-  const [name, setName] = createSignal("Job");
+  const [named, setNamed] = createSignal<{ id: string; name: string }>();
+  // Until the job is read its name is not known, and the one opened before it is another job.
+  const title = () => {
+    const known = named();
+    return known && known.id === props.id ? known.name : "Job";
+  };
   return (
     <Sheet
       open={props.id !== null}
       onOpenChange={(open) => {
         if (!open) props.onClose();
       }}
-      title={name()}
+      title={title()}
     >
       <Show when={props.id} keyed>
         {(id) => (
           <JobDetail
             id={id}
             hostTasksOn={props.hostTasksOn}
-            onName={setName}
+            onName={(name) => setNamed({ id, name })}
             onChanged={props.onChanged}
           />
         )}
@@ -507,11 +512,12 @@ export function JobSheet(props: {
 
 // ── the button that opens a job ───────────────────────────────────────────────────────────────
 
-/** A job's name in a list: a button, so the keyboard opens it too. */
+/** A job's name in a list: the button that opens it, for the keyboard too (`data-row-opener`). */
 export function JobName(props: { job: Job; onOpen: () => void }) {
   return (
     <button
       type="button"
+      data-row-opener
       class="rounded text-left font-medium hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
       onClick={() => props.onOpen()}
     >

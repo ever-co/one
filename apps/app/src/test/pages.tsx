@@ -859,7 +859,6 @@ export const PAGES: Page[] = [
   page("the jobs, filtered to nothing", jobs, "/jobs", "No suspended jobs", {
     url: "/jobs?state=suspended",
   }),
-  page("a job", jobs, "/jobs", "Next occurrences", { url: "/jobs?job=job_nightly" }),
   page("operations", programs, "/operations", "hello.wave"),
   page("operations, filtered to nothing", programs, "/operations", "No operations match", {
     url: "/operations?status=failed",
