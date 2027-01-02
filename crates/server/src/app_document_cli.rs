@@ -121,12 +121,17 @@ fn starter(name: &str, schema_url: Option<&str>) -> String {
             url.trim_end_matches('/')
         );
     }
+    // `2048` or `true` is a text in quotes only.
+    let plain = ever_one_app_document::read(&format!("name: {name}\n"))
+        .value
+        .is_some_and(|read| read["name"] == name);
+    let quote = if plain { "" } else { "\"" };
     let _ = write!(
         text,
         "# The App document of {name}: how it is built, how it runs and what it needs.\n\
          # `ever-one app check` checks it, as One checks it on each push.\n\
          kind: app\n\
-         name: {name}\n\
+         name: {quote}{name}{quote}\n\
          spec:\n  appSpecVersion: 2\n"
     );
     text
@@ -260,7 +265,7 @@ fn check(file: &Path, json: bool) -> anyhow::Result<Outcome> {
 mod tests {
     use std::path::PathBuf;
 
-    use super::{Action, DOCUMENT, EXIT_ERRORS, command, name_from};
+    use super::{Action, DOCUMENT, EXIT_ERRORS, command, name_from, starter};
 
     /// A fresh, empty folder under the system's temporary directory, named after `name`.
     fn scratch(name: &str) -> PathBuf {
@@ -319,6 +324,18 @@ mod tests {
         });
         assert!(again.is_err(), "never writes over it");
         assert_eq!(std::fs::read_to_string(dir.join(DOCUMENT)).unwrap(), text);
+    }
+
+    /// A folder may be called what YAML reads as a number or a truth value.
+    #[test]
+    fn a_name_that_yaml_reads_as_something_else_is_quoted() {
+        for name in ["2048", "1e5", "true", "null", "my-shop"] {
+            let text = starter(name, None);
+            let read = ever_one_app_document::read(&text);
+            assert!(read.is_clean(), "{name}: {:?}", read.issues);
+            assert_eq!(read.value.unwrap()["name"], name);
+            assert_eq!(text.contains('"'), name != "my-shop", "{text}");
+        }
     }
 
     #[test]
