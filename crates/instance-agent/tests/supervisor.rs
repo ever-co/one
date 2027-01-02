@@ -909,11 +909,15 @@ fn workspace_command(command: &str, args: serde_json::Value, nonce: &str) -> Bod
     })
 }
 
-/// A store that takes `pause` to answer anything.
-async fn slow_store(pause: Duration) -> String {
-    let answer = move || async move {
-        tokio::time::sleep(pause).await;
-        axum::http::StatusCode::OK
+/// A store that answers nothing until it is told to, then `200` to anything.
+async fn held_store() -> (String, tokio::sync::watch::Sender<bool>) {
+    let (open, opened) = tokio::sync::watch::channel(false);
+    let answer = move || {
+        let mut opened = opened.clone();
+        async move {
+            let _ = opened.wait_for(|open| *open).await;
+            axum::http::StatusCode::OK
+        }
     };
     let app = axum::Router::new()
         .fallback(axum::routing::any(answer))
@@ -923,7 +927,7 @@ async fn slow_store(pause: Duration) -> String {
     tokio::spawn(async move {
         let _ = axum::serve(listener, app).await;
     });
-    base
+    (base, open)
 }
 
 /// The state database of a process that stopped while `command` (answering to `n-old`) ran.
@@ -948,8 +952,8 @@ async fn workspace_commands_answer_command_results() {
     use ever_one_instance_agent::secrets::SecretsEvent;
 
     let h = harness(|_| {}).await;
-    // Each part takes a while, so a second command finds the first running.
-    let base = slow_store(Duration::from_millis(1500)).await;
+    // The store holds the first part back, so a second command finds the export running.
+    let (base, open) = held_store().await;
     let workspace = h.dir.join("workspace");
     std::fs::create_dir_all(&workspace).unwrap();
     std::fs::write(workspace.join("README.md"), "hello").unwrap();
@@ -1043,6 +1047,7 @@ async fn workspace_commands_answer_command_results() {
         "export_workspace",
         "still running"
     );
+    open.send(true).unwrap();
     let done = command_result(&h, "n-exp").await;
     assert!(done.ok, "{done:?}");
     let answer: ever_one_instance_proto::link::ExportWorkspaceResult =
@@ -1100,7 +1105,7 @@ async fn workspace_commands_answer_command_results() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_task_waits_for_a_running_restore() {
     let h = harness(|_| {}).await;
-    let base = slow_store(Duration::from_millis(2000)).await;
+    let (base, open) = held_store().await;
     h.down(workspace_command(
         "restore_workspace",
         json!({"restore_id": "r1", "phase": "prepare"}),
@@ -1134,6 +1139,7 @@ async fn a_task_waits_for_a_running_restore() {
         h.states("w1").await
     );
     // The store answers with nothing at all: no copy.
+    open.send(true).unwrap();
     let refused = command_result(&h, "n-fetch").await;
     assert_eq!(error_code(&refused), Some("decrypt"), "{refused:?}");
     h.wait_state("w1", "working", 60 * MIN).await;

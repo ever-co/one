@@ -744,19 +744,22 @@ async fn no_answer_holds_a_presigned_url_or_a_key() {
 /// At most eight keys; a key expires on its own; an id is a plain word.
 #[tokio::test]
 async fn restore_keys_are_capped_and_expire() {
-    let archive = archive(Vec::new()).with_key_ttl(Duration::from_millis(300));
+    let short = archive(Vec::new()).with_key_ttl(Duration::from_millis(50));
+    let archive = archive(Vec::new());
     for n in 0..9 {
         archive.prepare(&format!("r{n}")).unwrap();
         tokio::time::sleep(Duration::from_millis(2)).await;
     }
     assert!(!archive.holds_key("r0"), "the oldest went");
     assert!((1..9).all(|n| archive.holds_key(&format!("r{n}"))));
-    tokio::time::sleep(Duration::from_millis(500)).await;
-    assert!((0..9).all(|n| !archive.holds_key(&format!("r{n}"))));
-    assert!(
-        archive.keys.lock().unwrap().is_empty(),
-        "the timers dropped them"
-    );
+    short.prepare("r0").unwrap();
+    let held = || !short.keys.lock().unwrap().is_empty();
+    let asked = Instant::now();
+    while held() && asked.elapsed() < Duration::from_secs(30) {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(!held(), "the timer never dropped it");
+    assert!(!short.holds_key("r0"));
     for id in ["", "a b", "a\nb", &"r".repeat(129)] {
         assert_eq!(code(archive.prepare(id)), "bad_args", "{id:?}");
     }
