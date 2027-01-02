@@ -117,7 +117,37 @@ fn utf16(bytes: &[u8]) -> Option<String> {
     }
 }
 
-/// The alarms in `text`; a value under a secret's name only when `by_name`.
+/// The private keys of `text`, each with the line it begins on: from its `-----BEGIN` to the end of
+/// its `-----END …-----`, or of the text when it has none. The value is the whole block, so two keys
+/// of one kind never share a digest, and the block alone, so what stands beside it changes none.
+fn private_keys(text: &str) -> Vec<(usize, &str)> {
+    const BEGIN: &str = "-----BEGIN";
+    let mut keys = Vec::new();
+    let (mut from, mut line, mut counted) = (0, 1, 0);
+    while let Some(start) = text[from..].find(BEGIN).map(|found| from + found) {
+        let label = start + BEGIN.len();
+        let line_end = text[label..].find('\n').map_or(text.len(), |n| label + n);
+        let body = text[label..line_end]
+            .find("-----")
+            .map_or(line_end, |n| label + n);
+        if !text[label..body].contains("PRIVATE KEY") {
+            from = label;
+            continue;
+        }
+        let end = text[body..]
+            .find("-----END")
+            .map(|n| body + n + "-----END".len())
+            .and_then(|tail| text[tail..].find("-----").map(|n| tail + n + "-----".len()))
+            .unwrap_or(text.len());
+        line += text[counted..start].matches('\n').count();
+        counted = start;
+        keys.push((line, &text[start..end]));
+        from = end;
+    }
+    keys
+}
+
+/// The alarms in `text`, by their lines; a value under a secret's name only when `by_name`.
 fn alarms_in(text: &str, by_name: bool) -> Vec<Alarm> {
     let mut found = Vec::new();
     let mut seen = BTreeSet::new();
@@ -132,28 +162,18 @@ fn alarms_in(text: &str, by_name: bool) -> Vec<Alarm> {
             });
         }
     };
-    let lines: Vec<&str> = text.lines().collect();
-    let mut at = 0;
-    while at < lines.len() {
-        let line = lines[at];
-        if line.contains("-----BEGIN") && line.contains("PRIVATE KEY") {
-            // The whole block is the value: two keys of one kind never share a digest.
-            let end = (at..lines.len())
-                .find(|n| lines[*n].contains("-----END"))
-                .unwrap_or(lines.len() - 1);
-            raise(
-                at + 1,
-                "private_key",
-                "a private key",
-                &lines[at..=end].join("\n"),
-            );
-            at = end + 1;
-            continue;
-        }
+    let mut key_lines = BTreeSet::new();
+    for (line, key) in private_keys(text) {
+        raise(line, "private_key", "a private key", key);
+        key_lines.insert(line);
+    }
+    // The other rules read every line, a key's too: a line may hold a whole bundle.
+    for (at, line) in text.lines().enumerate() {
+        let number = at + 1;
         let tokens = line.split(|c: char| c.is_whitespace() || "\"'`()<>[]{},;".contains(c));
         for token in tokens {
             if token.contains("://") && secret_value(token) == Some(URL_PASSWORD) {
-                raise(at + 1, "url_password", URL_PASSWORD, token);
+                raise(number, "url_password", URL_PASSWORD, token);
             }
         }
         // The redaction's shapes (a known prefix and its token, the platform's keys, an access key
@@ -161,22 +181,24 @@ fn alarms_in(text: &str, by_name: bool) -> Vec<Alarm> {
         if scrub_key_shapes(line) != line {
             for run in line.split(|c: char| !token_char(c)) {
                 if let Some(value) = shaped(run) {
-                    raise(at + 1, "key_shape", "the shape of a credential", value);
+                    raise(number, "key_shape", "the shape of a credential", value);
                 }
             }
         }
         for value in named_values(line).into_iter().filter(|_| by_name) {
-            if secret_value(value).is_some() {
+            // A value that holds the start of a private key is that key's alarm already.
+            let is_key = key_lines.contains(&number) && value.contains("-----BEGIN");
+            if !is_key && secret_value(value).is_some() {
                 raise(
-                    at + 1,
+                    number,
                     "secret_value",
                     "a value under a secret's name",
                     value,
                 );
             }
         }
-        at += 1;
     }
+    found.sort_by_key(|alarm| alarm.line);
     found
 }
 
@@ -209,8 +231,70 @@ fn shaped(run: &str) -> Option<&str> {
     (!value.is_empty()).then_some(value)
 }
 
+/// `name` with its words apart, as [`secret_name`] reads them: `secretAccessKey` is
+/// `secret_Access_Key` and `JWTSecret` is `JWT_Secret`.
+fn words(name: &str) -> String {
+    let bytes = name.as_bytes();
+    let mut out = String::with_capacity(name.len() + 4);
+    for (at, c) in name.char_indices() {
+        let before = at.checked_sub(1).and_then(|before| bytes.get(before));
+        let after_word = before.is_some_and(|b| b.is_ascii_lowercase() || b.is_ascii_digit());
+        let after_capitals = before.is_some_and(u8::is_ascii_uppercase)
+            && bytes.get(at + 1).is_some_and(u8::is_ascii_lowercase);
+        if c.is_ascii_uppercase() && (after_word || after_capitals) {
+            out.push('_');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// Whether a name of a line says that it holds a secret, in the form a settings file, a script or a
+/// header writes it.
+fn names_secret(name: &str) -> bool {
+    secret_name(name) || secret_name(&words(name)) || name.eq_ignore_ascii_case("authorization")
+}
+
+/// The quote at `at` and where the text after it starts, past the backslashes that escape it in a
+/// text inside a text (`\"` in a source map).
+fn quote_at(bytes: &[u8], at: usize) -> Option<(u8, usize)> {
+    let escapes = bytes[at..].iter().take_while(|b| **b == b'\\').count();
+    match bytes.get(at + escapes) {
+        Some(quote @ (b'"' | b'\'' | b'`')) => Some((*quote, at + escapes + 1)),
+        _ => None,
+    }
+}
+
+/// The index of the first byte from `at` that is no blank.
+fn after_blanks(bytes: &[u8], at: usize) -> usize {
+    at + bytes[at..].iter().take_while(|b| **b == b' ').count()
+}
+
+/// Where the value starts that a name gets which ends at `at`: after `=` or `:`, a quote around the
+/// name closed before it, or a quoted one after `||` or `??`, its default. `None` when it gets none.
+fn value_at(bytes: &[u8], at: usize) -> Option<usize> {
+    let closed = quote_at(bytes, at).map_or(at, |(_, after)| after);
+    let sign = after_blanks(bytes, closed);
+    let rest = &bytes[sign..];
+    if rest.starts_with(b"||") || rest.starts_with(b"??") {
+        let value = after_blanks(bytes, sign + 2);
+        return quote_at(bytes, value).map(|_| value);
+    }
+    let assigns = match rest {
+        [b'=', next, ..] => !matches!(next, b'=' | b'>'),
+        [b':', next, ..] => *next != b':',
+        _ => false,
+    };
+    assigns.then(|| after_blanks(bytes, sign + 1))
+}
+
+/// The most of a bare value that is read: a line of names that are each the value of the one before
+/// would be read again for each of them.
+const BARE_BYTES: usize = 256;
+
 /// The values a line gives to names that say they hold a secret: `API_KEY=…`, `secret: …`,
-/// `"token":"…"`, the value quoted or not.
+/// `"token":"…"`, `accessToken:"…"`, `process.env.API_KEY||"…"`, `Authorization: Bearer …`, the
+/// value quoted or not, in a text inside a text too.
 fn named_values(line: &str) -> Vec<&str> {
     let bytes = line.as_bytes();
     let mut values = Vec::new();
@@ -224,39 +308,42 @@ fn named_values(line: &str) -> Vec<&str> {
         while at < bytes.len() && (bytes[at].is_ascii_alphanumeric() || bytes[at] == b'_') {
             at += 1;
         }
-        let name = &line[start..at];
-        let mut next = at;
-        if matches!(bytes.get(next), Some(b'"' | b'\'')) {
-            next += 1;
-        }
-        while bytes.get(next) == Some(&b' ') {
-            next += 1;
-        }
-        let assigns = match bytes.get(next) {
-            Some(b'=') => !matches!(bytes.get(next + 1), Some(b'=' | b'>')),
-            Some(b':') => bytes.get(next + 1) != Some(&b':'),
-            _ => false,
+        let Some(next) = value_at(bytes, at) else {
+            continue;
         };
-        if !assigns || !secret_name(name) {
+        // After a backslash the first letter is an escape's (`\nSECRET=…` in a text).
+        let escaped = start > 0 && bytes[start - 1] == b'\\';
+        if !(names_secret(&line[start..at]) || escaped && names_secret(&line[start + 1..at])) {
             continue;
         }
-        next += 1;
-        while bytes.get(next) == Some(&b' ') {
-            next += 1;
-        }
-        // A quoted value runs to its closing quote, a bare one to a blank or a closing sign.
-        let quote = bytes.get(next).filter(|b| matches!(b, b'"' | b'\'' | b'`'));
-        let from = next + usize::from(quote.is_some());
-        let to = bytes[from..]
+        // A quoted value runs to its closing quote, a bare one to a blank, a closing sign, the end
+        // of the text it stands in or the next parameter of an address.
+        let (quote, from) = match quote_at(bytes, next) {
+            Some((quote, from)) => (Some(quote), from),
+            None => (None, next),
+        };
+        // The scheme of a header is no part of its value.
+        let from = ["bearer ", "basic "]
             .iter()
-            .position(|b| {
-                quote.map_or_else(
-                    || b.is_ascii_whitespace() || b",;)}]".contains(b),
-                    |quote| b == quote,
-                )
+            .find(|scheme| {
+                bytes[from..]
+                    .get(..scheme.len())
+                    .is_some_and(|found| found.eq_ignore_ascii_case(scheme.as_bytes()))
             })
-            .map_or(bytes.len(), |p| from + p);
-        let value = &line[from..to];
+            .map_or(from, |scheme| from + scheme.len());
+        let end = if let Some(quote) = quote {
+            let closing = bytes[from..].iter().position(|b| *b == quote);
+            closing.map_or(bytes.len(), |n| from + n)
+        } else {
+            let most = bytes.len().min(from + BARE_BYTES);
+            let ends = |b: &u8| b.is_ascii_whitespace() || b",;)}]&\\\"'`".contains(b);
+            let closing = bytes[from..most].iter().position(ends);
+            closing.map_or(most, |n| from + n)
+        };
+        let mut value = &line[from..line.floor_char_boundary(end)];
+        if quote.is_some() && bytes[next] == b'\\' {
+            value = value.trim_end_matches('\\');
+        }
         if !value.is_empty() {
             values.push(value);
         }
@@ -342,6 +429,106 @@ mod tests {
         assert_eq!(reasons(&json), [(1, "secret_value")]);
     }
 
+    /// A bundle, a source map, a text in a text and a default write a name and its value in other
+    /// forms than a settings file: each is found, and its value is the secret alone.
+    #[test]
+    fn a_value_under_a_secrets_name_is_found_in_every_form_a_build_writes() {
+        let value = random(32);
+        for text in [
+            format!("{{secretAccessKey:\"{value}\"}}"),
+            format!("{{clientSecret:\"{value}\"}}"),
+            format!("var accessToken=\"{value}\";"),
+            format!("{{secretKey:'{value}'}}"),
+            format!("{{authToken: `{value}`}}"),
+            format!("{{JWTSecret:\"{value}\",oauth2:1}}"),
+            format!("{{oauth2Token:\"{value}\"}}"),
+            format!("{{databaseUrl:\"{value}\"}}"),
+            // The text of a source map, and a text inside such a text.
+            format!("\"const api_key = \\\"{value}\\\";\\nlet b;\""),
+            format!("\"let a;\\nSECRET={value}\\nlet b;\""),
+            format!("JSON.parse(\"{{\\\"api_key\\\":\\\"{value}\\\"}}\")"),
+            format!("\"{{\\\\\\\"api_key\\\\\\\":\\\\\\\"{value}\\\\\\\"}}\""),
+            // A default for a variable that is not set.
+            format!("const k=process.env.API_KEY||\"{value}\";"),
+            format!("const k = process.env.API_KEY ?? '{value}';"),
+            // A header, and a parameter of an address.
+            format!("{{Authorization:\"Bearer {value}\"}}"),
+            format!("curl -H \"authorization: bearer {value}\" https://api.example.com"),
+            format!("fetch(\"https://api.example.com/a?token={value}&b=1\")"),
+        ] {
+            let found = alarms(text.as_bytes());
+            assert_eq!(reasons(&text), [(1, "secret_value")], "{text}: {found:?}");
+            assert_eq!(found[0].digest, digest_of(value.as_bytes()), "{text}");
+        }
+    }
+
+    /// A line may hold a whole bundle: the key is its block alone, and what stands beside the
+    /// block, or after one that never ends, is read as well.
+    #[test]
+    fn a_private_key_hides_no_other_secret() {
+        let begin = ["-----BEGIN", "PRIVATE KEY-----"].join(" ");
+        let end = "-----END PRIVATE KEY-----";
+        let (body, value) = (random(64), random(32));
+        let block = format!("{begin}\\n{body}\\n{end}");
+        let key = digest_of(block.as_bytes());
+        let found = |text: &str| -> Vec<(usize, &'static str, String)> {
+            alarms(text.as_bytes())
+                .into_iter()
+                .map(|alarm| (alarm.line, alarm.reason, alarm.digest))
+                .collect()
+        };
+        let token = digest_of(value.as_bytes());
+        for (before, after) in [
+            (format!("a({{api_token:\"{value}\",k:\""), "\"});"),
+            (
+                format!("b({{api_token:\"{value}\",privateKey:\""),
+                "\\n\"});",
+            ),
+        ] {
+            assert_eq!(
+                found(&format!("{before}{block}{after}")),
+                [
+                    (1, "private_key", key.clone()),
+                    (1, "secret_value", token.clone())
+                ],
+                "{before}"
+            );
+        }
+        assert_eq!(
+            found(&format!("k(\"{block}\");api_token=\"{value}\";\n")),
+            [
+                (1, "private_key", key.clone()),
+                (1, "secret_value", token.clone())
+            ]
+        );
+        // Code that only names a block's first line: the rest of the file is still read.
+        assert_eq!(
+            reasons(&format!(
+                "p.startsWith(\"{begin}\");\n\napi_token = \"{value}\";\n"
+            )),
+            [(1, "private_key"), (3, "secret_value")]
+        );
+        // Two keys, and a certificate, which is none.
+        let public = "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n";
+        let lines = format!("{begin}\n{body}\n{end}\n");
+        let other = format!("{begin}\n{value}\n{end}\n");
+        assert_eq!(
+            reasons(&format!("{public}{lines}{public}{other}")),
+            [(4, "private_key"), (10, "private_key")]
+        );
+        // A setting that starts a block is the key's alarm, not one more.
+        assert_eq!(
+            reasons(&format!("PRIVATE_KEY={lines}")),
+            [(1, "private_key")]
+        );
+    }
+
+    /// A line of very many names, each a value of the one before, is read in step with its length.
+    #[test]
+    fn a_long_line_is_read_once() {
+        assert!(alarms("a_key=".repeat(10_000).as_bytes()).is_empty());
+    }
+
     #[test]
     fn what_only_looks_random_is_no_alarm() {
         let data = format!("url(data:image/png;base64,{})", random(400));
@@ -350,6 +537,9 @@ mod tests {
         let code = "export default { async fetch(request) { return new Response(\"ok\"); } };";
         let placeholder = "DATABASE_URL=postgres://app:${PASSWORD}@db/app";
         let plain = "password: hunter2\nconst token = useToken();\nconst one_time_password_1 = 2;";
+        let minified =
+            "{cacheKey:\"user-settings-panel\",apiKey:process.env.API_KEY||\"\",t:e.token??e.key}";
+        let header = "{Authorization:`Bearer ${accessToken}`,publicKey:t,monkey:\"banana\"}";
         for text in [
             data.as_str(),
             integrity.as_str(),
@@ -357,6 +547,8 @@ mod tests {
             code,
             placeholder,
             plain,
+            minified,
+            header,
         ] {
             assert!(reasons(text).is_empty(), "{text}");
         }

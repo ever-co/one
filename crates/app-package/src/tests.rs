@@ -183,6 +183,40 @@ fn a_folder_of_one_part_below_another_is_packed_once() {
     assert_eq!(package.config.assets.unwrap().files[0].path, "app.css");
 }
 
+/// Two parts in one folder would pack the same files twice, the worker's code as static files for
+/// anyone to read: the layout is refused at the second folder.
+#[test]
+fn two_parts_never_share_a_folder() {
+    let shared = |document: &str| {
+        let read = ever_one_app_document::read_bytes(document.as_bytes());
+        let layout = layout_of(read.value.as_ref().unwrap(), read.version, None);
+        named(&layout.unwrap_err())
+            .into_iter()
+            .map(|(code, reason, path)| (code, reason, path.to_owned()))
+            .collect::<Vec<_>>()
+    };
+    let twice = |path: &str| ("package_unsafe", Some("path_twice"), path.to_owned());
+    let assets = "/spec/runtime/worker/assets/dir";
+    let migrations = "/spec/needs/0/migrations/dir";
+    assert_eq!(
+        shared(&WORKER.replace("dist/client", "dist/server")),
+        [twice(assets)]
+    );
+    assert_eq!(
+        shared(&WORKER.replace("dist/client", "./dist/server/")),
+        [twice(assets)],
+        "the same folder written otherwise"
+    );
+    assert_eq!(
+        shared(&WORKER.replace("dir: migrations", "dir: dist/client")),
+        [twice(migrations)]
+    );
+    assert_eq!(
+        shared(&WORKER.replace("dir: migrations", "dir: dist/server")),
+        [twice(migrations)]
+    );
+}
+
 #[test]
 fn the_limits_are_checked_on_the_sizes_before_a_byte_is_read() {
     let scratch = Scratch::new("limits");
@@ -498,6 +532,36 @@ fn a_link_is_packed_as_a_copy_only_inside_its_part() {
             ("link_outside", None, "dist/server/page.html"),
             ("link_outside", None, "dist/server/up.js"),
             ("package_unsafe", Some("not_a_file"), "dist/server/again"),
+        ]
+    );
+}
+
+/// A link gives a file another name, never another judgement: what a part leaves out or refuses by
+/// its name stays so behind a link.
+#[cfg(unix)]
+#[test]
+fn a_link_to_what_its_part_leaves_out_is_refused() {
+    use std::os::unix::fs::symlink;
+    let scratch = Scratch::new("link-left-out");
+    scratch
+        .file("dist/index.js", "export default {};\n")
+        .file("dist/.git/config", "[core]\n")
+        .file("dist/client/index.html", "<!doctype html>")
+        .file("dist/client/a.css", "a {}\n")
+        .file("migrations/0001_init.sql", "CREATE TABLE a (id int);\n")
+        .file("dist/keys/site.key", "not a key\n");
+    symlink(".git/config", scratch.0.join("dist/config.txt")).unwrap();
+    symlink("client/a.css", scratch.0.join("dist/a.css")).unwrap();
+    symlink("keys/site.key", scratch.0.join("dist/site.txt")).unwrap();
+    let document = WORKER.replace("dist/server/index.js", "dist/index.js");
+    let issues = issues_of(pack(&scratch.0, document.as_bytes(), &facts(), &[]).unwrap_err());
+    assert_eq!(
+        named(&issues),
+        [
+            ("link_outside", None, "dist/a.css"),
+            ("link_outside", None, "dist/config.txt"),
+            ("secret_found", Some("key_file"), "dist/keys/site.key"),
+            ("secret_found", Some("key_file"), "dist/site.txt"),
         ]
     );
 }

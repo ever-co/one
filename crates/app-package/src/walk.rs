@@ -43,7 +43,8 @@ fn below(inner: &str, outer: &str) -> bool {
 }
 
 /// The files of every part of `layout` in `result`. Each part leaves out the folders of the other
-/// parts that lie below its own, so no file is packed twice.
+/// parts that lie below its own, and no two parts have the same folder ([`crate::layout_of`]), so
+/// no file is packed twice.
 pub(crate) fn gather(result: &Path, layout: &Layout) -> Result<Gathered, PackError> {
     let mut issues = Vec::new();
     let mut left_out = Vec::new();
@@ -92,18 +93,53 @@ enum Linked {
     File(u64),
     /// A folder below it: never followed.
     Folder,
-    /// Out of the folder, or nowhere.
+    /// Out of the folder, into what its part leaves out, or nowhere.
     Outside,
+    /// A file kept out by its name: the reason and a sentence.
+    KeptOut(&'static str, &'static str),
 }
 
-fn linked(root: &Path, path: &Path) -> Linked {
-    match std::fs::canonicalize(path) {
-        Ok(target) if target.starts_with(root) => match std::fs::metadata(&target) {
-            Ok(meta) if meta.is_file() => Linked::File(meta.len()),
-            Ok(_) => Linked::Folder,
-            Err(_) => Linked::Outside,
-        },
-        _ => Linked::Outside,
+/// Where the link `path` leads, in the part whose folder is `folder` (`root` once resolved) and
+/// which leaves out the folders in `skip`.
+fn linked(root: &Path, path: &Path, folder: &str, skip: &[&str]) -> Linked {
+    let Ok(target) = std::fs::canonicalize(path) else {
+        return Linked::Outside;
+    };
+    let Ok(inside) = target.strip_prefix(root) else {
+        return Linked::Outside;
+    };
+    if left_out(inside, folder, skip) {
+        return Linked::Outside;
+    }
+    match std::fs::metadata(&target) {
+        Ok(meta) if meta.is_file() => {
+            let name = target.file_name().unwrap_or_default().to_string_lossy();
+            scan::kept_out(&name).map_or(Linked::File(meta.len()), |(reason, message)| {
+                Linked::KeptOut(reason, message)
+            })
+        }
+        Ok(_) => Linked::Folder,
+        Err(_) => Linked::Outside,
+    }
+}
+
+/// Whether the part whose folder is `folder` leaves out what stands at `inside` in it: version
+/// control's, or in a folder of `skip`, another part's. A link gives it another name, not another
+/// judgement.
+fn left_out(inside: &Path, folder: &str, skip: &[&str]) -> bool {
+    let mut at = folder.to_owned();
+    inside.components().any(|step| {
+        let name = step.as_os_str().to_string_lossy();
+        at = joined(&at, &name);
+        scan::version_control(&name) || skip.contains(&at.as_str())
+    })
+}
+
+/// A file that its own name, or that of the file it links to, keeps out of every package.
+fn kept_out(at: String, reason: &'static str, message: &str) -> PackIssue {
+    PackIssue {
+        reason: Some(reason),
+        ..PackIssue::new(SECRET_FOUND, at, message)
     }
 }
 
@@ -147,7 +183,8 @@ fn folder_at(
 /// What version control keeps is left out, and said so in `left_out`. What is never in a package
 /// is an issue: a file kept out by its name, a link out of the folder, a link to a folder, a
 /// device, a name that is not UTF-8. Where a link leads is its fully resolved path (every further
-/// link and `..`), held against the part's folder resolved the same way.
+/// link and `..`), held against the part's folder resolved the same way, and judged as the file
+/// there is under its own name.
 fn files(
     result: &Path,
     folder: &str,
@@ -198,17 +235,18 @@ fn files(
                 continue;
             }
             if let Some((reason, message)) = scan::kept_out(&file_name) {
-                issues.push(PackIssue {
-                    reason: Some(reason),
-                    ..PackIssue::new(SECRET_FOUND, at, message)
-                });
+                issues.push(kept_out(at, reason, message));
                 continue;
             }
             let size = if meta.is_file() {
                 meta.len()
             } else if meta.is_symlink() {
-                match linked(&root, &path) {
+                match linked(&root, &path, folder, skip) {
                     Linked::File(size) => size,
+                    Linked::KeptOut(reason, message) => {
+                        issues.push(kept_out(at, reason, message));
+                        continue;
+                    }
                     Linked::Folder => {
                         issues.push(PackIssue::unsafe_because(
                             "not_a_file",
@@ -221,7 +259,8 @@ fn files(
                         issues.push(PackIssue::new(
                             LINK_OUTSIDE,
                             at,
-                            "The link leads out of the folder of its part, or nowhere.",
+                            "The link leads out of the folder of its part, into what the part \
+                             leaves out, or nowhere.",
                         ));
                         continue;
                     }
@@ -259,4 +298,31 @@ pub(crate) fn read(found: Vec<Found>) -> Result<Part, PackError> {
         files.push((file.name, file.at, bytes));
     }
     Ok(Part { files })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use super::left_out;
+
+    /// What a link leads to is judged by where it stands, on every system.
+    #[test]
+    fn what_a_part_leaves_out_stays_out_behind_a_link() {
+        let skip = ["dist/client", "dist/a/b"];
+        for inside in [
+            ".git/config",
+            "vendor/.GIT/config",
+            "vendor/.git",
+            "client/index.html",
+            "a/b/c/d.js",
+            "client",
+        ] {
+            assert!(left_out(Path::new(inside), "dist", &skip), "{inside}");
+        }
+        for inside in ["index.js", "a/c.js", "clients/a.js", ".github/a.js", ""] {
+            assert!(!left_out(Path::new(inside), "dist", &skip), "{inside}");
+        }
+        assert!(left_out(Path::new("client/a.css"), "", &["client"]));
+    }
 }

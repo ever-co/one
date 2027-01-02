@@ -177,8 +177,9 @@ one more way to describe an app, the **package** (S6) as one more thing a releas
 36. **One package per form.** When `alternatives[]` gives more forms, the build makes one package each and an OCI index over them. A release names the one package it runs.
 37. **Never in a package**: `.env*`, private keys, version control folders, dependency folders outside the build result, files outside the declared folders, links that
     leave them, files that the scan of `secrets::looks` marks. A person clears a false alarm by its hash and a reason, in the console or with `pack --clear <hash>`; it is written
-    into the configuration (S6 §2) and shown in the plan. The scan takes the shapes the redaction hides and `looks`' URL and named-value rules; the hash is `sha256:` of the value. A link
-    to a file inside its part's folder is packed as a copy; a link to a folder is not followed. Version control folders are left out without an issue, and the pack's result lists them.
+    into the configuration (S6 §2) and shown in the plan. The scan takes the shapes the redaction hides and `looks`' URL and named-value rules, a name and its value in the forms a build writes them
+    (`accessToken:"…"`, a source map's `\"`, a default after `||`); the hash is `sha256:` of the value. A link to a file inside its part's folder is packed as a copy, and judged as that
+    file is; a link to a folder is not followed. Version control folders are left out without an issue, and the pack's result lists them.
 38. **Limits of the packer:** 64 MiB of code, 100,000 static files, 2 GiB in all, checked on the sizes before a byte is read (`package_too_large`). The target's own limits come
     from its report and are checked by decision 22; start time and memory by decision 63. Files filled at an installation (decision 40) keep to the packer's limits too, checked
     before one is written.

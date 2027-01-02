@@ -133,11 +133,58 @@ fn block_of<'a>(
     found.map(|(index, alternative)| (alternative, format!("/spec/runtime/alternatives/{index}")))
 }
 
+/// A folder of the document at `at` that another part has already.
+fn shared_folder(at: &str) -> PackIssue {
+    PackIssue::unsafe_because(
+        "path_twice",
+        at,
+        "Another part of the package has this folder, so its files would be packed twice: give \
+         each part a folder of its own.",
+    )
+}
+
+/// The migrations of the document's needs, each in a folder that is none of `others`.
+fn migrations_of(
+    value: &Value,
+    others: [Option<&str>; 2],
+    issues: &mut Vec<PackIssue>,
+) -> Vec<Migrations> {
+    let needs = value.pointer("/spec/needs").and_then(Value::as_array);
+    let mut migrations = Vec::new();
+    for (index, need) in needs.into_iter().flatten().enumerate() {
+        if text(need, "/type") != Some("sql") || need.pointer("/migrations/dir").is_none() {
+            continue;
+        }
+        let at = format!("/spec/needs/{index}/migrations/dir");
+        let Some(dir) = folder(need, "/migrations/dir", &at, issues) else {
+            continue;
+        };
+        if others.contains(&Some(dir.as_str())) {
+            issues.push(shared_folder(&at));
+        }
+        let contract = need
+            .pointer("/migrations/contract")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .filter_map(normal)
+            .collect();
+        migrations.push(Migrations {
+            need: text(need, "/name").unwrap_or_default().to_owned(),
+            dir,
+            contract,
+        });
+    }
+    migrations
+}
+
 /// The layout of the form `form` (the document's own when `None`) of a document read with no
 /// error: `value` is its value, `version` the version it states.
 ///
 /// # Errors
-/// The document has no such form, or misses a folder that form needs.
+/// The document has no such form, misses a folder that form needs, or gives two parts the same
+/// folder.
 pub fn layout_of(
     value: &Value,
     version: Option<u32>,
@@ -156,6 +203,7 @@ pub fn layout_of(
     };
     let wanted = form.unwrap_or(own);
     let (mut worker, mut assets) = (None, None);
+    let mut assets_at = String::new();
     if let Some((block, at)) = block_of(runtime, own, wanted, &mut issues) {
         match wanted {
             PackageForm::Worker => {
@@ -176,12 +224,8 @@ pub fn layout_of(
                     },
                 });
                 if block.pointer("/worker/assets").is_some() {
-                    assets = folder(
-                        block,
-                        "/worker/assets/dir",
-                        &format!("{at}/worker/assets/dir"),
-                        &mut issues,
-                    );
+                    assets_at = format!("{at}/worker/assets/dir");
+                    assets = folder(block, "/worker/assets/dir", &assets_at, &mut issues);
                 }
             }
             PackageForm::Static => {
@@ -196,30 +240,13 @@ pub fn layout_of(
         }
     }
 
-    let needs = value.pointer("/spec/needs").and_then(Value::as_array);
-    let mut migrations = Vec::new();
-    for (index, need) in needs.into_iter().flatten().enumerate() {
-        if text(need, "/type") != Some("sql") || need.pointer("/migrations/dir").is_none() {
-            continue;
-        }
-        let at = format!("/spec/needs/{index}/migrations/dir");
-        let Some(dir) = folder(need, "/migrations/dir", &at, &mut issues) else {
-            continue;
-        };
-        let contract = need
-            .pointer("/migrations/contract")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .filter_map(Value::as_str)
-            .filter_map(normal)
-            .collect();
-        migrations.push(Migrations {
-            need: text(need, "/name").unwrap_or_default().to_owned(),
-            dir,
-            contract,
-        });
+    // The worker's code and its static files in one folder would be packed as both, for anyone to
+    // read.
+    let code = worker.as_ref().map(|worker| worker.folder.as_str());
+    if assets.is_some() && assets.as_deref() == code {
+        issues.push(shared_folder(&assets_at));
     }
+    let migrations = migrations_of(value, [code, assets.as_deref()], &mut issues);
 
     if issues.is_empty() {
         Ok(Layout {
