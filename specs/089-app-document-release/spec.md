@@ -144,14 +144,18 @@ one more way to describe an app, the **package** (S6) as one more thing a releas
 ### 3.5 Writing
 
 27. **A change on the screen is a small change of text.** `app-document.update` takes a path and a value. The writer finds the node by its place in the text and replaces only that, also inside lists and for block texts;
-    a new key goes after the last one of its block with the same indentation; quotes stay as they were. Everything else stays byte for byte, comments and `x-` keys included.
+    a new key goes after the last one of its block with the same indentation; a key taken out goes with its lines and the comment above it, and one beside the dash of its list item leaves its
+    place to what follows; quotes stay as they were. Everything else stays byte for byte, comments and `x-` keys included.
 28. **It proves itself.** After the patch the text is read again. If anything but the asked value differs, nothing is written and the person gets the change as text to apply by
     hand. A value that comes from an alias is refused with `aliased_value`, because the change would reach other places. `yaml-rust2` gives an event's start only, and its
     `Marker::index` counts characters, though its documentation says bytes: `patch` finds a node's end itself and works in bytes. Its test list is the patch vectors of
-    `ever-co/primitives` (`spec/app-spec/vectors/patch.json`: 234 cases and the refusal `aliased_value`).
+    `ever-co/primitives` (`spec/app-spec/vectors/patch.json`: 234 cases and the refusal `aliased_value`). A change that adds an error to the document is refused with that error, and
+    nothing is written; one that was there before holds no other change up. A value that looks like a secret is such an error in a setting; elsewhere it is written, and the answer's `warnings` name its place, never the value.
 29. **Into Git, safely.** The change is one commit in the person's name through H08, on the connected branch, or as a pull request when the branch is protected or the workspace
-    asks for it. It names the version it was based on; when the file changed meanwhile, the patch is made again on the new text; when the same value changed, the person chooses.
-    Nothing is ever pushed by force. An app without a repository keeps its document in One, with the same writer and its history.
+    asks for it. It names the version it was based on, by the commit's full id and never by a branch; when the file changed meanwhile, the patch is made again on the new text; when
+    the same value changed, or another item of a list stands at its place, the person chooses. Nothing is ever pushed by force. A pull request's branch is a new one: when an earlier
+    change left a branch of its name, the next free name is taken, up to ten, and then the person is asked to merge or delete them. An app without a repository keeps its document in
+    One, with the same writer and its history; its versions are deleted when the app is purged.
 
 ### 3.6 A repository without a document
 
@@ -171,18 +175,24 @@ one more way to describe an app, the **package** (S6) as one more thing a releas
     on a shared cluster of the installation, and then packs. Form `container` is built by today's strategies; its package holds the document and the image's digest.
 35. **Same input, same digest** (S6 §1): archives are `ustar` without compression, entries sorted by the bytes of their path, time zero, owner zero, mode 0644, JSON with sorted
     keys. No compression library takes part, so the Rust and the TypeScript form of `ever-app-package` reach the digest written in its vectors. It costs some space in the registry,
-    not at the target. The packer's name and version stand in the provenance, not in the configuration, because the configuration is part of the digest.
+    not at the target. The packer's name and version stand in the provenance, not in the configuration, because the configuration is part of the digest. A file's name in a
+    package is relative to the folder of its part, with `/`: the worker's files below the folder of `worker.entry` (the entry stands as its file name), the static files below
+    their `dir`, a migration as `<need>/<path below migrations.dir>`; the shared vectors' digests hold only so.
 36. **One package per form.** When `alternatives[]` gives more forms, the build makes one package each and an OCI index over them. A release names the one package it runs.
 37. **Never in a package**: `.env*`, private keys, version control folders, dependency folders outside the build result, files outside the declared folders, links that
     leave them, files that the scan of `secrets::looks` marks. A person clears a false alarm by its hash and a reason, in the console or with `pack --clear <hash>`; it is written
-    into the configuration (S6 §2) and shown in the plan.
-38. **Limits of the packer:** 64 MiB of code, 100,000 static files, 2 GiB in all. The target's own limits come from its report and are checked by decision 22; start time and memory by decision 63.
+    into the configuration (S6 §2) and shown in the plan. The scan takes the shapes the redaction hides and `looks`' URL and named-value rules, a name and its value in the forms a build writes them
+    (`accessToken:"…"`, a source map's `\"`, a default after `||`); the hash is `sha256:` of the value. A link to a file inside its part's folder is packed as a copy, and judged as that
+    file is; a link to a folder is not followed. Version control folders are left out without an issue, and the pack's result lists them.
+38. **Limits of the packer:** 64 MiB of code, 100,000 static files, 2 GiB in all, checked on the sizes before a byte is read (`package_too_large`). The target's own limits come
+    from its report and are checked by decision 22; start time and memory by decision 63. Files filled at an installation (decision 40) keep to the packer's limits too, checked
+    before one is written.
 39. **Attached:** parts list, licence notices of every bundled library, provenance (source commit, builder, strategy, packer, run), signature. A library without a known licence is
     a warning; the licence class of the app follows S6 §5. The tools part of S6 §1 is made by a builder of its own, which the packer calls; until that ships, a document with `tools` packs
     without that part and the plan says that its tools are not offered.
 40. **Public values**. A page reads `/.ever/app.json`. Where a value must stand inside a file, marks `@@EVER:<NAME>@@` with a declared file and context are filled at
     `uploaded`, in memory, encoded for the context. A mark that is left, undeclared, or in a file whose name or integrity value has its hash, stops the build; the installer looks
-    again after filling and refuses the release. The hash of the filled bytes goes to the ledger.
+    again after filling and refuses the release. At most 200 such issues are told at once. The hash of the filled bytes goes to the ledger. Where a mark may stand for its context, and how a value is encoded: S6 §2.3.
 41. **Signed and checked**. The product's builder signs with the workspace's key (H11 decision 31). An author signs with their own P-256 key, made by `ever-one app
     keygen`. A workspace accepts its own key, our builder and the signers an owner listed (name, public key, from when, until when). The signature is checked at `checked` and again
     before `created`. Unsigned packages run only on this computer in development (S6 §1). A signer that is withdrawn stops new releases; what runs, runs on, with a notice.
@@ -243,9 +253,9 @@ one more way to describe an app, the **package** (S6) as one more thing a releas
 57. **Rights:** `app-document:read` (viewer), `:check` and `:draft` (developer), `:write` (developer; a commit also needs the right to the repository), `:publish` (developer, CI
     tokens), `:sign_trust` (admin), `:move` (admin). Approving stays `edge-cloud:deploy` or H10's approval. An assistant may read, check, draft and propose; it cannot accept a
     draft, a signer, a loss of data or a wider right.
-58. **Audit:** document in force changed (commit, hash), draft accepted, value written (path, never the value of a secret), signer added or withdrawn, scan alarm cleared, package
-    refused (reason), stage failed, release live, move started and ended. **Measured:** time per stage, check time, failed stages by code, documents with errors, drafts accepted
-    and how many fields were changed after it, size of packages. No content of a document leaves the installation.
+58. **Audit:** document in force changed (commit, hash), draft accepted, value written (path, never the value; for a document kept in One together with its version), signer
+    added or withdrawn, scan alarm cleared, package refused (reason), stage failed, release live, move started and ended. **Measured:** time per stage, check time, failed
+    stages by code, documents with errors, drafts accepted and how many fields were changed after it, size of packages. No content of a document leaves the installation.
 59. **Switched off** by feature `app-document.enabled`: the format is not registered, the actions are gone, existing apps run on with the version in force, and releases of them
     answer `feature_off`. `app-document.agent_drafts` and `app-document.moves` are separate switches, off by default until phase 4.
 60. **Speed and size.** Reading and checking a document of 256 KiB takes under 50 ms. A workspace may read 60 documents a minute; more wait. Documents and issues of the last 200

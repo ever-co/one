@@ -74,9 +74,51 @@ mark and filled per installation. A package with a place that is not named is ma
 2. A page in the browser that needs public values reads `GET /.ever/app.json` from its own host: app id, name, gateway address,
    environment, public settings. No rebuild.
 3. Where a value must be inside a file, the build writes `@@EVER:<NAME>@@`, declared in the configuration, one entry for each name and file with one context, the file
-   written as `worker/…` or `assets/…`. The installer fills them in before upload, checks that no mark is left, and refuses the release otherwise. A mark may not
-   stand in a file whose name or integrity value contains its hash. Each mark declares its context (JSON, script text, HTML, plain);
-   the value is encoded for it, and values outside a safe alphabet are refused.
+   written as `worker/…` or `assets/…`. The installer fills them in before upload, checks that no mark is left, and refuses the release otherwise (`mark_left`). A mark may not
+   stand in a file whose name or integrity value contains its hash (`mark_in_hashed_file`). Each mark declares its context (JSON, script text, HTML, plain);
+   the value is encoded for it, and values outside a safe alphabet are refused (`mark_value_unsafe`). The build checks the marks, and the installer checks them again
+   before it fills them, since it trusts no package:
+   - **Declared.** Every `@@EVER:` in a worker or static file is a mark declared for its name and that file. A migration holds none, since it is never filled
+     (`mark_undeclared`, at its line).
+   - **Hashed.** A file's name contains its hash when it holds the first 8 characters of the file's SHA-256 in hex, in either case, or in base64url. A file of the
+     package contains its integrity value when it holds `sha256-`, `sha384-` or `sha512-` followed by that hash of the file in base64.
+   - **Placed.** A mark stands where its context keeps the value in its place, or the build stops at the mark's line (`mark_unsafe_place`). Encoding alone cannot make
+     a value safe in code.
+     - A `json` or `script` mark stands inside the text of a string literal: `"…"`, `'…'`, or the text of a template literal, never in its `${…}`. It stands
+       only in a script (`.js`, `.mjs`, `.cjs`), a JSON file (`.json`, `.webmanifest`), or an HTML file (`.html`, `.htm`, `.xhtml`, `.xht`, `.shtml`,
+       `.svg`) inside a `<script>` element; elsewhere (CSS, XML, text) `\"` and `\uXXXX` are no escapes. A `<script>` counts only when its `type` is absent
+       or empty, `module`, a JavaScript type (`text/javascript`, `application/javascript`, `text/ecmascript`, `application/ecmascript`) or a JSON type
+       (`application/json`, `application/ld+json`, `importmap`, `speculationrules`), in any case: any other type holds HTML or another language, and a mark
+       in it is refused.
+     - It never stands in a tagged template, one with an identifier, a member such as `String.raw`, a `)` or a `]` right before its backtick (`` html`…` ``,
+       `` sql`…` ``). A tag reads the cooked text, where `\u003C` is `<` again, and a tag may take its text as trusted markup.
+     - An `html` mark stands only in an HTML file, in text between tags or in a quoted attribute value. It never stands in a tag, an attribute name, an unquoted
+       value, a comment, or an element whose text is not HTML (`script`, `style`, `xmp`, `iframe`, `noembed`, `noframes`, `plaintext`). Nor does it stand in an
+       attribute whose value HTML encoding cannot keep in place:
+       - an event handler (any attribute whose name starts with `on`, in any case) or `style`, which hold script and CSS;
+       - `srcdoc`, whose value is a whole HTML document, so its entities come back as tags;
+       - a URL attribute (`href`, `src`, `action`, `formaction`, `xlink:href`, `poster`, `data`, `cite`, `background`, `ping`, `srcset`, `manifest`,
+         `codebase`) before a `:`, `/`, `?` or `#` stands in the value, so the value would choose the scheme, and HTML encoding leaves `javascript:alert(1)`
+         as it is. `https://@@EVER:HOST@@/`, `/@@EVER:PATH@@`, `#…` and `?q=…` are fine. A mark after a `javascript:`, `vbscript:` or `data:` scheme is
+         refused too: there the value is the script or the document. In `srcset`, only the candidate after the last `,` counts.
+     - A `plain` mark stands only in a text file: `.txt`, `.csv`, `.tsv`, or a name without an extension (`CNAME`). Its value is not encoded, so it never
+       stands in HTML, script, JSON, CSS, XML, Markdown or a feed: printable ASCII still holds the `"`, `)` and `}` that leave a CSS string, and an XML or
+       XHTML file may run script. A value inside CSS waits for a `css` context, which H68 does not have.
+
+     A file's extension is matched in any case. The check guards against a mark placed by mistake. It reads a file the way a build writes one, not the way a
+     parser built to catch every trick would. Its script reader takes a `/` as the start of a regular expression after an operator, a keyword such as `return`,
+     a `}`, or the `)` that closes `if (…)`, `while (…)`, `for (…)` or `with (…)`, and as a division after any other value. Two limits are known and kept: a
+     scheme spelled with entities (`java&#115;cript:`) is a trick, not a mistake, and is not caught; and `a++ / b` may be read as a regular expression.
+   - **Encoded.** A value is at most 4 KiB. It never holds `@@EVER:`, nor any control character except a tab or a line feed, and a `plain` value is printable ASCII.
+     - `html`: `&`, `<`, `>`, `"` and `'` become entities, and every character outside ASCII becomes `&#x…;`.
+     - `json` and `script`: `\` and `"` are escaped with a backslash. These become `\uXXXX`: control characters, `'`, a backtick, `$`, `<`, `>`, `&`, `/`, U+2028,
+       U+2029, and every character outside ASCII.
+
+     A value written this way stays inside its string, its text or its attribute, and `</script>` in it stays text. A `script` or `json` value is string data
+     when the code runs: what the code does with it (`innerHTML`, `eval`) is the app's to make safe, as with any data it reads.
+   - **Never a secret.** A mark's value is never a secret: the static files are public, and the ledger's hash of a filled file would let a short value be
+     guessed. The stage that maps the values to the marks refuses a secret setting or output as a value (`mark_value_unsafe`, T51).
+   - **Ledger.** The hash of the filled bytes is `sha256:` over the lines `<part>/<path> sha256:<hex>`, one for every worker and static file after filling, sorted.
 4. The build fails if it finds something that looks like a secret. A false alarm is cleared by a hash listed in the configuration and
    shown in the plan.
 

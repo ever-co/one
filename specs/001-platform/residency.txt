@@ -122,6 +122,13 @@ p_app_document.documents.state text
 p_app_document.documents.workspace_id text
 p_app_document.followed.resource_id text
 p_app_document.followed.seq bigint
+p_app_document.inline.author text
+p_app_document.inline.body text
+p_app_document.inline.created_at timestamp with time zone
+p_app_document.inline.hash text
+p_app_document.inline.resource_id text
+p_app_document.inline.version integer
+p_app_document.inline.workspace_id text
 p_approvals.decisions.approver text
 p_approvals.decisions.at timestamp with time zone
 p_approvals.decisions.comment text

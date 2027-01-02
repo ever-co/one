@@ -19,6 +19,8 @@ ever-app-spec = { workspace = true }
 ever-app-capability = { workspace = true }
 # The text is read event by event under one set of limits (spec 089 decision 3).
 ever-one-yaml = { workspace = true }
+# What looks like a secret, by the rules the console flags values with (S1, V2-08).
+ever-one-secrets-api = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sha2 = { workspace = true }
