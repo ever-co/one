@@ -24,10 +24,10 @@ use ever_one_node_proto::runtime::{
     SecretAnswer, SecretAsk, SecretKind, SecretOnNode, Strategy, by_digest,
 };
 use ever_one_node_proto::runtime::{
-    Drift, LABEL_ENVIRONMENT, LABEL_PROCESS, LABEL_PROJECT, LABEL_RELEASE, LABEL_REPLICA,
-    LABEL_RESOURCE, LABEL_ROOT, LABEL_TEMPLATE, LABEL_WORKSPACE, LogCursor, LogRange, MANAGED,
-    NodeLogLine, NodeObserved, NodePlan, NodeState, ObservedContainer, ProcessSpec, Restart,
-    WorkloadsObserved, name_hash, scope_key,
+    Drift, LABEL_APP_NETWORK, LABEL_ENVIRONMENT, LABEL_PROCESS, LABEL_PROJECT, LABEL_RELEASE,
+    LABEL_REPLICA, LABEL_RESOURCE, LABEL_ROOT, LABEL_TEMPLATE, LABEL_WORKSPACE, LogCursor,
+    LogRange, MANAGED, NodeLogLine, NodeObserved, NodePlan, NodeState, ObservedContainer,
+    ProcessSpec, Restart, WorkloadsObserved, name_hash, scope_key,
 };
 use serde_json::json;
 use tokio::sync::Mutex;
@@ -68,6 +68,11 @@ pub enum ApplyError {
     /// schedule or zone is refused. Nothing of the state was applied.
     #[error("{0}")]
     Job(String),
+    /// Two processes would take one container name (spec 026 / H05 decision 5: a resource id
+    /// belongs to one environment): two of the state, or one of a scoped state and one another
+    /// scope holds. Nothing of the state was applied.
+    #[error("{0}")]
+    Names(String),
 }
 
 /// Whether the process key `key` (`<resource>/<process>` or `<environment>/<resource>/<process>`)
@@ -296,8 +301,65 @@ fn covers(scope: Option<&[String]>, labels: &BTreeMap<String, String>) -> bool {
     })
 }
 
+/// Every network process `p` joins: its environment's and, beside a helper with a port, its app's
+/// own network, or that alone for the helper (spec 089 / H68 decision 12).
+fn joined(p: &ProcessSpec) -> impl Iterator<Item = String> {
+    p.networks().into_iter()
+}
+
+/// The networks a container of `p` joins besides the one it is created on, each by its names
+/// there.
+fn joins(p: &ProcessSpec, alias: Option<&str>) -> Vec<crate::engine::Join> {
+    p.networks()
+        .into_iter()
+        .skip(1)
+        .map(|n| crate::engine::Join {
+            aliases: alias.map_or_else(|| aliases_on(p, &n), |a| vec![a.to_owned()]),
+            network: n,
+        })
+        .collect()
+}
+
+/// The names process `p`'s containers are reached by on `network`: the process's name, and on its
+/// app's own network its [`ProcessSpec::app_aliases`] too (spec 089 / H68 decision 12).
+fn aliases_on(p: &ProcessSpec, network: &str) -> Vec<String> {
+    let mut names = vec![p.process.clone()];
+    if p.app_network().as_deref() == Some(network) {
+        names.extend(p.app_aliases.iter().cloned());
+    }
+    names
+}
+
 fn in_scope(scope: Option<&[String]>, process: &ProcessSpec) -> bool {
     scope.is_none_or(|keys| keys.contains(&process.scope()))
+}
+
+/// Why `desired` cannot be applied by its names, if it cannot (spec 026 / H05 decision 5): a
+/// container name two of its processes would take, or one of them and one of `kept` that another
+/// scope holds (outside a scoped state's scope; a whole state replaces them all).
+fn name_taken(desired: &NodeState, kept: &[ProcessSpec]) -> Option<String> {
+    let scope = desired.scope.as_deref();
+    let mut taken: BTreeMap<String, &ProcessSpec> = kept
+        .iter()
+        .filter(|p| scope.is_some() && !in_scope(scope, p))
+        .flat_map(|p| (0..p.replicas).map(move |r| (p.container_name(r), p)))
+        .collect();
+    for p in &desired.processes {
+        for replica in 0..p.replicas {
+            let name = p.container_name(replica);
+            if let Some(other) = taken.insert(name.clone(), p) {
+                return Some(format!(
+                    "`{name}` would name a replica of `{}/{}` and one of `{}/{}`: two processes \
+                     on a server cannot take one container name",
+                    other.scope(),
+                    other.process,
+                    p.scope(),
+                    p.process
+                ));
+            }
+        }
+    }
+    None
 }
 
 /// Why `job` cannot fire on this node, if it cannot: what [`JobSpec::problems`] says, a process
@@ -640,7 +702,7 @@ impl Workloads {
             .networks
             .iter()
             .map(|n| n.name.clone())
-            .chain(desired.processes.iter().map(|p| p.network.clone()))
+            .chain(desired.processes.iter().flat_map(joined))
             .collect();
         // A network stays while anything uses it: what is asked, and what runs outside the
         // scope.
@@ -651,7 +713,7 @@ impl Workloads {
                 kept.desired
                     .iter()
                     .filter(|p| scope.is_some() && !in_scope(scope, p))
-                    .map(|p| p.network.clone()),
+                    .flat_map(joined),
             )
             .collect();
         let present: BTreeSet<String> = networks.iter().map(|n| n.name.clone()).collect();
@@ -674,7 +736,9 @@ impl Workloads {
     }
 
     /// The managed networks among `networks` that nothing `used` names, of `scope` (or the whole
-    /// node): an apply removes them.
+    /// node): an apply removes them. An app's own network (spec 089 / H68 decision 12) is only
+    /// ever made for the processes that join it: once none on the node does, whichever scope it
+    /// was, it goes (once nothing is on it, see `apply`).
     fn unused_networks(
         &self,
         networks: &[crate::engine::Network],
@@ -685,9 +749,160 @@ impl Workloads {
         networks
             .iter()
             .filter(|n| managed(&n.labels) && !used.contains(&n.name))
-            .filter(|n| scope.is_none() || self.network_of_scope(&n.name, scope, kept))
+            .filter(|n| {
+                scope.is_none()
+                    || n.labels.contains_key(LABEL_APP_NETWORK)
+                    || self.network_of_scope(&n.name, scope, kept)
+            })
             .map(|n| n.name.clone())
             .collect()
+    }
+
+    /// Connects each container of a process in `desired` to the networks the process joins that
+    /// it is not on, by the process's name, and disconnects it from those of One it no longer
+    /// joins, with no restart (spec 089 / H68 decision 12: a process joins or leaves its app's
+    /// network, and a database made for the app is never replaced for it). A replica of an earlier
+    /// definition still serving is moved too. The answer: the running ones that joined their app's
+    /// network again by more names ([`Workloads::answer_by_app_names`]).
+    async fn join_app_networks(
+        &self,
+        desired: &NodeState,
+    ) -> Result<Vec<ever_one_node_proto::runtime::Rejoined>, ApplyError> {
+        let scope = desired.scope.as_deref();
+        let ours: BTreeSet<String> = self
+            .engine
+            .networks()
+            .await?
+            .into_iter()
+            .filter(|n| managed(&n.labels))
+            .map(|n| n.name)
+            .collect();
+        let containers = self.engine.containers().await?;
+        let mut out = Vec::new();
+        for c in containers
+            .iter()
+            .filter(|c| managed(&c.labels) && covers(scope, &c.labels))
+        {
+            let Some(p) = desired.processes.iter().find(|p| self.of_process(c, p)) else {
+                continue;
+            };
+            if p.network == crate::engine::HOST_NETWORK || p.network == crate::engine::NO_NETWORK {
+                continue;
+            }
+            out.extend(self.join_or_gone(c, p, &ours).await?);
+        }
+        Ok(out)
+    }
+
+    /// Container `c` of `p` on the networks `p` joins, and off those of One (`ours`) it does not
+    /// join. None for a container that went since it was listed: an old replica is removed at the
+    /// end of its drain while an apply runs, and then nothing of it is left to join.
+    async fn join_or_gone(
+        &self,
+        c: &Container,
+        p: &ProcessSpec,
+        ours: &BTreeSet<String>,
+    ) -> Result<Option<ever_one_node_proto::runtime::Rejoined>, ApplyError> {
+        match self.join_networks_of(c, p, ours).await {
+            // The network may be what the engine does not find, so look for the container.
+            Err(ApplyError::Engine(EngineError::NotFound(what))) => {
+                let listed = self.engine.containers().await?;
+                if listed.iter().any(|other| other.id == c.id) {
+                    Err(ApplyError::Engine(EngineError::NotFound(what)))
+                } else {
+                    Ok(None)
+                }
+            }
+            other => other,
+        }
+    }
+
+    /// See [`Workloads::join_or_gone`].
+    async fn join_networks_of(
+        &self,
+        c: &Container,
+        p: &ProcessSpec,
+        ours: &BTreeSet<String>,
+    ) -> Result<Option<ever_one_node_proto::runtime::Rejoined>, ApplyError> {
+        let wanted: BTreeSet<String> = joined(p).collect();
+        for network in wanted.iter().filter(|n| !c.networks.contains(*n)) {
+            self.engine
+                .connect(network, &c.id, &aliases_on(p, network))
+                .await?;
+        }
+        for network in c
+            .networks
+            .iter()
+            .filter(|n| ours.contains(*n) && !wanted.contains(*n))
+        {
+            self.engine.disconnect(network, &c.id).await?;
+        }
+        self.answer_by_app_names(c, p).await
+    }
+
+    /// Makes running container `c` of `p`, on its app's own network already, answer there by its
+    /// process's more names ([`ProcessSpec::app_aliases`]) where it does not yet (spec 089 / H68
+    /// decision 12: it joined before them, or by an agent that predates them). It leaves the
+    /// network and joins it again by them, at its address, with no restart and under
+    /// [`Workloads::address_turn`], as [`Workloads::answer_by_hosts`] does on its own network. A
+    /// name it no longer answers by stays until the container is replaced, as there.
+    async fn answer_by_app_names(
+        &self,
+        c: &Container,
+        p: &ProcessSpec,
+    ) -> Result<Option<ever_one_node_proto::runtime::Rejoined>, ApplyError> {
+        let Some(app) = p.app_network() else {
+            return Ok(None);
+        };
+        if p.app_aliases.is_empty()
+            || c.state != "running"
+            || app == p.home_network()
+            || !c.networks.contains(&app)
+        {
+            return Ok(None);
+        }
+        let on = self.engine.inspect(&c.id, &app).await?.aliases;
+        if p.app_aliases.iter().all(|a| on.contains(a)) {
+            return Ok(None);
+        }
+        let turn = self.address_turn().await;
+        let moved = self
+            .engine
+            .rejoin(&c.id, &app, &aliases_on(p, &app))
+            .await?;
+        drop(turn);
+        if let Some(address) = &moved {
+            tracing::warn!(
+                container = %c.name,
+                network = %app,
+                address = %address,
+                "workloads: a replica rejoined its app's network at another address"
+            );
+        }
+        Ok(Some(ever_one_node_proto::runtime::Rejoined {
+            container: c.name.clone(),
+            network: app,
+            new_address: moved,
+        }))
+    }
+
+    /// Removes the networks `plan` names, each only once nothing is on it (spec 089 / H68 decision
+    /// 12: an app's own network while a container of the app's needs, or a one-off run, is still
+    /// on it).
+    async fn remove_networks(&self, plan: &NodePlan) -> Result<(), ApplyError> {
+        let on: BTreeSet<String> = self
+            .engine
+            .containers()
+            .await?
+            .into_iter()
+            .flat_map(|c| c.networks)
+            .collect();
+        for n in self.engine.networks().await?.iter().filter(|n| {
+            managed(&n.labels) && plan.networks_remove.contains(&n.name) && !on.contains(&n.name)
+        }) {
+            self.engine.remove_network(&n.id).await?;
+        }
+        Ok(())
     }
 
     /// Whether a scoped apply may remove network `name`: only one its own processes used.
@@ -695,14 +910,15 @@ impl Workloads {
         let _ = self;
         kept.desired
             .iter()
-            .any(|p| in_scope(scope, p) && p.network == name)
+            .any(|p| in_scope(scope, p) && joined(p).any(|n| n == name))
     }
 
     /// Makes the engine hold `desired`.
     ///
     /// # Errors
     /// [`ApplyError::Stale`] for an older generation (nothing changes);
-    /// [`ApplyError::OutOfScope`] for a process outside the state's scope; the engine's.
+    /// [`ApplyError::OutOfScope`] for a process outside the state's scope;
+    /// [`ApplyError::Names`] when two processes would take one name; the engine's.
     pub async fn apply(&self, desired: &NodeState) -> Result<NodePlan, ApplyError> {
         let scope = desired.scope.as_deref();
         if let Some(p) = desired.processes.iter().find(|p| !in_scope(scope, p)) {
@@ -723,6 +939,9 @@ impl Workloads {
                 got: desired.generation,
                 last: floor,
             });
+        }
+        if let Some(why) = name_taken(desired, &kept.desired) {
+            return Err(ApplyError::Names(why));
         }
         let mut plan = self.plan_from(desired, &kept).await?;
         self.create_networks(desired, &plan).await?;
@@ -749,15 +968,9 @@ impl Workloads {
         Self::record_rollouts(&mut kept, desired, &plan, &containers, |c, p| {
             self.of_process(c, p)
         });
-        for n in self
-            .engine
-            .networks()
-            .await?
-            .iter()
-            .filter(|n| managed(&n.labels) && plan.networks_remove.contains(&n.name))
-        {
-            self.engine.remove_network(&n.id).await?;
-        }
+        let renamed = self.join_app_networks(desired).await?;
+        plan.rejoined.extend(renamed);
+        self.remove_networks(&plan).await?;
         kept.images.extend(
             desired
                 .processes
@@ -889,16 +1102,21 @@ impl Workloads {
                     desired
                         .processes
                         .iter()
-                        .find(|p| &p.network == name)
+                        .find(|p| joined(p).any(|n| &n == name))
                         .map(|p| {
-                            [
+                            let mut labels: BTreeMap<String, String> = [
                                 (LABEL_WORKSPACE, p.workspace.clone()),
                                 (LABEL_PROJECT, p.project.clone()),
                                 (LABEL_ENVIRONMENT, p.environment.clone()),
                             ]
                             .into_iter()
                             .map(|(k, v)| (k.to_owned(), v))
-                            .collect()
+                            .collect();
+                            // An app's own network (spec 089 / H68 decision 12) says so.
+                            if p.app_network().as_ref() == Some(name) {
+                                labels.insert(LABEL_APP_NETWORK.to_owned(), name.clone());
+                            }
+                            labels
                         })
                 })
                 .unwrap_or_default();
@@ -1062,8 +1280,9 @@ impl Workloads {
                     args: process.args.clone(),
                     env,
                     labels,
-                    network: process.network.clone(),
+                    network: process.home_network().to_owned(),
                     alias: process.process.clone(),
+                    extra_networks: joins(process, None),
                     aliases: process.aliases.clone(),
                     user: process.user.clone(),
                     limits: process.limits,
@@ -1128,7 +1347,7 @@ impl Workloads {
                     && self.of_process(c, p)
                     && p.is_current(c)
             }) {
-                let on = self.engine.inspect(&c.id, &p.network).await?.aliases;
+                let on = self.engine.inspect(&c.id, p.home_network()).await?.aliases;
                 if p.aliases.iter().all(|a| on.contains(a)) {
                     continue;
                 }
@@ -1136,19 +1355,22 @@ impl Workloads {
                     .chain(p.aliases.iter().cloned())
                     .collect();
                 let turn = self.address_turn().await;
-                let moved = self.engine.rejoin(&c.id, &p.network, &joined_as).await?;
+                let moved = self
+                    .engine
+                    .rejoin(&c.id, p.home_network(), &joined_as)
+                    .await?;
                 drop(turn);
                 if let Some(address) = &moved {
                     tracing::warn!(
                         container = %c.name,
-                        network = %p.network,
+                        network = %p.home_network(),
                         address = %address,
                         "workloads: a replica rejoined its network at another address"
                     );
                 }
                 out.push(ever_one_node_proto::runtime::Rejoined {
                     container: c.name.clone(),
-                    network: p.network.clone(),
+                    network: p.home_network().to_owned(),
                     new_address: moved,
                 });
             }
@@ -1278,6 +1500,7 @@ impl Workloads {
         spec.labels = labels;
         if start.no_network {
             crate::engine::NO_NETWORK.clone_into(&mut spec.network);
+            spec.extra_networks.clear();
         }
         if start.cpu_millis > 0 {
             spec.limits.cpu_millis = start.cpu_millis;
@@ -1323,8 +1546,9 @@ impl Workloads {
             args: Vec::new(),
             env,
             labels: BTreeMap::new(),
-            network: p.network.clone(),
+            network: p.home_network().to_owned(),
             alias: name.to_owned(),
+            extra_networks: joins(p, Some(name)),
             aliases: Vec::new(),
             user: p.user.clone(),
             limits: p.limits,
@@ -1610,11 +1834,7 @@ impl Workloads {
                 found.push(drift("restarted", &c.name, scope_of(&c.name)));
             }
         }
-        for n in self.engine.networks().await? {
-            if managed(&n.labels) && plan.networks_remove.contains(&n.name) {
-                self.engine.remove_network(&n.id).await?;
-            }
-        }
+        self.remove_networks(&plan).await?;
         let live: BTreeSet<String> = self
             .engine
             .containers()
@@ -1653,7 +1873,7 @@ impl Workloads {
             .filter(|c| managed(&c.labels) && covers(scope, &c.labels))
         {
             let spec = specs.get(c.name.as_str()).copied();
-            let network = spec.map_or("", |s| s.network.as_str());
+            let network = spec.map_or("", ProcessSpec::home_network);
             let inspected = self
                 .engine
                 .inspect(&c.id, network)
@@ -1993,7 +2213,7 @@ impl Workloads {
         for c in new.iter().filter(|c| !self.is_ready_now(c, p)) {
             let engine = self
                 .engine
-                .inspect(&c.id, &p.network)
+                .inspect(&c.id, p.home_network())
                 .await
                 .map_or(0, |i| i.restarts);
             let restarts = engine + self.health_of(&c.name).restarts;
@@ -2067,7 +2287,7 @@ impl Workloads {
         let (engine, id, network, wait, scratch) = (
             self.engine.clone(),
             c.id.clone(),
-            p.network.clone(),
+            p.home_network().to_owned(),
             self.drain,
             has_scratch(c),
         );
@@ -2407,7 +2627,7 @@ impl Workloads {
             if !named || health.draining || (spec.readiness.is_some() && !health.ready) {
                 continue;
             }
-            if let Ok(found) = self.engine.inspect(&c.id, &spec.network).await
+            if let Ok(found) = self.engine.inspect(&c.id, spec.home_network()).await
                 && let Some(ip) = found.ip
             {
                 out.push(format!("{ip}:{port}"));
@@ -2463,7 +2683,7 @@ impl Workloads {
                 .as_ref()
                 .is_some_and(|p| due(p.period_s, health.live_checked_ms, now_ms, force));
             let ip = if ready_due || live_due {
-                self.engine.inspect(&c.id, &spec.network).await?.ip
+                self.engine.inspect(&c.id, spec.home_network()).await?.ip
             } else {
                 None
             };
@@ -2990,6 +3210,7 @@ fn run_from_image(
         labels: BTreeMap::new(),
         network: ever_one_node_proto::runtime::network_name(&start.project, &start.environment),
         alias: name.to_owned(),
+        extra_networks: Vec::new(),
         aliases: Vec::new(),
         user: None,
         limits: ever_one_node_proto::runtime::Limits::default(),
@@ -3064,6 +3285,7 @@ fn observed(c: &Container) -> ObservedContainer {
         root: c.labels.get(LABEL_ROOT).is_some_and(|v| v == "true"),
         spec_hash: c.labels.get(LABEL_SPEC).cloned(),
         draining: false,
+        networks: c.networks.clone(),
         aliases: Vec::new(),
     }
 }
@@ -3109,7 +3331,7 @@ impl CommandHandler for Apply {
                 ErrorCode::CONFLICT,
                 format!("generation {got} is older than {last}, the last one applied"),
             ),
-            Err(e @ (ApplyError::OutOfScope(_) | ApplyError::Job(_))) => {
+            Err(e @ (ApplyError::OutOfScope(_) | ApplyError::Job(_) | ApplyError::Names(_))) => {
                 Outcome::error(ErrorCode::INVALID, e.to_string())
             }
             Err(e @ (ApplyError::Secret(_) | ApplyError::Volume(_))) => {
@@ -3169,11 +3391,12 @@ mod tests {
     use std::sync::Arc;
 
     use ever_one_node_proto::runtime::{
-        NodeObserved, NodeState, ProcessSpec, RolloutSpec, RolloutStatus, Strategy, network_name,
+        NodeObserved, NodeState, ProcessSpec, RolloutSpec, RolloutStatus, Strategy,
+        app_network_name, network_name,
     };
 
     use super::{ApplyError, ProcessSpecExt, Workloads};
-    use crate::engine::FakeEngine;
+    use crate::engine::{EngineError, FakeEngine};
 
     /// Spec 032 decision 29: a local image's release reference is its engine id to a prune.
     #[test]
@@ -3210,6 +3433,9 @@ mod tests {
             spec_hash: None,
             replicas,
             network: network_name("prj_1", env),
+            extra_networks: Vec::new(),
+            app_aliases: Vec::new(),
+            app_only: false,
             aliases: Vec::new(),
             readiness: None,
             liveness: None,
@@ -3421,6 +3647,144 @@ mod tests {
         assert_eq!(ids(&engine).await, first, "no replica was replaced");
     }
 
+    /// Spec 089 / H68 decision 12: a replica on its app's own network already (it joined before
+    /// its more names, or by an older agent) answers there by them once they come, at its address
+    /// and with no restart, and only once; on its environment's network nothing changes.
+    #[tokio::test]
+    async fn a_replica_on_its_apps_network_answers_by_its_more_names_without_a_restart() {
+        use crate::engine::Engine as _;
+
+        let engine = Arc::new(FakeEngine::new());
+        let w = Workloads::new(engine.clone(), None);
+        let app = app_network_name("prj_1", "prod", "shop");
+        let mut db = process("res_db", "rel_1", "prod", 1);
+        db.process = "db".into();
+        db.extra_networks = vec![app.clone()];
+        w.apply(&state(1, vec![db.clone()])).await.unwrap();
+        let name = db.container_name(0);
+        let id = engine
+            .containers()
+            .await
+            .unwrap()
+            .into_iter()
+            .find(|c| c.name == name)
+            .unwrap()
+            .id;
+        assert_eq!(engine.inspect(&id, &app).await.unwrap().aliases, ["db"]);
+        let _ = engine.take_calls();
+
+        let host = "shop-db.prod.internal".to_owned();
+        let mut named = db.clone();
+        named.app_aliases = vec![host.clone()];
+        let plan = w.apply(&state(2, vec![named.clone()])).await.unwrap();
+        assert!(plan.create.is_empty() && plan.remove.is_empty(), "{plan:?}");
+        let rejoined: Vec<(&str, &str, Option<&str>)> = plan
+            .rejoined
+            .iter()
+            .map(|r| {
+                (
+                    r.container.as_str(),
+                    r.network.as_str(),
+                    r.new_address.as_deref(),
+                )
+            })
+            .collect();
+        assert_eq!(rejoined, [(name.as_str(), app.as_str(), None)]);
+        let calls = engine.take_calls();
+        let changes: Vec<&String> = calls
+            .iter()
+            .filter(|c| {
+                [
+                    "create ",
+                    "remove ",
+                    "stop ",
+                    "start ",
+                    "connect ",
+                    "disconnect ",
+                    "rejoin ",
+                ]
+                .iter()
+                .any(|verb| c.starts_with(verb))
+            })
+            .collect();
+        assert_eq!(changes, [&format!("rejoin {name} on {app} as db, {host}")]);
+        assert_eq!(
+            engine.inspect(&id, &app).await.unwrap().aliases,
+            ["db", host.as_str()]
+        );
+        assert_eq!(
+            engine.inspect(&id, &db.network).await.unwrap().aliases,
+            ["db"]
+        );
+
+        // Nothing to do again.
+        let again = w.apply(&state(2, vec![named])).await.unwrap();
+        assert!(again.is_empty(), "{again:?}");
+        assert!(engine.take_calls().is_empty());
+    }
+
+    /// Spec 089 / H68 decision 12: an old replica can end its drain, and go, between the list of
+    /// an apply and its turn to join its app's network. That fails no apply; a network the engine
+    /// does not have still does.
+    #[tokio::test]
+    async fn a_replica_gone_since_it_was_listed_has_no_network_to_join() {
+        use crate::engine::Engine as _;
+
+        let engine = Arc::new(FakeEngine::new());
+        let w = Workloads::new(engine.clone(), None);
+        let app = app_network_name("prj_1", "prod", "shop");
+        let web = process("res_shop", "rel_1", "prod", 1);
+        w.apply(&state(1, vec![web.clone()])).await.unwrap();
+        let listed = engine.containers().await.unwrap().remove(0);
+        let mut joins = web;
+        joins.extra_networks = vec![app];
+
+        let ours = std::collections::BTreeSet::new();
+        let missing = w.join_or_gone(&listed, &joins, &ours).await;
+        assert!(
+            matches!(missing, Err(ApplyError::Engine(EngineError::NotFound(_)))),
+            "{missing:?}"
+        );
+        engine.stop(&listed.id, 0).await.unwrap();
+        engine.remove(&listed.id).await.unwrap();
+        let gone = w.join_or_gone(&listed, &joins, &ours).await.unwrap();
+        assert!(gone.is_none(), "{gone:?}");
+    }
+
+    /// Spec 089 / H68 decision 12: a network One no longer needs stays while a container that is
+    /// not the state's (a one-off run) is on it, and the periodic correction does not fail on it;
+    /// it goes once nothing is on it.
+    #[tokio::test]
+    async fn the_correction_leaves_a_network_in_use_and_removes_it_after() {
+        use crate::engine::Engine as _;
+
+        let engine = Arc::new(FakeEngine::new());
+        let w = Workloads::new(engine.clone(), None);
+        let app = app_network_name("prj_1", "prod", "shop");
+        let mut web = process("res_shop", "rel_1", "prod", 1);
+        web.extra_networks = vec![app.clone()];
+        let blog = process("res_blog", "rel_1", "prod", 1);
+        w.apply(&state(1, vec![web.clone(), blog.clone()]))
+            .await
+            .unwrap();
+        let mut run = engine.spec(&web.container_name(0)).unwrap();
+        run.name = "one-off".into();
+        run.labels.clear();
+        let run = engine.create(&run).await.unwrap();
+
+        let has = || async {
+            let networks = engine.networks().await.unwrap();
+            networks.iter().any(|n| n.name == app)
+        };
+        w.apply(&state(2, vec![blog])).await.unwrap();
+        assert!(has().await, "the run is still on it");
+        w.reconcile().await.unwrap();
+        assert!(has().await);
+        engine.remove(&run).await.unwrap();
+        w.reconcile().await.unwrap();
+        assert!(!has().await);
+    }
+
     /// A-H05-7: an older generation is refused and changes nothing; the generation survives a
     /// restart of the agent.
     #[tokio::test]
@@ -3567,6 +3931,96 @@ mod tests {
                 .unwrap(),
             [staging.container_name(0), staging.container_name(1)]
         );
+    }
+
+    /// Each managed container the node holds: its name, environment and state.
+    async fn seen(w: &Workloads) -> Vec<(String, String, String)> {
+        let observed = w.observe(None).await.unwrap();
+        observed
+            .containers
+            .iter()
+            .map(|c| (c.name.clone(), c.environment.clone(), c.state.clone()))
+            .collect()
+    }
+
+    /// Spec 026 / H05 decision 5: two processes never take one container name. A state in which
+    /// two do (here the same release of one resource id in two environments), whole, or scoped
+    /// against what another scope holds, is refused before anything changes, and the refusal
+    /// names the container and both processes.
+    #[tokio::test]
+    async fn two_processes_that_take_one_name_are_refused_before_anything_changes() {
+        let engine = Arc::new(FakeEngine::new());
+        let w = Workloads::new(engine.clone(), None);
+        let prod = process("res_a", "rel_1", "prod", 1);
+        let staging = process("res_a", "rel_1", "staging", 1);
+        let name = prod.container_name(0);
+        assert_eq!(staging.container_name(0), name);
+
+        // Whole: nothing of it is created, and the refusal says who takes the name.
+        let refused = w
+            .apply(&state(1, vec![prod.clone(), staging.clone()]))
+            .await
+            .unwrap_err();
+        let ApplyError::Names(why) = &refused else {
+            panic!("{refused:?}");
+        };
+        for part in [name.as_str(), "prod/res_a/web", "staging/res_a/web"] {
+            assert!(why.contains(part), "{why}");
+        }
+        assert!(seen(&w).await.is_empty());
+
+        // Scoped: prod runs; staging's scoped state would take prod's name.
+        w.apply(&scoped(2, &["prod/res_a"], vec![prod]))
+            .await
+            .unwrap();
+        let running = seen(&w).await;
+        assert_eq!(running.len(), 1);
+        let refused = w
+            .apply(&scoped(3, &["staging/res_a"], vec![staging]))
+            .await
+            .unwrap_err();
+        assert!(matches!(refused, ApplyError::Names(_)), "{refused:?}");
+        assert_eq!(seen(&w).await, running);
+
+        // A resource id of staging's own takes a name of its own.
+        let own = process("res_s", "rel_1", "staging", 1);
+        w.apply(&scoped(4, &["staging/res_s"], vec![own]))
+            .await
+            .unwrap();
+        assert_eq!(seen(&w).await.len(), 2);
+    }
+
+    /// An agent before this check could keep such a pair: a whole state's first apply failed at
+    /// the second container, and the same state sent again found the name held. What it kept stops
+    /// no other scope and not the end of one of the two; only a state that takes the name again
+    /// is refused.
+    #[tokio::test]
+    async fn a_pair_kept_from_before_the_check_stops_no_other_scope() {
+        let w = Workloads::new(Arc::new(FakeEngine::new()), None);
+        let prod = process("res_a", "rel_1", "prod", 1);
+        let staging = process("res_a", "rel_1", "staging", 1);
+        let other = process("res_b", "rel_1", "prod", 1);
+        w.apply(&scoped(1, &["prod/res_a"], vec![prod.clone()]))
+            .await
+            .unwrap();
+        w.kept.lock().await.desired.push(staging);
+
+        w.apply(&scoped(2, &["prod/res_b"], vec![other]))
+            .await
+            .unwrap();
+        let refused = w
+            .apply(&scoped(3, &["prod/res_a"], vec![prod.clone()]))
+            .await
+            .unwrap_err();
+        assert!(matches!(refused, ApplyError::Names(_)), "{refused:?}");
+
+        w.apply(&scoped(4, &["staging/res_a"], vec![]))
+            .await
+            .unwrap();
+        w.apply(&scoped(5, &["prod/res_a"], vec![prod]))
+            .await
+            .unwrap();
+        assert_eq!(seen(&w).await.len(), 2);
     }
 
     fn scoped(generation: u64, scope: &[&str], processes: Vec<ProcessSpec>) -> NodeState {

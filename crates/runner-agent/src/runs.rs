@@ -324,6 +324,7 @@ impl Runs {
             labels: BTreeMap::new(),
             network: crate::engine::NO_NETWORK.to_owned(),
             alias: name.to_owned(),
+            extra_networks: Vec::new(),
             aliases: Vec::new(),
             user: Some("0".to_owned()),
             limits: ever_one_node_proto::runtime::Limits::default(),

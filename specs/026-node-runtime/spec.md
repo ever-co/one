@@ -59,7 +59,12 @@
    mount; managed and unmanaged) is reported for the server page. **The one exception** is H37's migration
    assistant: `adopt.stop|restore` acts on unlabelled containers, and only on those the person selected in an
    adoption plan whose id One signed into the session (H04 decision 14); the agent refuses every other object.
-5. **Names:** container `ever-<resource-id>-<process>-<replica>-<release-short>`; network
+5. **Names:** container `ever-<resource-key>-<process>-<replica>-<definition>`: the resource key is the resource's id,
+   with a ref instance's label after it; the definition is the first 12 of the template hash (H10), else of the
+   release. A resource id belongs to one environment (spec 022: a resource is a row of one environment; a promotion
+   goes to the same-named resource of the other environment, another id), so names never meet across environments,
+   and a name is the replica's identity on its node (its plan, health and files). The agent refuses a node state,
+   whole or scoped, in which two processes take one name, before it changes anything. Network
    `ever-<project-id>-<env-name>` (one bridge network per project-environment; processes of one environment reach each
    other by process name and by `<resource>.<env>.internal`, H26 adds cross-node DNS); volume
    `ever-<volume-id>` (H13). Networks are **isolated by default**: no traffic between two project-environment
@@ -68,10 +73,13 @@
    reported (it would forbid replicas).
 5a. **The host a resource's outputs name** (closes the gap on one node): a database's URL host and an app's
      `internal_host` are `<resource>.<env>.internal`. The process that answers there (the database's process with a
-     port; the app's first process when it has a port, the one `internal_url` points to) is reached by that host on
+     port; the app's primary process, its first process with a port that is no helper only the app reaches, H68
+     decision 12, the one `internal_url` and `port` point to with its first port) is reached by that host on
      its environment's network as well as by its process name. The workload says which host and which process
      (`internal_host`); the node target puts the host in that process's `aliases`, and the engine sets it as a network
-     alias. A new replica gets it at create. A running replica that lacks it is not recreated and its template hash
+     alias. An app with no such process answers on no internal host: its outputs `internal_host`, `internal_url` and
+     `port` have no value, so a reference to them fails the release (H09 decision 9) rather than naming a host nothing
+     answers on. A new replica gets it at create. A running replica that lacks it is not recreated and its template hash
      does not change: the next apply disconnects it from its environment's network and connects it again by its names
      at the address it had, with no restart (a short network blip, said on the plan line as "answers on `<host>`, no
      restart"). The agent does this under its apply's serialisation, and its runs take their addresses under the same
@@ -232,6 +240,10 @@ health) and a "Containers" tab on the server page (labelled objects, orphans rep
   an open connection while it moves onto the host; the plan line says "answers on `<host>`, no restart" and the
   next plan changes nothing. With an engine that refuses the old address (fake engine), the replica is back on its
   network and the plan reports its new address.
+- **A-H05-19** A node state in which two processes take one container name (one resource id in two environments with
+  one definition), whole or scoped against another scope's processes, is refused naming the container and both
+  processes, and nothing on the node changes; two environments' processes of one workload, as One compiles them, take
+  distinct names.
 
 ## 7. Not in this spec
 

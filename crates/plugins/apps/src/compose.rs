@@ -32,7 +32,10 @@ impl ManifestFormat for ComposeFormat {
 
     fn accepts(&self, doc: &Value) -> bool {
         match doc {
-            Value::String(text) => text.contains("services"),
+            // An App document (spec 089 / H68) may name services too; it is not a Compose file.
+            Value::String(text) => {
+                text.contains("services") && !text.lines().any(|l| l.trim_end() == "kind: app")
+            }
             Value::Object(map) => {
                 map.get("services").is_some_and(Value::is_object)
                     && !map.contains_key("schema_version")

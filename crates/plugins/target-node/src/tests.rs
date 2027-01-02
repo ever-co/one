@@ -499,6 +499,35 @@ fn a_workload_compiles_to_named_processes_on_its_network() {
     assert_ne!(other[0].container_name(0), web.container_name(0));
 }
 
+/// Spec 026 / H05 decision 5: a resource id belongs to one environment (spec 022), so the same
+/// workload in two environments of one node, as a promotion runs it (the same-named resource of
+/// the other environment, another id), takes two names, and so does a ref's own instance.
+#[test]
+fn two_environments_processes_take_distinct_names() {
+    let workspace = WorkspaceId::new();
+    let staging = Subject::new(workspace, "prj_1", "env_staging", "res_staging");
+    let prod = Subject::new(workspace, "prj_1", "env_prod", "res_prod");
+    let preview = staging.clone().with_instance("pr-7");
+    let w = workload(&digest('1'), 2, "a");
+    let names = |s: &Subject| -> Vec<String> {
+        let processes = crate::compile::compile(s, &w).unwrap();
+        processes
+            .iter()
+            .flat_map(|p| (0..p.replicas).map(|r| p.container_name(r)))
+            .collect()
+    };
+    let (staging, prod, preview) = (names(&staging), names(&prod), names(&preview));
+    assert_eq!(staging.len(), 3, "two of `web`, one of `worker`");
+    for name in &staging {
+        assert!(!prod.contains(name), "{name} in {prod:?}");
+        assert!(!preview.contains(name), "{name} in {preview:?}");
+    }
+    assert!(
+        prod.iter().all(|n| n.starts_with("ever-res_prod-")),
+        "{prod:?}"
+    );
+}
+
 /// Spec 037 / H16 decision 16: a process's metrics endpoint reaches the node's process, and so
 /// its replicas' label; a process without one has neither.
 #[test]
@@ -2303,4 +2332,471 @@ async fn a_job_inside_a_replica_reaches_only_a_node_that_runs_them() {
         sent,
         [("flush".to_owned(), true), ("nightly".to_owned(), false)]
     );
+}
+
+/// The shop of A-H68-6 as the app kind compiles it (spec 089 / H68 decision 12): `workload` whose
+/// worker (no port) is a helper only its app reaches, with a search helper that answers on a
+/// port, so the app has a network of its own, named by the app.
+fn shop(workload: &Workload) -> Workload {
+    let mut w = serde_json::to_value(workload).unwrap();
+    w["processes"][1]["reach"] = json!("app");
+    w["processes"].as_array_mut().unwrap().push(json!({
+        "name": "search",
+        "image": { "registry": "ghcr.io", "repository": "acme/search", "digest": digest('9') },
+        "ports": [{ "name": "http", "port": 7700 }],
+        "reach": "app",
+    }));
+    w["app_network"] = json!("shop");
+    serde_json::from_value(w).unwrap()
+}
+
+/// The database made for the shop (`shop-db`): one process on its port, which answers by the host
+/// of its URL (`internal_host`, as the database kind sets it), on the shop's network too.
+fn shop_db() -> Workload {
+    serde_json::from_value(json!({
+        "processes": [{
+            "name": "postgres",
+            "image": { "registry": "ghcr.io", "repository": "acme/postgres", "digest": digest('8') },
+            "ports": [{ "name": "postgres", "port": 5432 }],
+        }],
+        "app_network": "shop",
+        "app_host": "shop-db.production.internal",
+        "internal_host": { "host": "shop-db.production.internal", "process": "postgres" },
+    }))
+    .unwrap()
+}
+
+/// Spec 089 / H68 decision 12: a ref's own instance of an app has an app network of its own, which
+/// the database made for that instance names too, and neither answers there by the host the
+/// environment's instance answers by (spec 026 / H05 decision 5a: a ref's instance answers on no
+/// host). So two refs on one node share no app network and no host, and one ref's helper never
+/// reaches the other's database.
+#[test]
+fn two_instances_of_an_app_share_no_app_network_and_no_host() {
+    use std::collections::BTreeSet;
+
+    let helped = shop(&workload(&digest('1'), 1, "a"));
+    let db = shop_db();
+    let environments = crate::compile::app_network(&subject("res_shop"), &helped)
+        .unwrap()
+        .name;
+    let mut seen = BTreeSet::from([environments]);
+    for (r, expected) in [
+        ("pr:42", "ever-prj_1-env_prod.shop_pr-42"),
+        ("pr:43", "ever-prj_1-env_prod.shop_pr-43"),
+    ] {
+        let app = subject("res_shop").with_instance(r);
+        let made = subject("res_shop_db").with_instance(r);
+        let own = crate::compile::app_network(&app, &helped).unwrap().name;
+        assert_eq!(own, expected);
+        assert!(
+            ever_one_node_proto::runtime::app_of_network(&own, "prj_1", "env_prod").is_some(),
+            "the node knows it for an app's network"
+        );
+        assert_eq!(
+            crate::compile::app_network(&made, &db).map(|n| n.name),
+            Some(own.clone()),
+            "the instance and its database name one network"
+        );
+        assert!(seen.insert(own.clone()), "{own} is shared");
+        for (at, w) in [(&app, &helped), (&made, &db)] {
+            for spec in crate::compile::compile(at, w).unwrap() {
+                assert!(
+                    spec.app_aliases.is_empty() && spec.aliases.is_empty(),
+                    "{r}: {} answers by a host",
+                    spec.process
+                );
+                assert!(
+                    spec.extra_networks.iter().all(|n| *n == own),
+                    "{r}: {} joins {:?}",
+                    spec.process,
+                    spec.extra_networks
+                );
+            }
+        }
+    }
+    assert_eq!(seen.len(), 3);
+}
+
+/// Spec 089 / H68 decision 12: on its app's network only the process that answers for the
+/// resource (`internal_host.process`) answers by the resource's host: the app's primary process by
+/// the app's host (its helpers are given it, `EVER_ONE_INTERNAL_HOST`, and reach it there alone),
+/// a database's process by its URL's host, and never a second process with a port. A helper only
+/// the app reaches answers by no host on any network, even one named for it.
+#[test]
+fn only_the_answering_process_answers_by_a_host_on_the_app_network() {
+    use ever_one_deploy_api::workload::InternalHost;
+
+    let names = |specs: &[ever_one_node_proto::runtime::ProcessSpec], process: &str| {
+        let spec = specs.iter().find(|s| s.process == process).unwrap();
+        (spec.aliases.clone(), spec.app_aliases.clone())
+    };
+    let host = "shop.production.internal".to_owned();
+    let mut helped = shop(&workload(&digest('1'), 1, "a"));
+    helped.internal_host = Some(InternalHost {
+        host: host.clone(),
+        process: "web".into(),
+    });
+    let specs = crate::compile::compile(&subject("res_shop"), &helped).unwrap();
+    assert_eq!(
+        names(&specs, "web"),
+        (vec![host.clone()], vec![host.clone()])
+    );
+    assert_eq!(names(&specs, "worker"), (vec![], vec![]));
+    // The helper has a host of its own on the app's network, its home: its bare name may be
+    // another app's process on the environment's network, where the app's other processes are too.
+    let by_host = (vec!["search.shop.production.internal".to_owned()], vec![]);
+    assert_eq!(names(&specs, "search"), by_host);
+    let preview = subject("res_shop").with_instance("pr:42");
+    let specs = crate::compile::compile(&preview, &helped).unwrap();
+    assert_eq!(names(&specs, "search"), by_host, "a ref's own helper");
+    assert_eq!(names(&specs, "web"), (vec![], vec![]), "a ref's own app");
+    helped.internal_host = Some(InternalHost {
+        host: host.clone(),
+        process: "search".into(),
+    });
+    let specs = crate::compile::compile(&subject("res_shop"), &helped).unwrap();
+    for process in ["web", "worker"] {
+        assert_eq!(names(&specs, process), (vec![], vec![]), "{process}");
+    }
+    assert_eq!(names(&specs, "search"), by_host);
+
+    let mut db = serde_json::to_value(shop_db()).unwrap();
+    db["processes"].as_array_mut().unwrap().push(json!({
+        "name": "exporter",
+        "image": { "registry": "ghcr.io", "repository": "acme/exporter", "digest": digest('7') },
+        "ports": [{ "name": "metrics", "port": 9187 }],
+    }));
+    let db: Workload = serde_json::from_value(db).unwrap();
+    let specs = crate::compile::compile(&subject("res_shop_db"), &db).unwrap();
+    let url = "shop-db.production.internal".to_owned();
+    assert_eq!(
+        names(&specs, "postgres"),
+        (vec![url.clone()], vec![url.clone()])
+    );
+    assert_eq!(names(&specs, "exporter"), (vec![], vec![]));
+}
+
+/// Spec 089 / H68 decision 12: joining its app's network never changes a process's definition
+/// (the node connects its running containers instead), so every process keeps its template as its
+/// definition; a helper with a port is on the app's network alone, every other process of the app
+/// and the database made for it beside the environment's.
+#[test]
+fn a_process_beside_a_helper_keeps_its_definition() {
+    use ever_one_deploy_api::workload_target::template_hash;
+
+    let s = subject("res_shop");
+    let plain = workload(&digest('1'), 1, "a");
+    let helped = shop(&plain);
+    let db = shop_db();
+    let network = crate::compile::app_network(&s, &helped).unwrap();
+    assert_eq!(network.name, "ever-prj_1-env_prod.shop");
+    assert_eq!(network.labels["ever.app-network"], network.name);
+    let db_subject = subject("res_shop_db");
+    for (at, w) in [(&s, &plain), (&s, &helped), (&db_subject, &db)] {
+        let specs = crate::compile::compile(at, w).unwrap();
+        assert_eq!(specs.len(), w.processes.len());
+        for spec in &specs {
+            let p = w.processes.iter().find(|p| p.name == spec.process).unwrap();
+            assert_eq!(spec.template.as_deref(), Some(template_hash(p).as_str()));
+            assert!(!spec.labels(0, 1).contains_key("ever.app-network"));
+            let joins = spec.networks();
+            // The environment's network stays named, for an agent that predates `app_only`.
+            assert_eq!(spec.network, "ever-prj_1-env_prod", "{}", p.name);
+            assert_eq!(spec.app_only, p.name == "search", "{}", p.name);
+            let expected: &[&str] = match (w.app_network.is_some(), p.name.as_str()) {
+                (false, _) => &["ever-prj_1-env_prod"],
+                (true, "search") => &["ever-prj_1-env_prod.shop"],
+                (true, _) => &["ever-prj_1-env_prod", "ever-prj_1-env_prod.shop"],
+            };
+            assert_eq!(joins, expected, "{}", p.name);
+            // The database answers on the app's network by its URL's host too; nothing else
+            // has a name there besides its process's.
+            let aliases: &[&str] = if p.name == "postgres" {
+                &["shop-db.production.internal"]
+            } else {
+                &[]
+            };
+            assert_eq!(spec.app_aliases, aliases, "{}", p.name);
+        }
+    }
+    assert_eq!(
+        crate::compile::app_network(&db_subject, &db).map(|n| n.name),
+        Some(network.name),
+        "the app and its database name one network"
+    );
+    assert!(crate::compile::app_network(&s, &plain).is_none());
+}
+
+/// Spec 089 / H68 decision 12 and A-H68-6 on a server: the shop's search helper (a port) joins the
+/// shop's network alone; the shop's other processes, its portless worker and its database join it
+/// beside the environment's. So the shop's processes reach the helper, the helper and the worker
+/// reach the database, and another app of the same environment shares no network with the helper
+/// (networks are isolated, H05 decision 5), so it does not reach it. A helper added or removed
+/// connects or disconnects the processes beside it where they run: their plan lines say so, "no
+/// restart", and neither the app's web process nor its database is replaced (their containers
+/// stay). The network goes once nothing joins it, and with the app and its database.
+#[tokio::test]
+#[allow(
+    clippy::too_many_lines,
+    reason = "one story: two apps and a database, a helper added and removed, the app destroyed"
+)]
+async fn a_helper_is_reached_by_its_app_alone() {
+    use std::collections::{BTreeMap, BTreeSet};
+
+    use ever_one_runner_agent::engine::Engine as _;
+
+    let (node, adapter, target) = setup();
+    let cx = TargetCx::new();
+    let (app, db, blog) = (
+        subject("res_shop"),
+        subject("res_shop_db"),
+        subject("res_blog"),
+    );
+    let bare = workload(&digest('1'), 1, "a");
+    let helped = shop(&bare);
+    let mut lone_db = shop_db();
+    lone_db.app_network = None;
+    lone_db.app_host = None;
+    let env = "ever-prj_1-env_prod".to_owned();
+    let own = format!("{env}.shop");
+    let both = BTreeSet::from([env.clone(), own.clone()]);
+    // Where each process runs: its container's id, and the networks it is on.
+    let running = || async {
+        let containers = node.engine().containers().await.unwrap();
+        let mut at = BTreeMap::new();
+        for (name, s, process) in [
+            ("shop", &app, "web"),
+            ("shop", &app, "worker"),
+            ("shop", &app, "search"),
+            ("db", &db, "postgres"),
+            ("blog", &blog, "web"),
+            ("blog", &blog, "worker"),
+        ] {
+            if let Some(container) = node.engine().running(&s.key(), process) {
+                let c = containers.iter().find(|c| c.name == container).unwrap();
+                let on: BTreeSet<String> = c.networks.iter().cloned().collect();
+                at.insert(format!("{name}/{process}"), (c.id.clone(), on));
+            }
+        }
+        at
+    };
+    let networks = || async {
+        node.engine()
+            .networks()
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|n| n.name)
+            .collect::<BTreeSet<_>>()
+    };
+    let joins = format!("joins `{own}`, no restart");
+    let leaves = format!("leaves `{own}`, no restart");
+
+    // The shop without a helper, its database, and the blog: all on their environment's network.
+    deploy(&adapter, &target, &db, &lone_db, &key("reach-db-1")).await;
+    deploy(&adapter, &target, &app, &bare, &key("reach-shop-1")).await;
+    deploy(&adapter, &target, &blog, &bare, &key("reach-blog-1")).await;
+    let before = running().await;
+    assert_eq!(before["shop/web"].1, BTreeSet::from([env.clone()]));
+    assert_eq!(before["db/postgres"].1, BTreeSet::from([env.clone()]));
+    assert!(!networks().await.contains(&own));
+
+    // A helper added: the processes beside it join the shop's network where they run.
+    let now = look(&adapter, &target, &app).await;
+    let plan = adapter.plan(&cx, &target, &helped, &now).await.unwrap();
+    let web = plan.process("web").unwrap();
+    assert_eq!(web.action, PlanAction::UpdateInPlace, "{plan:?}");
+    assert_eq!(web.reasons, std::slice::from_ref(&joins));
+    let worker = plan.process("worker").unwrap();
+    assert_eq!(
+        worker.action,
+        PlanAction::Replace,
+        "its own definition changed: {plan:?}"
+    );
+    assert!(
+        worker.reasons.contains(&format!("joins `{own}`")),
+        "{plan:?}"
+    );
+    assert_eq!(plan.process("search").unwrap().action, PlanAction::Create);
+    let now_db = look(&adapter, &target, &db).await;
+    let plan_db = adapter
+        .plan(&cx, &target, &shop_db(), &now_db)
+        .await
+        .unwrap();
+    let postgres = plan_db.process("postgres").unwrap();
+    assert_eq!(postgres.action, PlanAction::UpdateInPlace, "{plan_db:?}");
+    assert_eq!(postgres.reasons, std::slice::from_ref(&joins));
+    assert!(!plan_db.is_disruptive(), "{plan_db:?}");
+    let _ = node.engine().take_calls();
+    deploy(&adapter, &target, &db, &shop_db(), &key("reach-db-2")).await;
+    // The database joins by its process's name and by the host of the URL the app is given.
+    let postgres = node.engine().running(&db.key(), "postgres").unwrap();
+    let calls = node.engine().take_calls();
+    assert!(
+        calls.contains(&format!("connect {postgres} {own}")),
+        "{calls:?}"
+    );
+    let names = ["postgres", "shop-db.production.internal"].map(str::to_owned);
+    assert!(
+        node.engine()
+            .joined(&own)
+            .contains(&(postgres, names.to_vec()))
+    );
+    deploy(&adapter, &target, &app, &helped, &key("reach-shop-2")).await;
+    assert!(look(&adapter, &target, &app).await.converged(&helped));
+    assert!(look(&adapter, &target, &blog).await.converged(&bare));
+    let helped_at = running().await;
+    for process in ["shop/web", "db/postgres"] {
+        assert_eq!(
+            helped_at[process].0, before[process].0,
+            "{process} was replaced"
+        );
+    }
+    let on = |process: &str| helped_at[process].1.clone();
+    assert_eq!(on("shop/search"), BTreeSet::from([own.clone()]));
+    assert_eq!(on("shop/web"), both);
+    assert_eq!(on("shop/worker"), both, "a helper without a port");
+    assert_eq!(on("db/postgres"), both, "the database made for it");
+    assert_eq!(on("blog/web"), BTreeSet::from([env.clone()]));
+    assert_eq!(on("blog/worker"), BTreeSet::from([env.clone()]));
+    // Two containers reach each other exactly when they share a network.
+    let reaches = |a: &str, b: &str| !on(a).is_disjoint(&on(b));
+    assert!(reaches("shop/web", "shop/search"), "the app reaches it");
+    assert!(reaches("shop/worker", "shop/search"));
+    assert!(
+        reaches("shop/search", "db/postgres"),
+        "the helper reaches its database"
+    );
+    assert!(
+        reaches("shop/worker", "db/postgres"),
+        "the worker reaches its database"
+    );
+    assert!(reaches("shop/web", "db/postgres"));
+    assert!(!reaches("blog/web", "shop/search"), "another app does not");
+    assert!(!reaches("blog/worker", "shop/search"));
+    assert!(
+        reaches("blog/web", "shop/web"),
+        "the control: the apps' own processes share their environment, as before"
+    );
+    assert!(networks().await.contains(&own));
+    // Nothing changed: nothing to do.
+    for (s, w) in [(&app, &helped), (&db, &shop_db())] {
+        let now = look(&adapter, &target, s).await;
+        let plan = adapter.plan(&cx, &target, w, &now).await.unwrap();
+        assert!(plan.is_noop(), "{plan:?}");
+    }
+
+    // The helper removed: the processes beside it leave the shop's network where they run, and
+    // the network goes once nothing joins it.
+    let now = look(&adapter, &target, &app).await;
+    let plan = adapter.plan(&cx, &target, &bare, &now).await.unwrap();
+    let web = plan.process("web").unwrap();
+    assert_eq!(web.action, PlanAction::UpdateInPlace, "{plan:?}");
+    assert_eq!(web.reasons, std::slice::from_ref(&leaves));
+    assert_eq!(plan.process("search").unwrap().action, PlanAction::Delete);
+    deploy(&adapter, &target, &app, &bare, &key("reach-shop-3")).await;
+    assert!(
+        networks().await.contains(&own),
+        "the database still joins it"
+    );
+    let now_db = look(&adapter, &target, &db).await;
+    let plan_db = adapter.plan(&cx, &target, &lone_db, &now_db).await.unwrap();
+    assert_eq!(plan_db.process("postgres").unwrap().reasons, [leaves]);
+    deploy(&adapter, &target, &db, &lone_db, &key("reach-db-3")).await;
+    let after = running().await;
+    for process in ["shop/web", "db/postgres"] {
+        assert_eq!(
+            after[process].0, before[process].0,
+            "{process} was replaced"
+        );
+        assert_eq!(after[process].1, BTreeSet::from([env.clone()]), "{process}");
+    }
+    assert!(!networks().await.contains(&own));
+
+    // Decision 13: the app goes, its network stays while its database is on it, and goes with
+    // the database; the environment's stays for the other app.
+    deploy(&adapter, &target, &db, &shop_db(), &key("reach-db-4")).await;
+    deploy(&adapter, &target, &app, &helped, &key("reach-shop-4")).await;
+    adapter
+        .destroy(&cx, &target, &app, key("reach-shop-gone"))
+        .await
+        .unwrap();
+    assert!(
+        networks().await.contains(&own),
+        "the database is still on it"
+    );
+    adapter
+        .destroy(&cx, &target, &db, key("reach-db-gone"))
+        .await
+        .unwrap();
+    let left = networks().await;
+    assert!(!left.contains(&own), "{left:?}");
+    assert!(left.contains(&env), "{left:?}");
+}
+
+/// Spec 089 / H68 decision 12: the fake engine answers for the networks a container is on now, as
+/// an engine does. On a network it joined after its create it has the names it joined by; on one
+/// it is not on, or has left, it has no names and no address and cannot rejoin it.
+#[tokio::test]
+async fn the_fake_engine_answers_for_the_networks_a_container_is_on_now() {
+    use ever_one_runner_agent::engine::Engine as _;
+
+    let (node, adapter, target) = setup();
+    let (app, db) = (subject("res_shop"), subject("res_shop_db"));
+    let bare = workload(&digest('1'), 1, "a");
+    let helped = shop(&bare);
+    let mut lone_db = shop_db();
+    lone_db.app_network = None;
+    lone_db.app_host = None;
+    let env = "ever-prj_1-env_prod".to_owned();
+    let own = format!("{env}.shop");
+    deploy(&adapter, &target, &db, &lone_db, &key("now-db-1")).await;
+    deploy(&adapter, &target, &app, &bare, &key("now-shop-1")).await;
+    deploy(&adapter, &target, &db, &shop_db(), &key("now-db-2")).await;
+    deploy(&adapter, &target, &app, &helped, &key("now-shop-2")).await;
+    let id = |s: &Subject, process: &str| {
+        let name = node.engine().running(&s.key(), process).unwrap();
+        let engine = node.engine();
+        async move {
+            engine
+                .containers()
+                .await
+                .unwrap()
+                .into_iter()
+                .find(|c| c.name == name)
+                .unwrap()
+                .id
+        }
+    };
+
+    // Joined after its create: by its names there.
+    let postgres = id(&db, "postgres").await;
+    let there = node.engine().inspect(&postgres, &own).await.unwrap();
+    assert_eq!(there.aliases, ["postgres", "shop-db.production.internal"]);
+    assert!(there.ip.is_some());
+    // Created on its app's network alone: nothing on the environment's.
+    let search = id(&app, "search").await;
+    let off = node.engine().inspect(&search, &env).await.unwrap();
+    assert!(off.aliases.is_empty() && off.ip.is_none(), "{off:?}");
+    assert!(
+        node.engine()
+            .rejoin(&search, &env, &["search".to_owned()])
+            .await
+            .is_err()
+    );
+
+    // Left: nothing there, and no rejoin; its own network is as it was.
+    deploy(&adapter, &target, &app, &bare, &key("now-shop-3")).await;
+    let web = id(&app, "web").await;
+    let left = node.engine().inspect(&web, &own).await.unwrap();
+    assert!(left.aliases.is_empty() && left.ip.is_none(), "{left:?}");
+    assert!(
+        node.engine()
+            .rejoin(&web, &own, &["web".to_owned()])
+            .await
+            .is_err()
+    );
+    let home = node.engine().inspect(&web, &env).await.unwrap();
+    assert!(home.aliases.contains(&"web".to_owned()) && home.ip.is_some());
 }

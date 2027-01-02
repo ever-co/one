@@ -1,0 +1,36 @@
+# A-H68-6 (spec 089 / H68): a web process, a worker process, a private helper and PostgreSQL.
+kind: app
+name: shop
+spec:
+  appSpecVersion: 2
+  runtime:
+    form: container
+  build:
+    strategy: auto
+  domains:
+    primaryComponent: web
+  components:
+    - name: web
+      role: web
+      port: 3000
+      command: [node, server.js]
+      resources:
+        cpu: 250m
+        cpuLimit: 500m
+        memory: 256Mi
+        memoryLimit: 512Mi
+      probes:
+        readiness:
+          http: /health
+    - name: worker
+      role: worker
+      command: [node, worker.js]
+    - name: search
+      role: web
+      port: 7700
+      command: [search-server]
+  needs:
+    - name: db
+      type: sql
+      engines: [postgres]
+      purpose: Orders and customers.

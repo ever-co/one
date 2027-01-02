@@ -276,6 +276,7 @@ fn compile(spec: &Spec, cx: &EnvCtx<'_>, _refs: &dyn Resolver) -> Result<Workloa
         )]);
     };
     let ctx = context(&spec, place(cx, &spec));
+    let host = ctx.endpoint.host.clone();
     let mut workload = driver.compile(&spec, &ctx).map_err(|problems| {
         problems
             .into_iter()
@@ -301,6 +302,10 @@ fn compile(spec: &Spec, cx: &EnvCtx<'_>, _refs: &dyn Resolver) -> Result<Workloa
     if let Ok(Some(objects)) = driver.render_kubernetes(&spec, &cluster) {
         workload.cluster_objects = objects;
     }
+    // Spec 089 / H68 decision 12: a database made for an app joins that app's own network on a
+    // server too, so the app's helpers reach it, by the host its URL names.
+    workload.app_host = spec.app_network.is_some().then_some(host);
+    workload.app_network = spec.app_network;
     Ok(workload)
 }
 
@@ -358,8 +363,13 @@ mod tests {
 
         // Spec 026 / H05 decision 5: the database answers inside its environment on the host of
         // the URL its driver writes, by its process with a port; one in a cluster's namespace
-        // names no such host.
-        let spec: DbSpec = serde_json::from_value(json!({ "engine": "fake" })).unwrap();
+        // names no such host. Spec 089 / H68 decision 12: a database made for an app answers by
+        // that host on the app's network too, which the app is given; one made for no app names
+        // none there.
+        assert_eq!(workload.app_host, None);
+        let made_for = json!({ "engine": "fake", "app_network": "shop" });
+        let made = super::compile(&made_for, &cx, &NoReferences).unwrap();
+        let spec: DbSpec = serde_json::from_value(made_for).unwrap();
         let ctx = super::context(&spec, super::place(&cx, &spec));
         let app = spec
             .roles_in_force(cx.resource)
@@ -380,6 +390,8 @@ mod tests {
         assert_eq!(internal.host, url.host);
         assert_eq!(internal.process, db.name);
         assert!(workload.problems().is_empty(), "{:?}", workload.problems());
+        assert_eq!(made.app_host.as_deref(), Some(url.host.as_str()));
+        assert_eq!(made.app_network.as_deref(), Some("shop"));
         let in_cluster = EnvCtx {
             cluster_namespace: Some("shop"),
             ..cx

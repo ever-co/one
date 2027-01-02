@@ -425,6 +425,7 @@ impl DatabaseEngine for PostgresEngine {
             singleton: true,
             depends_on: Vec::new(),
             metrics: None,
+            reach: None,
         };
         Ok(Workload {
             processes: vec![process],
@@ -439,6 +440,8 @@ impl DatabaseEngine for PostgresEngine {
             depends_on: Vec::new(),
             render: None,
             cluster_objects: Vec::new(),
+            app_network: None,
+            app_host: None,
             internal_host: None,
         })
     }
