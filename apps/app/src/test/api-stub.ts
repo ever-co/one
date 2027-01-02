@@ -108,6 +108,11 @@ const me = {
       "sources:write",
       "sources:manage",
       "logs:read",
+      "jobs:read",
+      "jobs:run",
+      "jobs:run-protected",
+      "jobs:write",
+      "jobs:host-tasks",
       "tasks:read",
       "builds:read",
       "builds:create",
@@ -2345,6 +2350,164 @@ fixtures["/v1/previews/settings?project=acme-site"] = {
   size: { replicas: 1, cpu_millis: 500, memory_mib: 512 },
   idle_ttl_days: 7,
   max_age_days: 30,
+};
+
+// Jobs (spec 040): the web app's scheduled jobs, one that ends well and one that fails, a command
+// run once that still goes, and the tasks of the server `srv_1`, whose host tasks are on.
+const nightly = {
+  id: "job_nightly",
+  workspace_id: "ws_1",
+  project_id: "prj_1",
+  environment_id: "env_prod",
+  resource_id: WEB,
+  name: "nightly",
+  scope: "resource",
+  schedule: "0 2 * * *",
+  timezone: "Europe/Berlin",
+  process: "web",
+  command: ["bin/report", "--yesterday"],
+  release_id: "rel_1",
+  target_id: "tgt_1",
+  suspended: false,
+  suspend_reason: null,
+  suspended_at: null,
+  consecutive_failures: 0,
+  failing_since: null,
+  max_consecutive_failures: 3,
+  last_run_id: "jrn_1",
+  last_status: "succeeded",
+  last_ended_at: "2026-12-01T01:00:30Z",
+  updated_at: "2026-12-01T01:00:30Z",
+};
+const cleanupJob = {
+  ...nightly,
+  id: "job_cleanup",
+  name: "cleanup",
+  schedule: "@hourly",
+  timezone: null,
+  command: ["bin/cleanup"],
+  consecutive_failures: 2,
+  failing_since: "2026-12-01T09:00:00Z",
+  last_run_id: "jrn_2",
+  last_status: "failed",
+  last_ended_at: "2026-12-01T10:00:04Z",
+};
+const nightlyRun = {
+  id: "jrn_1",
+  job_id: "job_nightly",
+  workspace_id: "ws_1",
+  project_id: "prj_1",
+  environment_id: "env_prod",
+  resource_id: WEB,
+  kind: "user",
+  trigger: "schedule",
+  attempt: 1,
+  process: "web",
+  command: ["bin/report", "--yesterday"],
+  status: "succeeded",
+  exit_code: 0,
+  reason: "completed",
+  error: null,
+  target_id: "tgt_1",
+  placement: null,
+  release_id: "rel_1",
+  tail: "12 reports sent",
+  deadline_s: 3600,
+  requested_by: null,
+  program_id: null,
+  started_at: "2026-12-01T01:00:01Z",
+  ended_at: "2026-12-01T01:00:30Z",
+  created_at: "2026-12-01T01:00:01Z",
+};
+const cleanupRun = {
+  ...nightlyRun,
+  id: "jrn_2",
+  job_id: "job_cleanup",
+  command: ["bin/cleanup"],
+  status: "failed",
+  exit_code: 2,
+  reason: "error",
+  error: "The command ended with exit code 2.",
+  tail: "cleanup: the disk is read-only",
+  started_at: "2026-12-01T10:00:00Z",
+  ended_at: "2026-12-01T10:00:04Z",
+  created_at: "2026-12-01T10:00:00Z",
+};
+const migrateRun = {
+  ...nightlyRun,
+  id: "jrn_3",
+  job_id: null,
+  trigger: "api",
+  command: ["bin/rails", "db:migrate"],
+  status: "running",
+  exit_code: null,
+  reason: null,
+  tail: null,
+  requested_by: "usr_1",
+  program_id: "prg_run",
+  started_at: "2026-12-01T11:00:00Z",
+  ended_at: null,
+  created_at: "2026-12-01T11:00:00Z",
+};
+const serverTask = (name: string, schedule: string | null, over: Record<string, unknown> = {}) => ({
+  ...nightly,
+  id: `job_${name.replace(/\W/g, "_")}`,
+  resource_id: "tgt_srv1",
+  project_id: null,
+  environment_id: null,
+  name,
+  scope: "server-task",
+  schedule,
+  timezone: null,
+  process: null,
+  command: [name],
+  release_id: null,
+  target_id: "tgt_srv1",
+  max_consecutive_failures: 0,
+  last_run_id: null,
+  last_status: null,
+  last_ended_at: null,
+  ...over,
+});
+const serverTasks = [
+  serverTask("rotate-logs", null, {
+    scope: "host-task",
+    command: ["sh", "-c", "find /var/log/shop -name '*.log' -mtime +14 -delete"],
+  }),
+  serverTask("os.updates_check", "0 5 * * 1"),
+  serverTask("engine.prune", "30 3 * * *"),
+];
+fixtures["/v1/jobs"] = { jobs: [...serverTasks, nightly, cleanupJob], next: null };
+fixtures["/v1/jobs?state=failing"] = { jobs: [cleanupJob], next: null };
+fixtures["/v1/jobs?state=suspended"] = { jobs: [], next: null };
+fixtures["/v1/jobs?state=missed"] = { jobs: [], next: null };
+fixtures[`/v1/jobs?resource=${WEB}`] = { jobs: [nightly, cleanupJob], next: null };
+fixtures[`/v1/jobs/runs?resource=${WEB}`] = {
+  runs: [migrateRun, cleanupRun, nightlyRun],
+  next: null,
+};
+fixtures["/v1/jobs/job_nightly"] = {
+  ...nightly,
+  next: [
+    "2026-12-02T01:00:00Z",
+    "2026-12-03T01:00:00Z",
+    "2026-12-04T01:00:00Z",
+    "2026-12-05T01:00:00Z",
+    "2026-12-06T01:00:00Z",
+  ],
+};
+fixtures["/v1/jobs/job_nightly/runs"] = { runs: [nightlyRun], next: null };
+fixtures["/v1/jobs/job_cleanup"] = { ...cleanupJob, next: ["2026-12-01T11:00:00Z"] };
+fixtures["/v1/jobs/job_cleanup/runs"] = { runs: [cleanupRun], next: null };
+for (const task of serverTasks) {
+  fixtures[`/v1/jobs/${task.id}`] = { ...task, next: [] };
+  fixtures[`/v1/jobs/${task.id}/runs`] = { runs: [], next: null };
+}
+fixtures["/v1/jobs/servers/srv_1/tasks"] = {
+  jobs: serverTasks,
+  next: null,
+  host_tasks: { enabled: true, run_as: "root" },
+  server: "tgt_srv1",
 };
 
 globalThis.fetch = (async (input: RequestInfo | URL) => {

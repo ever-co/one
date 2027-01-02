@@ -237,6 +237,7 @@ The same checks run in the bootstrap and as the agent's `doctor` command: Linux 
 - **Host**: the facts its agent reported (system, kernel, architecture, CPU, memory, container engine, cgroup and init, disks with their free space, addresses, GPUs, virtualization, cloud).
 - **As a target**: its node target, with its health and labels, linked to Targets.
 - **Jobs it ran**: the builds and other tasks among the team's 50 newest that ran on it.
+- **Tasks**: its built-in maintenance tasks and its host tasks, with their schedules and how each last ran ([Jobs](/platform/jobs#a-servers-tasks)).
 
 The same three actions are buttons at the top of the page. **Infrastructure → Cloud providers** connects and disconnects the clouds the installation offers. **Team settings → Compute** keeps the team's default runner and sandbox and each project's choice, and counts the servers and connected clouds with links to their pages. The old address of Targets (`/settings/compute/targets`) still opens it.
 

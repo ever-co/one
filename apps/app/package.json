@@ -34,6 +34,7 @@
     "@ever-one/plugin-previews": "workspace:*",
     "@ever-one/plugin-programs": "workspace:*",
     "@ever-one/plugin-integrations": "workspace:*",
+    "@ever-one/plugin-jobs": "workspace:*",
     "@ever-one/plugin-logs": "workspace:*",
     "@ever-one/plugin-mcp": "workspace:*",
     "@ever-one/plugin-notifications": "workspace:*",
