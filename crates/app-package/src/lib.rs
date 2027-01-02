@@ -24,9 +24,12 @@
 //! Such a value is an alarm: a person who says it is none clears it by its digest and a reason,
 //! which the configuration then holds, and [`Package::cleared`] shows where it stands. An `expand`
 //! migration whose SQL removes, renames or tightens is refused as `migration_mark` (decision 47).
-//! The marks are T20's; the tools part waits for H69's builder (decision 39).
+//! A mark (decision 40, T20) must be declared for its file, stand where its context keeps its value
+//! safe, and not be in a file that carries its own hash ([`check_marks`]); an installation fills
+//! the marks ([`fill`]). The tools part waits for H69's builder (decision 39).
 
 mod layout;
+mod marks;
 mod scan;
 mod sql;
 mod walk;
@@ -43,8 +46,12 @@ use ever_app_package::{
 use ever_one_app_document::AppIssueLevel;
 use serde::Serialize;
 
-pub use ever_app_package::{ClearedFinding, PackageConfig, PackageForm, PackageMark};
+pub use ever_app_package::{ClearedFinding, MarkContext, PackageConfig, PackageForm, PackageMark};
 pub use layout::{Layout, Migrations, Worker, layout_of};
+pub use marks::{
+    Filled, MARK_IN_HASHED_FILE, MARK_LEFT, MARK_UNDECLARED, MARK_UNSAFE_PLACE, MARK_VALUE_UNSAFE,
+    MarkedFile, VALUE_LIMIT, check_marks, encode, fill,
+};
 
 /// The build result is larger than the packer takes (decision 38). One's code.
 pub const PACKAGE_TOO_LARGE: &str = "package_too_large";
@@ -350,6 +357,9 @@ pub fn pack_layout(
     for part in [&parts.worker, &parts.assets, &parts.migrations] {
         part.scan(cleared, &mut issues, &mut kept);
     }
+    // A mark is declared, in a file without its own hash, where its context keeps its value in
+    // place (decision 40, S6 §2.3).
+    issues.extend(wrong_places(&parts, &facts.marks));
     let written = match write(spec, layout, facts, cleared, &parts) {
         Ok(written) => written,
         Err(found) => {
@@ -377,6 +387,37 @@ struct Parts {
     worker: Part,
     assets: Part,
     migrations: Part,
+}
+
+/// What is wrong with the marks of the build result, each at its path in the result.
+fn wrong_places(parts: &Parts, marks: &[PackageMark]) -> Vec<PackIssue> {
+    let places: Vec<(String, &str, &[u8])> = [
+        ("worker", &parts.worker),
+        ("assets", &parts.assets),
+        ("migrations", &parts.migrations),
+    ]
+    .into_iter()
+    .flat_map(|(part, files)| {
+        files
+            .files
+            .iter()
+            .map(move |(name, at, bytes)| (format!("{part}/{name}"), at.as_str(), bytes.as_slice()))
+    })
+    .collect();
+    let files: Vec<MarkedFile<'_>> = places
+        .iter()
+        .map(|(place, _, bytes)| MarkedFile {
+            path: place.as_str(),
+            bytes,
+        })
+        .collect();
+    let mut issues = check_marks(&files, marks);
+    for issue in &mut issues {
+        if let Some((_, at, _)) = places.iter().find(|(place, _, _)| *place == issue.path) {
+            issue.path = (*at).to_owned();
+        }
+    }
+    issues
 }
 
 /// The package the shared writer makes of `parts`.

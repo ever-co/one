@@ -11,8 +11,9 @@ use ever_app_package::{MigrationPhase, read_package};
 use serde_json::json;
 
 use crate::{
-    BuildFacts, ClearedFinding, Limits, PACKAGE_TOO_LARGE, PackError, PackIssue, Package,
-    PackageForm, Worker, layout_of, pack, pack_layout,
+    BuildFacts, ClearedFinding, Limits, MARK_IN_HASHED_FILE, MARK_UNDECLARED, MARK_UNSAFE_PLACE,
+    MarkContext, MarkedFile, PACKAGE_TOO_LARGE, PackError, PackIssue, Package, PackageForm,
+    PackageMark, Worker, fill, layout_of, pack, pack_layout,
 };
 
 /// A folder of its own below the system's temporary one, removed when the test ends.
@@ -497,6 +498,143 @@ fn a_link_is_packed_as_a_copy_only_inside_its_part() {
             ("link_outside", None, "dist/server/page.html"),
             ("link_outside", None, "dist/server/up.js"),
             ("package_unsafe", Some("not_a_file"), "dist/server/again"),
+        ]
+    );
+}
+
+fn mark(name: &str, file: &str, context: MarkContext) -> PackageMark {
+    PackageMark {
+        name: name.to_owned(),
+        file: file.to_owned(),
+        context,
+    }
+}
+
+/// A-H68-21: one package installs in two places with different hosts and names, without a build.
+/// The build declares its marks, which the configuration lists; each installation fills them in
+/// the package's own files, a value with `</script>` or `</title>` written so it stays text; the
+/// package and its digest stay as they are.
+#[test]
+fn a_package_with_marks_installs_in_two_places_without_a_build() {
+    use MarkContext::{Html, Script};
+
+    let scratch = built("marks");
+    scratch
+        .file(
+            "dist/server/index.js",
+            "export const host = \"@@EVER:HOST@@\";\nexport default {};\n",
+        )
+        .file(
+            "dist/client/index.html",
+            "<!doctype html>\n<title>@@EVER:NAME@@</title>\n\
+             <script>window.host = \"@@EVER:HOST@@\";</script>\n",
+        );
+    // Declared out of order: the configuration lists them sorted.
+    let marks = vec![
+        mark("NAME", "assets/index.html", Html),
+        mark("HOST", "worker/index.js", Script),
+        mark("HOST", "assets/index.html", Script),
+    ];
+    let package = packed(&scratch, WORKER, &BuildFacts { marks, ..facts() });
+    let listed = package.config.marks.clone().unwrap();
+    assert_eq!(
+        listed
+            .iter()
+            .map(|m| (m.name.as_str(), m.file.as_str()))
+            .collect::<Vec<_>>(),
+        [
+            ("HOST", "assets/index.html"),
+            ("HOST", "worker/index.js"),
+            ("NAME", "assets/index.html")
+        ]
+    );
+    let content = read_package(&package.digest, &package.manifest, &package.parts).unwrap();
+    let places: Vec<(String, &[u8])> = content
+        .worker
+        .iter()
+        .map(|f| (format!("worker/{}", f.path), f.bytes))
+        .chain(
+            content
+                .assets
+                .iter()
+                .map(|f| (format!("assets/{}", f.path), f.bytes)),
+        )
+        .collect();
+    let files: Vec<MarkedFile<'_>> = places
+        .iter()
+        .map(|(path, bytes)| MarkedFile {
+            path: path.as_str(),
+            bytes,
+        })
+        .collect();
+    let install = |host: &str, name: &str| {
+        let values = [("HOST", host), ("NAME", name)]
+            .into_iter()
+            .map(|(k, v)| (k.to_owned(), v.to_owned()))
+            .collect();
+        fill(&files, &listed, &values).unwrap()
+    };
+    let first = install("a.example.com", "Shop A");
+    let second = install(
+        "b.example.com</script><script>alert(2)//",
+        "</title><script>alert(1)</script>",
+    );
+    let text =
+        |filled: &crate::Filled, path: &str| String::from_utf8(filled.files[path].clone()).unwrap();
+    assert_eq!(
+        text(&first, "worker/index.js"),
+        "export const host = \"a.example.com\";\nexport default {};\n"
+    );
+    assert_eq!(
+        text(&first, "assets/index.html"),
+        "<!doctype html>\n<title>Shop A</title>\n<script>window.host = \"a.example.com\";</script>\n"
+    );
+    let page = text(&second, "assets/index.html");
+    assert_eq!(page.matches("</title>").count(), 1, "{page}");
+    assert_eq!(page.matches("</script>").count(), 1, "{page}");
+    assert_eq!(page.matches("<script>").count(), 1, "{page}");
+    assert_ne!(first.digest, second.digest);
+    assert_eq!(first, install("a.example.com", "Shop A"));
+    let again = read_package(&package.digest, &package.manifest, &package.parts).unwrap();
+    assert_eq!(
+        again.worker[0].bytes, content.worker[0].bytes,
+        "the package is as it was"
+    );
+}
+
+/// Decision 40 at build: a mark that is not declared, one in a file that carries its own hash, and
+/// one in code stop the build, each at the file of the build result.
+#[test]
+fn a_build_with_a_wrong_mark_is_not_packed() {
+    use sha2::{Digest, Sha256};
+
+    let scratch = built("marks-wrong");
+    let chunk = "export const api = \"@@EVER:API@@\";\n";
+    let hashed = format!(
+        "app.{}.js",
+        &hex::encode(Sha256::digest(chunk.as_bytes()))[..8]
+    );
+    scratch
+        .file(
+            "dist/server/index.js",
+            "export default \"@@EVER:OTHER@@\";\nconst x = @@EVER:API@@;\n",
+        )
+        .file(&format!("dist/client/{hashed}"), chunk);
+    let facts = BuildFacts {
+        marks: vec![
+            mark("API", &format!("assets/{hashed}"), MarkContext::Script),
+            mark("API", "worker/index.js", MarkContext::Script),
+        ],
+        ..facts()
+    };
+    let mut found = refused(pack(&scratch.0, WORKER.as_bytes(), &facts, &[]).unwrap_err());
+    found.sort();
+    assert_eq!(
+        found,
+        [
+            (MARK_IN_HASHED_FILE, format!("dist/client/{hashed}")),
+            (MARK_UNDECLARED, "dist/server/index.js".to_owned()),
+            (MARK_UNSAFE_PLACE, "dist/server/index.js".to_owned()),
         ]
     );
 }

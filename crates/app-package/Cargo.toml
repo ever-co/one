@@ -25,3 +25,5 @@ serde_json = { workspace = true }
 # The digest an alarm is cleared by.
 sha2 = { workspace = true }
 hex = { workspace = true }
+# A mark's file carries its hash as a base64 integrity value or name (decision 40).
+base64 = { workspace = true }

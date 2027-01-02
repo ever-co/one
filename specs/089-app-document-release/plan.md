@@ -73,7 +73,7 @@ pub trait RepoView { fn file(&self, path: &RepoPath) -> Option<&[u8]>; fn list(&
 | Rules S1 §4 | `needs_spec_version_2` (V2-01), `form_forbids_field` (02), `sql_engine_unavailable` (03), `need_unavailable` (04), `public_route_too_wide` (05), `public_access_proposed` (06, warning), `purpose_missing` (07), `secret_in_document` (08), `reserved_name` (09), `rights_waiting` (10, info), `preview_rights_withheld` (11), `app_id_permanent` (12), `exactly_one_of` (13), `app_file_unclear` |
 | Needs | `need_declared_twice`, `need_option_missing`, `sqlite_one_copy` |
 | Target | `form_unavailable`, `sign_in_mode_unavailable`, `limit_above_target` (which limit, wanted, offered), `override_not_allowed`, `environment_wider_access`, `target_excluded` (the document says `supported: false`) |
-| Package | `mark_left`, `mark_undeclared`, `mark_in_hashed_file`, `mark_value_unsafe`, `secret_found`, `link_outside`, `not_signed`, `signer_not_accepted`, `package_changed`, `migration_mark`, `licence_unknown` |
+| Package | `mark_left`, `mark_undeclared`, `mark_in_hashed_file`, `mark_value_unsafe`, `mark_unsafe_place` (S6 §2.3, T20), `secret_found`, `link_outside`, `not_signed`, `signer_not_accepted`, `package_changed`, `migration_mark`, `licence_unknown` |
 | Release | `migrations_ahead`, `waits_for_settings`, `release_open_to_all` (the call without a session got in), `test_person_refused`, `health_failed` |
 | Packer | `package_too_large` (which limit of decision 38, how much, at most), One's |
 
@@ -89,7 +89,8 @@ The codes and their messages live in `ever-app-spec`, those of packages in `ever
 pub fn pack(result: &Path, doc: &Document, facts: &BuildFacts, cleared: &[Hash]) -> Result<Package, Vec<Issue>>;   // Package { config, parts, digest }
 pub async fn push(session: &oci::Session, p: &Package, attached: &[Attached]) -> Result<Digest, OciError>;
 pub async fn open(session: &oci::Session, digest: &Digest, accept: &Accept) -> Result<Opened, Vec<Issue>>;         // checks digest, signature, attached parts
-pub fn fill(opened: &Opened, values: &BTreeMap<String, String>) -> Result<Filled, Vec<Issue>>;                     // Filled { parts as streams, hash }
+pub fn check_marks(files: &[MarkedFile], marks: &[PackageMark]) -> Vec<Issue>;                                     // S6 §2.3, run by pack
+pub fn fill(files: &[MarkedFile], marks: &[PackageMark], values: &BTreeMap<String, String>) -> Result<Filled, Vec<Issue>>; // Filled { changed files, digest }; over Opened with T21
 pub enum Stage { Built, Checked, Planned, Approved, Created, Migrated, Uploaded, Verified, Live }
 #[async_trait] pub trait StageHost: Send + Sync {                            // One's program, the desktop shell, the fake
     async fn done(&self, r: &Release, s: Stage) -> Result<Option<Facts>, StageError>;   // asks the target, never only our own notes
