@@ -3,9 +3,10 @@
 //! and the next good push releases (A-H68-5); a deploy that names such a commit is refused; the
 //! document in force is that of the commit the running release was built from, whatever order
 //! the releases come in (decision 6); a version 1 document releases as before and a newer one
-//! waits for a person, who cannot take the app back with it (A-H68-4); switched off, the plugin
-//! answers `feature_off`, runs nothing and holds what is in force (A-H68-32). On the assembled app, real Postgres, the fake
-//! host, the fake target and the fake builder.
+//! waits for a person, who cannot take the app back with it (A-H68-4); a document imports as its
+//! app and the resources of its needs (A-H68-6 in part); switched off, the plugin answers
+//! `feature_off`, runs nothing and holds what is in force (A-H68-32). On the assembled app, real
+//! Postgres, the fake host, the fake target and the fake builder.
 
 use axum::http::{Method, StatusCode};
 use ever_one_core::{Event, WorkspaceId};
@@ -24,6 +25,9 @@ const FIXED: &str = "# fixed\nkind: app\nname: shop\nspec:\n  appSpecVersion: 2\
 const BROKEN: &str = "kind: app\nname: shop\nspec: [\n";
 const V1: &str = "kind: app\nname: notes\nspec:\n  appSpecVersion: 1\n";
 const V3: &str = "kind: app\nname: notes\nspec:\n  appSpecVersion: 3\n  x-later: 1\n";
+/// A-H68-6's fixture: a web process, a worker process, a private helper and PostgreSQL.
+const SHOP_DOCUMENT: &str =
+    include_str!("../../../plugins/app-document/fixtures/a-h68-6.works.yml");
 
 /// The plugin's status on `sha` of `repo`, if it set one.
 fn status(repo: &str, sha: &str) -> Option<CommitStatus> {
@@ -513,6 +517,50 @@ async fn a_waiting_document_is_not_accepted_over_a_later_push_in_force() {
     assert_eq!(pointer(&app, &web).await.as_deref(), Some(running.as_str()));
     let shown = documents(&mut alice, &web).await;
     assert_eq!(shown["in_force"]["commit"], later.as_str(), "{shown}");
+}
+
+/// A-H68-6 in part (T8, T9; the deploy on `target-node` and on a cluster comes with a run of its
+/// own): the fixture imports as the app and the database of its need, the app's address of it in
+/// `DB_URL`; only the primary web process has a route, the worker and the helper have none.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_app_document_imports_as_its_app_and_the_database_of_its_need() {
+    let Some(app) = app().await else { return };
+    let (mut alice, slug, _target) = owner_project_target(&app, "works").await;
+    let body = json!({ "project": slug, "manifest": SHOP_DOCUMENT, "plan": false });
+    let (status, applied) = alice
+        .call(Method::POST, "/v1/resources/import", Some(body))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{applied}");
+    assert_eq!(applied["format"], "works-app", "{applied}");
+    let made = applied["resources"].as_array().unwrap();
+    let of = |kind: &str| {
+        made.iter()
+            .find(|r| r["kind"] == kind)
+            .unwrap_or_else(|| panic!("a {kind}: {applied}"))
+    };
+    assert_eq!(of("database")["name"], "shop-db", "{applied}");
+    let id = of("app")["id"].as_str().unwrap().to_owned();
+    let (_, shop) = alice
+        .call(Method::GET, &format!("/v1/resources/{id}"), None)
+        .await;
+    let names: Vec<&str> = shop["spec"]["processes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|p| p["name"].as_str())
+        .collect();
+    assert_eq!(names, ["web", "worker", "search"], "{shop}");
+    assert_eq!(
+        shop["spec"]["routes"],
+        json!([{ "name": "web", "process": "web", "port": "http" }]),
+        "{shop}"
+    );
+    assert_eq!(
+        shop["spec"]["refs"],
+        json!({ "DB_URL": "shop-db.url" }),
+        "{shop}"
+    );
+    assert_eq!(shop["spec"]["document"]["form"], "container", "{shop}");
 }
 
 /// An accept never takes the app back, even for a commit never pushed (only a deploy named it, so

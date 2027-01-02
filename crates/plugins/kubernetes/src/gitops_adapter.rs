@@ -1046,9 +1046,11 @@ fn files_for(
 /// the environment.
 fn namespace_files(cx: &standard::Context) -> BTreeMap<String, String> {
     let ns = &cx.namespace;
+    let [reach, default] = policy::network_policies(ns, &[], &[]);
     [
         standard::namespace(ns, &cx.owner, cx.security),
-        policy::network_policy(ns, &[], &[]),
+        reach,
+        default,
         policy::limit_range(ns),
     ]
     .iter()
@@ -1519,6 +1521,80 @@ mod tests {
         assert!(
             why.starts_with("attach_refused:") && why.contains("`pg`") && why.contains("fleet-v1"),
             "{why}"
+        );
+    }
+
+    /// Spec 089 / H68 decision 12: the namespace's files hold both of its network policies,
+    /// whether or not the app has a helper only it reaches, and no change to the app takes them
+    /// out of the folder or its list: not when the last helper loses `reach`, not when it is
+    /// removed, not when the app is. The workload's own policy goes each time (the control). A
+    /// folder written before the second policy gets it with the next release.
+    #[test]
+    fn the_namespaces_policies_stay_in_its_folder() {
+        use std::collections::BTreeMap;
+
+        use ever_one_k8s_render::{layout, names};
+
+        let cx = standard::Context::new(
+            "ever-p-production",
+            standard::Owner {
+                workspace: "ws".into(),
+                project: "p".into(),
+                environment: "production".into(),
+                resource: "res_shop".into(),
+                instance: None,
+            },
+        );
+        let owner = names::resource_name("res_shop");
+        let image = json!({ "registry": "ghcr.io", "repository": "acme/shop",
+                            "digest": format!("sha256:{}", "c".repeat(64)) });
+        let web = json!({ "name": "web", "image": image });
+        let search = json!({ "name": "search", "image": image });
+        let mut helper = search.clone();
+        helper["reach"] = json!("app");
+        let files = |processes: &[&serde_json::Value]| -> BTreeMap<String, String> {
+            let workload: Workload =
+                serde_json::from_value(json!({ "processes": processes })).unwrap();
+            files_for(&workload, &cx).unwrap()
+        };
+        let reach = "networkpolicy-ever-one-reach-default.yaml";
+        let both = [reach, "networkpolicy-ever-one-default.yaml"];
+        let own = layout::file_name("NetworkPolicy", &standard::reach_policy_name(&cx));
+
+        let without = files(&[&web]);
+        let with = files(&[&web, &helper]);
+        assert!(!without.contains_key(&own) && with.contains_key(&own));
+        for name in both {
+            assert_eq!(without.get(name), with.get(name), "{name}");
+            assert!(without.contains_key(name), "{name}");
+        }
+        let folder = layout::change(&BTreeMap::new(), &owner, &with)
+            .unwrap()
+            .write;
+        for (step, ours) in [
+            ("reach removed", files(&[&web, &search])),
+            ("the helper removed", without.clone()),
+            ("the app removed", BTreeMap::new()),
+        ] {
+            let change = layout::change(&folder, &owner, &ours).unwrap();
+            assert!(change.delete.contains(&own), "{step}: {:?}", change.delete);
+            let listed = layout::listed(&change.write[layout::KUSTOMIZATION]).unwrap();
+            for name in both {
+                assert!(!change.delete.contains(name), "{step}: {name}");
+                assert!(listed.contains(name), "{step}: {name}");
+            }
+        }
+
+        let mut earlier = without.clone();
+        earlier.remove(reach);
+        let folder = layout::change(&BTreeMap::new(), &owner, &earlier)
+            .unwrap()
+            .write;
+        let next = layout::change(&folder, &owner, &without).unwrap();
+        assert_eq!(
+            next.write.keys().map(String::as_str).collect::<Vec<_>>(),
+            [layout::KUSTOMIZATION, reach],
+            "the policy and the list it joins, nothing else"
         );
     }
 

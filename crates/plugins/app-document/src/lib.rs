@@ -25,6 +25,9 @@
 )]
 
 mod actions;
+mod check;
+mod format;
+mod needs;
 mod notices;
 mod settle;
 mod store;
@@ -168,6 +171,20 @@ impl Plugin for AppDocumentPlugin {
         };
         if on && let Some(events) = r.get::<ever_one_notify_api::NotifyEvents>() {
             notices::declare(&events).map_err(|e| PluginError::init(MANIFEST.id, e))?;
+        }
+        // Decision 10: an App document imports as one `app` resource (format `works-app`).
+        if on && let Some(formats) = r.get::<ever_one_resources_api::ManifestFormats>() {
+            formats.register(Arc::new(format::WorksApp));
+        }
+        // Decision 9: such an app is placed only where it can run.
+        if on && let Some(checks) = r.get::<ever_one_resources_api::slots::SpecChecks>() {
+            checks.install(Arc::new(check::SpecRule));
+        }
+        if on && let Some(checks) = r.get::<ever_one_resources_api::slots::PlacementChecks>() {
+            let targets = r
+                .get::<ever_one_deploy_api::workload_target::TargetDirectory>()
+                .unwrap_or_default();
+            checks.install(Arc::new(check::Placed { targets }));
         }
         if let Some(gates) = r.get::<PushGates>() {
             gates

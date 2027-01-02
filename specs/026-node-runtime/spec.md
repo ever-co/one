@@ -73,10 +73,13 @@
    reported (it would forbid replicas).
 5a. **The host a resource's outputs name** (closes the gap on one node): a database's URL host and an app's
      `internal_host` are `<resource>.<env>.internal`. The process that answers there (the database's process with a
-     port; the app's first process when it has a port, the one `internal_url` points to) is reached by that host on
+     port; the app's primary process, its first process with a port that is no helper only the app reaches, H68
+     decision 12, the one `internal_url` and `port` point to with its first port) is reached by that host on
      its environment's network as well as by its process name. The workload says which host and which process
      (`internal_host`); the node target puts the host in that process's `aliases`, and the engine sets it as a network
-     alias. A new replica gets it at create. A running replica that lacks it is not recreated and its template hash
+     alias. An app with no such process answers on no internal host: its outputs `internal_host`, `internal_url` and
+     `port` have no value, so a reference to them fails the release (H09 decision 9) rather than naming a host nothing
+     answers on. A new replica gets it at create. A running replica that lacks it is not recreated and its template hash
      does not change: the next apply disconnects it from its environment's network and connects it again by its names
      at the address it had, with no restart (a short network blip, said on the plan line as "answers on `<host>`, no
      restart"). The agent does this under its apply's serialisation, and its runs take their addresses under the same

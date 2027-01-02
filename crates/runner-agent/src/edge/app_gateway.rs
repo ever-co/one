@@ -321,6 +321,7 @@ impl Config {
             // Its own network, where it is alone.
             network: self.name.clone(),
             alias: String::new(),
+            extra_networks: Vec::new(),
             aliases: Vec::new(),
             user: Some(format!("{}:{}", accounts.gateway_uid, accounts.edge_gid)),
             limits: Limits::default(),

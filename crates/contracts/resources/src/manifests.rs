@@ -8,6 +8,8 @@
 
 use std::sync::{Arc, PoisonError, RwLock};
 
+use ever_app_capability::CapabilityReport;
+use ever_one_deploy_api::workload_target::TargetKind;
 use serde::Serialize;
 use serde_json::Value;
 
@@ -46,6 +48,19 @@ pub struct Declaration {
     pub notes: Vec<String>,
 }
 
+/// Where a document is declared for (spec 089 / H68 decision 9): the kind of target it is placed on,
+/// what that target can give (its capability report, when it has one), and the environment the
+/// import names. A format that does not depend on the place ignores it.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct DeclareCx {
+    /// The kind of target the resources go to, when the import names one.
+    pub target_kind: Option<TargetKind>,
+    /// What that target can give.
+    pub report: Option<CapabilityReport>,
+    /// The environment the import names (a format whose documents name none takes it).
+    pub environment: Option<String>,
+}
+
 /// A resource as an export reads it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ExistingResource {
@@ -80,6 +95,16 @@ pub trait ManifestFormat: Send + Sync {
     /// # Errors
     /// Every problem of the document, with its pointer.
     fn declare(&self, doc: &Value) -> Result<Declaration, Vec<Problem>>;
+
+    /// The resources `doc` declares for the place `cx` (spec 089 / H68): an App document chooses
+    /// its form and its needs by the target. The default is [`ManifestFormat::declare`], so the
+    /// formats that do not depend on the place are unchanged.
+    ///
+    /// # Errors
+    /// Every problem of the document, with its pointer.
+    fn declare_for(&self, doc: &Value, _cx: &DeclareCx) -> Result<Declaration, Vec<Problem>> {
+        self.declare(doc)
+    }
 
     /// The document the resources describe (`manifest`: which one, when several are imported).
     ///
@@ -192,7 +217,53 @@ fn diff(before: &Value, after: &Value, at: &str, out: &mut Vec<String>) {
 mod tests {
     use serde_json::json;
 
-    use super::changed_paths;
+    use super::{
+        Declaration, DeclareCx, ExistingResource, ManifestFormat, Problem, TargetKind, Value,
+        changed_paths,
+    };
+
+    /// A format that does not depend on the place.
+    struct Plain;
+
+    impl ManifestFormat for Plain {
+        fn id(&self) -> &'static str {
+            "plain"
+        }
+        fn accepts(&self, _: &Value) -> bool {
+            true
+        }
+        fn declare(&self, doc: &Value) -> Result<Declaration, Vec<Problem>> {
+            Ok(Declaration {
+                manifest: doc["name"].as_str().unwrap_or_default().to_owned(),
+                environments: Vec::new(),
+                resources: Vec::new(),
+                notes: Vec::new(),
+            })
+        }
+        fn export(
+            &self,
+            _: &str,
+            _: Option<&str>,
+            _: &[ExistingResource],
+        ) -> Result<Value, Vec<Problem>> {
+            Ok(Value::Null)
+        }
+    }
+
+    #[test]
+    fn a_format_that_does_not_depend_on_the_place_declares_as_before() {
+        let doc = json!({ "name": "shop" });
+        let cx = DeclareCx {
+            target_kind: Some(TargetKind::Node),
+            report: None,
+            environment: Some("production".to_owned()),
+        };
+        assert_eq!(Plain.declare_for(&doc, &cx), Plain.declare(&doc));
+        assert_eq!(
+            Plain.declare_for(&doc, &DeclareCx::default()),
+            Plain.declare(&doc)
+        );
+    }
 
     #[test]
     fn changed_paths_name_each_difference() {

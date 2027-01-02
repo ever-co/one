@@ -38,6 +38,9 @@ pub mod label {
     /// The release that last applied the object (object metadata only, never a pod template: a
     /// new release must not restart a process whose definition did not change).
     pub const RELEASE: &str = "one.ever.co/release";
+    /// Who may reach the pod, on a helper only its app reaches (spec 089 / H68 decision 12):
+    /// `app`. The namespace's policy leaves such pods to their app's own policy.
+    pub const REACH: &str = "one.ever.co/reach";
 }
 
 /// Annotation keys.

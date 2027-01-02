@@ -373,6 +373,8 @@ pub fn first_wave(release: &Workload, gate: &Process, before: Option<&Workload>)
         // An operator's objects are one unit (spec 035 / H14 decision 11): they go with the
         // first wave, which a cluster target then applies whole.
         cluster_objects: release.cluster_objects.clone(),
+        app_network: release.app_network.clone(),
+        app_host: release.app_host.clone(),
         internal_host: None,
     });
     match wave.processes.iter_mut().find(|p| p.name == gate.name) {
@@ -701,6 +703,8 @@ impl Rollout {
             depends_on: Vec::new(),
             render: None,
             cluster_objects: Vec::new(),
+            app_network: None,
+            app_host: None,
             internal_host: None,
         };
         let hashes = alone.process_hashes();

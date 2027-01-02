@@ -15,6 +15,7 @@ workspace = true
 [dependencies]
 ever-one-core = { workspace = true }
 ever-one-deploy-api = { workspace = true }
+ever-app-capability = { workspace = true }
 async-trait = { workspace = true }
 regex = { workspace = true }
 serde = { workspace = true }
