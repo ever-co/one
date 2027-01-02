@@ -5,7 +5,7 @@
     reason = "a failed unwrap is the test failing"
 )]
 
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, fmt::Write as _};
 
 use base64::Engine as _;
 use sha2::{Digest, Sha256, Sha384, Sha512};
@@ -737,10 +737,12 @@ fn one_package_fills_for_two_installations() {
         ("assets/style.css", b"body {}\n".as_slice()),
         ("worker/index.js", first.files["worker/index.js"].as_slice()),
     ] {
-        lines.push_str(&format!(
-            "{place} sha256:{}\n",
+        writeln!(
+            lines,
+            "{place} sha256:{}",
             hex::encode(Sha256::digest(bytes))
-        ));
+        )
+        .unwrap();
     }
     assert_eq!(
         first.digest,
