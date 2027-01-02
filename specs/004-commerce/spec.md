@@ -130,6 +130,11 @@ Console, tasks, the assistant and BYO metering consult `BillingGates` before sta
     - A connected cloud is one cluster (`cloud:<provider>`); its nodes are its `kind='cloud'` servers, under management while their agent is online.
     - Per cluster and provider period, the charge is `max(round(node-hours × 300 / 730), 1000)` cents, accrued in deltas as time arrives; the $10 minimum accrues at the cluster's first presence in a period.
     - A `byo_clouds` gate (`GatedWork::ByoCloud`) guards connecting a cloud, creating a server in it and metering it.
+19. **No plan limits where nothing is sold** (constitution XIII, R5).
+    - Plan limits apply when a payment provider is registered, when `billing.provider` names one, or when the operator wrote `billing.plans`, `billing.rates` or `billing.control_plane`.
+    - Otherwise the free plan is unlimited: every feature is open, no usage is charged and nothing pauses. Usage is still measured. The plan keeps its key, `hobby`.
+    - A named provider whose key is missing keeps the limits, so an installation that sells does not lose them by a missing variable. The server warns about it at boot.
+    - A team whose subscription is still live keeps that plan's terms.
 
 ## 3. Acceptance
 

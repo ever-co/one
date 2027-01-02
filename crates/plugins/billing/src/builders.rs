@@ -110,7 +110,7 @@ pub(crate) async fn activity(
             return Ok(answer(false, None));
         }
     };
-    if plans::effective(&deps.catalogue, &account.plan, account.status).builder_hour_micro_usd <= 0
+    if plans::effective(deps.catalogue(), &account.plan, account.status).builder_hour_micro_usd <= 0
     {
         return Ok(answer(false, Some("free_plan")));
     }
@@ -317,7 +317,7 @@ async fn roll_team(deps: &Deps, workspace: WorkspaceId, flush: bool) -> Result<u
             // Per-person attribution stays in the minutes: every member reads usage.
             detail: None,
         };
-        recorded |= store::record_tx(&mut tx, &account, &deps.catalogue, &event, flush).await?;
+        recorded |= store::record_tx(&mut tx, &account, deps.catalogue(), &event, flush).await?;
         mark(&mut tx, &ws, &batch.buckets, Some(&id), None).await?;
         rolled += batch.buckets.len();
     }
