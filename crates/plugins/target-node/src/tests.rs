@@ -499,6 +499,35 @@ fn a_workload_compiles_to_named_processes_on_its_network() {
     assert_ne!(other[0].container_name(0), web.container_name(0));
 }
 
+/// Spec 026 / H05 decision 5: a resource id belongs to one environment (spec 022), so the same
+/// workload in two environments of one node, as a promotion runs it (the same-named resource of
+/// the other environment, another id), takes two names, and so does a ref's own instance.
+#[test]
+fn two_environments_processes_take_distinct_names() {
+    let workspace = WorkspaceId::new();
+    let staging = Subject::new(workspace, "prj_1", "env_staging", "res_staging");
+    let prod = Subject::new(workspace, "prj_1", "env_prod", "res_prod");
+    let preview = staging.clone().with_instance("pr-7");
+    let w = workload(&digest('1'), 2, "a");
+    let names = |s: &Subject| -> Vec<String> {
+        let processes = crate::compile::compile(s, &w).unwrap();
+        processes
+            .iter()
+            .flat_map(|p| (0..p.replicas).map(|r| p.container_name(r)))
+            .collect()
+    };
+    let (staging, prod, preview) = (names(&staging), names(&prod), names(&preview));
+    assert_eq!(staging.len(), 3, "two of `web`, one of `worker`");
+    for name in &staging {
+        assert!(!prod.contains(name), "{name} in {prod:?}");
+        assert!(!preview.contains(name), "{name} in {preview:?}");
+    }
+    assert!(
+        prod.iter().all(|n| n.starts_with("ever-res_prod-")),
+        "{prod:?}"
+    );
+}
+
 /// Spec 037 / H16 decision 16: a process's metrics endpoint reaches the node's process, and so
 /// its replicas' label; a process without one has neither.
 #[test]
