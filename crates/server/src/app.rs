@@ -539,7 +539,10 @@ pub(crate) fn build(
         // Never wrap a protocol switch: a compressed 101 stalls every WebSocket frame after it.
         .layer(CompressionLayer::new().compress_when(
             tower_http::compression::predicate::DefaultPredicate::new().and(
-                |status: StatusCode, _: http::Version, _: &http::HeaderMap, _: &http::Extensions| {
+                |status: StatusCode,
+                 _: http::Version,
+                 _: &http::HeaderMap,
+                 _: &http::Extensions| {
                     status != StatusCode::SWITCHING_PROTOCOLS
                 },
             ),
