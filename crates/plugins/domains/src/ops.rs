@@ -837,13 +837,12 @@ async fn mirror(
     let mut list: Vec<String> = deploy
         .and_then(|d| d.get("domains"))
         .and_then(Value::as_array)
-        .map(|a| {
+        .map_or_default(|a| {
             a.iter()
                 .filter_map(Value::as_str)
                 .map(str::to_owned)
                 .collect()
-        })
-        .unwrap_or_default();
+        });
     if let Some(legacy) = deploy.and_then(|d| d.get("domain")).and_then(Value::as_str)
         && !list.iter().any(|d| d == legacy)
         && Some(legacy) != remove

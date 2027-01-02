@@ -296,43 +296,37 @@ impl Plugin for ObservePlugin {
 
     /// The observability actions: `/v1/actions`, MCP, the CLI and the assistant.
     fn actions(&self) -> Vec<Arc<dyn ever_one_plugin_api::Action>> {
-        self.deps.get().map(actions::all).unwrap_or_default()
+        self.deps.get().map_or_default(actions::all)
     }
 
     /// The events timeline's consumer.
     fn event_consumers(&self) -> Vec<Arc<dyn ever_one_plugin_api::EventConsumer>> {
-        self.deps
-            .get()
-            .map(|d| {
-                vec![Arc::new(events::Consumer(d.pool.clone()))
-                    as Arc<dyn ever_one_plugin_api::EventConsumer>]
-            })
-            .unwrap_or_default()
+        self.deps.get().map_or_default(|d| {
+            vec![Arc::new(events::Consumer(d.pool.clone()))
+                as Arc<dyn ever_one_plugin_api::EventConsumer>]
+        })
     }
 
     fn job_handlers(&self) -> Vec<Arc<dyn JobHandler>> {
-        self.deps
-            .get()
-            .map(|d| {
-                let mut all: Vec<Arc<dyn JobHandler>> = vec![
-                    Arc::new(rollup::Rollup {
-                        pool: d.pool.clone(),
-                        retention: d.retention,
-                    }) as Arc<dyn JobHandler>,
-                    Arc::new(exports::Tick(d.clone())),
-                    Arc::new(alerts::Tick(d.clone())),
-                    Arc::new(uptime::Tick(d.clone())),
-                    Arc::new(uptime::auto::Sweep(d.clone())),
-                ];
-                if let Some(url) = &d.heartbeat {
-                    match heartbeat::Beat::new(d.pool.clone(), url.clone()) {
-                        Ok(beat) => all.push(Arc::new(beat)),
-                        Err(e) => tracing::warn!(error = %e, "observe: no heartbeat client"),
-                    }
+        self.deps.get().map_or_default(|d| {
+            let mut all: Vec<Arc<dyn JobHandler>> = vec![
+                Arc::new(rollup::Rollup {
+                    pool: d.pool.clone(),
+                    retention: d.retention,
+                }) as Arc<dyn JobHandler>,
+                Arc::new(exports::Tick(d.clone())),
+                Arc::new(alerts::Tick(d.clone())),
+                Arc::new(uptime::Tick(d.clone())),
+                Arc::new(uptime::auto::Sweep(d.clone())),
+            ];
+            if let Some(url) = &d.heartbeat {
+                match heartbeat::Beat::new(d.pool.clone(), url.clone()) {
+                    Ok(beat) => all.push(Arc::new(beat)),
+                    Err(e) => tracing::warn!(error = %e, "observe: no heartbeat client"),
                 }
-                all
-            })
-            .unwrap_or_default()
+            }
+            all
+        })
     }
 
     /// Exports push and alerts are evaluated through programs.
@@ -341,16 +335,13 @@ impl Plugin for ObservePlugin {
     }
 
     fn programs(&self) -> Vec<Arc<dyn ever_one_plugin_api::ProgramDefinition>> {
-        self.deps
-            .get()
-            .map(|d| {
-                vec![
-                    ever_one_programs::contribute(exports::Push(d.clone())),
-                    ever_one_programs::contribute(alerts::Evaluate(d.clone())),
-                    ever_one_programs::contribute(uptime::Probe(d.clone())),
-                ]
-            })
-            .unwrap_or_default()
+        self.deps.get().map_or_default(|d| {
+            vec![
+                ever_one_programs::contribute(exports::Push(d.clone())),
+                ever_one_programs::contribute(alerts::Evaluate(d.clone())),
+                ever_one_programs::contribute(uptime::Probe(d.clone())),
+            ]
+        })
     }
 
     fn schedules(&self) -> Vec<Schedule> {

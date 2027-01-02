@@ -449,13 +449,12 @@ impl Deliver {
         let recipients: Vec<String> = payload
             .get("recipients")
             .and_then(Value::as_array)
-            .map(|a| {
+            .map_or_default(|a| {
                 a.iter()
                     .filter_map(Value::as_str)
                     .map(str::to_owned)
                     .collect()
-            })
-            .unwrap_or_default();
+            });
         let fixed = payload
             .get("fixed")
             .and_then(Value::as_bool)

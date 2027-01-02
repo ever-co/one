@@ -811,7 +811,10 @@ mod tests {
             source.scan(ws, "box", &req).await,
             Err(SourceError::Offline(_))
         ));
-        assert!(source.scan(ws, "box", &req).await.unwrap().items.is_empty());
+        assert_eq!(
+            source.scan(ws, "box", &req).await.unwrap().items,
+            Vec::<ever_one_discovery_api::Item>::new()
+        );
         assert!(
             source.scan(ws, "box", &req).await.unwrap().items.is_empty(),
             "the last step repeats"
@@ -825,7 +828,10 @@ mod tests {
         assert_eq!(fake.calls(other, "box"), 0);
         let listed = source.list(ws).await.unwrap();
         assert_eq!(listed.len(), 1);
-        assert!(source.list(other).await.unwrap().is_empty());
+        assert_eq!(
+            source.list(other).await.unwrap(),
+            Vec::<ever_one_discovery_api::SourceRef>::new()
+        );
     }
 
     /// A held step answers when the test opens its gate, at once, not after a time.
@@ -1209,7 +1215,7 @@ mod tests {
             .scan(ws, "demo-server", &ScanRequest::default())
             .await
             .unwrap();
-        assert!(!inventory.items.is_empty());
+        assert_ne!(inventory.items, Vec::<ever_one_discovery_api::Item>::new());
         assert!(
             FixtureSource::new(
                 Fake::default(),

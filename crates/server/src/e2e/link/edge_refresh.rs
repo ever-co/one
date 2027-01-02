@@ -63,9 +63,7 @@ impl Recorded {
             .map(|r| {
                 let id = r["id"].as_str().unwrap();
                 (
-                    id.split_once('~')
-                        .map(|(_, c)| c.to_owned())
-                        .unwrap_or_default(),
+                    id.split_once('~').map_or_default(|(_, c)| c.to_owned()),
                     r["tls"]["kind"].as_str().unwrap_or_default().to_owned(),
                     r["hosts"]
                         .as_array()
@@ -76,19 +74,16 @@ impl Recorded {
                 )
             })
             .collect();
-        let certificates = state["certificates"]
-            .as_array()
-            .map(|cs| {
-                cs.iter()
-                    .map(|c| {
-                        (
-                            c["hosts"].as_array().unwrap().clone(),
-                            c["key_pem"].as_str().unwrap().to_owned(),
-                        )
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
+        let certificates = state["certificates"].as_array().map_or_default(|cs| {
+            cs.iter()
+                .map(|c| {
+                    (
+                        c["hosts"].as_array().unwrap().clone(),
+                        c["key_pem"].as_str().unwrap().to_owned(),
+                    )
+                })
+                .collect()
+        });
         (routes, certificates)
     }
 
@@ -100,15 +95,14 @@ impl Recorded {
             .as_array()
             .unwrap()
             .first()
-            .map(|r| {
+            .map_or_default(|r| {
                 r["hosts"]
                     .as_array()
                     .unwrap()
                     .iter()
                     .map(|h| h.as_str().unwrap().to_owned())
                     .collect()
-            })
-            .unwrap_or_default();
+            });
         (state["generation"].as_u64().unwrap(), hosts)
     }
 }

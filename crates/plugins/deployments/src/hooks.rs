@@ -152,13 +152,7 @@ pub(crate) async fn create(
     .bind(&sealed)
     .bind(&selector)
     .bind(&allowed)
-    .bind(
-        actor
-            .principal
-            .account()
-            .map(|a| a.to_string())
-            .unwrap_or_default(),
-    )
+    .bind(actor.principal.account().map_or_default(|a| a.to_string()))
     .execute(&mut *tx)
     .await
     .map_err(pg)?;

@@ -254,8 +254,7 @@ impl WorkloadFake {
     pub fn volume_names(&self, target: &str) -> Vec<String> {
         self.lock()
             .get(target)
-            .map(|s| s.data.keys().cloned().collect())
-            .unwrap_or_default()
+            .map_or_default(|s| s.data.keys().cloned().collect())
     }
 
     fn with_data<T>(

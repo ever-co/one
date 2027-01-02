@@ -351,7 +351,7 @@ mod tests {
             .sign_csr(&csr("ins_i-1", "i-1"), Duration::from_hours(7 * 24))
             .unwrap();
         assert_eq!(signed.instance_id, "i-1");
-        assert!(!signed.serial_hex.is_empty());
+        assert_ne!(signed.serial_hex, "");
         let der = rustls::pki_types::CertificateDer::from(
             x509_parser::pem::parse_x509_pem(signed.pem.as_bytes())
                 .unwrap()

@@ -818,8 +818,7 @@ mod tests {
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
                 .get(key)
-                .map(|a| a.iter().map(|ip| format!("{ip}:{port}")).collect())
-                .unwrap_or_default()
+                .map_or_default(|a| a.iter().map(|ip| format!("{ip}:{port}")).collect())
         }
     }
 

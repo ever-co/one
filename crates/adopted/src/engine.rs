@@ -350,8 +350,7 @@ impl EngineThings {
             .ok_or_else(|| ActError::failed("the engine's answer was not JSON"))?;
         let mut members: Vec<Member> = listed
             .as_array()
-            .map(Vec::as_slice)
-            .unwrap_or_default()
+            .map_or_default(Vec::as_slice)
             .iter()
             // The filter is the engine's; it is checked here too.
             .filter(|entry| {
@@ -1223,7 +1222,7 @@ mod tests {
                 );
             }
         }
-        assert!(engine.posts().is_empty());
+        assert_eq!(engine.posts(), Vec::<String>::new());
         // Control: a person's container is acted on.
         things
             .act(

@@ -12,10 +12,10 @@
 #  Build from the repository ROOT: the context is the workspace.
 # =============================================================================
 
-FROM rust:1.98-bookworm AS builder
+FROM rust:1.101.0-bookworm AS builder
 WORKDIR /src
-# rust-toolchain.toml is left out: the image's 1.98 toolchain builds the agent, without fetching
-# the components the file names for development.
+# rust-toolchain.toml is left out: the image's own toolchain builds the agent (the same version),
+# without fetching the components the file names for development.
 COPY Cargo.toml Cargo.lock ./
 COPY crates crates
 # Cache mounts keep the registry and the build between image builds (BuildKit).

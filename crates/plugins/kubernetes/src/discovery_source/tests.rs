@@ -192,7 +192,7 @@ fn a_deployment_with_two_containers_is_one_workload_with_both_images_and_no_valu
     all["status"]["readyReplicas"] = json!(3);
     let all = map::workload("Deployment", &all).unwrap().item;
     assert_eq!(all.state, State::Running);
-    assert!(all.notes.is_empty());
+    assert_eq!(all.notes, Vec::<ever_one_discovery_api::Note>::new());
     // One's own labels make it managed (nothing to adopt).
     let mut ours = deployment();
     ours["metadata"]["labels"]["one.ever.co/resource"] = json!("res_1");
@@ -1356,7 +1356,10 @@ fn routes_go_to_the_workloads_behind_their_services() {
         Vec::new(),
         Vec::new(),
     );
-    assert!(linked(by_key(&items, "k8s.route:shop/ingress/web"), rel::ROUTES_TO).is_empty());
+    assert_eq!(
+        linked(by_key(&items, "k8s.route:shop/ingress/web"), rel::ROUTES_TO),
+        Vec::<String>::new()
+    );
 }
 
 #[test]
@@ -1395,7 +1398,10 @@ fn every_kind_is_registered_once_and_only_status_is_offered() {
         assert_eq!(source.verbs_note(kind), Some(super::VERBS_NOTE));
     }
     // The control: a kind of another source gets nothing from this one.
-    assert!(source.verbs("container").is_empty());
+    assert_eq!(
+        source.verbs("container"),
+        Vec::<ever_one_discovery_api::Verb>::new()
+    );
     assert_eq!(source.verbs_note("container"), None);
 }
 
@@ -1728,7 +1734,7 @@ async fn a_list_forbidden_cluster_wide_is_its_own_probe_in_the_prepared_namespac
         }
         inventory
     };
-    assert!(aged(&wide, &less).is_empty());
+    assert_eq!(aged(&wide, &less), Vec::<String>::new());
 }
 
 #[tokio::test]
@@ -1901,7 +1907,7 @@ async fn services_that_fail_leave_the_routes_as_they_were_and_forbidden_ones_unl
         .inventory
         .item("k8s.route:shop/ingress/web")
         .unwrap();
-    assert!(linked(route, rel::ROUTES_TO).is_empty());
+    assert_eq!(linked(route, rel::ROUTES_TO), Vec::<String>::new());
 }
 
 #[tokio::test]

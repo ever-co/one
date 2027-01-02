@@ -194,8 +194,7 @@ fn only_the_primarys_port_asked_has_a_route() {
         .findings
         .iter()
         .find(|f| f.code == "stack.port_not_routed")
-        .map(|f| f.fix.as_str())
-        .unwrap_or_default();
+        .map_or_default(|f| f.fix.as_str());
     for port in [
         "web 8000→3000",
         "web 8002→3002",

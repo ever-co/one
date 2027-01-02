@@ -917,8 +917,7 @@ pub(crate) fn detection_lines(d: &Value) -> Vec<String> {
     } else if let Some(repo) = source["repo"].as_str() {
         let commit = source["commit"]
             .as_str()
-            .map(|c| format!(" ({})", c.get(..12).unwrap_or(c)))
-            .unwrap_or_default();
+            .map_or_default(|c| format!(" ({})", c.get(..12).unwrap_or(c)));
         lines.push(format!(
             "repository {}:{repo} at {}{commit}",
             text(&source["host"]),
@@ -1040,7 +1039,7 @@ fn explained(reason: &str) -> String {
 /// Why `plan` deploys nothing, or `None` when it deploys: its deploy's skip reason, or its
 /// resource's when it makes none.
 fn no_deploy(plan: &Value) -> Option<String> {
-    let listed = |key: &str| plan[key].as_array().map(Vec::as_slice).unwrap_or_default();
+    let listed = |key: &str| plan[key].as_array().map_or_default(Vec::as_slice);
     if listed("operations").iter().any(|o| o["op"] == "deploy") {
         return None;
     }
@@ -1060,10 +1059,7 @@ fn no_deploy(plan: &Value) -> Option<String> {
 
 /// What a plan does, as lines.
 fn plan_lines(plan: &Value) -> Vec<String> {
-    let ops = plan["operations"]
-        .as_array()
-        .map(Vec::as_slice)
-        .unwrap_or_default();
+    let ops = plan["operations"].as_array().map_or_default(Vec::as_slice);
     let hash = text(&plan["plan_hash"]);
     let mut lines = vec![format!(
         "plan       {} operation{} (plan_hash {})",
@@ -1085,10 +1081,7 @@ fn plan_lines(plan: &Value) -> Vec<String> {
             "deploys    nothing: {why}; the flow makes the objects above and runs nothing"
         ));
     }
-    let skipped = plan["skipped"]
-        .as_array()
-        .map(Vec::as_slice)
-        .unwrap_or_default();
+    let skipped = plan["skipped"].as_array().map_or_default(Vec::as_slice);
     if !skipped.is_empty() {
         lines.push("skipped".into());
         for s in skipped {
@@ -1128,14 +1121,8 @@ fn plan_lines(plan: &Value) -> Vec<String> {
 
 /// One step of a flow, as a line.
 fn step_line(step: &Value) -> String {
-    let object = step["object"]
-        .as_str()
-        .map(|o| format!(" {o}"))
-        .unwrap_or_default();
-    let error = step["error"]
-        .as_str()
-        .map(|e| format!(": {e}"))
-        .unwrap_or_default();
+    let object = step["object"].as_str().map_or_default(|o| format!(" {o}"));
+    let error = step["error"].as_str().map_or_default(|e| format!(": {e}"));
     format!(
         "  {:>2} {} {}: {}{object}{error}",
         step["seq"],

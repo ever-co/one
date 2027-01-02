@@ -146,7 +146,7 @@ async fn the_standard_scan_draws_the_picture_of_a_small_server() {
         .find(|l| l.attrs["port"] == 443)
         .expect("the public port");
     assert!(public.notes.iter().any(|note| note.code == "port.public"));
-    assert!(app_port.notes.is_empty());
+    assert_eq!(app_port.notes, Vec::<ever_one_discovery_api::Note>::new());
     // Spec 080: every listener's verdict. Nothing read the firewall, so the wildcard is not checked
     // (`unknown`, which keeps the note), and the loopback port is `local`.
     assert_eq!(public.attrs["exposure"], "unknown");

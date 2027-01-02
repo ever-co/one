@@ -392,7 +392,10 @@ async fn a_workspace_lists_its_own_servers_with_whether_their_agent_is_linked() 
     );
     assert_eq!(place.detail, "fsn1", "its region when it has no address");
     // Control: another workspace sees none of it, and a down link is listed offline.
-    assert!(s.source.list(WorkspaceId::new()).await.unwrap().is_empty());
+    assert_eq!(
+        s.source.list(WorkspaceId::new()).await.unwrap(),
+        Vec::<ever_one_discovery_api::SourceRef>::new()
+    );
     let down = setup(Mode::Pages { bytes: 1_000 }, false);
     assert!(!down.source.list(down.ws).await.unwrap()[0].online);
 }
@@ -401,7 +404,10 @@ async fn a_workspace_lists_its_own_servers_with_whether_their_agent_is_linked() 
 async fn without_a_directory_the_source_lists_nothing_and_finds_nothing() {
     let source = NodeSource::new(TargetDirectory::new());
     let ws = WorkspaceId::new();
-    assert!(source.list(ws).await.unwrap().is_empty());
+    assert_eq!(
+        source.list(ws).await.unwrap(),
+        Vec::<ever_one_discovery_api::SourceRef>::new()
+    );
     assert_eq!(
         source.scan(ws, "tgt_node", &ScanRequest::default()).await,
         Err(SourceError::NotFound)
@@ -923,7 +929,10 @@ async fn what_the_agent_offers_rides_on_its_scans_and_its_answers_to_a_map() {
         .await
         .unwrap();
     assert_eq!(old.offer, None);
-    assert!(old.refused.is_empty());
+    assert_eq!(
+        old.refused,
+        Vec::<ever_one_discovery_api::RefusedAlias>::new()
+    );
 }
 
 /// Each entry of the agent's list of dropped entries is read on

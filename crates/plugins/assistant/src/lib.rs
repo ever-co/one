@@ -268,15 +268,12 @@ impl Plugin for AssistantPlugin {
     }
 
     fn job_handlers(&self) -> Vec<Arc<dyn JobHandler>> {
-        self.deps
-            .get()
-            .map(|d| {
-                vec![
-                    Arc::new(Turn(d.clone())) as Arc<dyn JobHandler>,
-                    Arc::new(recovery::Sweep(d.clone())),
-                ]
-            })
-            .unwrap_or_default()
+        self.deps.get().map_or_default(|d| {
+            vec![
+                Arc::new(Turn(d.clone())) as Arc<dyn JobHandler>,
+                Arc::new(recovery::Sweep(d.clone())),
+            ]
+        })
     }
 
     fn schedules(&self) -> Vec<Schedule> {
@@ -904,9 +901,9 @@ impl Turn {
             Ok(mut result) => {
                 // A value an action shows once is never the conversation's: it is taken out of the
                 // answer the model sees and kept, and goes to the person's confirmation only.
-                let values = action
-                    .map(|a| ever_one_plugin_api::actions::take_shown_once(a.as_ref(), &mut result))
-                    .unwrap_or_default();
+                let values = action.map_or_default(|a| {
+                    ever_one_plugin_api::actions::take_shown_once(a.as_ref(), &mut result)
+                });
                 Executed {
                     text: result.to_string(),
                     shown: (!values.is_empty()).then(|| ShownOnce {

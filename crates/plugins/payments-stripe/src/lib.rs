@@ -855,7 +855,7 @@ mod tests {
                 "OTHER"
             ]
         );
-        assert!(doubled_prices(&Settings::default()).is_empty());
+        assert_eq!(doubled_prices(&Settings::default()), Vec::<String>::new());
     }
 
     #[test]

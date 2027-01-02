@@ -1274,16 +1274,13 @@ fn secrets(doc: &Document, kinds: &dyn KindsView, p: &mut Vec<Problem>) {
         // Only the fields the step kind's spec marks hold a full commit id: never a key named
         // like one inside a free-form map (headers, a body), and nothing in a trigger's filter or
         // an input's default.
-        let commits: Vec<String> = kinds
-            .step(&step.kind)
-            .map(|kind| {
-                kind.spec
-                    .commits
-                    .iter()
-                    .map(|at| format!("{base}{at}"))
-                    .collect()
-            })
-            .unwrap_or_default();
+        let commits: Vec<String> = kinds.step(&step.kind).map_or_default(|kind| {
+            kind.spec
+                .commits
+                .iter()
+                .map(|at| format!("{base}{at}"))
+                .collect()
+        });
         secret_check(
             &Value::Object(step.with.clone()),
             &base,

@@ -62,13 +62,12 @@ fn row(r: &sqlx::postgres::PgRow) -> Result<Grant, sqlx::Error> {
         projects: scopes
             .get("projects")
             .and_then(serde_json::Value::as_array)
-            .map(|p| {
+            .map_or_default(|p| {
                 p.iter()
                     .filter_map(serde_json::Value::as_str)
                     .map(str::to_owned)
                     .collect()
-            })
-            .unwrap_or_default(),
+            }),
         level: r.try_get("level")?,
         reason: r.try_get("reason")?,
         hours: r.try_get("hours")?,

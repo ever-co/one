@@ -387,14 +387,13 @@ pub fn failure_of(name: &str, outcome: Option<&serde_json::Value>) -> Option<Str
     let tail = outcome
         .get("log_tail")
         .and_then(serde_json::Value::as_array)
-        .map(|lines| {
+        .map_or_default(|lines| {
             lines
                 .iter()
                 .filter_map(serde_json::Value::as_str)
                 .collect::<Vec<_>>()
                 .join("\n")
-        })
-        .unwrap_or_default();
+        });
     if let Some(why) = outcome.get("failure").and_then(serde_json::Value::as_str) {
         return Some(format!(
             "release_command_failed: {name} ({why})

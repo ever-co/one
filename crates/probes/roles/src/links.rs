@@ -324,7 +324,10 @@ mod tests {
             ["container:web"]
         );
         // Controls: another protocol on the same port, and a listener that already has an owner.
-        assert!(linked(find(&items, "listener:udp/*:8080"), rel::OWNED_BY).is_empty());
+        assert_eq!(
+            linked(find(&items, "listener:udp/*:8080"), rel::OWNED_BY),
+            Vec::<String>::new()
+        );
         assert_eq!(
             linked(find(&items, "listener:tcp/*:22"), rel::OWNED_BY),
             ["unit:ssh.service"]

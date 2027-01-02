@@ -231,28 +231,22 @@ impl Plugin for PreviewsPlugin {
     }
 
     fn event_consumers(&self) -> Vec<Arc<dyn EventConsumer>> {
-        self.deps
-            .get()
-            .map(|d| {
-                vec![
-                    Arc::new(branches::OnBranch(d.clone())) as Arc<dyn EventConsumer>,
-                    Arc::new(pulls::OnPullRequest(d.clone())),
-                ]
-            })
-            .unwrap_or_default()
+        self.deps.get().map_or_default(|d| {
+            vec![
+                Arc::new(branches::OnBranch(d.clone())) as Arc<dyn EventConsumer>,
+                Arc::new(pulls::OnPullRequest(d.clone())),
+            ]
+        })
     }
 
     fn job_handlers(&self) -> Vec<Arc<dyn JobHandler>> {
-        self.deps
-            .get()
-            .map(|d| {
-                vec![
-                    Arc::new(feedback::Feedback(d.clone())) as Arc<dyn JobHandler>,
-                    Arc::new(lifetime::Expire(d.clone())),
-                    Arc::new(sweep::Sweep(d.clone())),
-                ]
-            })
-            .unwrap_or_default()
+        self.deps.get().map_or_default(|d| {
+            vec![
+                Arc::new(feedback::Feedback(d.clone())) as Arc<dyn JobHandler>,
+                Arc::new(lifetime::Expire(d.clone())),
+                Arc::new(sweep::Sweep(d.clone())),
+            ]
+        })
     }
 
     fn schedules(&self) -> Vec<Schedule> {
@@ -279,15 +273,12 @@ impl Plugin for PreviewsPlugin {
     }
 
     fn programs(&self) -> Vec<Arc<dyn ProgramDefinition>> {
-        self.deps
-            .get()
-            .map(|d| {
-                vec![
-                    ever_one_programs::contribute(programs::Reconcile(d.clone())),
-                    ever_one_programs::contribute(programs::Destroy(d.clone())),
-                ]
-            })
-            .unwrap_or_default()
+        self.deps.get().map_or_default(|d| {
+            vec![
+                ever_one_programs::contribute(programs::Reconcile(d.clone())),
+                ever_one_programs::contribute(programs::Destroy(d.clone())),
+            ]
+        })
     }
 }
 

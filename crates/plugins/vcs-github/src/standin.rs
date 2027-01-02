@@ -1751,12 +1751,9 @@ mod tests {
             1
         );
         assert!(host.github.repo_info(&cx, &closed).await.unwrap().is_none());
-        assert!(
-            host.github
-                .source_repos(&cx, None, 1)
-                .await
-                .unwrap()
-                .is_empty()
+        assert_eq!(
+            host.github.source_repos(&cx, None, 1).await.unwrap(),
+            Vec::<ever_one_vcs_api::SourceRepo>::new()
         );
         let lease = host
             .github

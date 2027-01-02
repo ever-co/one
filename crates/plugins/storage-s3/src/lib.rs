@@ -196,8 +196,7 @@ impl S3Storage {
             .map_or_else(|| EMPTY_SHA256.to_owned(), |(b, _)| sha256_hex(b));
         let extra: Vec<(String, String)> = body
             .as_ref()
-            .map(|(_, ct)| vec![("content-type".to_owned(), (*ct).to_owned())])
-            .unwrap_or_default();
+            .map_or_default(|(_, ct)| vec![("content-type".to_owned(), (*ct).to_owned())]);
         let mut request = self.request(method, key, &payload_sha, &extra);
         if let Some((bytes, _)) = body {
             request = request.body(bytes);
@@ -576,11 +575,7 @@ impl Plugin for S3StoragePlugin {
 
     async fn init(&self, cx: &PluginContext) -> PluginResult<()> {
         let s = settings(cx.config())?;
-        let public = cx
-            .resources()
-            .get::<PublicUrl>()
-            .map(|u| u.0)
-            .unwrap_or_default();
+        let public = cx.resources().get::<PublicUrl>().map_or_default(|u| u.0);
         let storage = store(&s, &public).map_err(|e| PluginError::config(MANIFEST.id, e))?;
         // A customer's own bucket opens through this plugin whether or not the installation's
         // store is a bucket.

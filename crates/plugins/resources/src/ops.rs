@@ -169,13 +169,12 @@ async fn ever_yml_environments(
         config
             .get("environments")
             .and_then(Value::as_object)
-            .map(|envs| {
+            .map_or_default(|envs| {
                 envs.keys()
                     .filter(|name| valid_custom_environment(name))
                     .cloned()
                     .collect()
-            })
-            .unwrap_or_default(),
+            }),
     )
 }
 

@@ -257,7 +257,7 @@ members = [
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.98"
+rust-version = "1.101"
 license = "Apache-2.0"
 repository = "https://github.com/ever-co/one"
 authors = ["Ever Co. LTD and contributors"]
@@ -283,6 +283,11 @@ print_stdout = "deny"
 print_stderr = "deny"
 todo = "warn"
 dbg_macro = "deny"
+# New in 1.100 (pedantic): `assert!(x.is_empty())` → `assert_eq!(x, [] as [T; 0])`, which prints the
+# value on failure. Clippy flags about 230 places (it skips asserts with a message, and types
+# without `PartialEq` and `Debug`); the rewrite comes in a change of its own, so this toolchain
+# change stays small. Allowed until then.
+assert_is_empty = "allow"
 
 # =============================================================================
 #  Dependencies. One version of each across the workspace, so its crates do not drift into
@@ -471,7 +476,6 @@ ever-one-plugin-kubernetes = { path = "crates/plugins/kubernetes" }
 ever-one-plugin-discovery = { path = "crates/plugins/discovery" }
 ever-one-plugin-volumes = { path = "crates/plugins/volumes" }
 ever-one-plugin-db-fake = { path = "crates/plugins/db-fake" }
-ever-one-plugin-metrics-fake = { path = "crates/plugins/metrics-fake" }
 ever-one-plugin-metrics-prom = { path = "crates/plugins/metrics-prom" }
 ever-one-plugin-observe = { path = "crates/plugins/observe" }
 ever-one-plugin-drain-fake = { path = "crates/plugins/drain-fake" }
@@ -576,7 +580,6 @@ ever-one-provisioner-mocks = { path = "crates/provisioner-mocks" }
 ever-one-instance-agent = { path = "crates/instance-agent" }
 ever-one-instance-fakes = { path = "crates/instance-fakes" }
 ever-one-platform-conformance = { path = "crates/platform-conformance" }
-ever-one-compute-conformance = { path = "crates/compute-conformance" }
 ever-one-ledger = { path = "crates/ledger" }
 ever-one-plugin-secrets = { path = "crates/plugins/secrets" }
 ever-one-plugin-secrets-ever = { path = "crates/plugins/secrets-ever" }

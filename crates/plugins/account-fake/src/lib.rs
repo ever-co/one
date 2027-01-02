@@ -560,7 +560,7 @@ impl Plugin for FakeAccountPlugin {
         }
         let r = cx.resources();
         let settings = settings(cx.config())?;
-        let public_url = r.get::<PublicUrl>().map(|u| u.0).unwrap_or_default();
+        let public_url = r.get::<PublicUrl>().map_or_default(|u| u.0);
         if !settings.allow_non_loopback && !is_loopback(&public_url) {
             return Err(PluginError::config(MANIFEST.id, refusal(&public_url)));
         }
@@ -729,7 +729,7 @@ mod tests {
                 .map(|call| Recorded {
                     method: call.method,
                     path: format!("/{}/{}", call.op, call.kind.unwrap_or_default()),
-                    query: call.page.map(|p| format!("page={p}")).unwrap_or_default(),
+                    query: call.page.map_or_default(|p| format!("page={p}")),
                     body: String::new(),
                 })
                 .collect()

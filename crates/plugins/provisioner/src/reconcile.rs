@@ -800,6 +800,9 @@ mod tests {
         let without = compare(&resources[..3], &rows[..1]);
         assert_eq!(without.orphans.len(), 1);
         assert_eq!(without.orphans[0].provider_id, "v9");
-        assert!(compare(&resources[..2], &rows[..1]).orphans.is_empty());
+        assert_eq!(
+            compare(&resources[..2], &rows[..1]).orphans,
+            Vec::<ever_one_provisioner_api::ProviderResource>::new()
+        );
     }
 }

@@ -78,7 +78,10 @@ async fn check_reports_the_bucket_and_leaves_no_probe() {
         health.clock_skew_s.is_some_and(|s| s.abs() < 60),
         "{health:?}"
     );
-    assert!(s3.versions(BUCKET, "p/").is_empty());
+    assert_eq!(
+        s3.versions(BUCKET, "p/"),
+        Vec::<ever_one_provisioner_mocks::ObjectVersion>::new()
+    );
 }
 
 /// A node uploads through the plan's presigned URLs with no credential; One completes it from

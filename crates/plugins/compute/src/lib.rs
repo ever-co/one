@@ -828,16 +828,13 @@ impl Plugin for ComputePlugin {
     }
 
     fn programs(&self) -> Vec<Arc<dyn ProgramDefinition>> {
-        self.deps
-            .get()
-            .map(|d| {
-                vec![
-                    ever_one_programs::contribute(bootstrap::ServersBootstrap(d.clone())),
-                    ever_one_programs::contribute(rotate::ServersSshRotate(d.clone())),
-                    ever_one_programs::contribute(rollout::AgentRollout(d.clone())),
-                ]
-            })
-            .unwrap_or_default()
+        self.deps.get().map_or_default(|d| {
+            vec![
+                ever_one_programs::contribute(bootstrap::ServersBootstrap(d.clone())),
+                ever_one_programs::contribute(rotate::ServersSshRotate(d.clone())),
+                ever_one_programs::contribute(rollout::AgentRollout(d.clone())),
+            ]
+        })
     }
 
     fn register(&self, registrar: &mut Registrar<'_>) -> PluginResult<Vec<Registration>> {
@@ -849,25 +846,19 @@ impl Plugin for ComputePlugin {
     }
 
     fn event_consumers(&self) -> Vec<Arc<dyn ever_one_plugin_api::EventConsumer>> {
-        self.deps
-            .get()
-            .map(|d| {
-                vec![Arc::new(servers::TeamDeleted(d.clone()))
-                    as Arc<dyn ever_one_plugin_api::EventConsumer>]
-            })
-            .unwrap_or_default()
+        self.deps.get().map_or_default(|d| {
+            vec![Arc::new(servers::TeamDeleted(d.clone()))
+                as Arc<dyn ever_one_plugin_api::EventConsumer>]
+        })
     }
 
     fn job_handlers(&self) -> Vec<Arc<dyn ever_one_plugin_api::JobHandler>> {
-        self.deps
-            .get()
-            .map(|d| {
-                vec![
-                    Arc::new(servers::Meter(d.clone())) as Arc<dyn ever_one_plugin_api::JobHandler>,
-                    Arc::new(targets::Sweep(d.clone())),
-                ]
-            })
-            .unwrap_or_default()
+        self.deps.get().map_or_default(|d| {
+            vec![
+                Arc::new(servers::Meter(d.clone())) as Arc<dyn ever_one_plugin_api::JobHandler>,
+                Arc::new(targets::Sweep(d.clone())),
+            ]
+        })
     }
 
     fn schedules(&self) -> Vec<ever_one_plugin_api::Schedule> {
@@ -888,16 +879,13 @@ impl Plugin for ComputePlugin {
     }
 
     fn actions(&self) -> Vec<Arc<dyn ever_one_plugin_api::Action>> {
-        self.deps
-            .get()
-            .map(|d| {
-                let mut all = targets::actions(d);
-                // Spec 081: no routes of their own (`POST /v1/compute/servers` and
-                // `POST /v1/compute/servers/{id}/token` stay as they are).
-                all.extend(server_create::actions(Some(d)));
-                all
-            })
-            .unwrap_or_default()
+        self.deps.get().map_or_default(|d| {
+            let mut all = targets::actions(d);
+            // Spec 081: no routes of their own (`POST /v1/compute/servers` and
+            // `POST /v1/compute/servers/{id}/token` stay as they are).
+            all.extend(server_create::actions(Some(d)));
+            all
+        })
     }
 }
 

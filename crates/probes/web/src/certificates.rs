@@ -199,7 +199,7 @@ pub(crate) fn parse_certificate(der: &[u8]) -> Option<CertificateFacts> {
         .subject_alternative_name()
         .ok()
         .flatten()
-        .map(|san| {
+        .map_or_default(|san| {
             san.value
                 .general_names
                 .iter()
@@ -208,8 +208,7 @@ pub(crate) fn parse_certificate(der: &[u8]) -> Option<CertificateFacts> {
                     _ => None,
                 })
                 .collect()
-        })
-        .unwrap_or_default();
+        });
     let common_name = cert.subject().iter_common_name().next().and_then(text);
     let issuer = cert
         .issuer()

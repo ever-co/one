@@ -65,8 +65,7 @@ pub(crate) fn costs(export: &Value) -> Vec<Spent> {
                 }
                 let text = |k: &str| {
                     span.get(k)
-                        .map(|v| v.as_str().map_or_else(|| v.to_string(), str::to_owned))
-                        .unwrap_or_default()
+                        .map_or_default(|v| v.as_str().map_or_else(|| v.to_string(), str::to_owned))
                 };
                 let key = format!(
                     "{}/{}/{}/{}",

@@ -1294,8 +1294,7 @@ pub(crate) fn describe() -> Vec<PluginListing> {
                 topics: a
                     .surface
                     .as_ref()
-                    .map(|s| s.topics().iter().map(|t| t.prefix).collect())
-                    .unwrap_or_default(),
+                    .map_or_default(|s| s.topics().iter().map(|t| t.prefix).collect()),
                 schema: a.plugin.migrations().map(|m| m.schema),
                 core_access: a.plugin.core_access().iter().map(|c| c.name()).collect(),
             }
@@ -1472,7 +1471,7 @@ mod tests {
                 if starts {
                     assert!(started.is_ok(), "{id} on {public_url}: {started:?}");
                 } else {
-                    let refused = started.err().map(|e| e.to_string()).unwrap_or_default();
+                    let refused = started.err().map_or_default(|e| e.to_string());
                     assert!(
                         refused.contains("loopback installations"),
                         "{id} on {public_url}: {refused}"

@@ -167,15 +167,12 @@ impl Tailnet for TailscaleApi {
                     .map(str::to_owned)
             }),
             online: d["connectedToControl"].as_bool().unwrap_or(false),
-            tags: d["tags"]
-                .as_array()
-                .map(|t| {
-                    t.iter()
-                        .filter_map(Value::as_str)
-                        .map(str::to_owned)
-                        .collect()
-                })
-                .unwrap_or_default(),
+            tags: d["tags"].as_array().map_or_default(|t| {
+                t.iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_owned)
+                    .collect()
+            }),
         }))
     }
 

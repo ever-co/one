@@ -420,8 +420,7 @@ fn tls_hosts(state: &EdgeState) -> (Vec<String>, Vec<(String, String)>) {
                     .certificates
                     .iter()
                     .find(|c| &c.id == id)
-                    .map(|c| c.chain_pem.clone())
-                    .unwrap_or_default();
+                    .map_or_default(|c| c.chain_pem.clone());
                 provided.extend(r.hosts.iter().map(|h| (h.clone(), chain.clone())));
             }
             Tls::None | Tls::UpstreamTerminated { .. } => {}
@@ -1007,7 +1006,7 @@ mod tests {
             edge.apply(&s).await,
             Err(EdgeError::Unsupported(_))
         ));
-        assert!(calls(&admin).is_empty());
+        assert_eq!(calls(&admin), Vec::<(String, String)>::new());
     }
 
     /// Certificate status: pending until Caddy has one on disk, then issued with its expiry.
@@ -1031,7 +1030,10 @@ mod tests {
         edge.apply(&s).await.unwrap();
         let pending = edge.certificates().await.unwrap();
         assert_eq!(pending[0].state, "pending");
-        assert!(edge.issued().await.unwrap().is_empty());
+        assert_eq!(
+            edge.issued().await.unwrap(),
+            Vec::<ever_one_edge_api::IssuedCertificate>::new()
+        );
 
         let key = rcgen::KeyPair::generate().unwrap();
         let cert = rcgen::CertificateParams::new(vec!["secure.test".to_owned()])

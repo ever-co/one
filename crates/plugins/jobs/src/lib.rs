@@ -190,33 +190,27 @@ impl Plugin for JobsPlugin {
     }
 
     fn actions(&self) -> Vec<Arc<dyn Action>> {
-        self.deps.get().map(actions::all).unwrap_or_default()
+        self.deps.get().map_or_default(actions::all)
     }
 
     fn event_consumers(&self) -> Vec<Arc<dyn EventConsumer>> {
-        self.deps
-            .get()
-            .map(|d| {
-                vec![
-                    Arc::new(sync::SyncConsumer(d.clone())) as Arc<dyn EventConsumer>,
-                    Arc::new(server_tasks::ServersConsumer(d.clone())),
-                ]
-            })
-            .unwrap_or_default()
+        self.deps.get().map_or_default(|d| {
+            vec![
+                Arc::new(sync::SyncConsumer(d.clone())) as Arc<dyn EventConsumer>,
+                Arc::new(server_tasks::ServersConsumer(d.clone())),
+            ]
+        })
     }
 
     fn job_handlers(&self) -> Vec<Arc<dyn JobHandler>> {
-        self.deps
-            .get()
-            .map(|d| {
-                vec![
-                    Arc::new(watch::Watch(d.clone())) as Arc<dyn JobHandler>,
-                    Arc::new(prune::Prune(d.pool.clone())),
-                    Arc::new(suspend::Push(d.clone())),
-                    Arc::new(server_tasks::Tick(d.clone())),
-                ]
-            })
-            .unwrap_or_default()
+        self.deps.get().map_or_default(|d| {
+            vec![
+                Arc::new(watch::Watch(d.clone())) as Arc<dyn JobHandler>,
+                Arc::new(prune::Prune(d.pool.clone())),
+                Arc::new(suspend::Push(d.clone())),
+                Arc::new(server_tasks::Tick(d.clone())),
+            ]
+        })
     }
 
     fn cron_schedules(&self) -> Vec<CronSchedule> {
@@ -235,8 +229,7 @@ impl Plugin for JobsPlugin {
     fn programs(&self) -> Vec<Arc<dyn ProgramDefinition>> {
         self.deps
             .get()
-            .map(|d| vec![ever_one_programs::contribute(run::Run::new(d.clone()))])
-            .unwrap_or_default()
+            .map_or_default(|d| vec![ever_one_programs::contribute(run::Run::new(d.clone()))])
     }
 }
 

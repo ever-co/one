@@ -358,19 +358,16 @@ impl Plugin for KubernetesPlugin {
     }
 
     fn actions(&self) -> Vec<Arc<dyn Action>> {
-        self.deps.get().map(actions::all).unwrap_or_default()
+        self.deps.get().map_or_default(actions::all)
     }
 
     fn job_handlers(&self) -> Vec<Arc<dyn JobHandler>> {
-        self.deps
-            .get()
-            .map(|d| {
-                vec![
-                    Arc::new(sweep::Discover(d.clone())) as Arc<dyn JobHandler>,
-                    Arc::new(drift::Checkup(d.clone())) as Arc<dyn JobHandler>,
-                ]
-            })
-            .unwrap_or_default()
+        self.deps.get().map_or_default(|d| {
+            vec![
+                Arc::new(sweep::Discover(d.clone())) as Arc<dyn JobHandler>,
+                Arc::new(drift::Checkup(d.clone())) as Arc<dyn JobHandler>,
+            ]
+        })
     }
 
     fn schedules(&self) -> Vec<Schedule> {

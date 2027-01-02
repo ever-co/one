@@ -182,7 +182,7 @@ impl Repo {
     /// `main`'s contents view, from `main`'s head tree.
     fn sync_files(&mut self) {
         let head = self.head_sha();
-        let tree = self.find(&head).map(|c| c.tree.clone()).unwrap_or_default();
+        let tree = self.find(&head).map_or_default(|c| c.tree.clone());
         let n = self.head;
         self.files = tree
             .into_iter()
@@ -442,8 +442,7 @@ impl Fake {
                 .get(branch)
                 .or_else(|| r.branches.get("main"))
                 .and_then(|sha| r.find(sha))
-                .map(|c| c.tree.clone())
-                .unwrap_or_default();
+                .map_or_default(|c| c.tree.clone());
             let mut tree = start;
             let mut diff = ChangedFiles::default();
             for (path, content) in changes {
@@ -507,12 +506,9 @@ impl Fake {
                 .get(&pull.head_ref)
                 .cloned()
                 .ok_or_else(|| OneError::not_found(format!("branch {}", pull.head_ref)))?;
-            let tree = r.find(&head).map(|c| c.tree.clone()).unwrap_or_default();
+            let tree = r.find(&head).map_or_default(|c| c.tree.clone());
             let base = r.branches.get(&pull.base_ref).cloned().unwrap_or_default();
-            let changes = r
-                .find(&base)
-                .map(|c| diff(&c.tree, &tree))
-                .unwrap_or_default();
+            let changes = r.find(&base).map_or_default(|c| diff(&c.tree, &tree));
             let sha = r.commit_on(
                 &pull.base_ref,
                 changes,
@@ -572,8 +568,7 @@ impl Fake {
         self.with(|s| {
             s.repos
                 .get(&key(repo))
-                .map(|r| r.pulls.values().cloned().collect())
-                .unwrap_or_default()
+                .map_or_default(|r| r.pulls.values().cloned().collect())
         })
     }
 
@@ -984,8 +979,7 @@ impl VcsProvider for Fake {
         Ok(self.with(|s| {
             s.repos
                 .get(&key(repo))
-                .map(|r| r.branches.keys().cloned().collect())
-                .unwrap_or_default()
+                .map_or_default(|r| r.branches.keys().cloned().collect())
         }))
     }
 
@@ -1121,17 +1115,14 @@ impl VcsProvider for Fake {
     ) -> Result<Option<Vec<String>>, OneError> {
         let prefix = format!("{}/", dir.trim_end_matches('/'));
         Ok(Some(self.with(|s| {
-            s.repos
-                .get(&key(repo))
-                .map(|r| {
-                    r.files
-                        .keys()
-                        .filter_map(|p| p.strip_prefix(&prefix))
-                        .filter(|rest| !rest.contains('/'))
-                        .map(str::to_owned)
-                        .collect()
-                })
-                .unwrap_or_default()
+            s.repos.get(&key(repo)).map_or_default(|r| {
+                r.files
+                    .keys()
+                    .filter_map(|p| p.strip_prefix(&prefix))
+                    .filter(|rest| !rest.contains('/'))
+                    .map(str::to_owned)
+                    .collect()
+            })
         })))
     }
 
@@ -1285,7 +1276,7 @@ impl VcsProvider for Fake {
         page: u32,
     ) -> Result<Vec<SourceRepo>, OneError> {
         Self::refuse_bad(cx)?;
-        let q = query.map(str::to_lowercase).unwrap_or_default();
+        let q = query.map_or_default(str::to_lowercase);
         let anonymous = cx.credential == Credential::None;
         let mut all: Vec<SourceRepo> = self.with(|s| {
             s.repos
@@ -1586,7 +1577,7 @@ impl VcsProvider for Fake {
                     "{branch} moved past {parent_sha} (not a fast-forward)"
                 )));
             }
-            let before = r.find(&head).map(|c| c.tree.clone()).unwrap_or_default();
+            let before = r.find(&head).map_or_default(|c| c.tree.clone());
             let mut tree = before.clone();
             for file in files {
                 match &file.content {
@@ -2796,11 +2787,9 @@ mod tests {
                     .unwrap()
                     .is_none()
             );
-            assert!(
-                fake.list_tree(&anon, &repo, "main", "", 100)
-                    .await
-                    .unwrap()
-                    .is_empty()
+            assert_eq!(
+                fake.list_tree(&anon, &repo, "main", "", 100).await.unwrap(),
+                Vec::<ever_one_vcs_api::TreeEntry>::new()
             );
             assert!(
                 fake.read_blob(&anon, &repo, "main", "package.json", 1_000)
@@ -2876,11 +2865,9 @@ mod tests {
             fake.set_private(&private, false).unwrap();
             let found = names(fake.search_public(&anonymous(), &stem, 1).await.unwrap());
             assert_eq!(found, [public.repo, private.repo]);
-            assert!(
-                fake.search_public(&anonymous(), "  ", 1)
-                    .await
-                    .unwrap()
-                    .is_empty()
+            assert_eq!(
+                fake.search_public(&anonymous(), "  ", 1).await.unwrap(),
+                Vec::<ever_one_vcs_api::SourceRepo>::new()
             );
         }
 

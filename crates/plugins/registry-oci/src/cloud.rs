@@ -569,8 +569,7 @@ mod tests {
         let field = |name: &str| {
             form.iter()
                 .find(|(k, _)| k == name)
-                .map(|(_, v)| v.clone())
-                .unwrap_or_default()
+                .map_or_default(|(_, v)| v.clone())
         };
         let Some(jws) = ever_one_crypto::jws::CompactJws::parse(&field("assertion")) else {
             return StatusCode::BAD_REQUEST.into_response();

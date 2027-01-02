@@ -1895,29 +1895,25 @@ async fn not_started(
 fn given_names(given: &Value) -> BTreeSet<String> {
     given
         .as_object()
-        .map(|g| g.keys().cloned().collect())
-        .unwrap_or_default()
+        .map_or_default(|g| g.keys().cloned().collect())
 }
 
 /// The inputs a replay chooses again: every one the original run had whose value is not the
 /// replayed version's default (a default is the saver's choice, as when a start gives nothing).
 fn replayed_names(document: &Document, inputs: &Value) -> BTreeSet<String> {
-    inputs
-        .as_object()
-        .map(|given| {
-            given
-                .iter()
-                .filter(|(name, value)| {
-                    document
-                        .inputs
-                        .get(*name)
-                        .and_then(|input| input.default.as_ref())
-                        != Some(*value)
-                })
-                .map(|(name, _)| name.clone())
-                .collect()
-        })
-        .unwrap_or_default()
+    inputs.as_object().map_or_default(|given| {
+        given
+            .iter()
+            .filter(|(name, value)| {
+                document
+                    .inputs
+                    .get(*name)
+                    .and_then(|input| input.default.as_ref())
+                    != Some(*value)
+            })
+            .map(|(name, _)| name.clone())
+            .collect()
+    })
 }
 
 /// `flows.run`: a run by hand, with inputs.

@@ -295,7 +295,7 @@ mod tests {
             (10, 20, 25, 25)
         );
         assert_eq!(j.key(), "env_1/res_1/report");
-        assert!(j.problems().is_empty());
+        assert_eq!(j.problems(), Vec::<String>::new());
     }
 
     #[test]
@@ -342,7 +342,7 @@ mod tests {
         let none: JobsSuspend =
             serde_json::from_value(serde_json::json!({ "scope": "env_1/res_1", "as_of": 8 }))
                 .unwrap_or_else(|e| panic!("{e}"));
-        assert!(none.suspended.is_empty());
+        assert_eq!(none.suspended, Vec::<String>::new());
         assert!(
             serde_json::from_value::<JobsSuspend>(serde_json::json!({
                 "scope": "env_1/res_1", "as_of": 8, "resumed": ["report"],

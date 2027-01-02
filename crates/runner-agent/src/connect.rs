@@ -415,7 +415,7 @@ fn node_builds(
 
 fn build_handlers(builds: Option<&Arc<crate::build::Builds>>) -> crate::link::Handlers {
     let mut handlers = crate::link::Handlers::new();
-    for (name, handler) in builds.map(crate::build::handlers).unwrap_or_default() {
+    for (name, handler) in builds.map_or_default(crate::build::handlers) {
         handlers = handlers.with(name, handler);
     }
     handlers
@@ -1352,15 +1352,14 @@ async fn pause(cancel: &CancellationToken, seconds: u64) {
 }
 
 fn start(cfg: &ConnectConfig, http: &reqwest::Client, jobs: &Jobs, job: String, op: &Value) {
-    let env: BTreeMap<String, String> = op
-        .get("env")
-        .and_then(Value::as_object)
-        .map(|m| {
-            m.iter()
-                .filter_map(|(k, v)| v.as_str().map(|v| (k.clone(), v.to_owned())))
-                .collect()
-        })
-        .unwrap_or_default();
+    let env: BTreeMap<String, String> =
+        op.get("env")
+            .and_then(Value::as_object)
+            .map_or_default(|m| {
+                m.iter()
+                    .filter_map(|(k, v)| v.as_str().map(|v| (k.clone(), v.to_owned())))
+                    .collect()
+            });
     let token = CancellationToken::new();
     {
         let mut map = jobs.lock().unwrap_or_else(PoisonError::into_inner);

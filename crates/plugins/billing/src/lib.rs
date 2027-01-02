@@ -1845,32 +1845,26 @@ impl Plugin for BillingPlugin {
     }
 
     fn event_consumers(&self) -> Vec<Arc<dyn EventConsumer>> {
-        self.deps
-            .get()
-            .map(|d| {
-                vec![
-                    Arc::new(Hints(d.clone())) as Arc<dyn EventConsumer>,
-                    Arc::new(Usage(d.clone())) as Arc<dyn EventConsumer>,
-                    Arc::new(TeamDeleted(d.clone())) as Arc<dyn EventConsumer>,
-                    Arc::new(control_plane::ControlPlane(d.clone())) as Arc<dyn EventConsumer>,
-                ]
-            })
-            .unwrap_or_default()
+        self.deps.get().map_or_default(|d| {
+            vec![
+                Arc::new(Hints(d.clone())) as Arc<dyn EventConsumer>,
+                Arc::new(Usage(d.clone())) as Arc<dyn EventConsumer>,
+                Arc::new(TeamDeleted(d.clone())) as Arc<dyn EventConsumer>,
+                Arc::new(control_plane::ControlPlane(d.clone())) as Arc<dyn EventConsumer>,
+            ]
+        })
     }
 
     fn job_handlers(&self) -> Vec<Arc<dyn JobHandler>> {
-        self.deps
-            .get()
-            .map(|d| {
-                vec![
-                    Arc::new(Report(d.clone())) as Arc<dyn JobHandler>,
-                    Arc::new(Periods(d.clone())) as Arc<dyn JobHandler>,
-                    Arc::new(PassCredit(d.clone())) as Arc<dyn JobHandler>,
-                    Arc::new(builders::Roll(d.clone())) as Arc<dyn JobHandler>,
-                    Arc::new(control_plane::Settle(d.clone())) as Arc<dyn JobHandler>,
-                ]
-            })
-            .unwrap_or_default()
+        self.deps.get().map_or_default(|d| {
+            vec![
+                Arc::new(Report(d.clone())) as Arc<dyn JobHandler>,
+                Arc::new(Periods(d.clone())) as Arc<dyn JobHandler>,
+                Arc::new(PassCredit(d.clone())) as Arc<dyn JobHandler>,
+                Arc::new(builders::Roll(d.clone())) as Arc<dyn JobHandler>,
+                Arc::new(control_plane::Settle(d.clone())) as Arc<dyn JobHandler>,
+            ]
+        })
     }
 
     fn schedules(&self) -> Vec<Schedule> {

@@ -197,7 +197,7 @@ async fn pages(
                 let pages: Vec<Value> = data
                     .get("pages")
                     .and_then(Value::as_array)
-                    .map(|a| {
+                    .map_or_default(|a| {
                         a.iter()
                             .filter(|p| p.get("id").is_some_and(Value::is_string))
                             .map(|p| {
@@ -205,8 +205,7 @@ async fn pages(
                                         "tier": p.get("tier"), "nav": p.get("nav"), "plugin": p.get("plugin") })
                             })
                             .collect()
-                    })
-                    .unwrap_or_default();
+                    });
                 json!({ "state": if pages.is_empty() { "empty" } else { "ok" }, "pages": pages })
             }
             Err(s) => s,

@@ -499,11 +499,7 @@ pub fn evaluate(facts: &Facts, presets: &[Preset]) -> Detection {
             if m.preset.supersedes.contains(&other.preset.id) && m.preset.id != other.preset.id {
                 set_aside.insert(&other.preset.id);
                 evidence.push(Evidence {
-                    file: other
-                        .because
-                        .first()
-                        .map(|b| b.0.clone())
-                        .unwrap_or_default(),
+                    file: other.because.first().map_or_default(|b| b.0.clone()),
                     decided: format!(
                         "{} set aside: {} supersedes it",
                         other.preset.id, m.preset.id
@@ -617,7 +613,10 @@ mod tests {
         // The control: a document the schema refuses, and one the types refuse.
         let bad = serde_json::json!({ "id": "Bad Id", "name": "x", "kind": "app",
                                        "detectors": {}, "end_state": "server" });
-        assert!(!schema.validate(&bad).is_empty());
+        assert_ne!(
+            schema.validate(&bad),
+            Vec::<ever_one_resources_api::schema::Problem>::new()
+        );
         assert!(Preset::parse(&bad.to_string()).is_err());
         assert!(
             Preset::parse(

@@ -208,10 +208,7 @@ fn in_layer<'a>(
             continue;
         }
         if let Some((name, _)) = values.iter().find(|(_, v)| contains(&bytes, v)) {
-            let file = entry
-                .path()
-                .map(|p| p.display().to_string())
-                .unwrap_or_default();
+            let file = entry.path().map_or_default(|p| p.display().to_string());
             return Ok(Some((name, file)));
         }
     }

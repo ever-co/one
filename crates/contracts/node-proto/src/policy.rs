@@ -334,10 +334,9 @@ mod tests {
         let bad = level(json!({ "discovery_period_s": 5, "pinned_version": "latest",
                                  "masking": [""] }));
         assert_eq!(bad.problems().len(), 3, "{:?}", bad.problems());
-        assert!(
-            level(json!({ "discovery_period_s": 60, "pinned_version": "1.4.2-rc.1" }))
-                .problems()
-                .is_empty()
+        assert_eq!(
+            level(json!({ "discovery_period_s": 60, "pinned_version": "1.4.2-rc.1" })).problems(),
+            Vec::<String>::new()
         );
     }
 }

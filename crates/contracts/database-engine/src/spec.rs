@@ -314,7 +314,7 @@ impl DbSpec {
     #[must_use]
     pub fn roles_in_force(&self, resource: &str) -> Vec<RoleSpec> {
         let logical = self.logical(resource);
-        let first = logical.first().map(|l| l.name.clone()).unwrap_or_default();
+        let first = logical.first().map_or_default(|l| l.name.clone());
         if self.roles.is_empty() {
             return logical
                 .iter()

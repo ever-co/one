@@ -188,14 +188,11 @@ impl Plugin for BackupsPlugin {
 
     /// `backups.run` (decision 13).
     fn programs(&self) -> Vec<Arc<dyn ever_one_plugin_api::ProgramDefinition>> {
-        self.deps
-            .get()
-            .map(|d| {
-                vec![ever_one_programs::contribute(run::BackupRun(
-                    d.runs.clone(),
-                ))]
-            })
-            .unwrap_or_default()
+        self.deps.get().map_or_default(|d| {
+            vec![ever_one_programs::contribute(run::BackupRun(
+                d.runs.clone(),
+            ))]
+        })
     }
 
     async fn init(&self, cx: &PluginContext) -> PluginResult<()> {

@@ -673,8 +673,7 @@ fn connect_body(
 ) -> Result<Value, String> {
     let all = providers["providers"]
         .as_array()
-        .map(Vec::as_slice)
-        .unwrap_or_default();
+        .map_or_default(Vec::as_slice);
     let provider = all
         .iter()
         .find(|p| p["id"] == args.provider.as_str())
@@ -690,10 +689,7 @@ fn connect_body(
                 }
             )
         })?;
-    let methods = provider["methods"]
-        .as_array()
-        .map(Vec::as_slice)
-        .unwrap_or_default();
+    let methods = provider["methods"].as_array().map_or_default(Vec::as_slice);
     let method = match &args.method {
         Some(name) => methods.iter().find(|m| m["method"] == name.as_str()),
         None => methods.first(),
@@ -703,10 +699,7 @@ fn connect_body(
         format!("`{}` connects with {}", args.provider, names.join(", "))
     })?;
     let method_name = text(&method["method"]);
-    let declared = method["fields"]
-        .as_array()
-        .map(Vec::as_slice)
-        .unwrap_or_default();
+    let declared = method["fields"].as_array().map_or_default(Vec::as_slice);
     for g in &fields {
         let field = declared
             .iter()
@@ -1355,10 +1348,7 @@ fn plan_lines(plan: &Value) -> Vec<String> {
             lines.push("  (the deploy flow could not plan it here: see the findings)".to_owned());
         }
     }
-    let variables = plan["variables"]
-        .as_array()
-        .map(Vec::as_slice)
-        .unwrap_or_default();
+    let variables = plan["variables"].as_array().map_or_default(Vec::as_slice);
     if !variables.is_empty() {
         lines.push("Variables:".to_owned());
         for v in variables {
@@ -1377,10 +1367,7 @@ fn plan_lines(plan: &Value) -> Vec<String> {
         }
     }
     lines.extend(finding_lines(&plan["findings"]));
-    let unmapped = plan["unmapped"]
-        .as_array()
-        .map(Vec::as_slice)
-        .unwrap_or_default();
+    let unmapped = plan["unmapped"].as_array().map_or_default(Vec::as_slice);
     if !unmapped.is_empty() {
         lines.push("No equivalent here:".to_owned());
         lines.extend(
@@ -1389,10 +1376,7 @@ fn plan_lines(plan: &Value) -> Vec<String> {
                 .map(|u| format!("  {}: {}", text(&u["feature"]), text(&u["detail"]))),
         );
     }
-    let not_done = plan["not_done"]
-        .as_array()
-        .map(Vec::as_slice)
-        .unwrap_or_default();
+    let not_done = plan["not_done"].as_array().map_or_default(Vec::as_slice);
     if !not_done.is_empty() {
         lines.push("Will not do:".to_owned());
         lines.extend(not_done.iter().map(|n| format!("  {}", text(n))));
@@ -1402,7 +1386,7 @@ fn plan_lines(plan: &Value) -> Vec<String> {
 }
 
 fn finding_lines(findings: &Value) -> Vec<String> {
-    let findings = findings.as_array().map(Vec::as_slice).unwrap_or_default();
+    let findings = findings.as_array().map_or_default(Vec::as_slice);
     if findings.is_empty() {
         return Vec::new();
     }

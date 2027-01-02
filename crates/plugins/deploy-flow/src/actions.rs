@@ -734,7 +734,7 @@ action!(
             }
             other => other,
         })?;
-        let all = listed.as_array().map(Vec::as_slice).unwrap_or_default();
+        let all = listed.as_array().map_or_default(Vec::as_slice);
         // A target that does not build lacks the build only when the workspace has no builder
         // off its targets: another target that builds builds for itself only. The builders are
         // asked once, and only when this deploy is built.

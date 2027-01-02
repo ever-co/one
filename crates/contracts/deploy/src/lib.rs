@@ -731,10 +731,7 @@ impl SiteAlias {
     /// The stored ref key: empty for the environment itself.
     #[must_use]
     pub fn ref_key(&self) -> String {
-        self.preview
-            .as_ref()
-            .map(PreviewRef::key)
-            .unwrap_or_default()
+        self.preview.as_ref().map_or_default(PreviewRef::key)
     }
 }
 

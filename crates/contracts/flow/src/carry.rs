@@ -28,8 +28,7 @@ pub struct Carried {
 /// Every read of `text` (none when it is malformed: the validator refuses it).
 fn plain_reads(text: &str) -> BTreeSet<Read> {
     placeholder::references(text)
-        .map(|found| found.into_iter().map(|r| (r.namespace, r.path)).collect())
-        .unwrap_or_default()
+        .map_or_default(|found| found.into_iter().map(|r| (r.namespace, r.path)).collect())
 }
 
 impl Carried {

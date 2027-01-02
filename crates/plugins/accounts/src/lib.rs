@@ -349,19 +349,16 @@ impl Plugin for AccountsPlugin {
     }
 
     fn actions(&self) -> Vec<Arc<dyn Action>> {
-        self.deps.get().map(actions::all).unwrap_or_default()
+        self.deps.get().map_or_default(actions::all)
     }
 
     fn job_handlers(&self) -> Vec<Arc<dyn JobHandler>> {
-        self.deps
-            .get()
-            .map(|d| {
-                vec![
-                    Arc::new(jobs::VerifyAll(d.clone())) as Arc<dyn JobHandler>,
-                    Arc::new(jobs::Prune(d.clone())) as Arc<dyn JobHandler>,
-                ]
-            })
-            .unwrap_or_default()
+        self.deps.get().map_or_default(|d| {
+            vec![
+                Arc::new(jobs::VerifyAll(d.clone())) as Arc<dyn JobHandler>,
+                Arc::new(jobs::Prune(d.clone())) as Arc<dyn JobHandler>,
+            ]
+        })
     }
 
     fn schedules(&self) -> Vec<Schedule> {
@@ -381,17 +378,14 @@ impl Plugin for AccountsPlugin {
     /// `compute`'s target announcements (a removed adopted server's link is released) and the
     /// deploy flow's ends (an import is `applied` or `failed`).
     fn event_consumers(&self) -> Vec<Arc<dyn ever_one_plugin_api::EventConsumer>> {
-        self.deps
-            .get()
-            .map(|d| {
-                vec![
-                    Arc::new(adopt::TargetsChanged(d.clone()))
-                        as Arc<dyn ever_one_plugin_api::EventConsumer>,
-                    Arc::new(imports::FlowEnded(d.clone()))
-                        as Arc<dyn ever_one_plugin_api::EventConsumer>,
-                ]
-            })
-            .unwrap_or_default()
+        self.deps.get().map_or_default(|d| {
+            vec![
+                Arc::new(adopt::TargetsChanged(d.clone()))
+                    as Arc<dyn ever_one_plugin_api::EventConsumer>,
+                Arc::new(imports::FlowEnded(d.clone()))
+                    as Arc<dyn ever_one_plugin_api::EventConsumer>,
+            ]
+        })
     }
 }
 

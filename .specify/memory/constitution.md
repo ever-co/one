@@ -206,11 +206,11 @@ Ever One and the local `0` are two front-ends to one product. The rules that kee
 
 ## Additional Constraints
 
-**Stack.** Rust 1.98, edition 2024, using axum, tokio, sqlx/Postgres, tokio-tungstenite and utoipa
+**Stack.** Rust 1.101, edition 2024, using axum, tokio, sqlx/Postgres, tokio-tungstenite and utoipa
 on the backend. TypeScript, SolidJS, Vite, @solidjs/router, TanStack Solid Query, shadcn-solid
-(Kobalte), Tailwind 4 and lucide-solid on the frontend. pnpm 10, Node ≥ 24, Turbo and Biome. The
-toolchain files (`rust-toolchain.toml`, `rustfmt.toml`, `clippy.toml`, `biome.json`,
-`.editorconfig`, `.gitattributes`) are the same in every Ever Rust repository: **change them in all or in none.**
+(Kobalte), Tailwind 4 and lucide-solid on the frontend. pnpm 10, Node ≥ 24, Turbo and Biome. Every
+Ever Rust repository follows the newest stable Rust in its own pace. A shared crate names in
+`rust-version` the oldest one it supports, and raises it only with a new version of the crate.
 
 **No React, no Next.js, no NestJS** anywhere in the product path. The documentation site
 (`apps/docs`, Docusaurus) is the single stated exception: it is not part of the platform runtime.

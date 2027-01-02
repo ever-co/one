@@ -59,12 +59,11 @@ impl Subject {
         let labels = data
             .get("labels")
             .and_then(Value::as_object)
-            .map(|m| {
+            .map_or_default(|m| {
                 m.iter()
                     .filter_map(|(k, v)| v.as_str().map(|v| (k.clone(), v.to_owned())))
                     .collect()
-            })
-            .unwrap_or_default();
+            });
         Self {
             environment_name: text(&["environment_name", "env_name"]),
             environment_kind: text(&["environment_kind", "env_kind"]),

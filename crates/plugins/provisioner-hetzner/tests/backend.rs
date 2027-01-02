@@ -342,7 +342,7 @@ async fn destroy_follows_export_before_destroy_and_confirms_absence() {
         .await
         .unwrap();
     assert!(r.provider_confirmed_absent);
-    assert!(mock.servers().is_empty());
+    assert_eq!(mock.servers(), Vec::<serde_json::Value>::new());
     let vol = mock.volumes()[0]["id"].as_u64().unwrap().to_string();
     let r = b
         .destroy(

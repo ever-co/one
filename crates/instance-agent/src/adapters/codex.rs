@@ -175,8 +175,7 @@ impl ExecParser {
                 if let Some(name) = item_tool(item) {
                     let summary = item["command"]
                         .as_str()
-                        .map(|c| crate::redact::redact(c).chars().take(120).collect())
-                        .unwrap_or_default();
+                        .map_or_default(|c| crate::redact::redact(c).chars().take(120).collect());
                     out.push(AdapterEvent::ToolCall { name, summary });
                 }
             }

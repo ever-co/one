@@ -122,7 +122,7 @@ mod tests {
     fn the_catalogue_is_the_frameworks() {
         let catalog = get().expect("fixtures/catalog.json parses");
         assert_eq!(catalog.package, "@ever-zero/catalog");
-        assert!(!catalog.commit.is_empty());
+        assert_ne!(catalog.commit, "");
         assert!(!catalog.plugins.is_empty() && !catalog.skills.is_empty());
         for p in &catalog.plugins {
             assert!(p.package.starts_with('@'), "{} is a package", p.package);

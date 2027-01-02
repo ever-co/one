@@ -472,13 +472,12 @@ pub(crate) fn openapi(actions: &[Arc<dyn Action>]) -> Option<utoipa::openapi::Op
             let required: Vec<String> = schema
                 .get("required")
                 .and_then(Value::as_array)
-                .map(|r| {
+                .map_or_default(|r| {
                     r.iter()
                         .filter_map(Value::as_str)
                         .map(str::to_owned)
                         .collect()
-                })
-                .unwrap_or_default();
+                });
             for (field, prop) in schema
                 .get("properties")
                 .and_then(Value::as_object)

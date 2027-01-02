@@ -188,7 +188,7 @@ impl Plugin for TeamsPlugin {
     }
 
     fn actions(&self) -> Vec<std::sync::Arc<dyn ever_one_plugin_api::Action>> {
-        self.deps.get().map(actions::all).unwrap_or_default()
+        self.deps.get().map_or_default(actions::all)
     }
 
     /// A team's own bucket secret, sealed.
@@ -205,16 +205,12 @@ impl Plugin for TeamsPlugin {
     }
 
     fn job_handlers(&self) -> Vec<Arc<dyn ever_one_plugin_api::JobHandler>> {
-        self.deps
-            .get()
-            .map(|d| {
-                vec![Arc::new(exports::ExportJob {
-                    pool: d.pool.clone(),
-                    places: exports::Places::of(d),
-                })
-                    as Arc<dyn ever_one_plugin_api::JobHandler>]
-            })
-            .unwrap_or_default()
+        self.deps.get().map_or_default(|d| {
+            vec![Arc::new(exports::ExportJob {
+                pool: d.pool.clone(),
+                places: exports::Places::of(d),
+            }) as Arc<dyn ever_one_plugin_api::JobHandler>]
+        })
     }
 
     /// The audit export writes what is due every hour (a day once it has ended, after 02:00 UTC).
@@ -1172,13 +1168,11 @@ async fn send_invitation(
     let team = workspaces::get_for(tx, access.workspace, access.account)
         .await
         .map_err(db)?
-        .map(|w| w.name)
-        .unwrap_or_default();
+        .map_or_default(|w| w.name);
     let inviter = ever_one_auth::accounts::get(tx, access.account)
         .await
         .map_err(db)?
-        .map(|a| if a.name.is_empty() { a.email } else { a.name })
-        .unwrap_or_default();
+        .map_or_default(|a| if a.name.is_empty() { a.email } else { a.name });
     let link = deps.public_url.join(&format!("/invite/{token}"));
     let message = mail::invitation(email, &team, &inviter, role, &link);
     let job = message.sealed_job(&deps.sealer)?;
@@ -1661,8 +1655,7 @@ async fn set_sso(
         let name = workspaces::get_for(&mut tx, access.workspace, access.account)
             .await
             .map_err(db)?
-            .map(|w| w.name)
-            .unwrap_or_default();
+            .map_or_default(|w| w.name);
         let admins: Vec<String> = sqlx::query_scalar(
             "SELECT e.email FROM one_memberships m
                JOIN one_emails e ON e.account_id = m.account_id AND e.is_primary

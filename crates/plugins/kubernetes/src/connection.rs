@@ -497,7 +497,10 @@ mod tests {
             nginx: true,
         };
         assert_eq!(super::ingress_namespaces(&[], &gateway), ["edge"]);
-        assert!(super::ingress_namespaces(&[], &ingress).is_empty());
+        assert_eq!(
+            super::ingress_namespaces(&[], &ingress),
+            Vec::<String>::new()
+        );
         let listed = vec!["ingress-nginx".to_owned()];
         assert_eq!(super::ingress_namespaces(&listed, &ingress), listed);
         assert_eq!(

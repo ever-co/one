@@ -228,15 +228,13 @@ impl Plugin for ProjectsPlugin {
     fn event_consumers(&self) -> Vec<Arc<dyn EventConsumer>> {
         self.deps
             .get()
-            .map(|d| vec![watch::handlers(d).0])
-            .unwrap_or_default()
+            .map_or_default(|d| vec![watch::handlers(d).0])
     }
 
     fn job_handlers(&self) -> Vec<Arc<dyn JobHandler>> {
         self.deps
             .get()
-            .map(|d| vec![watch::handlers(d).1, pointers::handler(d)])
-            .unwrap_or_default()
+            .map_or_default(|d| vec![watch::handlers(d).1, pointers::handler(d)])
     }
 
     fn schedules(&self) -> Vec<Schedule> {
@@ -244,7 +242,7 @@ impl Plugin for ProjectsPlugin {
     }
 
     fn actions(&self) -> Vec<Arc<dyn Action>> {
-        self.deps.get().map(actions::all).unwrap_or_default()
+        self.deps.get().map_or_default(actions::all)
     }
 }
 

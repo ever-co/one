@@ -219,8 +219,7 @@ impl SpecCheck for Check {
                 return Ok(request
                     .spec
                     .get(ever_one_resources_api::source::FIELD)
-                    .map(crate::inline::problems)
-                    .unwrap_or_default());
+                    .map_or_default(crate::inline::problems));
             }
             _ => {}
         }
@@ -485,11 +484,26 @@ mod tests {
 
     #[test]
     fn a_good_source_has_no_problems() {
-        assert!(problems(&json!({ "kind": "git", "connection": CON, "repo": "acme/shop", "ref": { "branch": "main" } })).is_empty());
-        assert!(problems(&json!({ "kind": "git", "connection": CON, "repo": "acme/shop", "ref": { "tag": "v*" } })).is_empty());
-        assert!(problems(&json!({ "kind": "git", "connection": CON, "repo": "acme/shop", "ref": { "branch": "feature/x" },
+        assert_eq!(
+            problems(
+                &json!({ "kind": "git", "connection": CON, "repo": "acme/shop", "ref": { "branch": "main" } })
+            ),
+            Vec::<String>::new()
+        );
+        assert_eq!(
+            problems(
+                &json!({ "kind": "git", "connection": CON, "repo": "acme/shop", "ref": { "tag": "v*" } })
+            ),
+            Vec::<String>::new()
+        );
+        assert_eq!(
+            problems(
+                &json!({ "kind": "git", "connection": CON, "repo": "acme/shop", "ref": { "branch": "feature/x" },
                                  "root_dir": "apps/web", "watch_paths": ["apps/web/**", "!**/*.md"],
-                                 "overlays": [{ "path": "a.toml", "op": "create", "content": "x" }, { "path": "b", "op": "delete" }] })).is_empty());
+                                 "overlays": [{ "path": "a.toml", "op": "create", "content": "x" }, { "path": "b", "op": "delete" }] })
+            ),
+            Vec::<String>::new()
+        );
         assert_eq!(
             git_source(&json!({ "source": { "kind": "image" } }))
                 .unwrap()
@@ -549,6 +563,11 @@ mod tests {
             );
         }
         // A pinned commit is fine with auto off (and by default).
-        assert!(problems(&json!({ "kind": "git", "connection": CON, "repo": "a/b", "ref": { "commit": "a".repeat(40) } })).is_empty());
+        assert_eq!(
+            problems(
+                &json!({ "kind": "git", "connection": CON, "repo": "a/b", "ref": { "commit": "a".repeat(40) } })
+            ),
+            Vec::<String>::new()
+        );
     }
 }

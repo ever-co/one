@@ -920,7 +920,7 @@ async fn a_named_volume_outlives_its_consumer_and_its_tmpfs_does_not() {
         .delete(&rig.cx, &rig.target, &volume, key("d2"))
         .await
         .unwrap();
-    assert!(rig.fake.volume_names(&target).is_empty());
+    assert_eq!(rig.fake.volume_names(&target), Vec::<String>::new());
     assert!(
         rig.fake
             .inspect(&rig.cx, &rig.target, &volume)

@@ -199,69 +199,60 @@ impl Plugin for VolumesPlugin {
     }
 
     fn actions(&self) -> Vec<Arc<dyn Action>> {
-        self.deps.get().map(actions::all).unwrap_or_default()
+        self.deps.get().map_or_default(actions::all)
     }
 
     fn programs(&self) -> Vec<Arc<dyn ProgramDefinition>> {
-        self.deps
-            .get()
-            .map(|d| {
-                vec![
-                    ever_one_programs::contribute(programs::Take {
-                        lookup: d.lookup.clone(),
-                        snapshots: d.snapshots.clone(),
-                    }),
-                    ever_one_programs::contribute(programs::Delete {
-                        lookup: d.lookup.clone(),
-                        snapshots: d.snapshots.clone(),
-                    }),
-                    ever_one_programs::contribute(programs::Restore {
-                        lookup: d.lookup.clone(),
-                        snapshots: d.snapshots.clone(),
-                        deploys: d.deploys.clone(),
-                    }),
-                    ever_one_programs::contribute(programs::Reset(programs::Restore {
-                        lookup: d.lookup.clone(),
-                        snapshots: d.snapshots.clone(),
-                        deploys: d.deploys.clone(),
-                    })),
-                    ever_one_programs::contribute(destroy::Destroy {
-                        lookup: d.lookup.clone(),
-                        snapshots: d.snapshots.clone(),
-                    }),
-                ]
-            })
-            .unwrap_or_default()
+        self.deps.get().map_or_default(|d| {
+            vec![
+                ever_one_programs::contribute(programs::Take {
+                    lookup: d.lookup.clone(),
+                    snapshots: d.snapshots.clone(),
+                }),
+                ever_one_programs::contribute(programs::Delete {
+                    lookup: d.lookup.clone(),
+                    snapshots: d.snapshots.clone(),
+                }),
+                ever_one_programs::contribute(programs::Restore {
+                    lookup: d.lookup.clone(),
+                    snapshots: d.snapshots.clone(),
+                    deploys: d.deploys.clone(),
+                }),
+                ever_one_programs::contribute(programs::Reset(programs::Restore {
+                    lookup: d.lookup.clone(),
+                    snapshots: d.snapshots.clone(),
+                    deploys: d.deploys.clone(),
+                })),
+                ever_one_programs::contribute(destroy::Destroy {
+                    lookup: d.lookup.clone(),
+                    snapshots: d.snapshots.clone(),
+                }),
+            ]
+        })
     }
 
     /// `volumes.destroy`'s trigger: a volume's deletion, restoration and purge.
     fn event_consumers(&self) -> Vec<Arc<dyn EventConsumer>> {
-        self.deps
-            .get()
-            .map(|d| {
-                vec![Arc::new(destroy::Watcher {
-                    lookup: d.lookup.clone(),
-                    starter: d.starter.clone(),
-                }) as Arc<dyn EventConsumer>]
-            })
-            .unwrap_or_default()
+        self.deps.get().map_or_default(|d| {
+            vec![Arc::new(destroy::Watcher {
+                lookup: d.lookup.clone(),
+                starter: d.starter.clone(),
+            }) as Arc<dyn EventConsumer>]
+        })
     }
 
     fn job_handlers(&self) -> Vec<Arc<dyn JobHandler>> {
-        self.deps
-            .get()
-            .map(|d| {
-                vec![
-                    Arc::new(expiry::Expire {
-                        lookup: d.lookup.clone(),
-                        snapshots: d.snapshots.clone(),
-                    }) as Arc<dyn JobHandler>,
-                    Arc::new(usage::Usage {
-                        lookup: d.lookup.clone(),
-                    }),
-                ]
-            })
-            .unwrap_or_default()
+        self.deps.get().map_or_default(|d| {
+            vec![
+                Arc::new(expiry::Expire {
+                    lookup: d.lookup.clone(),
+                    snapshots: d.snapshots.clone(),
+                }) as Arc<dyn JobHandler>,
+                Arc::new(usage::Usage {
+                    lookup: d.lookup.clone(),
+                }),
+            ]
+        })
     }
 
     fn schedules(&self) -> Vec<Schedule> {

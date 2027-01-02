@@ -151,8 +151,7 @@ pub(crate) async fn handle(
             let (name, scopes) = ever_one_auth::api_keys::describe(&mut conn, key)
                 .await
                 .map_err(db)?
-                .map(|k| (k.name, k.scopes))
-                .unwrap_or_default();
+                .map_or_default(|k| (k.name, k.scopes));
             drop(conn);
             // An MCP client's key acts for a third party: the token goes to the person's own `0`,
             // nowhere else, whatever scopes that client was granted.

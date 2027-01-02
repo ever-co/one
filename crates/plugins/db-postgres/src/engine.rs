@@ -323,9 +323,7 @@ fn admin_sql(statements: Vec<String>, password: Option<&SecretRef>) -> EngineOp 
         statements,
         as_role: OpRole::Admin,
         database: None,
-        env_refs: password
-            .map(|p| BTreeMap::from([("PW".to_owned(), p.clone())]))
-            .unwrap_or_default(),
+        env_refs: password.map_or_default(|p| BTreeMap::from([("PW".to_owned(), p.clone())])),
     }
 }
 

@@ -392,10 +392,7 @@ pub(crate) async fn bind(deps: &Deps, actor: &Actor, input: BindInput) -> Result
     }
     let assigned = match &input.assignments {
         Some(list) => assignments(deps, actor, list).await?,
-        None => existing
-            .as_ref()
-            .map(|e| e.assignments.clone())
-            .unwrap_or_default(),
+        None => existing.as_ref().map_or_default(|e| e.assignments.clone()),
     };
     let id = existing
         .as_ref()

@@ -1576,8 +1576,7 @@ impl Workloads {
                 .processes
                 .iter()
                 .find(|p| (0..p.replicas).any(|r| p.container_name(r) == name))
-                .map(ProcessSpec::scope)
-                .unwrap_or_default()
+                .map_or_default(ProcessSpec::scope)
         };
         let drift = |action: &str, container: &str, scope: String| Drift {
             at_ms,

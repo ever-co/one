@@ -448,8 +448,7 @@ async fn op_open(
     }
     let residencies = svc
         .target(&m.target_id)
-        .map(|t| t.residency_codes.clone())
-        .unwrap_or_default();
+        .map_or_default(|t| t.residency_codes.clone());
     let store = archive.store_for(&residencies).ok_or_else(|| {
         Problem::route_not_implemented(
             "POST /v1/machines/{id}/exports",

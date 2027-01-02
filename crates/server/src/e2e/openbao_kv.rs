@@ -134,7 +134,7 @@ impl KvStandIn {
                 None => missing,
             },
             (_, Engine::KvV2 { .. }) => {
-                let values = held.get(path).map(Vec::as_slice).unwrap_or_default();
+                let values = held.get(path).map_or_default(Vec::as_slice);
                 let at = query
                     .get("version")
                     .map_or(values.len(), |v| v.parse().unwrap_or(0));

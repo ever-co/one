@@ -447,12 +447,9 @@ mod tests {
             .map(|t| t.name)
             .collect();
         assert_eq!(names, ["v1.10.0", "v1.9.0", "v1.2.0"]);
-        assert!(
-            host.git
-                .tags(&host.cx(), &shop, 2)
-                .await
-                .unwrap()
-                .is_empty()
+        assert_eq!(
+            host.git.tags(&host.cx(), &shop, 2).await.unwrap(),
+            Vec::<ever_one_vcs_api::RefInfo>::new()
         );
     }
 }

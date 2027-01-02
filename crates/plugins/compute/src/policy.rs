@@ -100,7 +100,7 @@ async fn workspace_levels(deps: &Deps, workspace: &str) -> Result<WorkspaceLevel
     Ok(WorkspaceLevels {
         groups: parse(groups),
         rules: parse(rules),
-        default: default.as_ref().map(level_of).unwrap_or_default(),
+        default: default.as_ref().map_or_default(level_of),
     })
 }
 

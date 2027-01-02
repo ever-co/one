@@ -390,7 +390,7 @@ async fn events_are_the_steps_lines_numbered_and_its_outcome_ends_the_build() {
     assert_eq!(rest.events.len(), 1);
     assert_eq!(rest.events[0].seq, 3);
     let none = exec.events(&handle(), 3).await.unwrap();
-    assert!(none.events.is_empty());
+    assert_eq!(none.events, Vec::<ever_one_build_api::Sequenced>::new());
     assert_eq!(none.next, 3);
 }
 
@@ -567,7 +567,10 @@ async fn without_a_builder_image_nothing_is_offered_or_started() {
         },
         DEFAULT_SLOTS,
     );
-    assert!(exec.builders(WorkspaceId::new()).await.unwrap().is_empty());
+    assert_eq!(
+        exec.builders(WorkspaceId::new()).await.unwrap(),
+        Vec::<ever_one_build_api::BuilderInfo>::new()
+    );
     assert!(matches!(
         exec.start(job(), &on(), "k").await,
         Err(ExecutorError::Unsupported(_))

@@ -322,7 +322,7 @@ impl Plugin for DeployFlowPlugin {
     }
 
     fn actions(&self) -> Vec<Arc<dyn Action>> {
-        self.deps.get().map(actions::all).unwrap_or_default()
+        self.deps.get().map_or_default(actions::all)
     }
 
     /// The create program runs on the program engine (spec 023); `detect` counts each person's
@@ -340,8 +340,7 @@ impl Plugin for DeployFlowPlugin {
     fn job_handlers(&self) -> Vec<Arc<dyn JobHandler>> {
         self.deps
             .get()
-            .map(|d| vec![Arc::new(prune::Prune(d.clone())) as Arc<dyn JobHandler>])
-            .unwrap_or_default()
+            .map_or_default(|d| vec![Arc::new(prune::Prune(d.clone())) as Arc<dyn JobHandler>])
     }
 
     fn schedules(&self) -> Vec<Schedule> {

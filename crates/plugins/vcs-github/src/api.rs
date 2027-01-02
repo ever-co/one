@@ -150,7 +150,7 @@ impl Api {
             .await?
             .ok_or_else(|| OneError::forbidden("GitHub token is no longer valid"))?;
         Ok(HostAccount {
-            id: v.get("id").map(ToString::to_string).unwrap_or_default(),
+            id: v.get("id").map_or_default(ToString::to_string),
             login: v
                 .get("login")
                 .and_then(Value::as_str)

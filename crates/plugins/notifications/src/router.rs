@@ -1558,7 +1558,10 @@ mod tests {
             needs("item.found", json!({ "name": "web" })),
             vec![("items:read", AccessScope::default())]
         );
-        assert!(needs("member.joined", json!({ "role": "viewer" })).is_empty());
+        assert_eq!(
+            needs("member.joined", json!({ "role": "viewer" })),
+            Vec::<(&str, ever_one_core::AccessScope)>::new()
+        );
         assert_eq!(
             needs(
                 "member.joined",

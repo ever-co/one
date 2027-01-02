@@ -160,8 +160,7 @@ fn view(r: &sqlx::postgres::PgRow, deps: &Deps) -> Result<Value, sqlx::Error> {
         .as_deref()
         .and_then(|s| deps.sealer.as_ref()?.open_str(s, &aad(&id)).ok())
         .and_then(|text| serde_json::from_str::<BTreeMap<String, String>>(&text).ok())
-        .map(|h| h.into_keys().collect())
-        .unwrap_or_default();
+        .map_or_default(|h| h.into_keys().collect());
     Ok(json!({
         "id": id,
         "name": r.try_get::<String, _>("name")?,

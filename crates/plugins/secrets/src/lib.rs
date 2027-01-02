@@ -897,28 +897,22 @@ impl Plugin for SecretsPlugin {
     }
 
     fn event_consumers(&self) -> Vec<Arc<dyn EventConsumer>> {
-        self.deps
-            .get()
-            .map(|d| {
-                vec![
-                    Arc::new(Inherit(d.clone())) as Arc<dyn EventConsumer>,
-                    Arc::new(drift::DriftConsumer(d.clone())),
-                ]
-            })
-            .unwrap_or_default()
+        self.deps.get().map_or_default(|d| {
+            vec![
+                Arc::new(Inherit(d.clone())) as Arc<dyn EventConsumer>,
+                Arc::new(drift::DriftConsumer(d.clone())),
+            ]
+        })
     }
 
     fn job_handlers(&self) -> Vec<Arc<dyn JobHandler>> {
-        self.deps
-            .get()
-            .map(|d| {
-                vec![
-                    Arc::new(drift::Sweep(d.clone())) as Arc<dyn JobHandler>,
-                    Arc::new(purge::Purge(d.clone())),
-                    Arc::new(external::Poll(d.clone())),
-                ]
-            })
-            .unwrap_or_default()
+        self.deps.get().map_or_default(|d| {
+            vec![
+                Arc::new(drift::Sweep(d.clone())) as Arc<dyn JobHandler>,
+                Arc::new(purge::Purge(d.clone())),
+                Arc::new(external::Poll(d.clone())),
+            ]
+        })
     }
 
     /// Spec 030 decision 22: what an event cannot say (another resource's output changed) is

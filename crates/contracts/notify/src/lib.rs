@@ -359,10 +359,7 @@ impl PrivateHosts {
     /// The ranges (empty by default).
     #[must_use]
     pub fn get(&self) -> Vec<String> {
-        self.0
-            .get()
-            .map(|ranges| ranges.0.clone())
-            .unwrap_or_default()
+        self.0.get().map_or_default(|ranges| ranges.0.clone())
     }
 }
 

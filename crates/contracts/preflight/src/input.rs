@@ -198,6 +198,6 @@ mod tests {
         });
         let read: PreflightInput = serde_json::from_value(minimal).unwrap();
         assert_eq!(read.ports[0].protocol, "tcp");
-        assert!(read.names.project.is_empty());
+        assert_eq!(read.names.project, "");
     }
 }

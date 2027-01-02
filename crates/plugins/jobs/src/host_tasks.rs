@@ -146,14 +146,11 @@ fn valid_name(name: &str) -> bool {
 /// The command `input` asks for: its `command`, or its `script` as `sh -c`.
 fn command_of(input: &Value) -> Result<Vec<String>, OneError> {
     let command: Vec<String> = match (input.get("command"), input["script"].as_str()) {
-        (Some(c), None) => c
-            .as_array()
-            .map(|a| {
-                a.iter()
-                    .filter_map(|v| v.as_str().map(str::to_owned))
-                    .collect()
-            })
-            .unwrap_or_default(),
+        (Some(c), None) => c.as_array().map_or_default(|a| {
+            a.iter()
+                .filter_map(|v| v.as_str().map(str::to_owned))
+                .collect()
+        }),
         (None, Some(script)) => vec!["sh".into(), "-c".into(), script.to_owned()],
         _ => return Err(OneError::invalid("give `command` or `script`, not both")),
     };
@@ -313,14 +310,11 @@ pub(crate) async fn start(
     .fetch_one(&deps.pool)
     .await
     .map_err(pg)?;
-    let command: Vec<String> = command
-        .as_array()
-        .map(|a| {
-            a.iter()
-                .filter_map(|v| v.as_str().map(str::to_owned))
-                .collect()
-        })
-        .unwrap_or_default();
+    let command: Vec<String> = command.as_array().map_or_default(|a| {
+        a.iter()
+            .filter_map(|v| v.as_str().map(str::to_owned))
+            .collect()
+    });
     let deadline_s = u32::try_from(deadline).unwrap_or(DEFAULT_TIMEOUT_S);
     let (_, run_as) = flag(deps, server).await?;
     let id = format!("jrn_{}", ulid::Ulid::new().to_string().to_lowercase());

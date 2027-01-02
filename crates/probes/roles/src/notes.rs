@@ -423,7 +423,10 @@ mod tests {
                 (PORT_PUBLIC, Level::Critical)
             ]
         );
-        assert!(codes(find(&items, "listener:tcp/127.0.0.1:9000")).is_empty());
+        assert_eq!(
+            codes(find(&items, "listener:tcp/127.0.0.1:9000")),
+            Vec::<(&str, ever_one_discovery_api::Level)>::new()
+        );
         let soon = find(&items, "certificate:/etc/ssl/soon.pem");
         assert_eq!(codes(soon), [(CERTIFICATE_EXPIRING, Level::Warning)]);
         assert_eq!(soon.notes[0].data["days"], 7);
@@ -431,7 +434,10 @@ mod tests {
             codes(find(&items, "certificate:/etc/ssl/old.pem")),
             [(CERTIFICATE_EXPIRED, Level::Critical)]
         );
-        assert!(codes(find(&items, "certificate:/etc/ssl/fine.pem")).is_empty());
+        assert_eq!(
+            codes(find(&items, "certificate:/etc/ssl/fine.pem")),
+            Vec::<(&str, ever_one_discovery_api::Level)>::new()
+        );
         assert_eq!(
             codes(find(&items, "site:nginx/soon.example/443")),
             [(CERTIFICATE_EXPIRING, Level::Warning)]
@@ -623,7 +629,7 @@ mod tests {
         // `unknown` only because the Services could not be read is no sign of reach: no
         // `port.public`, the info note stays.
         let unread = find(&found, "database:postgres/k8s:e");
-        assert!(public_ports(unread).is_empty());
+        assert_eq!(public_ports(unread), Vec::<(String, String)>::new());
         assert!(codes(unread).contains(&(UNREAD, Level::Info)));
         // A public load balancer seen in a read that was not whole keeps the database `public`, and
         // its critical note stays whatever else was not read.
@@ -638,8 +644,17 @@ mod tests {
         Notes::at(now)
             .judging(Judge::reading(Arc::new(Drops)))
             .refine(&mut read);
-        assert!(public_ports(find(&read, "container:db")).is_empty());
-        assert!(public_ports(find(&read, "container:db2")).is_empty());
-        assert!(public_ports(find(&read, "listener:tcp/*:9000")).is_empty());
+        assert_eq!(
+            public_ports(find(&read, "container:db")),
+            Vec::<(String, String)>::new()
+        );
+        assert_eq!(
+            public_ports(find(&read, "container:db2")),
+            Vec::<(String, String)>::new()
+        );
+        assert_eq!(
+            public_ports(find(&read, "listener:tcp/*:9000")),
+            Vec::<(String, String)>::new()
+        );
     }
 }

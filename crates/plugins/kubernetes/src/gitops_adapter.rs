@@ -899,7 +899,7 @@ impl GitopsAdapter {
             names::resource_name(&subject.resource),
             &release[..release.len().min(8)]
         );
-        let workload = workload.map(Workload::canonical_json).unwrap_or_default();
+        let workload = workload.map_or_default(Workload::canonical_json);
         let state = if nothing { "no-change" } else { "open" };
         sqlx::query(
             "INSERT INTO p_kubernetes.proposals

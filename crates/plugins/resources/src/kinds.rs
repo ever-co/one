@@ -953,13 +953,12 @@ fn compile_job(
 fn job_edges(spec: &Spec) -> Vec<EdgeDecl> {
     spec.get("app")
         .and_then(Value::as_str)
-        .map(|to| {
+        .map_or_default(|to| {
             vec![EdgeDecl {
                 to: to.to_owned(),
                 kind: "runs-with".into(),
             }]
         })
-        .unwrap_or_default()
 }
 
 fn compile_database(
@@ -1149,7 +1148,10 @@ mod tests {
         let kinds = ResourceKinds::new();
         register_baseline(&kinds).unwrap();
         let spec = json!({ "image": "ghcr.io/acme/shop:1.4" });
-        assert!(kinds.validate("app", &spec).unwrap().is_empty());
+        assert_eq!(
+            kinds.validate("app", &spec).unwrap(),
+            Vec::<ever_one_resources_api::schema::Problem>::new()
+        );
         let w = kinds.compile("app", &spec, &cx(), &Refs).unwrap().unwrap();
         assert_eq!(w.processes.len(), 1);
         assert_eq!(w.processes[0].name, "web");
@@ -1220,7 +1222,10 @@ mod tests {
                 { "name": "queue", "image": "ghcr.io/acme/queue:7" },
             ]
         });
-        assert!(kinds.validate("stack", &spec).unwrap().is_empty());
+        assert_eq!(
+            kinds.validate("stack", &spec).unwrap(),
+            Vec::<ever_one_resources_api::schema::Problem>::new()
+        );
         let w = kinds
             .compile("stack", &spec, &cx(), &Refs)
             .unwrap()
@@ -1239,12 +1244,21 @@ mod tests {
                 },
             ]
         );
-        assert!(w.processes[1].depends_on.is_empty());
+        assert_eq!(
+            w.processes[1].depends_on,
+            Vec::<ever_one_deploy_api::workload::ProcessDependency>::new()
+        );
         assert!(w.problems().is_empty(), "{:?}", w.problems());
         // No processes: refused by the schema; an unknown condition too.
-        assert!(!kinds.validate("stack", &json!({})).unwrap().is_empty());
+        assert_ne!(
+            kinds.validate("stack", &json!({})).unwrap(),
+            Vec::<ever_one_resources_api::schema::Problem>::new()
+        );
         let bad = json!({ "processes": [{ "name": "web", "image": "ghcr.io/a/b:1", "depends_on": { "db": "ready" } }] });
-        assert!(!kinds.validate("stack", &bad).unwrap().is_empty());
+        assert_ne!(
+            kinds.validate("stack", &bad).unwrap(),
+            Vec::<ever_one_resources_api::schema::Problem>::new()
+        );
     }
 
     /// `deploy.rollout.gate` names one of the stack's processes.
@@ -1262,7 +1276,10 @@ mod tests {
             })
         };
         let good = stack("migrate");
-        assert!(kinds.validate("stack", &good).unwrap().is_empty());
+        assert_eq!(
+            kinds.validate("stack", &good).unwrap(),
+            Vec::<ever_one_resources_api::schema::Problem>::new()
+        );
         assert!(kinds.compile("stack", &good, &cx(), &Refs).unwrap().is_ok());
         let problems = kinds
             .compile("stack", &stack("worker"), &cx(), &Refs)
@@ -1408,7 +1425,10 @@ mod tests {
             "processes": [{ "name": "api", "image": "ghcr.io/acme/api:1" }],
             "jobs": [{ "name": "cleanup", "command": ["bin/cleanup"], "schedule": "*/15 * * * *" }],
         });
-        assert!(kinds.validate("stack", &stack).unwrap().is_empty());
+        assert_eq!(
+            kinds.validate("stack", &stack).unwrap(),
+            Vec::<ever_one_resources_api::schema::Problem>::new()
+        );
         let w = kinds
             .compile("stack", &stack, &cx(), &Refs)
             .unwrap()
@@ -1456,13 +1476,19 @@ mod tests {
         register_baseline(&kinds).unwrap();
         let exec = json!({ "image": "ghcr.io/acme/shop:1.4",
                            "jobs": [{ "name": "x", "command": ["a"], "mode": "exec" }] });
-        assert!(kinds.validate("app", &exec).unwrap().is_empty());
+        assert_eq!(
+            kinds.validate("app", &exec).unwrap(),
+            Vec::<ever_one_resources_api::schema::Problem>::new()
+        );
         let w = kinds.compile("app", &exec, &cx(), &Refs).unwrap().unwrap();
         assert_eq!(w.jobs[0].mode, ever_one_deploy_api::workload::JobMode::Exec);
         let limited = json!({ "image": "ghcr.io/acme/shop:1.4",
                               "jobs": [{ "name": "x", "command": ["a"], "mode": "exec",
                                          "cpu_millis": 500 }] });
-        assert!(kinds.validate("app", &limited).unwrap().is_empty());
+        assert_eq!(
+            kinds.validate("app", &limited).unwrap(),
+            Vec::<ever_one_resources_api::schema::Problem>::new()
+        );
         let pointers: Vec<String> = kinds
             .compile("app", &limited, &cx(), &Refs)
             .unwrap()
@@ -1473,7 +1499,10 @@ mod tests {
         assert_eq!(pointers, ["/jobs/0/resources"]);
         let bad = json!({ "image": "ghcr.io/acme/shop:1.4",
                           "jobs": [{ "name": "x", "command": ["a"], "mode": "inside" }] });
-        assert!(!kinds.validate("app", &bad).unwrap().is_empty());
+        assert_ne!(
+            kinds.validate("app", &bad).unwrap(),
+            Vec::<ever_one_resources_api::schema::Problem>::new()
+        );
     }
 
     /// The standalone kind reads the schedule's whole grammar and a zone (spec 040 / H19
@@ -1484,7 +1513,10 @@ mod tests {
         register_baseline(&kinds).unwrap();
         let spec = json!({ "image": "ghcr.io/acme/report:1", "command": ["bin/report"],
                            "schedule": "@daily", "timezone": "America/New_York" });
-        assert!(kinds.validate("job", &spec).unwrap().is_empty());
+        assert_eq!(
+            kinds.validate("job", &spec).unwrap(),
+            Vec::<ever_one_resources_api::schema::Problem>::new()
+        );
         let w = kinds.compile("job", &spec, &cx(), &Refs).unwrap().unwrap();
         assert_eq!(
             (w.jobs[0].schedule.as_deref(), w.jobs[0].timezone.as_deref()),
@@ -1507,7 +1539,10 @@ mod tests {
         let kinds = ResourceKinds::new();
         register_baseline(&kinds).unwrap();
         let spec = json!({ "engine": "postgres", "version": "17" });
-        assert!(kinds.validate("database", &spec).unwrap().is_empty());
+        assert_eq!(
+            kinds.validate("database", &spec).unwrap(),
+            Vec::<ever_one_resources_api::schema::Problem>::new()
+        );
         assert!(
             kinds
                 .compile("database", &spec, &cx(), &Refs)

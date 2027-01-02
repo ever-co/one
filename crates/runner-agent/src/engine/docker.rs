@@ -569,13 +569,12 @@ impl Engine for DockerEngine {
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .get(exec)
-                .map(|o| {
+                .map_or_default(|o| {
                     o.text
                         .lock()
                         .unwrap_or_else(std::sync::PoisonError::into_inner)
                         .clone()
-                })
-                .unwrap_or_default(),
+                }),
         };
         Ok(super::ExecState {
             running,

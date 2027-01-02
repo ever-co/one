@@ -165,13 +165,10 @@ impl Plugin for AuthPlugin {
     }
 
     fn job_handlers(&self) -> Vec<std::sync::Arc<dyn ever_one_plugin_api::JobHandler>> {
-        self.deps
-            .get()
-            .map(|d| {
-                vec![std::sync::Arc::new(Prune(d.pool.clone()))
-                    as std::sync::Arc<dyn ever_one_plugin_api::JobHandler>]
-            })
-            .unwrap_or_default()
+        self.deps.get().map_or_default(|d| {
+            vec![std::sync::Arc::new(Prune(d.pool.clone()))
+                as std::sync::Arc<dyn ever_one_plugin_api::JobHandler>]
+        })
     }
 
     fn schedules(&self) -> Vec<ever_one_plugin_api::Schedule> {
@@ -699,8 +696,7 @@ async fn oauth_finish(
     let email = accounts::get(&mut tx, account)
         .await
         .map_err(failed)?
-        .map(|a| a.email)
-        .unwrap_or_default();
+        .map_or_default(|a| a.email);
     let workspace = ensure_personal_workspace(&mut tx, account, &email)
         .await
         .map_err(|e| failed(e.detail))?;

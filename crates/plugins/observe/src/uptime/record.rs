@@ -292,7 +292,7 @@ pub async fn uptimes(
     for r in &checks {
         let id: String = r.try_get("id").map_err(crate::pg)?;
         let made: OffsetDateTime = r.try_get("created_at").map_err(crate::pg)?;
-        let list = by_check.get(&id).map(Vec::as_slice).unwrap_or_default();
+        let list = by_check.get(&id).map_or_default(Vec::as_slice);
         let window = |d: time::Duration| uptime(list, (now - d).max(made), now);
         out.insert(
             id,

@@ -137,14 +137,11 @@ pub fn selector_matches(selector: &str, labels: &Labels) -> bool {
 }
 
 pub(crate) fn labels_of(value: Option<&Value>) -> Labels {
-    value
-        .and_then(Value::as_object)
-        .map(|o| {
-            o.iter()
-                .filter_map(|(k, v)| v.as_str().map(|s| (k.clone(), s.to_owned())))
-                .collect()
-        })
-        .unwrap_or_default()
+    value.and_then(Value::as_object).map_or_default(|o| {
+        o.iter()
+            .filter_map(|(k, v)| v.as_str().map(|s| (k.clone(), s.to_owned())))
+            .collect()
+    })
 }
 
 pub(crate) fn now_rfc3339() -> String {

@@ -434,7 +434,10 @@ mod tests {
         assert_eq!(managed.len(), 1);
         assert_eq!(managed[0].managed.as_deref(), Some("dnr_1"));
         fake.delete_record(&zone, &reference).await.unwrap();
-        assert!(fake.list_managed(&zone).await.unwrap().is_empty());
+        assert_eq!(
+            fake.list_managed(&zone).await.unwrap(),
+            Vec::<ever_one_dns_api::ZoneRecord>::new()
+        );
 
         let outside = Record {
             name: "shop.other.test".into(),

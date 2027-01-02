@@ -173,50 +173,44 @@ impl Plugin for DatabasesPlugin {
     }
 
     fn actions(&self) -> Vec<Arc<dyn Action>> {
-        self.deps
-            .get()
-            .map(|d| {
-                let mut all = Self::actions_with(d.drivers.clone(), Some(d.pool.clone()));
-                all.push(Arc::new(create::Create {
-                    actions: d.actions.clone(),
-                    tenancy: d.tenancy.clone(),
-                    backends: d.backends.clone(),
-                    namespaces: d.namespaces.clone(),
-                }));
-                all.push(Arc::new(ephemeral::EphemeralCredential {
-                    pool: d.pool.clone(),
-                    tenancy: d.tenancy.clone(),
-                    specs: d.specs.clone(),
-                    runner: d.runner.clone(),
-                    starter: d.starter.clone(),
-                }));
-                all
-            })
-            .unwrap_or_default()
+        self.deps.get().map_or_default(|d| {
+            let mut all = Self::actions_with(d.drivers.clone(), Some(d.pool.clone()));
+            all.push(Arc::new(create::Create {
+                actions: d.actions.clone(),
+                tenancy: d.tenancy.clone(),
+                backends: d.backends.clone(),
+                namespaces: d.namespaces.clone(),
+            }));
+            all.push(Arc::new(ephemeral::EphemeralCredential {
+                pool: d.pool.clone(),
+                tenancy: d.tenancy.clone(),
+                specs: d.specs.clone(),
+                runner: d.runner.clone(),
+                starter: d.starter.clone(),
+            }));
+            all
+        })
     }
 
     /// `databases.credentials`: a database's missing credentials are made after it changes;
     /// `databases.bootstrap`: a rollout that succeeded starts its ops.
     fn event_consumers(&self) -> Vec<Arc<dyn EventConsumer>> {
-        self.deps
-            .get()
-            .map(|d| {
-                let mut all = vec![Arc::new(credentials::Maker {
+        self.deps.get().map_or_default(|d| {
+            let mut all = vec![Arc::new(credentials::Maker {
+                specs: d.specs.clone(),
+                catalog: d.catalog.clone(),
+                backends: d.backends.clone(),
+                namespaces: d.namespaces.clone(),
+            }) as Arc<dyn EventConsumer>];
+            if let Some(starter) = &d.starter {
+                all.push(Arc::new(bootstrap::Trigger {
+                    pool: d.pool.clone(),
+                    starter: starter.clone(),
                     specs: d.specs.clone(),
-                    catalog: d.catalog.clone(),
-                    backends: d.backends.clone(),
-                    namespaces: d.namespaces.clone(),
-                }) as Arc<dyn EventConsumer>];
-                if let Some(starter) = &d.starter {
-                    all.push(Arc::new(bootstrap::Trigger {
-                        pool: d.pool.clone(),
-                        starter: starter.clone(),
-                        specs: d.specs.clone(),
-                    }));
-                }
-                all
-            })
-            .unwrap_or_default()
+                }));
+            }
+            all
+        })
     }
 
     /// `databases.bootstrap` runs on the core's programs engine.
@@ -226,21 +220,18 @@ impl Plugin for DatabasesPlugin {
 
     /// `databases.bootstrap` and `databases.ephemeral_revoke` (decision 20).
     fn programs(&self) -> Vec<Arc<dyn ever_one_plugin_api::ProgramDefinition>> {
-        self.deps
-            .get()
-            .map(|d| {
-                vec![
-                    ever_one_programs::contribute(bootstrap::Bootstrap {
-                        specs: d.specs.clone(),
-                        runner: d.runner.clone(),
-                    }),
-                    ever_one_programs::contribute(ephemeral::Revoke {
-                        specs: d.specs.clone(),
-                        runner: d.runner.clone(),
-                    }),
-                ]
-            })
-            .unwrap_or_default()
+        self.deps.get().map_or_default(|d| {
+            vec![
+                ever_one_programs::contribute(bootstrap::Bootstrap {
+                    specs: d.specs.clone(),
+                    runner: d.runner.clone(),
+                }),
+                ever_one_programs::contribute(ephemeral::Revoke {
+                    specs: d.specs.clone(),
+                    runner: d.runner.clone(),
+                }),
+            ]
+        })
     }
 
     async fn init(&self, cx: &PluginContext) -> PluginResult<()> {

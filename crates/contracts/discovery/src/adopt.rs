@@ -547,8 +547,7 @@ impl InPlaceSet {
     pub fn probes(&self, kind: &str) -> Vec<&'static str> {
         self.by_kind
             .get(kind)
-            .map(|provider| provider.probes())
-            .unwrap_or_default()
+            .map_or_default(|provider| provider.probes())
     }
 
     /// The kinds some provider acts on, sorted.
@@ -562,8 +561,7 @@ impl InPlaceSet {
     pub fn verbs(&self, kind: &str) -> Vec<Verb> {
         self.by_kind
             .get(kind)
-            .map(|provider| provider.verbs(kind))
-            .unwrap_or_default()
+            .map_or_default(|provider| provider.verbs(kind))
     }
 }
 

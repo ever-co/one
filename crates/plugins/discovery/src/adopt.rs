@@ -259,18 +259,15 @@ async fn chosen(
     let mut by_id: BTreeMap<String, Chosen> = BTreeMap::new();
     for r in &rows {
         let notes: Value = r.try_get("notes").map_err(pg)?;
-        let notes = notes
-            .as_array()
-            .map(|all| {
-                all.iter()
-                    .filter_map(|n| {
-                        n["code"]
-                            .as_str()
-                            .map(|c| (c.to_owned(), n["data"].clone()))
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
+        let notes = notes.as_array().map_or_default(|all| {
+            all.iter()
+                .filter_map(|n| {
+                    n["code"]
+                        .as_str()
+                        .map(|c| (c.to_owned(), n["data"].clone()))
+                })
+                .collect()
+        });
         let id: String = r.try_get("id").map_err(pg)?;
         by_id.insert(
             id.clone(),

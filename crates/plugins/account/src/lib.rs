@@ -171,8 +171,7 @@ impl Plugin for AccountPlugin {
     fn job_handlers(&self) -> Vec<Arc<dyn JobHandler>> {
         self.deps
             .get()
-            .map(|d| vec![Arc::new(ExpiryWarn(d.pool.clone())) as Arc<dyn JobHandler>])
-            .unwrap_or_default()
+            .map_or_default(|d| vec![Arc::new(ExpiryWarn(d.pool.clone())) as Arc<dyn JobHandler>])
     }
 
     fn schedules(&self) -> Vec<Schedule> {

@@ -398,9 +398,8 @@ async fn enroll_once(opts: &EnrollOptions) -> Result<Enrolled, EnrollError> {
     if !ever_one_instance_proto::enroll::plausible_token(&file.token) {
         return Err(ConfigError("the token is not an etie_ token".into()).into());
     }
-    let image_version = std::fs::read_to_string(&opts.image_version_file)
-        .map(|s| s.trim().to_owned())
-        .unwrap_or_default();
+    let image_version =
+        std::fs::read_to_string(&opts.image_version_file).map_or_default(|s| s.trim().to_owned());
     let machine = machine_id(opts);
     let (key, csr) = key_and_csr(&file.instance_id)?;
     let request = EnrollRequest {

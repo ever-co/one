@@ -115,14 +115,11 @@ pub(crate) fn apply(
 /// The labels in a JSON object (strings only).
 #[must_use]
 pub(crate) fn from_json(value: &Value) -> BTreeMap<String, String> {
-    value
-        .as_object()
-        .map(|m| {
-            m.iter()
-                .filter_map(|(k, v)| v.as_str().map(|v| (k.clone(), v.to_owned())))
-                .collect()
-        })
-        .unwrap_or_default()
+    value.as_object().map_or_default(|m| {
+        m.iter()
+            .filter_map(|(k, v)| v.as_str().map(|v| (k.clone(), v.to_owned())))
+            .collect()
+    })
 }
 
 /// The labels Ever One sets on a server, from what it knows of it.

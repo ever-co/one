@@ -261,7 +261,7 @@ mod tests {
         }
         assert_eq!(ids(&registry), ["github", "ever-id", "rauthy"]);
         assert!(registry.offered().is_none());
-        assert!(registry.unregistered_offers().is_empty());
+        assert_eq!(registry.unregistered_offers(), Vec::<String>::new());
     }
 
     #[test]

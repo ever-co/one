@@ -202,7 +202,7 @@ impl Plugin for FlowStepsFakePlugin {
             return Ok(());
         }
         let r = cx.resources();
-        let public_url = r.get::<PublicUrl>().map(|u| u.0).unwrap_or_default();
+        let public_url = r.get::<PublicUrl>().map_or_default(|u| u.0);
         if !allowed(&public_url, settings.allow_non_loopback) {
             return Err(PluginError::config(MANIFEST.id, refusal(&public_url)));
         }

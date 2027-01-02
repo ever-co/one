@@ -360,7 +360,7 @@ async fn audit_privilege(
     request: &PlacementRequest<'_>,
     target: &TargetRow,
 ) -> Result<(), OneError> {
-    let needs = request.workload.map(Requirements::of).unwrap_or_default();
+    let needs = request.workload.map_or_default(Requirements::of);
     if !needs.privileged {
         return Ok(());
     }
@@ -633,12 +633,7 @@ pub(crate) async fn set(deps: &Deps, cx: &ActionContext, input: &Value) -> Resul
     .bind(&regions)
     .bind(&min_isolation)
     .bind(max_cost)
-    .bind(
-        cx.principal
-            .account()
-            .map(|a| a.to_string())
-            .unwrap_or_default(),
-    )
+    .bind(cx.principal.account().map_or_default(|a| a.to_string()))
     .fetch_one(&mut *tx)
     .await
     .map_err(pg)?;

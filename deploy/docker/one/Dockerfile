@@ -27,7 +27,7 @@ RUN if [ -n "$VERDACCIO_REGISTRY" ]; then pnpm config set registry "$VERDACCIO_R
     && pnpm --filter @ever-one/app build
 
 # ── rust: the binary ─────────────────────────────────────────────────────────
-FROM lukemathwalker/cargo-chef:0.1.78-rust-1.98-bookworm AS chef
+FROM lukemathwalker/cargo-chef:0.1.79-rust-1.101.0-bookworm AS chef
 WORKDIR /app
 ENV RUSTUP_TOOLCHAIN=$RUST_VERSION
 

@@ -434,7 +434,7 @@ pub(crate) async fn token_op(
         .filter(|op| *op != TokenOp::Revoke)
         .ok_or_else(|| ApiError::not_found("no such operation on a token"))?;
     let access = require(&deps, &principal, &team, "access:manage").await?;
-    let roll = body.map(|Json(b)| b).unwrap_or_default();
+    let roll = body.map_or_default(|Json(b)| b);
     Ok(
         match token_op_in(&deps, &access, &account, token, op, roll).await? {
             Some(answer) => Json(answer).into_response(),

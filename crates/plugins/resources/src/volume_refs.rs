@@ -189,7 +189,7 @@ mod tests {
         let mut own = Workload::empty();
         own.volumes
             .push(WorkloadVolume::named("db-data", None, None));
-        assert!(
+        assert_eq!(
             resolve(
                 &mut own,
                 ("res_vol", VOLUME_KIND),
@@ -197,8 +197,8 @@ mod tests {
                 &Volumes::new(),
                 &kinds(),
                 &cx()
-            )
-            .is_empty()
+            ),
+            Vec::<ever_one_resources_api::schema::Problem>::new()
         );
         assert_eq!(
             own.volumes[0].data_name("res_vol").as_deref(),

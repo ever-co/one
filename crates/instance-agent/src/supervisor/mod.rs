@@ -1688,11 +1688,7 @@ impl Supervisor {
                     if let Some(live) = self.live.get_mut(task_id) {
                         live.run_id = None;
                     }
-                    let state = self
-                        .tasks
-                        .get(task_id)
-                        .map(|t| t.state.clone())
-                        .unwrap_or_default();
+                    let state = self.tasks.get(task_id).map_or_default(|t| t.state.clone());
                     if state == "briefing" {
                         self.transition(task_id, "queued", "runtime_unhealthy", None, None, false)
                             .await?;
@@ -1737,11 +1733,7 @@ impl Supervisor {
             return Ok(());
         };
         let mono = self.meter.mono_ms();
-        let state = self
-            .tasks
-            .get(&task_id)
-            .map(|t| t.state.clone())
-            .unwrap_or_default();
+        let state = self.tasks.get(&task_id).map_or_default(|t| t.state.clone());
         let paused = self.paused.is_some();
         let Some(live) = self.live.get_mut(&task_id) else {
             return Ok(());
@@ -1814,11 +1806,7 @@ impl Supervisor {
         task_id: &str,
         run_id: &str,
     ) -> anyhow::Result<()> {
-        let state = self
-            .tasks
-            .get(task_id)
-            .map(|t| t.state.clone())
-            .unwrap_or_default();
+        let state = self.tasks.get(task_id).map_or_default(|t| t.state.clone());
         let Some(live) = self.live.get_mut(task_id) else {
             return Ok(());
         };
@@ -1908,11 +1896,7 @@ impl Supervisor {
             self.close_session(run_id);
             self.finalize_sessions(run_id);
         }
-        let state = self
-            .tasks
-            .get(&task_id)
-            .map(|t| t.state.clone())
-            .unwrap_or_default();
+        let state = self.tasks.get(&task_id).map_or_default(|t| t.state.clone());
         let Some(live) = self.live.get_mut(&task_id) else {
             return Ok(());
         };
@@ -2103,11 +2087,7 @@ impl Supervisor {
         reason: &str,
         back_date: Option<u64>,
     ) -> anyhow::Result<()> {
-        let state = self
-            .tasks
-            .get(task_id)
-            .map(|t| t.state.clone())
-            .unwrap_or_default();
+        let state = self.tasks.get(task_id).map_or_default(|t| t.state.clone());
         let moved = if state == "briefing" {
             self.transition(task_id, "failed", reason, back_date, None, false)
                 .await?

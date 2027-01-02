@@ -440,7 +440,7 @@ mod tests {
         assert_eq!(c[0].included[&Meter::RunnerSeconds], 3_600);
         assert_eq!(c[1].included[&Meter::RunnerSeconds], 100_000);
         assert_eq!(c[2].included[&Meter::RunnerSeconds], 5_000_000);
-        assert!(c[0].features.is_empty());
+        assert_eq!(c[0].features, Vec::<String>::new());
         assert!(c[1].has("byo_servers") && c[1].has("byo_clouds") && !c[1].has("byo_kubernetes"));
         assert!(c[2].has("byo_kubernetes") && c[2].has("sso"));
     }

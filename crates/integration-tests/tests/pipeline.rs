@@ -718,8 +718,7 @@ impl PipelinePorts for World {
             .iter()
             .rev()
             .find(|(d, _)| *d != state.deployment)
-            .map(|(_, s)| s.clone())
-            .unwrap_or_default();
+            .map_or_default(|(_, s)| s.clone());
         if snapshots.is_empty() {
             return Err(OneError::invalid("no-snapshot"));
         }
@@ -1627,7 +1626,7 @@ async fn a_delivered_release_is_not_verified_and_ends_unknown() {
         Some(pointer),
         "the delivered release is live"
     );
-    assert!(inner.rollback_failed.is_empty());
+    assert_eq!(inner.rollback_failed, Vec::<String>::new());
 }
 
 /// A pipeline whose release waits for a person to merge its change request (spec 028 decision 28)

@@ -279,8 +279,7 @@ impl Owner {
             user,
             cgroup: host
                 .read(&format!("{base}/cgroup"))
-                .map(|text| parse_cgroup(&text))
-                .unwrap_or_default(),
+                .map_or_default(|text| parse_cgroup(&text)),
         }
     }
 
@@ -439,8 +438,7 @@ impl Probe for Listeners {
         let held = holders(host, &inodes);
         let users = host
             .read("/etc/passwd")
-            .map(|text| parse_passwd(&text))
-            .unwrap_or_default();
+            .map_or_default(|text| parse_passwd(&text));
         let mut owners: BTreeMap<u32, Owner> = BTreeMap::new();
         let listens: Vec<Listen> = sockets
             .iter()

@@ -560,7 +560,7 @@ impl Builds {
         let run = Arc::new(Run {
             id: build.to_owned(),
             container: name,
-            secrets: job.as_ref().map(secrets_of).unwrap_or_default(),
+            secrets: job.as_ref().map_or_default(secrets_of),
             deadline: Instant::now() + left,
             cancel: CancellationToken::new(),
             kept: Mutex::new(Kept::default()),

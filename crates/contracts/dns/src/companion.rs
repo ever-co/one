@@ -552,7 +552,7 @@ mod tests {
         w.delete_record(&access(), &lone[0].reference)
             .await
             .unwrap();
-        assert!(w.0.names().is_empty());
+        assert_eq!(w.0.names(), Vec::<(String, String, String)>::new());
         // A companion-looking name with a tag that is not One's is just a record.
         w.0.put("_ever-zz.acme.com", "TXT", "ever-managed=c-1");
         assert!(

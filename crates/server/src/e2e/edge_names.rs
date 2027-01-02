@@ -63,10 +63,7 @@ async fn routes_answer_generated_and_bound_verified_hosts_only() {
         .await;
     assert_eq!(status, StatusCode::CREATED, "{web}");
     let resource = web["id"].as_str().unwrap().to_owned();
-    let environment = web["environment_id"]
-        .as_str()
-        .map(str::to_owned)
-        .unwrap_or_default();
+    let environment = web["environment_id"].as_str().map_or_default(str::to_owned);
 
     // Two domains of the team: one verified (as a passing DNS check leaves it), one not.
     for name in [&verified, &pending] {
@@ -205,10 +202,7 @@ async fn a_wildcard_domain_serves_the_hosts_below_it() {
         .await;
     assert_eq!(status, StatusCode::CREATED, "{web}");
     let resource = web["id"].as_str().unwrap().to_owned();
-    let environment = web["environment_id"]
-        .as_str()
-        .map(str::to_owned)
-        .unwrap_or_default();
+    let environment = web["environment_id"].as_str().map_or_default(str::to_owned);
 
     // The wildcard is added and proved at its apex; a public suffix's is refused.
     let (status, added) = alice

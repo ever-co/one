@@ -134,9 +134,7 @@ fn program_of(name: String, values: &[(String, String)]) -> Program {
         directory: get("directory").and_then(|d| some_text(d, MAX_TEXT)),
         user: get("user").and_then(|u| some_text(u, MAX_TEXT)),
         autostart: get("autostart").is_none_or(truthy),
-        environment: get("environment")
-            .map(split_environment)
-            .unwrap_or_default(),
+        environment: get("environment").map_or_default(split_environment),
     }
 }
 
@@ -204,8 +202,7 @@ pub(crate) fn parse_pm2_dump(text: &str) -> Vec<Pm2App> {
             let env: Vec<Value> = app
                 .get("env")
                 .and_then(Value::as_object)
-                .map(|env| redact::variables(env.keys().map(String::as_str), MAX_ENV))
-                .unwrap_or_default();
+                .map_or_default(|env| redact::variables(env.keys().map(String::as_str), MAX_ENV));
             Some(Pm2App {
                 name: app
                     .get("name")

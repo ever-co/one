@@ -512,7 +512,7 @@ async fn relay_handler(
         }
     }
     // The query travels too (Claude Code calls `/v1/messages?beta=true`).
-    let query = uri.query().map(|q| format!("?{q}")).unwrap_or_default();
+    let query = uri.query().map_or_default(|q| format!("?{q}"));
     let url = format!("{}/{}{query}", relay.llm_url, rest.trim_start_matches('/'));
     let runtime = serde_json::to_value(route.runtime)
         .ok()

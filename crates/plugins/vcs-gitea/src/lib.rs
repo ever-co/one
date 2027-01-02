@@ -640,9 +640,7 @@ impl VcsProvider for Gitea {
         }
         Ok(KeyRef {
             external_id: answer.get("id").map(ToString::to_string),
-            fingerprint: HostKey::from_openssh(public_key)
-                .map(|k| k.fingerprint)
-                .unwrap_or_default(),
+            fingerprint: HostKey::from_openssh(public_key).map_or_default(|k| k.fingerprint),
         })
     }
 
@@ -1296,7 +1294,7 @@ impl VcsProvider for Gitea {
         };
         match status {
             200 | 201 => Ok(HookRef {
-                external_id: made.get("id").map(ToString::to_string).unwrap_or_default(),
+                external_id: made.get("id").map_or_default(ToString::to_string),
                 url,
             }),
             403 => Err(OneError::forbidden(

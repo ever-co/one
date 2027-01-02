@@ -394,7 +394,10 @@ mod tests {
             "one SPDX id, not the expression: {unacked:?}"
         );
         assert_eq!(restricted_licences(&catalog, "sspl"), ["SSPL-1.0"]);
-        assert!(restricted_licences(&catalog, "standard").is_empty());
+        assert_eq!(
+            restricted_licences(&catalog, "standard"),
+            Vec::<String>::new()
+        );
         assert_eq!(
             acknowledgeable(std::slice::from_ref(&catalog)),
             ["SSPL-1.0"],

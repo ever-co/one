@@ -699,8 +699,7 @@ impl ObjectResolver for Lookup {
             .projects
             .by_id(&project_id)
             .await
-            .map(|p| p.slug)
-            .unwrap_or_default();
+            .map_or_default(|p| p.slug);
         let page = if kind == "environment" {
             "environments"
         } else {
@@ -854,29 +853,23 @@ impl Plugin for ResourcesPlugin {
     }
 
     fn job_handlers(&self) -> Vec<Arc<dyn JobHandler>> {
-        self.deps
-            .get()
-            .map(|d| {
-                vec![
-                    Arc::new(Backfill(d.clone())) as Arc<dyn JobHandler>,
-                    Arc::new(Purge(d.clone())),
-                    Arc::new(ArchivePrune(d.clone())),
-                    Arc::new(ReleasesPrune(d.clone())),
-                ]
-            })
-            .unwrap_or_default()
+        self.deps.get().map_or_default(|d| {
+            vec![
+                Arc::new(Backfill(d.clone())) as Arc<dyn JobHandler>,
+                Arc::new(Purge(d.clone())),
+                Arc::new(ArchivePrune(d.clone())),
+                Arc::new(ReleasesPrune(d.clone())),
+            ]
+        })
     }
 
     fn event_consumers(&self) -> Vec<Arc<dyn EventConsumer>> {
-        self.deps
-            .get()
-            .map(|d| {
-                vec![
-                    Arc::new(ProjectCreated(d.clone())) as Arc<dyn EventConsumer>,
-                    Arc::new(ZeroMirror(d.clone())),
-                ]
-            })
-            .unwrap_or_default()
+        self.deps.get().map_or_default(|d| {
+            vec![
+                Arc::new(ProjectCreated(d.clone())) as Arc<dyn EventConsumer>,
+                Arc::new(ZeroMirror(d.clone())),
+            ]
+        })
     }
 
     fn schedules(&self) -> Vec<Schedule> {
@@ -905,7 +898,7 @@ impl Plugin for ResourcesPlugin {
     }
 
     fn actions(&self) -> Vec<Arc<dyn Action>> {
-        self.deps.get().map(actions::all).unwrap_or_default()
+        self.deps.get().map_or_default(actions::all)
     }
 }
 

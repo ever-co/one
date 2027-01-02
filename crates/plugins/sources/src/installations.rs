@@ -143,6 +143,9 @@ mod tests {
         let data = json!({ "host": "github", "installation": "42", "action": "removed",
             "repos": [], "removed": [["Acme", "Shop"], ["acme", "api"], ["broken"]] });
         assert_eq!(removed_repos(&data), ["acme/shop", "acme/api"]);
-        assert!(removed_repos(&json!({ "action": "removed" })).is_empty());
+        assert_eq!(
+            removed_repos(&json!({ "action": "removed" })),
+            Vec::<String>::new()
+        );
     }
 }

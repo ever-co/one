@@ -175,11 +175,7 @@ impl Supervisor {
                     "this runtime has no interactive take-over (view or drive instead)".into(),
                 );
             };
-            let state = self
-                .tasks
-                .get(&task_id)
-                .map(|t| t.state.clone())
-                .unwrap_or_default();
+            let state = self.tasks.get(&task_id).map_or_default(|t| t.state.clone());
             let moved = self
                 .transition(
                     &task_id,
@@ -349,11 +345,7 @@ impl Supervisor {
                     .into(),
             );
         }
-        let state = self
-            .tasks
-            .get(&task_id)
-            .map(|t| t.state.clone())
-            .unwrap_or_default();
+        let state = self.tasks.get(&task_id).map_or_default(|t| t.state.clone());
         if terminal(&state) {
             return Err(format!("the task is {state}"));
         }

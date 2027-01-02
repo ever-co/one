@@ -161,11 +161,9 @@ fn routers(container: &Item, labels: &Map<String, Value>) -> Vec<Route> {
             None => labels.keys().any(|key| key.starts_with(&tls_options)),
         };
         let entrypoints = label(labels, &format!("{prefix}entrypoints"))
-            .map(|text| words(text, &[',']))
-            .unwrap_or_default();
+            .map_or_default(|text| words(text, &[',']));
         let upstreams = router_port(labels, &prefix, &services, container)
-            .map(|port| vec![format!("{}:{port}", container.name)])
-            .unwrap_or_default();
+            .map_or_default(|port| vec![format!("{}:{port}", container.name)]);
         out.push(Route {
             label: router.to_owned(),
             grammar: "router",

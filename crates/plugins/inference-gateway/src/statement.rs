@@ -211,7 +211,7 @@ pub(crate) async fn build(
             labels: serde_json::from_value(labels).unwrap_or_default(),
             cache_read_tokens: u64_of(&r, "cache_read_tokens")?,
             cache_write_tokens: u64_of(&r, "cache_write_tokens")?,
-            price_version: by_key.get(&key).map(|v| v.join(",")).unwrap_or_default(),
+            price_version: by_key.get(&key).map_or_default(|v| v.join(",")),
             price_source: r.try_get("price_source")?,
         };
         totals.cost_usd += cost;

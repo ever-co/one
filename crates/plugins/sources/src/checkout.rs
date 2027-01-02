@@ -188,8 +188,7 @@ impl CheckoutProvider for Checkout {
             Some(s) if s.workspace == workspace => git_source(&s.spec)
                 .ok()
                 .flatten()
-                .map(|g| (g.clone, g.overlays))
-                .unwrap_or_default(),
+                .map_or_default(|g| (g.clone, g.overlays)),
             _ => (CloneOptions::default(), Vec::new()),
         };
         let (_, provider, mut cx) =
@@ -384,7 +383,7 @@ mod tests {
                 ("docs".to_owned(), "https://github.com/acme/docs".to_owned()),
             ]
         );
-        assert!(parse_gitmodules("").is_empty());
+        assert_eq!(parse_gitmodules(""), Vec::<(String, String)>::new());
     }
 
     #[test]

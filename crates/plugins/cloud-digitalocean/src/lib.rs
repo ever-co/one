@@ -280,8 +280,7 @@ fn server_of(droplet: &Value) -> CloudServer {
     CloudServer {
         id: droplet
             .get("id")
-            .map(|v| v.as_i64().map_or_else(|| v.to_string(), |i| i.to_string()))
-            .unwrap_or_default(),
+            .map_or_default(|v| v.as_i64().map_or_else(|| v.to_string(), |i| i.to_string())),
         status: droplet
             .get("status")
             .and_then(Value::as_str)

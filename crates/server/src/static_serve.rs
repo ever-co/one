@@ -410,8 +410,7 @@ pub(crate) async fn run(env: &BTreeMap<String, String>) -> i32 {
         }
     };
     let immutable = get("EVER_STATIC_IMMUTABLE")
-        .map(|v| v.split_whitespace().map(str::to_owned).collect())
-        .unwrap_or_default();
+        .map_or_default(|v| v.split_whitespace().map(str::to_owned).collect());
     let port = match get("PORT").map_or(Ok(8080), |p| p.parse::<u16>()) {
         Ok(p) => p,
         Err(e) => {

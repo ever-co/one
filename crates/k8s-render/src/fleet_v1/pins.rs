@@ -355,8 +355,7 @@ impl Pins {
                 let why = self
                     .split
                     .get(repository)
-                    .map(|said| format!(": {said}"))
-                    .unwrap_or_default();
+                    .map_or_default(|said| format!(": {said}"));
                 missing.push(format!("`{role}` ({repository}{why})"));
             }
         }

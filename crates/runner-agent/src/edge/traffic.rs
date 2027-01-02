@@ -331,14 +331,13 @@ fn ship(
         }
         labels
     };
-    for class in 0..5 {
+    for (class, name) in ["1xx", "2xx", "3xx", "4xx", "5xx"].into_iter().enumerate() {
         let slots: [u64; SLOTS] = std::array::from_fn(|s| m.requests[s][class]);
         if slots.iter().sum::<u64>() > 0 {
-            let name = format!("{}xx", class + 1);
             samples.push(rate(
                 minute,
                 "edge_requests_rate",
-                labels(Some(("status_class", &name))),
+                labels(Some(("status_class", name))),
                 slots,
             ));
         }

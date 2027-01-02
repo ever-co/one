@@ -570,13 +570,13 @@ async fn an_answer_over_the_size_cap_is_refused_not_read() {
         Err(CloudError::Invalid(why)) if why.contains("larger than")
     ));
     // Control: a small answer reads.
-    assert!(
+    assert_eq!(
         cloud
             .list(&token, kinds::VOLUME, None)
             .await
             .unwrap()
-            .objects
-            .is_empty()
+            .objects,
+        Vec::<ever_one_cloud_api::inventory::CloudObject>::new()
     );
     assert!(cloud.inventory().is_some());
 }
@@ -618,13 +618,13 @@ async fn a_malformed_listing_fails_the_kind_instead_of_emptying_it() {
             "{kind}: {listed:?}"
         );
     }
-    assert!(
+    assert_eq!(
         cloud
             .list(&token, kinds::ADDRESS, None)
             .await
             .unwrap()
-            .objects
-            .is_empty()
+            .objects,
+        Vec::<ever_one_cloud_api::inventory::CloudObject>::new()
     );
     // Control: a real empty list.
     let empty = cloud.list(&token, kinds::BALANCER, None).await.unwrap();

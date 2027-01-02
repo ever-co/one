@@ -428,7 +428,7 @@ fn new_commit(s: &Standin, who: Caller, r: &MemRepo, body: &Value) -> Response {
     if branch == r.default_branch && who != Caller::Maintainer {
         return forbidden();
     }
-    let files = r.commit(head).map(|c| c.files.clone()).unwrap_or_default();
+    let files = r.commit(head).map_or_default(|c| c.files.clone());
     let mut changes: Vec<(String, Option<String>)> = Vec::new();
     for a in body
         .get("actions")
@@ -1525,12 +1525,9 @@ mod tests {
                 .is_some()
         );
         assert!(host.gitlab.repo_info(&cx, &closed).await.unwrap().is_none());
-        assert!(
-            host.gitlab
-                .source_repos(&cx, None, 1)
-                .await
-                .unwrap()
-                .is_empty()
+        assert_eq!(
+            host.gitlab.source_repos(&cx, None, 1).await.unwrap(),
+            Vec::<ever_one_vcs_api::SourceRepo>::new()
         );
         let lease = host
             .gitlab

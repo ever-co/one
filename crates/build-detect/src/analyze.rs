@@ -1137,7 +1137,7 @@ pub async fn analyze(
         let preset_port = preset.and_then(|p| p.server.as_ref()).and_then(|s| s.port);
         let language_port = plan.language.as_deref().and_then(lang::default_port);
         let sample_port = sample.as_ref().and_then(|s| s.port);
-        let sample_at = sample_file.map(&at).unwrap_or_default();
+        let sample_at = sample_file.map_or_default(&at);
         let port: Option<(u16, String, &str)> = match (options.port, kind) {
             (Some(p), _) => Some((p, String::new(), "chosen")),
             (None, Some(Kind::Stack) | None) => None,
@@ -1235,10 +1235,7 @@ pub async fn analyze(
         }
 
         // Step 9: what it wants.
-        let mut deps: BTreeSet<String> = pkg
-            .as_ref()
-            .map(|p| p.dependencies.clone())
-            .unwrap_or_default();
+        let mut deps: BTreeSet<String> = pkg.as_ref().map_or_default(|p| p.dependencies.clone());
         deps.extend(lang::python_dependencies(&view));
         if let Some(m) = texts.get("go.mod").map(|t| manifest::go_mod(t)) {
             deps.extend(m.requires);
@@ -1273,7 +1270,7 @@ pub async fn analyze(
                     (None, None) => None,
                 };
                 evidence.push(Evidence {
-                    file: file.map(at).unwrap_or_default(),
+                    file: file.map_or_default(at),
                     decided: format!("database {}: {because}", want.engine),
                     part: Some(Part::Database),
                 });

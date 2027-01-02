@@ -355,7 +355,7 @@ mod tests {
             "{}",
             snap.tasks[0].title
         );
-        assert!(snap.operator_notes.is_empty());
+        assert_eq!(snap.operator_notes, Vec::<serde_json::Value>::new());
         let closed = d.roll(datetime!(2026-10-23 11:05:00 UTC));
         assert!(closed.is_final);
         assert_eq!(closed.working_seconds, 600, "up to the hour's end only");

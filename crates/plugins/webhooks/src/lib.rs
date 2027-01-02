@@ -1202,15 +1202,13 @@ impl Plugin for WebhooksPlugin {
     fn event_consumers(&self) -> Vec<Arc<dyn EventConsumer>> {
         self.deps
             .get()
-            .map(|d| vec![Arc::new(Fanout(d.clone())) as Arc<dyn EventConsumer>])
-            .unwrap_or_default()
+            .map_or_default(|d| vec![Arc::new(Fanout(d.clone())) as Arc<dyn EventConsumer>])
     }
 
     fn job_handlers(&self) -> Vec<Arc<dyn JobHandler>> {
         self.deps
             .get()
-            .map(|d| vec![Arc::new(Deliver(d.clone())) as Arc<dyn JobHandler>])
-            .unwrap_or_default()
+            .map_or_default(|d| vec![Arc::new(Deliver(d.clone())) as Arc<dyn JobHandler>])
     }
 
     fn schedules(&self) -> Vec<Schedule> {

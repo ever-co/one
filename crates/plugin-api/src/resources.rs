@@ -267,7 +267,7 @@ mod tests {
         // A handle the other map lacks is not kept either.
         let none = shared.clone().without::<String>();
         assert_eq!(shared.same_handles(&none), vec![pool]);
-        assert!(Resources::new().same_handles(&shared).is_empty());
+        assert_eq!(Resources::new().same_handles(&shared), Vec::<&str>::new());
         assert!(!shared.taken::<Pool>(), "naming and comparing take nothing");
     }
 }

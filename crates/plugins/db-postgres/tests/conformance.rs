@@ -211,8 +211,7 @@ impl Harness for Docker {
         let logs = Command::new("docker")
             .args(["logs", "--tail", "40", &self.name])
             .output()
-            .map(|o| String::from_utf8_lossy(&o.stderr).into_owned())
-            .unwrap_or_default();
+            .map_or_default(|o| String::from_utf8_lossy(&o.stderr).into_owned());
         Err(format!("never ready: {logs}"))
     }
 

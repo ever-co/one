@@ -132,12 +132,9 @@ impl<'a> BudgetTree<'a> {
         self.with(|s| ReadStats {
             files: s.files,
             bytes: s.bytes,
-            ms: s
-                .last
-                .map(|at| {
-                    u64::try_from(at.duration_since(self.started).as_millis()).unwrap_or(u64::MAX)
-                })
-                .unwrap_or_default(),
+            ms: s.last.map_or_default(|at| {
+                u64::try_from(at.duration_since(self.started).as_millis()).unwrap_or(u64::MAX)
+            }),
             truncated: s.truncated,
             skipped: s.skipped.clone(),
             spent: s.spent,

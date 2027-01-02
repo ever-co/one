@@ -858,12 +858,11 @@ impl Drains {
         .bind(workspace.to_string())
         .fetch_all(pool)
         .await
-        .map(|rows| {
+        .map_or_default(|rows| {
             rows.iter()
                 .filter_map(|r| Drain::from_row(r).ok())
                 .collect()
-        })
-        .unwrap_or_default();
+        });
         self.cache
             .lock()
             .unwrap_or_else(PoisonError::into_inner)

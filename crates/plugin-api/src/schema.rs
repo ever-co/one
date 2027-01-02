@@ -144,8 +144,7 @@ fn check(schema: &Value, value: &Value, path: &str) -> Result<(), String> {
         let required: Vec<&str> = s
             .get("required")
             .and_then(Value::as_array)
-            .map(|r| r.iter().filter_map(Value::as_str).collect())
-            .unwrap_or_default();
+            .map_or_default(|r| r.iter().filter_map(Value::as_str).collect());
         for (key, field) in object {
             let field_path = format!("{path}/{key}");
             // An optional, known field sent as `null` means "not given" (what models, MCP clients
@@ -379,8 +378,7 @@ impl<'a> Redaction<'a> {
         let patterns: Vec<&Value> = map
             .get("patternProperties")
             .and_then(Value::as_object)
-            .map(|p| p.values().collect())
-            .unwrap_or_default();
+            .map_or_default(|p| p.values().collect());
         for (name, field) in fields.iter_mut() {
             let declared = properties.and_then(|p| p.get(name));
             if let Some(declared) = declared {
@@ -513,8 +511,7 @@ fn without_write_only(
     let required: Vec<&str> = map
         .get("required")
         .and_then(Value::as_array)
-        .map(|r| r.iter().filter_map(Value::as_str).collect())
-        .unwrap_or_default();
+        .map_or_default(|r| r.iter().filter_map(Value::as_str).collect());
     // A branch that requires an input left out where it applies cannot be given (nit A).
     if required.iter().any(|r| removed.iter().any(|n| n == r)) {
         return None;

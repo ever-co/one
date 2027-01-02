@@ -235,7 +235,10 @@ async fn linked_nodes_that_build_are_offered_by_their_role() {
     assert_eq!((t.tier, t.slots), (BuilderTier::Target, 1));
     // Without a builder image, nothing is offered and nothing starts.
     let off = executor(Agent::new(|_, _| Ok(json!({}))), false);
-    assert!(off.builders(WorkspaceId::new()).await.unwrap().is_empty());
+    assert_eq!(
+        off.builders(WorkspaceId::new()).await.unwrap(),
+        Vec::<ever_one_build_api::BuilderInfo>::new()
+    );
     let on = Assignment {
         builder: Some("tgt_builder".into()),
         ..Assignment::default()

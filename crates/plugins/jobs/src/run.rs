@@ -206,13 +206,12 @@ impl Run {
             .jobs
             .iter()
             .find(|j| j.name == name)
-            .map(|j| {
+            .map_or_default(|j| {
                 j.env_overrides
                     .iter()
                     .filter_map(|e| Some((e.name.clone(), e.value.clone()?)))
                     .collect()
             })
-            .unwrap_or_default()
     }
 
     async fn start(&self, cx: &mut StepCx<'_>, state: &mut RunProgramState) -> StepResult {

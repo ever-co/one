@@ -384,8 +384,7 @@ pub fn cross_checks(app: &AppManifest) -> Vec<Problem> {
     let secret_keys: BTreeSet<&str> = app
         .secrets
         .as_ref()
-        .map(|s| s.keys.iter().map(String::as_str).collect())
-        .unwrap_or_default();
+        .map_or_default(|s| s.keys.iter().map(String::as_str).collect());
     let mut config_names: Vec<(String, &str)> = Vec::new();
     for (scope, map) in [
         ("all", &app.env.all),
@@ -1215,8 +1214,8 @@ mod tests {
         // A control: an app of its own (repository, hosts, databases) conflicts with nothing,
         // and an app is never compared with itself (the version being replaced).
         let mine = other_app("acme-tips");
-        assert!(conflicts_of(&mine, &[&shop]).is_empty());
-        assert!(conflicts_of(&shop, &[&shop]).is_empty());
+        assert_eq!(conflicts_of(&mine, &[&shop]), Vec::<String>::new());
+        assert_eq!(conflicts_of(&shop, &[&shop]), Vec::<String>::new());
 
         let mut thief = other_app("acme-tips");
         thief["routes"][2]["host"]["prod"] = json!("shop-admin.example.com");
@@ -1264,7 +1263,7 @@ mod tests {
         // On another cluster the same names are other databases.
         lookalike["database"]["cluster"] = json!("pg2");
         lookalike["database"]["pooler"] = json!("direct");
-        assert!(conflicts_of(&lookalike, &[&shop]).is_empty());
+        assert_eq!(conflicts_of(&lookalike, &[&shop]), Vec::<String>::new());
     }
 
     /// The manifests the PR's independent review crafted against the first build: each now fails

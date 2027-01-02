@@ -1087,8 +1087,7 @@ impl Plugin for LogsPlugin {
     fn event_consumers(&self) -> Vec<Arc<dyn EventConsumer>> {
         self.deps
             .get()
-            .map(|d| vec![Arc::new(Projects(d.clone())) as Arc<dyn EventConsumer>])
-            .unwrap_or_default()
+            .map_or_default(|d| vec![Arc::new(Projects(d.clone())) as Arc<dyn EventConsumer>])
     }
 
     /// Drains deliver through a program (spec 037 / H16).
@@ -1099,20 +1098,16 @@ impl Plugin for LogsPlugin {
     fn programs(&self) -> Vec<Arc<dyn ever_one_plugin_api::ProgramDefinition>> {
         self.deps
             .get()
-            .map(|d| vec![ever_one_programs::contribute(drains::Deliver(d.clone()))])
-            .unwrap_or_default()
+            .map_or_default(|d| vec![ever_one_programs::contribute(drains::Deliver(d.clone()))])
     }
 
     fn job_handlers(&self) -> Vec<Arc<dyn JobHandler>> {
-        self.deps
-            .get()
-            .map(|d| {
-                vec![
-                    Arc::new(Prune(d.clone())) as Arc<dyn JobHandler>,
-                    Arc::new(drains::Tick(d.clone())),
-                ]
-            })
-            .unwrap_or_default()
+        self.deps.get().map_or_default(|d| {
+            vec![
+                Arc::new(Prune(d.clone())) as Arc<dyn JobHandler>,
+                Arc::new(drains::Tick(d.clone())),
+            ]
+        })
     }
 
     fn schedules(&self) -> Vec<Schedule> {

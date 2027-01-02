@@ -555,8 +555,7 @@ impl GitLab {
                     .await
                     .ok()
                     .flatten()
-                    .map(|(s, _)| format!("{}/{}", s.owner, s.name))
-                    .unwrap_or_default(),
+                    .map_or_default(|(s, _)| format!("{}/{}", s.owner, s.name)),
                 None => String::new(),
             }
         } else {
@@ -703,7 +702,7 @@ impl GitLab {
             .await?;
         match status {
             200 | 201 => Ok(HookRef {
-                external_id: h.get("id").map(ToString::to_string).unwrap_or_default(),
+                external_id: h.get("id").map_or_default(ToString::to_string),
                 url,
             }),
             403 => Err(refused("adding a webhook")),

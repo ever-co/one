@@ -843,19 +843,16 @@ impl Plugin for DomainsPlugin {
     }
 
     fn job_handlers(&self) -> Vec<Arc<dyn JobHandler>> {
-        self.deps
-            .get()
-            .map(|d| {
-                vec![
-                    Arc::new(Recheck(d.clone())) as Arc<dyn JobHandler>,
-                    Arc::new(DnsSync(d.clone())),
-                    Arc::new(EdgeRefreshJob(d.clone())),
-                    Arc::new(CertificatesSweep(d.clone())),
-                    Arc::new(CertificatesExpiry(d.clone())),
-                    Arc::new(CertificatesIssue(d.clone())),
-                ]
-            })
-            .unwrap_or_default()
+        self.deps.get().map_or_default(|d| {
+            vec![
+                Arc::new(Recheck(d.clone())) as Arc<dyn JobHandler>,
+                Arc::new(DnsSync(d.clone())),
+                Arc::new(EdgeRefreshJob(d.clone())),
+                Arc::new(CertificatesSweep(d.clone())),
+                Arc::new(CertificatesExpiry(d.clone())),
+                Arc::new(CertificatesIssue(d.clone())),
+            ]
+        })
     }
 
     fn schedules(&self) -> Vec<Schedule> {
@@ -893,7 +890,7 @@ impl Plugin for DomainsPlugin {
     }
 
     fn actions(&self) -> Vec<Arc<dyn Action>> {
-        self.deps.get().map(actions::all).unwrap_or_default()
+        self.deps.get().map_or_default(actions::all)
     }
 }
 

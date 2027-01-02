@@ -26,8 +26,7 @@ pub(crate) fn parse_any_push(payload: &Value, delivery: &str) -> Option<(Push, P
         host: "github".into(),
         installation: payload
             .pointer("/installation/id")
-            .map(ToString::to_string)
-            .unwrap_or_default(),
+            .map_or_default(ToString::to_string),
         owner: s(payload, "/repository/owner/login")
             .or_else(|| s(payload, "/repository/owner/name"))?
             .to_owned(),
@@ -89,8 +88,7 @@ pub(crate) fn parse_pull_request(payload: &Value, delivery: &str) -> Option<Pull
         host: "github".into(),
         installation: payload
             .pointer("/installation/id")
-            .map(ToString::to_string)
-            .unwrap_or_default(),
+            .map_or_default(ToString::to_string),
         owner: s(payload, "/repository/owner/login")?.to_owned(),
         repo: s(payload, "/repository/name")?.to_owned(),
         repo_external_id: payload.pointer("/repository/id").map(ToString::to_string),
@@ -129,8 +127,7 @@ pub(crate) fn parse_comment(payload: &Value, delivery: &str) -> Option<PullReque
         host: "github".into(),
         installation: payload
             .pointer("/installation/id")
-            .map(ToString::to_string)
-            .unwrap_or_default(),
+            .map_or_default(ToString::to_string),
         owner: s(payload, "/repository/owner/login")?.to_owned(),
         repo: s(payload, "/repository/name")?.to_owned(),
         repo_external_id: payload.pointer("/repository/id").map(ToString::to_string),
@@ -179,8 +176,7 @@ pub(crate) fn parse_package(payload: &Value, delivery: &str) -> Option<PackagePu
         host: "github".into(),
         installation: payload
             .pointer("/installation/id")
-            .map(ToString::to_string)
-            .unwrap_or_default(),
+            .map_or_default(ToString::to_string),
         owner: s(pkg, "/owner/login")?.to_owned(),
         package: s(pkg, "/name")?.to_owned(),
         tag: s(version, "/container_metadata/tag/name")
@@ -303,7 +299,10 @@ mod tests {
             super::removed_repositories(&payload),
             [("acme".to_owned(), "shop".to_owned())]
         );
-        assert!(super::removed_repositories(&serde_json::json!({})).is_empty());
+        assert_eq!(
+            super::removed_repositories(&serde_json::json!({})),
+            Vec::<(String, String)>::new()
+        );
     }
 
     #[test]

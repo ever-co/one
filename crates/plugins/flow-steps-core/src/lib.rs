@@ -104,7 +104,7 @@ impl Plugin for FlowStepsCorePlugin {
     async fn init(&self, cx: &PluginContext) -> PluginResult<()> {
         let settings = settings(cx.config())?;
         let r = cx.resources();
-        let public_url = r.get::<PublicUrl>().map(|u| u.0).unwrap_or_default();
+        let public_url = r.get::<PublicUrl>().map_or_default(|u| u.0);
         let net = Net {
             loopback: net::is_loopback(&public_url),
             allow_private: settings.allow_private,

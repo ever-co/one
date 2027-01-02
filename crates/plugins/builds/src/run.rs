@@ -1163,15 +1163,12 @@ impl Run {
             return Ok(None);
         };
         // Retention may have deleted them since (decision 30).
-        let named: Vec<String> = images
-            .as_object()
-            .map(|m| {
-                m.values()
-                    .filter_map(Value::as_str)
-                    .map(str::to_owned)
-                    .collect()
-            })
-            .unwrap_or_default();
+        let named: Vec<String> = images.as_object().map_or_default(|m| {
+            m.values()
+                .filter_map(Value::as_str)
+                .map(str::to_owned)
+                .collect()
+        });
         if self.deps.push.retained(state.workspace, &named).await? {
             Ok(Some((from, images)))
         } else {
@@ -1201,13 +1198,12 @@ impl Run {
             .spec
             .get("processes")
             .and_then(Value::as_array)
-            .map(|list| {
+            .map_or_default(|list| {
                 list.iter()
                     .filter_map(|p| p.get("name").and_then(Value::as_str))
                     .map(str::to_owned)
                     .collect()
-            })
-            .unwrap_or_default();
+            });
         let (path, text) = match self.compose_file(state, spec, settings).await? {
             Ok(found) => found,
             Err(why) => return fail(state, why),
@@ -1712,12 +1708,10 @@ impl Run {
         );
         let registry_cas = pushed
             .as_ref()
-            .map(|(target, _, _)| registry_cas(target.registry.as_ref()))
-            .unwrap_or_default();
+            .map_or_default(|(target, _, _)| registry_cas(target.registry.as_ref()));
         let cache = pushed
             .as_ref()
-            .map(|(_, _, cache)| cache.clone())
-            .unwrap_or_default();
+            .map_or_default(|(_, _, cache)| cache.clone());
         let outputs: Vec<ImageOutput> = pushed
             .map(|(target, grant, _)| ImageOutput {
                 repository: target.repository.clone(),
@@ -2369,7 +2363,7 @@ mod tests {
                 patterns: 1 << 20,
             },
         );
-        let why = past.unbuilt().map(ToString::to_string).unwrap_or_default();
+        let why = past.unbuilt().map_or_default(ToString::to_string);
         assert_eq!(kept(&past, &page), vec![format!("[text withheld: {why}]")]);
         let within = redactor_within(&job, Budget::DEFAULT);
         assert_eq!(

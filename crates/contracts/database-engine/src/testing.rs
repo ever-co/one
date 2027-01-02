@@ -49,9 +49,7 @@ impl FakeEngine {
 fn cli(argv: &[&str], password: Option<&SecretRef>) -> EngineOp {
     EngineOp::Cli {
         argv: argv.iter().map(|a| (*a).to_owned()).collect(),
-        env_refs: password
-            .map(|p| BTreeMap::from([("PW".to_owned(), p.clone())]))
-            .unwrap_or_default(),
+        env_refs: password.map_or_default(|p| BTreeMap::from([("PW".to_owned(), p.clone())])),
     }
 }
 

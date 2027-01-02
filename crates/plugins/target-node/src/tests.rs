@@ -729,7 +729,7 @@ async fn a_workloads_routes_reach_the_nodes_edge_and_leave_with_it() {
     // What the node serves is recorded for its DNS records.
     let serving = recorder.last();
     assert_eq!(serving.target, target.id);
-    assert!(serving.v4.is_empty());
+    assert_eq!(serving.v4, Vec::<String>::new());
     assert_eq!(serving.v6, ["2001:db8::5"]);
     assert_eq!(serving.workload.resource, "res_a");
     assert_eq!(
@@ -822,7 +822,10 @@ fn a_stored_scope_never_keeps_a_key() {
         ..EdgeState::default()
     };
     let stored = crate::scopes::kept(&state);
-    assert!(stored.certificates.is_empty());
+    assert_eq!(
+        stored.certificates,
+        Vec::<ever_one_edge_api::CertificateBundle>::new()
+    );
     assert_eq!(stored.generation, 7);
     assert!(
         !serde_json::to_string(&stored)
@@ -1188,7 +1191,10 @@ fn file_volumes_go_to_the_node_as_their_processes_files() {
     assert!(web.files[..2].iter().all(|f| f.secret.is_none()));
     // Not a volume on the node: no mount of it, nothing to create, echoed back as held.
     assert!(web.volumes.is_empty(), "{:?}", web.volumes);
-    assert!(crate::compile::volumes(&s, &w, crate::compile::NodeVolumes::default()).is_empty());
+    assert_eq!(
+        crate::compile::volumes(&s, &w, crate::compile::NodeVolumes::default()),
+        Vec::<ever_one_node_proto::volume::VolumeCreate>::new()
+    );
     let inline: Vec<String> = crate::compile::inline_volumes(&w)
         .into_iter()
         .map(|v| v.name)
@@ -1693,7 +1699,10 @@ fn volumes_take_decision_6s_drivers_where_the_node_holds_them() {
         problems[0].contains("`data` requires encryption"),
         "{problems:?}"
     );
-    assert!(crate::compile::encryption_problems(&with_volumes(&json!({}))).is_empty());
+    assert_eq!(
+        crate::compile::encryption_problems(&with_volumes(&json!({}))),
+        Vec::<String>::new()
+    );
 }
 
 /// A node claims `dir` until its agent reports more, then what it reports.
@@ -2155,6 +2164,10 @@ fn a_routes_hosts_split_by_their_rules() {
 /// it, with its process port as the upstream and its options as written; a node whose agent
 /// reports no `layer4` module refuses the workload's layer-4 routes by name.
 #[tokio::test]
+#[allow(
+    clippy::too_many_lines,
+    reason = "one workload through all three checks: the routes sent, a port missing, the module"
+)]
 async fn layer4_routes_reach_the_node_on_their_ports() {
     use ever_one_edge_api::{EdgeNames, L4Protocol, L4Tls, ProxyProtocol};
 
@@ -2255,9 +2268,15 @@ async fn layer4_routes_reach_the_node_on_their_ports() {
         crate::edge::l4_problems(&w, &["rate_limit".to_owned()]).len(),
         2
     );
-    assert!(crate::edge::l4_problems(&w, &["layer4".to_owned()]).is_empty());
+    assert_eq!(
+        crate::edge::l4_problems(&w, &["layer4".to_owned()]),
+        Vec::<String>::new()
+    );
     // Known-good control: a workload without layer-4 routes is never refused for them.
-    assert!(crate::edge::l4_problems(&workload(&digest('1'), 1, "a"), &[]).is_empty());
+    assert_eq!(
+        crate::edge::l4_problems(&workload(&digest('1'), 1, "a"), &[]),
+        Vec::<String>::new()
+    );
 }
 
 /// Spec 040 decision 16: a job inside a replica reaches a node that says it runs them,

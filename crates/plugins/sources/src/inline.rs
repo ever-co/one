@@ -68,7 +68,7 @@ pub(crate) fn source(resource_id: &str, block: &Value) -> InlineSource {
         files: block
             .get("files")
             .and_then(Value::as_array)
-            .map(|files| {
+            .map_or_default(|files| {
                 files
                     .iter()
                     .filter_map(|f| {
@@ -78,8 +78,7 @@ pub(crate) fn source(resource_id: &str, block: &Value) -> InlineSource {
                         })
                     })
                     .collect()
-            })
-            .unwrap_or_default(),
+            }),
     }
 }
 
@@ -619,7 +618,10 @@ mod tests {
     fn inline_contexts_stay_inside_and_name_each_file_once() {
         let ok = json!({ "kind": "inline", "dockerfile": "FROM scratch\nCOPY a.txt /\n",
                          "files": [{ "path": "a.txt", "content": "x" }, { "path": "conf/b", "content": "y" }] });
-        assert!(problems(&ok).is_empty());
+        assert_eq!(
+            problems(&ok),
+            Vec::<ever_one_resources_api::schema::Problem>::new()
+        );
         let got = source("res_1", &ok);
         assert_eq!(got.files.len(), 2);
         assert_eq!(

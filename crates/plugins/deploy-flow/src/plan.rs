@@ -498,8 +498,7 @@ pub(crate) fn operations(
     // 4. A database the app wants: one per flow; a cache waits for its engine (H14).
     let wants: Vec<&Value> = detection["wants"]
         .as_array()
-        .map(|w| w.iter().collect())
-        .unwrap_or_default();
+        .map_or_default(|w| w.iter().collect());
     let mut databases = wants
         .iter()
         .filter(|x| x["kind"] == "database")
@@ -673,8 +672,7 @@ pub(crate) fn operations(
     let mut variable_seqs = Vec::new();
     let detected: Vec<&Value> = detection["variables"]
         .as_array()
-        .map(|v| v.iter().collect())
-        .unwrap_or_default();
+        .map_or_default(|v| v.iter().collect());
     let mut planned_names: Vec<String> = Vec::new();
     let mut variable_op = |name: &str, source: ValueSource, skipped: &mut Vec<Skip>| {
         if resource_seq.is_none() {
@@ -1750,8 +1748,7 @@ mod tests {
             let mut spec = ops
                 .iter()
                 .find(|o| o.op == "create_resource")
-                .map(|o| o.input["spec"].clone())
-                .unwrap_or_default();
+                .map_or_default(|o| o.input["spec"].clone());
             assert_eq!(spec["source"]["kind"], "git", "{spec}");
             if let Some(spec) = spec.as_object_mut() {
                 spec.remove("source");
@@ -1793,7 +1790,7 @@ mod tests {
     /// The plan's findings of `read`, its stack's own merged in as `compute_plan` merges them.
     fn stack_findings(read: &Value) -> Vec<ever_one_preflight_api::Finding> {
         let stack = super::stack_of(read, &Choices::default(), &Registries::default());
-        merge(read, stack.map(|s| s.findings).unwrap_or_default())
+        merge(read, stack.map_or_default(|s| s.findings))
     }
 
     /// A plan its stack blocks never says `ready`, even when no blocker asks
@@ -1889,8 +1886,7 @@ mod tests {
             let (ops, _) = operations(detection, &Choices::default(), &names(), &lookups);
             ops.iter()
                 .find(|o| o.op == "create_resource")
-                .map(|o| o.input["spec"].clone())
-                .unwrap_or_default()
+                .map_or_default(|o| o.input["spec"].clone())
         };
         assert!(spec_of(&detection()).get("build").is_none());
         let mut site = detection();

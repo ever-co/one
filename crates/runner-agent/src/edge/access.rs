@@ -185,12 +185,10 @@ pub fn parse(raw: &str) -> Option<AccessLine> {
         client: client.to_owned(),
         referrer: request["headers"]["Referer"][0]
             .as_str()
-            .map(referrer_host)
-            .unwrap_or_default(),
+            .map_or_default(referrer_host),
         ua_family: request["headers"]["User-Agent"][0]
             .as_str()
-            .map(ua_family)
-            .unwrap_or_default()
+            .map_or_default(ua_family)
             .to_owned(),
     })
 }

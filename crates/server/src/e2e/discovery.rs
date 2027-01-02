@@ -4240,21 +4240,18 @@ impl ever_one_resources_api::manifests::ManifestFormat for RawManifest {
     > {
         use ever_one_resources_api::manifests::{DeclaredResource, MANIFEST_LABEL};
         let manifest = doc["manifest"].as_str().unwrap_or("raw").to_owned();
-        let resources = doc["resources"]
-            .as_array()
-            .map(|all| {
-                all.iter()
-                    .map(|r| DeclaredResource {
-                        environment: r["environment"].as_str().unwrap_or_default().to_owned(),
-                        kind: r["kind"].as_str().unwrap_or_default().to_owned(),
-                        name: r["name"].as_str().unwrap_or_default().to_owned(),
-                        spec: r["spec"].clone(),
-                        labels: std::iter::once((MANIFEST_LABEL.to_owned(), manifest.clone()))
-                            .collect(),
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
+        let resources = doc["resources"].as_array().map_or_default(|all| {
+            all.iter()
+                .map(|r| DeclaredResource {
+                    environment: r["environment"].as_str().unwrap_or_default().to_owned(),
+                    kind: r["kind"].as_str().unwrap_or_default().to_owned(),
+                    name: r["name"].as_str().unwrap_or_default().to_owned(),
+                    spec: r["spec"].clone(),
+                    labels: std::iter::once((MANIFEST_LABEL.to_owned(), manifest.clone()))
+                        .collect(),
+                })
+                .collect()
+        });
         Ok(ever_one_resources_api::manifests::Declaration {
             manifest,
             environments: vec!["production".to_owned()],

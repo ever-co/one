@@ -1556,7 +1556,7 @@ mod tests {
             let keeps = self.kept_always.load(Ordering::SeqCst)
                 || self
                     .kept
-                    .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
+                    .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
                     .is_ok();
             if keeps {
                 // What `compute.servers.ssh.forget_key` answers while a bootstrap of the server

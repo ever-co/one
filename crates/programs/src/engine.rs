@@ -744,8 +744,7 @@ impl Engine {
             .inner
             .registry
             .get(&row.kind)
-            .map(|d| d.spec().signals.iter().map(|s| s.name).collect())
-            .unwrap_or_default();
+            .map_or_default(|d| d.spec().signals.iter().map(|s| s.name).collect());
         Ok(Some(ProgramView::of(&row, signals)))
     }
 
@@ -773,8 +772,7 @@ impl Engine {
                     .inner
                     .registry
                     .get(&row.kind)
-                    .map(|d| d.spec().signals.iter().map(|s| s.name).collect())
-                    .unwrap_or_default();
+                    .map_or_default(|d| d.spec().signals.iter().map(|s| s.name).collect());
                 ProgramView::of(row, signals)
             })
             .collect())
@@ -850,8 +848,7 @@ impl Engine {
             .inner
             .registry
             .get(&row.kind)
-            .map(|d| d.spec().signals.iter().map(|s| s.name).collect())
-            .unwrap_or_default();
+            .map_or_default(|d| d.spec().signals.iter().map(|s| s.name).collect());
         Ok(Some(ProgramView::of(&row, signals)))
     }
 
@@ -890,8 +887,7 @@ impl Engine {
             .inner
             .registry
             .get(&row.kind)
-            .map(|d| d.spec().signals.iter().map(|s| s.name).collect())
-            .unwrap_or_default();
+            .map_or_default(|d| d.spec().signals.iter().map(|s| s.name).collect());
         Ok(Some(ProgramView::of(&row, signals)))
     }
 
@@ -907,8 +903,7 @@ impl Engine {
             .inner
             .registry
             .get(&row.kind)
-            .map(|d| d.spec().signals.iter().map(|s| s.name).collect())
-            .unwrap_or_default();
+            .map_or_default(|d| d.spec().signals.iter().map(|s| s.name).collect());
         Ok(Some(ProgramView::of(&row, signals)))
     }
 
@@ -954,8 +949,7 @@ impl Engine {
                     .inner
                     .registry
                     .get(&row.kind)
-                    .map(|d| d.spec().signals.iter().map(|s| s.name).collect())
-                    .unwrap_or_default();
+                    .map_or_default(|d| d.spec().signals.iter().map(|s| s.name).collect());
                 Ok(ProgramView::of(&row, signals))
             })
             .collect()

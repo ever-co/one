@@ -473,8 +473,7 @@ async fn hold_for_others(
         let event = row.id.to_string();
         let builds = others
             .get(&row.event_type)
-            .map(|wanted| wanted.builds.join(", "))
-            .unwrap_or_default();
+            .map_or_default(|wanted| wanted.builds.join(", "));
         let first = crate::replica::passed(conn, name, &event, &row.event_type, &builds).await?;
         if let (true, Some(held)) = (first, held) {
             tracing::error!(

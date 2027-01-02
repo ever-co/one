@@ -514,7 +514,10 @@ fn occurrences_lists_a_span_up_to_a_limit() {
             .len(),
         2
     );
-    assert!(cron.occurrences(from, from, Zone::UTC, 10).is_empty());
+    assert_eq!(
+        cron.occurrences(from, from, Zone::UTC, 10),
+        Vec::<time::OffsetDateTime>::new()
+    );
 }
 
 #[test]

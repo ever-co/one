@@ -394,38 +394,32 @@ impl Plugin for SourcesPlugin {
     }
 
     fn event_consumers(&self) -> Vec<Arc<dyn EventConsumer>> {
-        self.deps
-            .get()
-            .map(|d| {
-                vec![
-                    Arc::new(bindings::Mirror(d.clone())) as Arc<dyn EventConsumer>,
-                    Arc::new(routing::Route(d.clone())),
-                    Arc::new(pulls::RoutePr(d.clone())),
-                    Arc::new(feedback::WriteFeedback(d.clone())),
-                    Arc::new(pr_check::PrCheck(d.clone())),
-                    Arc::new(installations::Installations(d.clone())),
-                    Arc::new(images::Packages(d.clone())),
-                ]
-            })
-            .unwrap_or_default()
+        self.deps.get().map_or_default(|d| {
+            vec![
+                Arc::new(bindings::Mirror(d.clone())) as Arc<dyn EventConsumer>,
+                Arc::new(routing::Route(d.clone())),
+                Arc::new(pulls::RoutePr(d.clone())),
+                Arc::new(feedback::WriteFeedback(d.clone())),
+                Arc::new(pr_check::PrCheck(d.clone())),
+                Arc::new(installations::Installations(d.clone())),
+                Arc::new(images::Packages(d.clone())),
+            ]
+        })
     }
 
     fn actions(&self) -> Vec<Arc<dyn Action>> {
-        self.deps.get().map(actions::all).unwrap_or_default()
+        self.deps.get().map_or_default(actions::all)
     }
 
     /// `sources.git_poll` (decision 21) and `sources.uploads_expire` (decision 26).
     fn job_handlers(&self) -> Vec<Arc<dyn JobHandler>> {
-        self.deps
-            .get()
-            .map(|d| {
-                vec![
-                    Arc::new(poll::Poll(d.clone())) as Arc<dyn JobHandler>,
-                    Arc::new(uploads::Expire(d.clone())),
-                    Arc::new(images::Poll(d.clone())),
-                ]
-            })
-            .unwrap_or_default()
+        self.deps.get().map_or_default(|d| {
+            vec![
+                Arc::new(poll::Poll(d.clone())) as Arc<dyn JobHandler>,
+                Arc::new(uploads::Expire(d.clone())),
+                Arc::new(images::Poll(d.clone())),
+            ]
+        })
     }
 
     fn schedules(&self) -> Vec<Schedule> {

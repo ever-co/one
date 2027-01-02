@@ -163,13 +163,12 @@ fn node_capabilities(
         volume_drivers: volumes
             .and_then(|v| v.get("drivers"))
             .and_then(Value::as_array)
-            .map(|d| {
+            .map_or_default(|d| {
                 d.iter()
                     .filter_map(Value::as_str)
                     .map(str::to_owned)
                     .collect()
-            })
-            .unwrap_or_default(),
+            }),
         volume_encryption: volume_flag("encryption"),
         volume_io_limits: volume_flag("io_limits"),
         // What its edge serves beyond the stock proxy (`extra.edge.modules`, spec 027 / H06):
@@ -177,13 +176,12 @@ fn node_capabilities(
         edge_modules: fact(facts, "extra")
             .and_then(|e| e.pointer("/edge/modules"))
             .and_then(Value::as_array)
-            .map(|m| {
+            .map_or_default(|m| {
                 m.iter()
                     .filter_map(Value::as_str)
                     .map(str::to_owned)
                     .collect()
-            })
-            .unwrap_or_default(),
+            }),
         // Runs inside a ready replica (`extra.jobs.exec`, spec 040 decision 16).
         jobs_exec_mode: fact(facts, "extra")
             .and_then(|e| e.pointer("/jobs/exec"))
@@ -256,7 +254,7 @@ fn public_addresses(addresses: &Value) -> PublicAddresses {
         addresses
             .get(key)
             .and_then(Value::as_array)
-            .map(|all| {
+            .map_or_default(|all| {
                 all.iter()
                     .filter_map(Value::as_str)
                     .filter_map(|a| a.trim().parse::<std::net::IpAddr>().ok())
@@ -265,7 +263,6 @@ fn public_addresses(addresses: &Value) -> PublicAddresses {
                     .take(MAX_ADDRESSES)
                     .collect()
             })
-            .unwrap_or_default()
     };
     PublicAddresses {
         v4: list("public_v4", false),
@@ -276,15 +273,11 @@ fn public_addresses(addresses: &Value) -> PublicAddresses {
 fn row(deps: &Deps, s: &Stored) -> TargetRow {
     let mut row = TargetRow::new(&s.id, s.kind, &s.name);
     row.workspace = s.workspace.as_deref().and_then(|w| w.parse().ok());
-    row.labels = s
-        .labels
-        .as_object()
-        .map(|m| {
-            m.iter()
-                .filter_map(|(k, v)| v.as_str().map(|v| (k.clone(), v.to_owned())))
-                .collect()
-        })
-        .unwrap_or_default();
+    row.labels = s.labels.as_object().map_or_default(|m| {
+        m.iter()
+            .filter_map(|(k, v)| v.as_str().map(|v| (k.clone(), v.to_owned())))
+            .collect()
+    });
     row.config = s.config.clone();
     row.health = s.health;
     let node = s.kind == TargetKind::Node;
@@ -907,8 +900,7 @@ pub(crate) async fn create(
     let capabilities = deps
         .adapters
         .get(kind)
-        .map(|a| a.capabilities(&draft))
-        .unwrap_or_default();
+        .map_or_default(|a| a.capabilities(&draft));
 
     let mut tx = deps.pool.begin().await.map_err(pg)?;
     let inserted = sqlx::query(

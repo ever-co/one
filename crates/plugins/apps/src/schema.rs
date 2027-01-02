@@ -54,6 +54,9 @@ mod tests {
     #[test]
     fn the_validator_is_the_contracts() {
         let schema: &ever_one_resources_api::schema::Schema = manifest_schema().unwrap();
-        assert!(!schema.validate(&serde_json::json!({})).is_empty());
+        assert_ne!(
+            schema.validate(&serde_json::json!({})),
+            Vec::<ever_one_resources_api::schema::Problem>::new()
+        );
     }
 }

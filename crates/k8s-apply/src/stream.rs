@@ -211,8 +211,7 @@ impl ExecStream {
                     let body = response
                         .body()
                         .as_ref()
-                        .map(|b| String::from_utf8_lossy(b).chars().take(300).collect())
-                        .unwrap_or_default();
+                        .map_or_default(|b| String::from_utf8_lossy(b).chars().take(300).collect());
                     Err(KubeError::Status {
                         status: reqwest::StatusCode::from_u16(response.status().as_u16())
                             .unwrap_or(reqwest::StatusCode::BAD_GATEWAY),

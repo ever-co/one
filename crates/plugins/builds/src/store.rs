@@ -418,10 +418,7 @@ pub(crate) async fn append_log(
             .await
             .map_err(pg)?
             .flatten();
-    let mut all: Vec<&str> = old
-        .as_deref()
-        .map(|o| o.lines().collect())
-        .unwrap_or_default();
+    let mut all: Vec<&str> = old.as_deref().map_or_default(|o| o.lines().collect());
     all.extend(lines.iter().map(String::as_str));
     let start = all.len().saturating_sub(LOG_TAIL_LINES);
     let tail = all[start..].join("\n");

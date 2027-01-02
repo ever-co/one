@@ -79,8 +79,7 @@ async fn enabled_backends_register_with_what_they_implement() {
     let implemented = |name: &str| {
         list.iter()
             .find(|b| b.name == name)
-            .map(|b| b.implemented.clone())
-            .unwrap_or_default()
+            .map_or_default(|b| b.implemented.clone())
     };
     assert!(implemented("hetzner").contains(&"create"));
     assert!(!implemented("hetzner").contains(&"deliver_enrollment"));

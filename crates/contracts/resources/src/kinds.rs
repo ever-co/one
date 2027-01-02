@@ -562,9 +562,7 @@ impl ResourceKinds {
     /// The edges `spec` declares (none for an unknown kind).
     #[must_use]
     pub fn edges(&self, id: &str, spec: &Spec) -> Vec<EdgeDecl> {
-        self.entry(id)
-            .map(|r| (r.kind.edges)(spec))
-            .unwrap_or_default()
+        self.entry(id).map_or_default(|r| (r.kind.edges)(spec))
     }
 }
 
@@ -607,15 +605,12 @@ mod tests {
     const PLAIN: KindRegistration = KindRegistration::new("fake", SCHEMA, compile);
 
     fn edges(spec: &Spec) -> Vec<EdgeDecl> {
-        spec["image"]
-            .as_str()
-            .map(|_| {
-                vec![EdgeDecl {
-                    to: "db".into(),
-                    kind: "depends-on".into(),
-                }]
-            })
-            .unwrap_or_default()
+        spec["image"].as_str().map_or_default(|_| {
+            vec![EdgeDecl {
+                to: "db".into(),
+                kind: "depends-on".into(),
+            }]
+        })
     }
 
     const RICH: KindRegistration = KindRegistration::new("rich", SCHEMA, compile)

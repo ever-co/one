@@ -163,8 +163,7 @@ pub(crate) fn declared(
             let allowed: Vec<&str> = filter
                 .get("fields")
                 .and_then(Value::as_array)
-                .map(|keys| keys.iter().filter_map(Value::as_str).collect())
-                .unwrap_or_default();
+                .map_or_default(|keys| keys.iter().filter_map(Value::as_str).collect());
             let body: Map<String, Value> = value
                 .as_object()
                 .into_iter()

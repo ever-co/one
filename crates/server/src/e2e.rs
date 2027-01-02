@@ -389,10 +389,9 @@ fn database_url() -> Option<String> {
 /// The role mode the whole suite runs in (`ONE_E2E_DB_ROLES`: `off`, the default, `split` or
 /// `isolated`; spec 010). A grant the plan misses shows up as a test failing with `42501`.
 fn suite_roles() -> RoleMode {
-    std::env::var("ONE_E2E_DB_ROLES")
-        .ok()
-        .map(|v| RoleMode::parse(&v).expect("ONE_E2E_DB_ROLES is off, split or isolated"))
-        .unwrap_or_default()
+    std::env::var("ONE_E2E_DB_ROLES").ok().map_or_default(|v| {
+        RoleMode::parse(&v).expect("ONE_E2E_DB_ROLES is off, split or isolated")
+    })
 }
 
 /// The suite's role prefix and key in a role mode. Fixed, because the roles outlive a run as the

@@ -311,9 +311,7 @@ mod tests {
             environment: Some("env_1".into()),
             resource: Some("res_1".into()),
             kind: Some("app".into()),
-            labels: team
-                .map(|t| BTreeMap::from([("team".to_owned(), t.to_owned())]))
-                .unwrap_or_default(),
+            labels: team.map_or_default(|t| BTreeMap::from([("team".to_owned(), t.to_owned())])),
             env_name: Some(env.into()),
             env_kind: Some(env.into()),
             env_protected: Some(protected),
