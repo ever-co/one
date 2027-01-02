@@ -517,7 +517,7 @@ fn two_environments_processes_take_distinct_names() {
             .collect()
     };
     let (staging, prod, preview) = (names(&staging), names(&prod), names(&preview));
-    assert_eq!(staging.len(), 2);
+    assert_eq!(staging.len(), 3, "two of `web`, one of `worker`");
     for name in &staging {
         assert!(!prod.contains(name), "{name} in {prod:?}");
         assert!(!preview.contains(name), "{name} in {preview:?}");
