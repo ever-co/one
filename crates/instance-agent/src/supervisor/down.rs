@@ -466,6 +466,7 @@ impl Supervisor {
                 };
                 self.pending_upgrade = Some(pin);
             }
+            "export_workspace" | "restore_workspace" => self.on_workspace_command(id, &c).await?,
             "upgrade_agent" | "collect_diagnostics" | "screenshot" => {
                 self.alert(
                     "command.unsupported",

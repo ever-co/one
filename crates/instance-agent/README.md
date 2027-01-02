@@ -41,9 +41,9 @@ holding the task row, the `task.state` outbox row, the meter event and the diary
 - **Meter and diary** ([`meter`](src/meter.rs), [`diary`](src/diary.rs)): IA §9 (`boot_id`, `seq` from 1, `recovery`
   first, heartbeats only while working and active, stalls back-dated never below the last heartbeat, a spool that drops
   heartbeats first, replay in order up to `acked`); one diary record per UTC hour, counts only, deterministic summary.
-- **Secrets** ([`secrets`](src/secrets.rs)): bao-edge certificate login, `llm` and `relay` reads (never `volume` or
-  `archive`), renewal at 50 %, re-login on 403, `revoke-self` at shutdown and on `rotate`; the Runtime API lease for
-  `mcp/<server>`.
+- **Secrets** ([`secrets`](src/secrets.rs)): bao-edge certificate login, `llm`, `relay` and `archive` (a public
+  recipient) reads (never `volume`), renewal at 50 %, re-login on 403, `revoke-self` at shutdown and on `rotate`; the
+  Runtime API lease for `mcp/<server>`.
 - **The relay** ([`relay`](src/relay.rs)): `127.0.0.1:8787/{anthropic,openai}/r/<run>/…` → the inference gateway over
   mTLS with the `etlp_` token and the `X-Ever-*` headers; model allowlist per run, SSE streamed through, usage read
   from Anthropic and OpenAI streams, `X-Ever-Cost-Micros` into the hourly budget (`budget.80`, `budget.100`,
@@ -55,6 +55,14 @@ holding the task row, the `task.state` outbox row, the meter event and the diary
   then `install()` and `instance.ready {smoke: "skipped"}`.
 - **Health** ([`health`](src/health.rs)): the `health` frame every 30 s, `/metrics` (`co_runtime_*`) and `/healthz` on
   `127.0.0.1:9469`, `READY=1` / `WATCHDOG=1` to systemd while the loop turns.
+
+- **Export and restore** ([`export`](src/export.rs); [spec 019](../../specs/019-export-before-destroy/spec.md)
+  decisions 39–49): `export_workspace` packs the export roots, encrypts them to the instance's archive recipient and
+  streams the ciphertext into the controller's presigned part URLs, one part in memory at a time;
+  `restore_workspace` makes a key that lives in memory only (`prepare`), then downloads, verifies and unpacks a copy
+  encrypted to it (`fetch`), moving it into place only once all of it was verified. The packing and unpacking run as
+  the harness user (`workspace-pack`, `workspace-unpack`, `workspace-clean`). `command.result` answers both, also
+  after a restart.
 
 ## Adapters
 
@@ -103,7 +111,8 @@ cargo test -p ever-one-instance-agent
 - [`tests/supervisor.rs`](tests/supervisor.rs): the task loop on the `scripted` adapter (A5-2 … A5-5) — its timers run
   300× faster (`Deps::time_scale`), because sqlx's SQLite worker threads defeat tokio's paused clock;
 - [`tests/e2e.rs`](tests/e2e.rs): enrollment, the link, meter events, the diary, bao-edge, the MCP lease, the relay and
-  rotation against `instance-fakes` over real TLS (A5-1, A5-5 … A5-7, A5-12);
+  rotation against `instance-fakes` over real TLS (A5-1, A5-5 … A5-7, A5-12), and the workspace's export and restore
+  with the S3 double of `provisioner-mocks` (A13-8);
 - [`tests/contract.rs`](tests/contract.rs): the adapter contract suite (A5-9; IA §13.2 #16) — scenarios 2, 4, 7 (both
   `on_exhausted` modes) and 10 once per fixture set (`claude-code` cli and sdk, `codex`, `openhands`, `openclaw`),
   the loop seeing what each adapter's own mapper makes of its recorded stream

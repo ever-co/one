@@ -193,6 +193,9 @@ async fn agent_with(fakes: &Fakes, ipc: bool) -> (Machine, Running, Arc<Scripted
         log_level: None,
         sessions: None,
         attach_roles: None,
+        // The workers run as child processes of this test (the direct launcher), as on a machine they
+        // run as the harness user.
+        workspace_exe: Some(PathBuf::from(env!("CARGO_BIN_EXE_ever-instance-agent"))),
     }))
     .await
     .unwrap();
@@ -479,8 +482,9 @@ async fn link_loss_buffers_and_replays_in_order() {
     running.stop().await;
 }
 
-/// A5-6: bao-edge login, reads (never `volume` / `archive`), renewal, re-login after a revocation;
-/// the MCP lease only for declared servers; no secret on disk afterwards.
+/// A5-6: bao-edge login, reads (never `volume`; `archive` is a public recipient, spec 019), renewal,
+/// re-login after a revocation; the MCP lease only for declared servers; no secret on disk
+/// afterwards.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn secrets_are_leased_renewed_and_never_written() {
     let fakes = fakes(|o| o.bao.token_ttl = Duration::from_secs(2)).await;
@@ -492,10 +496,7 @@ async fn secrets_are_leased_renewed_and_never_written() {
     wait_until("a second login", || bao.logins() >= 2).await;
     let reads = fakes.bao.reads();
     assert!(reads.iter().any(|r| r == "llm"));
-    assert!(
-        reads.iter().all(|r| r != "volume" && r != "archive"),
-        "{reads:?}"
-    );
+    assert!(reads.iter().all(|r| r != "volume"), "{reads:?}");
 
     let leased = m.dir.join("leased");
     scripted.push(
@@ -770,4 +771,261 @@ async fn the_local_sockets_answer_the_harness() {
     .unwrap();
     assert_eq!(unknown["error"], "run_unknown");
     running.stop().await;
+}
+
+/// Spec 019 A13-8: `export_workspace` through the fake controller, the archive recipient read from
+/// the bao-edge fake, the ciphertext streamed into the S3 double's presigned part URLs; the joined
+/// object verifies with the instance's identity against the answered manifest. `restore_workspace`
+/// prepares an in-memory key, then restores a hand-over re-encrypted to it (refused into roots that
+/// hold files until `overwrite`). Every command is answered by a durable `command.result`. The
+/// packing and unpacking run in processes of their own, as on a machine.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_workspace_exports_and_restores_through_the_doubles() {
+    use ever_one_instance_proto::link::{CommandResult, ExportWorkspaceResult};
+    use ever_one_provisioner_mocks::s3::{S3Config, S3Mock};
+    use ever_one_workspace_export as wx;
+
+    const BUCKET: &str = "ever-one-archive-test";
+    const PART: u64 = 5 * 1024 * 1024;
+    let instance_key = wx::generate();
+    let recipient = instance_key.recipient.clone();
+    let fakes = fakes(|o| {
+        o.bao
+            .items
+            .insert("archive".into(), json!({ "recipient": recipient }));
+    })
+    .await;
+    let s3 = S3Mock::spawn(S3Config::default()).await.unwrap();
+    let (m, running, _scripted, _) = agent(&fakes).await;
+    // The supervisor holds the recipient once the secrets loop read and reported it.
+    for attempt in 0.. {
+        if running.handle.status().await["archive_recipient"] == true {
+            break;
+        }
+        assert!(attempt < 1_200, "the supervisor never took the recipient");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+
+    // The machine's tree (PS §8.1): a repository with its HEAD, a dependency directory left out,
+    // 6 MiB of noise (two parts), the memory checkout.
+    let p = paths(&m.dir);
+    let repo = p.workspace.join("acme-web");
+    std::fs::create_dir_all(repo.join(".git/refs/heads")).unwrap();
+    std::fs::create_dir_all(repo.join("node_modules/left")).unwrap();
+    std::fs::write(repo.join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
+    let head = "0123456789abcdef0123456789abcdef01234567";
+    std::fs::write(repo.join(".git/refs/heads/main"), format!("{head}\n")).unwrap();
+    std::fs::write(repo.join("README.md"), "acme web\n").unwrap();
+    std::fs::write(repo.join("node_modules/left/index.js"), "x").unwrap();
+    let mut noise = vec![0u8; 6 * 1024 * 1024];
+    ring::rand::SecureRandom::fill(&ring::rand::SystemRandom::new(), &mut noise).unwrap();
+    std::fs::write(p.workspace.join("noise.bin"), &noise).unwrap();
+    std::fs::create_dir_all(&p.memory).unwrap();
+    std::fs::write(p.memory.join("notes.md"), "remember\n").unwrap();
+
+    let send = |command: &str, args: serde_json::Value, nonce: &str| {
+        let _ = fakes
+            .controller
+            .send_down(Body::InstanceCommand(InstanceCommand {
+                command: command.into(),
+                args,
+                issued_by: "system:ever-ops".into(),
+                nonce: nonce.into(),
+            }));
+    };
+    let answer = |nonce: &'static str| {
+        let c = fakes.controller.clone();
+        async move {
+            wait_until(nonce, || {
+                c.command_results().iter().any(|r| r.nonce == nonce)
+            })
+            .await;
+            let mut answers = c.command_results();
+            answers.retain(|r| r.nonce == nonce);
+            answers.remove(0)
+        }
+    };
+    let code = |r: &CommandResult| r.error.as_ref().map(|e| e.code.clone());
+
+    // Ever One's export: a multipart upload in the archive store and its presigned part URLs.
+    let key = "tnt/_/ins/20261025T120000Z-exp_1.tar.zst.age";
+    let upload_id = s3.begin_upload(BUCKET, key);
+    let upload = json!({
+        "urls": s3.presign_parts(BUCKET, key, &upload_id, 4, 3600),
+        "part_size": PART,
+        "expires_at": "2099-01-01T00:00:00Z",
+    });
+    // The controller's recipient must be the one the secrets edge holds.
+    let other = wx::generate();
+    send(
+        "export_workspace",
+        json!({"export_id": "exp_0", "upload": upload, "recipient": other.recipient}),
+        "n-mismatch",
+    );
+    assert_eq!(
+        code(&answer("n-mismatch").await).as_deref(),
+        Some("recipient_mismatch")
+    );
+    send(
+        "export_workspace",
+        json!({"export_id": "exp_1", "upload": upload, "recipient": instance_key.recipient}),
+        "n-export",
+    );
+    let done = answer("n-export").await;
+    assert!(done.ok, "{done:?}");
+    let exported: ExportWorkspaceResult = serde_json::from_value(done.result.unwrap()).unwrap();
+    assert_eq!((exported.export_id.as_str(), exported.parts), ("exp_1", 2));
+    assert_eq!(
+        exported
+            .manifest
+            .git_heads
+            .get("workspace/acme-web")
+            .map(String::as_str),
+        Some(head)
+    );
+    let (ciphertext, sizes) = s3.upload_bytes(&upload_id).unwrap();
+    assert_eq!(sizes.len(), 2);
+    assert_eq!(
+        sizes[0] as u64, PART,
+        "every part but the last is part_size"
+    );
+    assert_eq!(ciphertext.len() as u64, exported.ciphertext_bytes);
+    // What Ever One's verification does: the whole object, with the instance's identity.
+    let claimed: wx::Manifest =
+        serde_json::from_value(serde_json::to_value(&exported.manifest).unwrap()).unwrap();
+    let figures = wx::verify(ciphertext.as_slice(), &instance_key.identity, &claimed).unwrap();
+    assert_eq!(figures.file_count, exported.manifest.file_count);
+    assert_eq!(
+        figures.sha256_ciphertext,
+        exported.manifest.sha256_ciphertext
+    );
+
+    // Restore: an in-memory key, a hand-over re-encrypted to it, then fetch.
+    send(
+        "restore_workspace",
+        json!({"restore_id": "rst_1", "phase": "prepare"}),
+        "n-prepare",
+    );
+    let prepared = answer("n-prepare").await;
+    let restore_recipient = prepared.result.unwrap()["recipient"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let mut copy = Vec::new();
+    wx::reencrypt(
+        ciphertext.as_slice(),
+        &instance_key.identity,
+        &restore_recipient,
+        &mut copy,
+    )
+    .unwrap();
+    assert!(
+        wx::verify(copy.as_slice(), &instance_key.identity, &claimed).is_err(),
+        "the copy is not readable with the instance's identity"
+    );
+    // A store that hangs up one kilobyte before the end: nothing of the copy stays, and the same key
+    // restores the next try.
+    let cut = {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/rst_1", listener.local_addr().unwrap());
+        let (len, part) = (copy.len(), copy[..copy.len() - 1024].to_vec());
+        tokio::spawn(async move {
+            use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let _ = socket.read(&mut [0u8; 4096]).await;
+            let head = format!("HTTP/1.1 200 OK\r\ncontent-length: {len}\r\n\r\n");
+            let _ = socket.write_all(head.as_bytes()).await;
+            let _ = socket.write_all(&part).await;
+            let _ = socket.shutdown().await;
+        });
+        url
+    };
+    s3.put_object(BUCKET, "handover/rst_1", copy);
+    let fetch = json!({
+        "restore_id": "rst_1",
+        "phase": "fetch",
+        "url": s3.presign_get(BUCKET, "handover/rst_1", 3600),
+        "manifest": exported.manifest,
+    });
+    std::fs::write(repo.join("README.md"), "changed after the export\n").unwrap();
+    std::fs::remove_dir_all(repo.join("node_modules")).unwrap();
+    send("restore_workspace", fetch.clone(), "n-fetch-refused");
+    assert_eq!(
+        code(&answer("n-fetch-refused").await).as_deref(),
+        Some("target_not_empty")
+    );
+    let names = || {
+        let mut names: Vec<String> = std::fs::read_dir(&p.workspace)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    };
+    let mut overwrite = fetch.clone();
+    overwrite["overwrite"] = json!(true);
+    let mut broken = overwrite.clone();
+    broken["url"] = json!(cut);
+    send("restore_workspace", broken, "n-fetch-cut");
+    assert_eq!(
+        code(&answer("n-fetch-cut").await).as_deref(),
+        Some("download")
+    );
+    assert_eq!(names(), ["acme-web", "noise.bin"], "nothing was touched");
+    assert_eq!(
+        std::fs::read_to_string(repo.join("README.md")).unwrap(),
+        "changed after the export\n"
+    );
+    send("restore_workspace", overwrite.clone(), "n-fetch");
+    let restored = answer("n-fetch").await;
+    assert!(restored.ok, "{restored:?}");
+    let r = restored.result.unwrap();
+    assert_eq!(r["file_count"], json!(exported.manifest.file_count));
+    assert_eq!(r["sha256_tar"], json!(exported.manifest.sha256_tar));
+    assert_eq!(r["links_left_out"], json!(0));
+    assert_eq!(
+        std::fs::read_to_string(repo.join("README.md")).unwrap(),
+        "acme web\n"
+    );
+    assert_eq!(std::fs::read(p.workspace.join("noise.bin")).unwrap(), noise);
+    assert!(
+        !repo.join("node_modules").exists(),
+        "the excludes are not restored"
+    );
+    let after = names();
+    assert_eq!(after.len(), 3, "{after:?}");
+    assert!(after[0].starts_with(".before-restore-"), "{after:?}");
+    // The key went with the fetch.
+    send("restore_workspace", overwrite, "n-fetch-again");
+    assert_eq!(
+        code(&answer("n-fetch-again").await).as_deref(),
+        Some("no_key")
+    );
+    let status = running.handle.status().await.to_string();
+    running.stop().await;
+
+    // No presigned URL and no key went up the link, into the status or onto the disk.
+    let frames = serde_json::to_string(&fakes.controller.up_frames()).unwrap();
+    for secret in ["X-Amz-", "AGE-SECRET-KEY"] {
+        assert!(!frames.contains(secret), "{secret} went up the link");
+        assert!(!status.contains(secret), "{secret} is in the status");
+        let found = holding(&m.dir, secret.as_bytes());
+        assert!(found.is_empty(), "{secret} is in {found:?}");
+    }
+}
+
+/// The files below `dir` that hold `needle`.
+fn holding(dir: &Path, needle: &[u8]) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let path = entry.path();
+        if entry.file_type().is_ok_and(|t| t.is_dir()) {
+            found.extend(holding(&path, needle));
+        } else if std::fs::read(&path)
+            .is_ok_and(|bytes| bytes.windows(needle.len()).any(|w| w == needle))
+        {
+            found.push(path);
+        }
+    }
+    found
 }

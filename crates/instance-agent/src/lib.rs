@@ -23,6 +23,7 @@ pub mod cli;
 pub mod config;
 pub mod diary;
 pub mod enroll;
+pub mod export;
 pub mod health;
 pub mod hook;
 pub mod identity;

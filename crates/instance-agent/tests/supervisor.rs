@@ -865,3 +865,340 @@ async fn a_machine_that_refused_a_task_takes_none_until_its_check_passes() {
     runtime.works.store(true, Ordering::SeqCst);
     at_least(&runtime.starts, 2, "the task starts once the check passes").await;
 }
+
+fn command_results(bodies: &[Body]) -> Vec<ever_one_instance_proto::link::CommandResult> {
+    bodies
+        .iter()
+        .filter_map(|b| match b {
+            Body::CommandResult(r) => Some(r.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Waits for the answer to `nonce`.
+async fn command_result(
+    h: &common::Harness,
+    nonce: &str,
+) -> ever_one_instance_proto::link::CommandResult {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
+    loop {
+        let results = command_results(&h.outbox().await);
+        if let Some(r) = results.iter().find(|r| r.nonce == nonce) {
+            return r.clone();
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "no answer to {nonce}: {results:?}"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+fn error_code(r: &ever_one_instance_proto::link::CommandResult) -> Option<&str> {
+    assert_eq!(r.ok, r.error.is_none());
+    r.error.as_ref().map(|e| e.code.as_str())
+}
+
+fn workspace_command(command: &str, args: serde_json::Value, nonce: &str) -> Body {
+    Body::InstanceCommand(InstanceCommand {
+        command: command.into(),
+        args,
+        issued_by: "system:test".into(),
+        nonce: nonce.into(),
+    })
+}
+
+/// A store that takes `pause` to answer anything.
+async fn slow_store(pause: Duration) -> String {
+    let answer = move || async move {
+        tokio::time::sleep(pause).await;
+        axum::http::StatusCode::OK
+    };
+    let app = axum::Router::new()
+        .fallback(axum::routing::any(answer))
+        .layer(axum::extract::DefaultBodyLimit::disable());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+    base
+}
+
+/// The state database of a process that stopped while `command` (answering to `n-old`) ran.
+async fn stopped_while(command: &str) -> std::path::PathBuf {
+    use ever_one_instance_agent::store::Store;
+    let db = common::temp_dir("seed").join("state.sqlite");
+    let store = Store::open(&db).await.unwrap();
+    let mut tx = store.begin().await.unwrap();
+    let flight = json!({ "nonce": "n-old", "command": command }).to_string();
+    Store::set_kv(&mut tx, "workspace_command", &flight)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    db
+}
+
+/// Spec 019 decisions 19–20 at the loop: every workspace command answers a durable
+/// `command.result` — `bad_args`, `no_recipient` before the secrets edge was read, `busy` while
+/// another runs, the export's manifest once it is done — and a frame delivered twice runs once.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn workspace_commands_answer_command_results() {
+    use ever_one_instance_agent::secrets::SecretsEvent;
+
+    let h = harness(|_| {}).await;
+    // Each part takes a while, so a second command finds the first running.
+    let base = slow_store(Duration::from_millis(1500)).await;
+    let workspace = h.dir.join("workspace");
+    std::fs::create_dir_all(&workspace).unwrap();
+    std::fs::write(workspace.join("README.md"), "hello").unwrap();
+    let pair = ever_one_workspace_export::generate();
+    let export = json!({
+        "export_id": "exp_1",
+        "upload": {
+            "urls": [format!("{base}/part/1?X-Amz-Signature=5ecre7"), format!("{base}/part/2")],
+            "part_size": 5 * 1024 * 1024,
+            "expires_at": "2099-01-01T00:00:00Z"
+        },
+        "recipient": pair.recipient,
+    });
+    // Each of these holds a presigned URL where something else belongs: an answer never repeats it.
+    let mut listed = export.clone();
+    listed["upload"]["urls"] = export["upload"]["urls"][0].clone();
+    let mut sized = export.clone();
+    sized["upload"]["part_size"] = export["upload"]["urls"][0].clone();
+    for (args, nonce) in [
+        (json!({"export_id": 1}), "n-bad"),
+        (listed, "n-bad-urls"),
+        (sized, "n-bad-size"),
+    ] {
+        h.down(workspace_command("export_workspace", args, nonce))
+            .await;
+        assert_eq!(
+            error_code(&command_result(&h, nonce).await),
+            Some("bad_args")
+        );
+    }
+    let phase = json!({"restore_id": "r1", "phase": format!("{base}?X-Amz-Signature=5ecre7")});
+    h.down(workspace_command("restore_workspace", phase, "n-bad-phase"))
+        .await;
+    assert_eq!(
+        error_code(&command_result(&h, "n-bad-phase").await),
+        Some("bad_args")
+    );
+    h.down(workspace_command(
+        "export_workspace",
+        export.clone(),
+        "n-norec",
+    ))
+    .await;
+    assert_eq!(
+        error_code(&command_result(&h, "n-norec").await),
+        Some("no_recipient")
+    );
+
+    h.sender
+        .send(Input::Secrets(SecretsEvent::ArchiveRecipient(Some(
+            pair.recipient.clone(),
+        ))))
+        .await
+        .unwrap();
+    // The link delivers a frame again when its ack was lost.
+    let frame = common::frame(workspace_command(
+        "export_workspace",
+        export.clone(),
+        "n-exp",
+    ));
+    let raw = serde_json::to_value(&frame).unwrap();
+    h.down_raw(raw.clone()).await;
+    h.down_raw(raw.clone()).await;
+    // A second export is refused while one runs; a restore key is prepared meanwhile.
+    h.down(workspace_command(
+        "export_workspace",
+        export.clone(),
+        "n-busy",
+    ))
+    .await;
+    h.down(workspace_command(
+        "restore_workspace",
+        json!({"restore_id": "r1", "phase": "prepare"}),
+        "n-prep",
+    ))
+    .await;
+    assert_eq!(
+        error_code(&command_result(&h, "n-busy").await),
+        Some("busy")
+    );
+    let prepared = command_result(&h, "n-prep").await;
+    assert!(
+        prepared.result.as_ref().unwrap()["recipient"]
+            .as_str()
+            .unwrap()
+            .starts_with("age1"),
+        "{prepared:?}"
+    );
+    assert_eq!(
+        h.handle.status().await["workspace_busy"],
+        "export_workspace",
+        "still running"
+    );
+    let done = command_result(&h, "n-exp").await;
+    assert!(done.ok, "{done:?}");
+    let answer: ever_one_instance_proto::link::ExportWorkspaceResult =
+        serde_json::from_value(done.result.clone().unwrap()).unwrap();
+    assert_eq!((answer.export_id.as_str(), answer.parts), ("exp_1", 1));
+    assert!(answer.manifest.file_count >= 1);
+    assert_eq!(
+        h.store.kv("workspace_command").await.unwrap().as_deref(),
+        Some(""),
+        "nothing left in flight"
+    );
+    h.down_raw(raw).await;
+
+    // A restore into an instance with an active task is refused.
+    h.scripted.push(
+        "w1",
+        vec![
+            tool("get_task", json!({})),
+            sleep(secs(600)),
+            tool("task_done", json!({"outcome": "completed", "summary": "x"})),
+        ],
+    );
+    h.down(assign("w1")).await;
+    h.wait_state("w1", "working", 5 * MIN).await;
+    h.down(workspace_command(
+        "restore_workspace",
+        json!({"restore_id": "r1", "phase": "fetch", "url": format!("{base}/copy"),
+               "manifest": answer.manifest}),
+        "n-fetch-busy",
+    ))
+    .await;
+    assert_eq!(
+        error_code(&command_result(&h, "n-fetch-busy").await),
+        Some("busy")
+    );
+    let status = h.handle.status().await;
+    assert_eq!(status["archive_recipient"], true);
+    assert_eq!(status["workspace_busy"], serde_json::Value::Null);
+    let bodies = h.outbox().await;
+    let results = command_results(&bodies);
+    assert_eq!(
+        results.iter().filter(|r| r.nonce == "n-exp").count(),
+        1,
+        "the frame that came again did not run again"
+    );
+    let text = serde_json::to_string(&bodies).unwrap();
+    assert!(
+        !text.contains("X-Amz") && !text.contains("5ecre7"),
+        "{text}"
+    );
+    let _ = std::fs::remove_dir_all(&h.dir);
+}
+
+/// A restore holds intake until it ended: a task assigned meanwhile waits, then runs.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_task_waits_for_a_running_restore() {
+    let h = harness(|_| {}).await;
+    let base = slow_store(Duration::from_millis(2000)).await;
+    h.down(workspace_command(
+        "restore_workspace",
+        json!({"restore_id": "r1", "phase": "prepare"}),
+        "n-prep",
+    ))
+    .await;
+    assert!(command_result(&h, "n-prep").await.ok);
+    h.down(workspace_command(
+        "restore_workspace",
+        json!({"restore_id": "r1", "phase": "fetch", "url": format!("{base}/copy"),
+               "manifest": {"file_count": 1, "bytes": 1, "sha256_tar": "0".repeat(64),
+                            "sha256_ciphertext": "0".repeat(64)}}),
+        "n-fetch",
+    ))
+    .await;
+    h.scripted.push(
+        "w1",
+        vec![
+            tool("get_task", json!({})),
+            sleep(secs(600)),
+            tool("task_done", json!({"outcome": "completed", "summary": "x"})),
+        ],
+    );
+    h.down(assign("w1")).await;
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    let status = h.handle.status().await;
+    assert_eq!(status["workspace_busy"], "restore_workspace");
+    assert!(
+        !h.states("w1").await.iter().any(|s| s.contains("→working")),
+        "{:?}",
+        h.states("w1").await
+    );
+    // The store answers with nothing at all: no copy.
+    let refused = command_result(&h, "n-fetch").await;
+    assert_eq!(error_code(&refused), Some("decrypt"), "{refused:?}");
+    h.wait_state("w1", "working", 60 * MIN).await;
+    assert_eq!(
+        h.store.kv("workspace_cleanup").await.unwrap().as_deref(),
+        Some("")
+    );
+    let _ = std::fs::remove_dir_all(&h.dir);
+}
+
+/// A restart answers the command the last process left running `interrupted`, once, and removes the
+/// plaintext a cut-off restore left in its staging directories.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_restart_answers_the_cut_off_command_and_cleans_up() {
+    let db = stopped_while("export_workspace").await;
+    let h = harness(|c| c.paths.state_db = db.clone()).await;
+    let first = command_results(&h.outbox().await);
+    assert_eq!(first.len(), 1, "{first:?}");
+    assert_eq!(first[0].nonce, "n-old");
+    assert_eq!(error_code(&first[0]), Some("interrupted"));
+
+    let db = stopped_while("restore_workspace").await;
+    let disk = common::temp_dir("cut-off");
+    let workspace = disk.join("workspace");
+    let stage = workspace.join(".restore-0123456789abcdef");
+    std::fs::create_dir_all(stage.join("acme")).unwrap();
+    std::fs::write(stage.join("acme/secret.txt"), "plaintext").unwrap();
+    std::fs::write(workspace.join("mine.txt"), "mine").unwrap();
+    let mut last = None;
+    for start in 1..=2 {
+        let h = harness(|c| {
+            c.paths.state_db = db.clone();
+            c.paths.workspace = workspace.clone();
+        })
+        .await;
+        let answers = command_results(&h.outbox().await);
+        assert_eq!(answers.len(), 1, "start {start}: {answers:?}");
+        assert_eq!(error_code(&answers[0]), Some("interrupted"));
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
+        while h.store.kv("workspace_cleanup").await.unwrap().as_deref() != Some("") {
+            assert!(tokio::time::Instant::now() < deadline, "never cleaned");
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        last = Some(h);
+    }
+    assert!(!stage.exists());
+    assert!(workspace.join("mine.txt").exists());
+    assert!(last.unwrap().alerts().await.is_empty());
+    let _ = std::fs::remove_dir_all(&disk);
+}
+
+/// A staging directory that cannot be removed is told to the operator, and stays noted for the next
+/// start.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_cleanup_that_fails_is_told_and_tried_at_the_next_start() {
+    let db = stopped_while("restore_workspace").await;
+    // No directory can be listed here.
+    let blocked = db.with_file_name("workspace");
+    std::fs::write(&blocked, "a file").unwrap();
+    let h = harness(|c| {
+        c.paths.state_db = db.clone();
+        c.paths.workspace = blocked.clone();
+    })
+    .await;
+    h.wait_alert("workspace.cleanup_failed", 60 * MIN).await;
+    let noted = h.store.kv("workspace_cleanup").await.unwrap();
+    assert_eq!(noted.as_deref(), Some("1"));
+}

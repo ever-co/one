@@ -190,6 +190,7 @@ async fn run_task(
         log_level: None,
         sessions: None,
         attach_roles: None,
+        workspace_exe: None,
     }))
     .await
     .unwrap();

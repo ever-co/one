@@ -1,10 +1,11 @@
 //! Secrets (IA §4; spec 016 decisions 16–17).
 //!
 //! **bao-edge** (Ever One's items): certificate login as `instance-<id>` over mTLS, read
-//! `kv-instances/data/<id>/llm` (the inference token) and `…/relay` (model and budget overrides),
-//! renew at 50 % of the TTL, log in again on `403`, `revoke-self` at shutdown and on `rotate`; after
-//! 10 minutes of failures `secrets.lease_failed` and no new task intake. The `volume` and `archive`
-//! items are never read here.
+//! `kv-instances/data/<id>/llm` (the inference token), `…/relay` (model and budget overrides) and
+//! `…/archive` (the instance's archive **recipient**, a public key: `export_workspace` encrypts to it,
+//! spec 019 decision 19), renew at 50 % of the TTL, log in again on `403`, `revoke-self` at shutdown
+//! and on `rotate`; after 10 minutes of failures `secrets.lease_failed` and no new task intake. The
+//! `volume` item is never read here.
 //!
 //! **The Runtime API lease** (Ever Ops' items): `mcp/<server>` only for servers the release declares
 //! with secrets; values live in memory and reach only that server's process through `mcp-exec`.
@@ -129,10 +130,10 @@ impl BaoEdge {
             .await;
     }
 
-    /// Reads `kv-instances/data/<id>/<item>` (only `llm` and `relay` are ever asked for).
+    /// Reads `kv-instances/data/<id>/<item>` (only `llm`, `relay` and `archive` are ever asked for).
     async fn read(&self, login: &Login, item: &str) -> Result<Value, BaoError> {
         debug_assert!(
-            matches!(item, "llm" | "relay"),
+            matches!(item, "llm" | "relay" | "archive"),
             "the supervisor never reads {item}"
         );
         let response = self
@@ -169,6 +170,8 @@ pub enum SecretsEvent {
     },
     /// The `relay` item (overrides).
     RelayItem(Value),
+    /// The `archive` item's `recipient` (spec 019 decision 19; `None`: the item is gone).
+    ArchiveRecipient(Option<String>),
 }
 
 /// Knobs (tests shorten them).
@@ -227,6 +230,18 @@ pub async fn bao_loop(
             let relay_item = bao.read(&current, "relay").await?;
             if !relay_item.is_null() {
                 let _ = events.send(SecretsEvent::RelayItem(relay_item)).await;
+            }
+            // Written by Ever One when it issues the identity; absent on an older installation. Best
+            // effort: a failure here never touches the inference lease (the last value is kept).
+            match bao.read(&current, "archive").await {
+                Ok(archive) => {
+                    let recipient = archive["recipient"]
+                        .as_str()
+                        .filter(|r| !r.is_empty())
+                        .map(str::to_owned);
+                    let _ = events.send(SecretsEvent::ArchiveRecipient(recipient)).await;
+                }
+                Err(e) => tracing::warn!(error = %e, "secrets: the archive item was not read"),
             }
             Ok(current.lease / 2)
         }

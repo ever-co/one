@@ -200,6 +200,7 @@ async fn start(
         log_level: None,
         sessions: Some(sessions),
         attach_roles: Some(roles(me)),
+        workspace_exe: None,
     }))
     .await
     .unwrap();

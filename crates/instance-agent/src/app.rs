@@ -55,6 +55,9 @@ pub struct RunOptions {
     pub sessions: Option<Arc<crate::sessions::Sessions>>,
     /// Who may use `attach.sock` (unix; `None`: not served).
     pub attach_roles: Option<crate::ipc::AttachRoles>,
+    /// This binary, for the workspace export and restore workers that run as the harness user
+    /// (spec 019 decision 44); `None` packs and unpacks in this process (tests).
+    pub workspace_exe: Option<PathBuf>,
 }
 
 /// A running agent.
@@ -106,6 +109,19 @@ fn bundle_client(extra: Option<&std::path::Path>) -> anyhow::Result<reqwest::Cli
         .timeout(Duration::from_secs(600))
         .build()
         .context("the download client")
+}
+
+/// The anonymous client exports and restores reach the object store with (presigned URLs, no
+/// credentials). It follows no redirect: a URL is good for the store that signed it and is shown to
+/// no other host. No overall deadline: a part has its own, a download stalls on its own clock
+/// (`crate::export`).
+pub(crate) fn archive_client(extra: Option<&std::path::Path>) -> anyhow::Result<reqwest::Client> {
+    reqwest::Client::builder()
+        .use_preconfigured_tls(crate::identity::anonymous_tls(extra)?)
+        .connect_timeout(Duration::from_secs(30))
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .context("the archive client")
 }
 
 /// Starts everything.
@@ -263,6 +279,13 @@ pub async fn start(opts: RunOptions) -> anyhow::Result<Running> {
     let runs = Arc::new(RunRegistry::default());
     let enroll_key = crate::enroll::load_ed25519_public(&opts.enroll_key).ok();
     let release_label = release.as_ref().map(|r| r.label.clone());
+    let worker = match &opts.workspace_exe {
+        Some(exe) => crate::export::Worker::Launched {
+            launcher: opts.launcher.clone(),
+            exe: exe.clone(),
+        },
+        None => crate::export::Worker::InProcess,
+    };
     let (mut supervisor, handle, rx) = Supervisor::new(Deps {
         config: config.clone(),
         store: store.clone(),
@@ -291,6 +314,11 @@ pub async fn start(opts: RunOptions) -> anyhow::Result<Running> {
             client: http.clone(),
             api_url: config.endpoints.api_url.clone(),
         })),
+        archive: Some(Arc::new(crate::export::Archive::new(
+            archive_client(extra.as_deref())?,
+            &config.paths,
+            worker,
+        ))),
         tick: opts.tick,
         time_scale: 1,
         boot_id,
