@@ -83,6 +83,7 @@ sudo AT10_BLOCKED="<pve-host>:8006 <lan-gateway>:80" /opt/ever/image-tests/accep
 | all four runtimes pinned and enabled, OpenHands by digest, `runtimes.json` | `scripts/50-runtimes.sh` |
 | the runtime binary (sha256 + cosign), the units of IA §2.4, polkit, sudoers, `egress-base.txt`, trust anchors, `image-version` | `scripts/60-ever-binaries.sh`, `files/systemd/`, `files/polkit/`, `files/sudoers/` |
 | `/srv` = LUKS volume opened by `ever-srv-unlock` (`nofail`: every unit that uses it has `RequiresMountsFor=/srv`), layout of IA §11.4, bind mounts, `/home/agent` seeded from the image's skeleton | `files/systemd/srv.mount`, `files/sbin/ever-srv-layout`, `files/sbin/ever-srv-binds` |
+| the volume's mount points empty and immutable on the root disk, so nothing is written there while `/srv` is closed | `scripts/seal-mount-points.sh` |
 | Tailscale (never logged in), Vector → Loki, node-exporter (loopback; tailnet added at enrollment) | `scripts/70-observability.sh`, `files/vector/`, `files/default/ever-node-exporter` |
 | unattended-upgrades security-only, no reboot | `files/apt/` |
 | `ufw` deny incoming; nftables `inet ever_egress` (per-uid egress, metadata root-only, DNS local only) | `scripts/80-hardening.sh`, `files/nftables/ever-egress.nft` |

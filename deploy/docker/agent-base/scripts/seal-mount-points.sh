@@ -10,6 +10,7 @@
 # 60-ever-binaries.sh copied /home/agent to the skeleton that ever-srv-layout seeds the volume from: the
 # image's own /home/agent is emptied here. Also run by the e2e boot check (instance-e2e/vm/boot-check.sh).
 # The VM profile only: the sandbox has no /srv and no units, and an OCI layer keeps no file attributes.
+# Never with the volume mounted: what is emptied here would then be the agent's own home. It refuses that.
 set -euo pipefail
 
 state=/var/lib/ever-instance-agent
@@ -21,6 +22,11 @@ fail() {
   exit 1
 }
 
+for d in "${sealed[@]}"; do
+  if mountpoint -q "${d}"; then
+    fail "${d} is mounted: this is for the bare directories on the root disk"
+  fi
+done
 [[ -d /usr/share/ever-agent-base/home-agent-skel ]] ||
   fail "no /home/agent skeleton: it is copied first (60-ever-binaries.sh), or the home is lost"
 # Again from an image that has them already (a rebuild of this step): attributes first, then the rest.

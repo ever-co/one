@@ -8,8 +8,9 @@ binds=(
 )
 case "${1:-}" in
   mount)
-    # The image makes it, with this owner and mode, and makes it immutable (seal-mount-points.sh): setting
-    # them again would be refused. Made here only on a machine whose image did not.
+    # The image makes it, with this owner and mode, and makes it immutable (seal-mount-points.sh). An
+    # `install` that sets them again even when they are right would be refused. Made here only on a machine
+    # whose image did not.
     [[ -d /var/lib/ever-instance-agent ]] ||
       install -d -m 0700 -o ever-agent -g ever-agent /var/lib/ever-instance-agent
     for b in "${binds[@]}"; do

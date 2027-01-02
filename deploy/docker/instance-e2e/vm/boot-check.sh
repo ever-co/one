@@ -302,8 +302,9 @@ check() {
       echo "the volume's mount points on the root disk:"
       bare_and_sealed
       echo "root writing to each of them (each must be refused: they are immutable):"
+      # The shell opens the file itself: GNU touch hides an EPERM behind "No such file or directory".
       for d in "${sealed[@]}"; do
-        if refused="$(touch "${d}/.e2e-probe" 2>&1)"; then
+        if refused="$({ : >"${d}/.e2e-probe"; } 2>&1)"; then
           echo "  WRITTEN: ${d}"
           rm -f "${d}/.e2e-probe"
           code=1
@@ -348,6 +349,17 @@ check() {
       harness e2e-open
       expect ever-harness@e2e-open.service "inactive dead success 0" ever-harness
       notify_cases
+      # It empties /home/agent, which is the volume's here: it must refuse, and leave the home alone.
+      echo "seal-mount-points.sh with the volume mounted (it must refuse):"
+      if refused="$(bash /tools/agent-base/seal-mount-points.sh 2>&1)"; then
+        echo "  SEALED"
+        code=1
+      elif grep -q 'is mounted' <<<"${refused}" && [ -e /home/agent/.ever-seeded ]; then
+        echo "  refused: ${refused}"
+      else
+        echo "  refused for another reason, or the home is gone: ${refused}"
+        code=1
+      fi
       echo "with the volume closed again (its units stopped, the binds and /srv unmounted):"
       systemctl stop ever-instance-agent.service ever-srv-binds.service srv.mount 2>&1 |
         sed 's/^/  systemctl: /' || true

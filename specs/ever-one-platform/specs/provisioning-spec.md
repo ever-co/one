@@ -1132,6 +1132,7 @@ deploy/docker/agent-base/
   scripts/
     00-base.sh  10-packages.sh  20-docker-rootless.sh  30-node.sh  40-rust.sh
     50-runtimes.sh  60-ever-binaries.sh  70-observability.sh  80-hardening.sh  90-cleanup.sh
+    seal-mount-points.sh    # run by 90-cleanup.sh: the data volume's mount points, empty and immutable
   files/                    # nftables, unbound, auditd rules, systemd units, sysctl, apparmor profiles, vector.toml
   tests/goss.yaml           # image tests (§4.5), run inside Packer and again on first boot
   README.md
@@ -1199,7 +1200,7 @@ Rule: a runtime version is adopted only after it has been public for **≥ 7 day
 | `60-ever-binaries.sh` | download `ever-instance-agent` into `/opt/ever-instance-agent/releases/<ver>/` (layout IA §11.4), verify its sha256 and run `cosign verify-blob` against the GitHub OIDC identity of the release workflow; install the pinned `ever-works-node`; install the systemd units of IA §2.4 (the supervisor, `ever-agent-enroll.service`, `ever-srv-unlock.service`, `ever-harness@.service`, the CONNECT proxy `ever-egress.service`, the rollback oneshot) plus `ever-nft.service` (the root oneshot nftables loader; named apart from the proxy unit) and the base allowlist `/etc/ever-instance-agent/egress-base.txt` (§6.3); bake in the trust anchors `/etc/ever-instance-agent/trust/` (Instance CA chain — Ever One; release-signing Ed25519 public key and the enrollment-response / egress-policy signing key — both Ever Ops', delivered to the image pipeline as public keys only) and `/etc/ever-instance-agent/image-version` |
 | `70-observability.sh` | Tailscale (pinned; `tailscaled` enabled but not logged in), Vector, node-exporter bound to `127.0.0.1:9100` |
 | `80-hardening.sh` | §4.6 |
-| `90-cleanup.sh` | `cloud-init clean --logs --machine-id`, truncate logs, remove apt caches, remove `/etc/ssh/ssh_host_*`, `fstrim` |
+| `90-cleanup.sh` | `cloud-init clean --logs --machine-id`, truncate logs, remove apt caches, remove `/etc/ssh/ssh_host_*`; run `seal-mount-points.sh` (the data volume's mount points, empty and immutable on the root disk, IT-18; not in the sandbox image), then the image tests; `fstrim` |
 
 ### 4.4 Users, services, filesystem (what the image must contain)
 
