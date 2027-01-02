@@ -17,13 +17,21 @@ done < <(sed -n '/^\[Service\]/,/^\[/p' "${unit}" | grep -E '^[A-Z][A-Za-z]+=' |
   grep -Ev "^(${skip})=")
 [ "${#set_by_unit[@]}" -gt 0 ] || { echo "no settings in ${unit}" >&2; exit 1; }
 
-# The data volume (/srv) is not there before the first boot, so the run writes below /home/agent only.
-work="$(mktemp -d /home/agent/.sandbox-check.XXXXXX)"
-trap 'rm -rf "${work}"' EXIT
+# The run works where a harness run keeps its own files, below /run/ever-instance-agent/runs (a tmpfs;
+# the unit and the ever-harness profile let a run write there). Before the first boot the data volume is
+# not there and /home/agent is sealed (seal-mount-points.sh), and nothing of the check stays in the
+# image. What is missing here is made for the check and removed after it: the supervisor makes
+# /run/ever-instance-agent itself (RuntimeDirectory=).
+made=()
+for d in /run/ever-instance-agent /run/ever-instance-agent/runs; do
+  [ -d "${d}" ] || { install -d -m 0751 "${d}" && made=("${d}" "${made[@]}"); }
+done
+work="$(mktemp -d /run/ever-instance-agent/runs/.sandbox-check.XXXXXX)"
+trap 'rm -rf "${work}"; for d in "${made[@]}"; do rmdir "${d}" 2>/dev/null || true; done' EXIT
 chown agent:agent "${work}"
 # --expand-environment=no: the command as given. systemd would otherwise put its own values (empty ones
 # too) for every $NAME and ${NAME} in it, as the harness's own command line never gets.
 systemd-run --wait --pipe --quiet --collect --expand-environment=no "${set_by_unit[@]}" \
-  -p ReadWritePaths=/home/agent \
+  -p ReadWritePaths=-/home/agent -p ReadWritePaths="${work}" \
   -p WorkingDirectory="${work}" --setenv=HOME=/home/agent --setenv=CODEX_HOME="${work}" \
   --setenv=PATH=/opt/ever/node/bin:/opt/ever/npm-global/bin:/usr/local/bin:/usr/bin:/bin /usr/bin/env "$@"

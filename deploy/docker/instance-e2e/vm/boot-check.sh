@@ -4,6 +4,9 @@
 #      uses /srv may start, a harness run may not either, and nothing may be written to the bare /srv (or to
 #      the directories the volume's bind mounts cover) on the root disk, which is not encrypted.
 #   2. /srv opens: the units start in order after apparmor.service, each under the profile it names.
+# The volume's mount points are sealed as the image's last build step leaves them (seal-mount-points.sh): empty
+# and immutable. With /srv closed, root's own writes to them are refused; with it open, the volume and the binds
+# are mounted over them; unmounted again, they are as they were.
 # Both: no ordering cycle at boot (systemd breaks one by dropping start jobs, apparmor.service's among them),
 # and enroll, unlock and egress start under the runtime's profile, which attaches to no path.
 #   boot-check.sh setup   end of inside.sh: the units, a stand-in for the runtime's binary, the unit for `check`
@@ -16,6 +19,10 @@ release=/opt/ever-instance-agent/releases/e2e
 state=/var/lib/e2e-boot
 # What the bind mounts from the volume cover, besides /srv itself (sbin/ever-srv-binds).
 bare=(/srv /home/agent /var/lib/ever-instance-agent)
+# The directories seal-mount-points.sh makes immutable: the mount points, then the state directory that holds
+# the last two.
+sealed=(/srv /home/agent /var/lib/ever-instance-agent/transcripts /var/lib/ever-instance-agent/recordings
+  /var/lib/ever-instance-agent)
 
 # The profiles that confine a label, by name: its mode is left out, and so is `unconfined`. A unit with
 # NoNewPrivileges runs under its profile stacked on `unconfined` (ever-harness//&unconfined), which
@@ -51,6 +58,8 @@ setup() {
   cp -a /home/agent/. /usr/share/ever-agent-base/home-agent-skel/
   id ever-agent >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin ever-agent
   id ever-egress >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin ever-egress
+  # As 90-cleanup.sh leaves them, once the skeleton holds /home/agent.
+  bash /tools/agent-base/seal-mount-points.sh | sed 's/^/  /'
   # The data volume: a file the stand-in's unlock maps to /dev/mapper/srv on the boot that opens it.
   install -d "${state}"
   truncate -s 256M "${state}/srv.img"
@@ -148,6 +157,27 @@ finish() {
   poweroff -f
 }
 
+# bare_and_sealed: each sealed directory is on the root disk (no mount over it), immutable, and, but for the
+# state directory that holds two of them, empty.
+bare_and_sealed() {
+  local d attrs
+  for d in "${sealed[@]}"; do
+    attrs="$(lsattr -d "${d}" 2>&1 | cut -d' ' -f1)"
+    if mountpoint -q "${d}"; then
+      echo "  ${d}: STILL MOUNTED ($(findmnt -n -o SOURCE "${d}"))"
+      code=1
+    elif [[ "${attrs}" != *i* ]]; then
+      echo "  ${d}: NOT IMMUTABLE (${attrs})"
+      code=1
+    elif [ "${d}" != /var/lib/ever-instance-agent ] && [ -n "$(find "${d}" -mindepth 1 -print -quit)" ]; then
+      echo "  ${d}: NOT EMPTY ($(find "${d}" -mindepth 1 -maxdepth 1 -printf '%f ' | head -c 200))"
+      code=1
+    else
+      echo "  ${d}: bare, immutable (${attrs})$([ "${d}" = /var/lib/ever-instance-agent ] || echo ', empty')"
+    fi
+  done
+}
+
 # A unit's state: active state, sub state, result, and its main process's exit status.
 state_of() {
   local p
@@ -237,7 +267,7 @@ check() {
   code="$(cat "${out}/exit-code" 2>/dev/null || echo 1)"
   trap finish EXIT
   trap 'code=1; echo "boot-check.sh: line ${LINENO} failed" | tee -a "${out}/progress"' ERR
-  local phase changed line
+  local phase changed line d refused m
   phase="$(cat "${state}/phase")"
   echo "another boot, /srv ${phase}, $(date -u +%FT%TZ)" | tee -a "${out}/progress"
   echo "ordering cycles systemd broke at this boot:"
@@ -269,6 +299,35 @@ check() {
       else
         echo "  as before this boot"
       fi
+      echo "the volume's mount points on the root disk:"
+      bare_and_sealed
+      echo "root writing to each of them (each must be refused: they are immutable):"
+      # The shell opens the file itself: GNU touch hides an EPERM behind "No such file or directory".
+      for d in "${sealed[@]}"; do
+        if refused="$({ : >"${d}/.e2e-probe"; } 2>&1)"; then
+          echo "  WRITTEN: ${d}"
+          rm -f "${d}/.e2e-probe"
+          code=1
+        elif grep -q 'Operation not permitted' <<<"${refused}"; then
+          echo "  refused: ${d}"
+        else
+          echo "  refused, not for its attribute: ${refused}"
+          code=1
+        fi
+      done
+      # The state the image's own tests run in at its last build step (90-cleanup.sh): no volume, the mount
+      # points sealed. IT-03 starts the harness's sandbox there under the unit's settings and profile, its
+      # work below /run and its home sealed. Pipes, not the console, as a harness gets (inside.sh).
+      echo "the image's test IT-03 in that state (the harness's sandbox, under its unit and profile):"
+      for network in true false; do
+        if : | bash /tools/agent-base/harness-sandbox.sh codex sandbox -c 'sandbox_mode="workspace-write"' \
+          -c "sandbox_workspace_write.network_access=${network}" -- true 2>&1 | sed 's/^/    /'; then
+          echo "  network ${network}: the sandbox started"
+        else
+          echo "  network ${network}: REFUSED"
+          code=1
+        fi
+      done
       # The next boot opens /srv. The path unit would start enrollment at once on the new material.
       echo open >"${state}/phase"
       systemctl stop ever-agent-enroll.path
@@ -280,13 +339,31 @@ check() {
       echo "srv.mount: $(state_of srv.mount), /srv from $(findmnt -n -o SOURCE /srv || echo nothing)"
       [ "$(findmnt -n -o SOURCE /srv || true)" = /dev/mapper/srv ] || code=1
       echo "ever-srv-layout.service: $(state_of ever-srv-layout.service)"
-      echo "ever-srv-binds.service: $(state_of ever-srv-binds.service), /home/agent from $(findmnt -n -o \
-        SOURCE /home/agent || echo the root disk)"
+      echo "ever-srv-binds.service: $(state_of ever-srv-binds.service), mounted over the immutable directories:"
+      for m in /home/agent /var/lib/ever-instance-agent/transcripts /var/lib/ever-instance-agent/recordings; do
+        echo "  ${m} from $(findmnt -n -o SOURCE "${m}" || echo the root disk)"
+        mountpoint -q "${m}" || code=1
+      done
       expect ever-instance-agent.service "active running success 0" ever-instance-agent
       echo "a harness run, started as the supervisor starts one:"
       harness e2e-open
       expect ever-harness@e2e-open.service "inactive dead success 0" ever-harness
       notify_cases
+      # It empties /home/agent, which is the volume's here: it must refuse, and leave the home alone.
+      echo "seal-mount-points.sh with the volume mounted (it must refuse):"
+      if refused="$(bash /tools/agent-base/seal-mount-points.sh 2>&1)"; then
+        echo "  SEALED"
+        code=1
+      elif grep -q 'is mounted' <<<"${refused}" && [ -e /home/agent/.ever-seeded ]; then
+        echo "  refused: ${refused}"
+      else
+        echo "  refused for another reason, or the home is gone: ${refused}"
+        code=1
+      fi
+      echo "with the volume closed again (its units stopped, the binds and /srv unmounted):"
+      systemctl stop ever-instance-agent.service ever-srv-binds.service srv.mount 2>&1 |
+        sed 's/^/  systemctl: /' || true
+      bare_and_sealed
       echo finished >"${state}/phase"
       ;;
     *) echo "nothing more to check at this boot" ;;
