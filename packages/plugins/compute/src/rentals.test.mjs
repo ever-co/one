@@ -73,6 +73,63 @@ const pending = {
 const reviewRow = (change = {}) =>
   approvalRows({ mode: "simulation", items: [{ ...pending, ...change }] })[0];
 
+const waitingApproval = {
+  ...pending,
+  approval: "approved",
+  operationId: "op_one",
+  queuedDelivery: true,
+  placementWindowSeconds: 120,
+  placementDeadline: "2027-01-02T03:05:05Z",
+};
+const waitingRows = (change = {}) =>
+  approvalRows({
+    mode: "simulation",
+    items: [],
+    queued: [{ ...waitingApproval, ...change }],
+  });
+
+test("withdrawal binds the original order, quote and amount even after the quote expires", () => {
+  const rows = waitingRows();
+  const [row] = rows;
+  assert.equal(row.placement.operationId, "op_one");
+  const now = Date.parse(waitingApproval.expiresAt) + 1;
+  assert.deepEqual(decisionRequest(row, "withdraw", rows, now), {
+    path: "/v1/compute/rentals/quotes/quote_test/decide",
+    body: { decision: "withdraw", operationId: "op_one", maxNanoUsd: "42000" },
+  });
+  for (const decision of ["approve", "reject"])
+    assert.throws(() => decisionRequest(row, decision, rows, 0));
+  const unused = reviewRow({ approval: "approved" });
+  assert.throws(() => decisionRequest(unused, "withdraw", [unused], 0));
+});
+
+test("an older review cannot authorize withdrawing a different or already placed order", () => {
+  const [row] = waitingRows();
+  for (const next of [
+    [],
+    [reviewRow({ approval: "approved" })],
+    waitingRows({ placementDeadline: "2027-01-02T03:05:06Z" }),
+    waitingRows({ operationId: "op_two" }),
+    waitingRows({ totalNanoUsd: "84000" }),
+  ]) {
+    assert.throws(() => decisionRequest(row, "withdraw", next, 0), /queue changed/);
+  }
+});
+
+test("the queue rejects ambiguous or incomplete placement information", () => {
+  for (const change of [
+    { operationId: " " },
+    { placementDeadline: "unknown" },
+    { approval: "pending" },
+    { queuedDelivery: false },
+  ])
+    assert.throws(() => waitingRows(change));
+  assert.throws(() =>
+    approvalRows({ mode: "simulation", items: [pending], queued: [waitingApproval] }),
+  );
+  assert.throws(() => approvalRows({ mode: "simulation", items: [], queued: null }));
+});
+
 const agentLimits = {
   scope: "workspace-account",
   perOrderNanoUsd: "1800000",

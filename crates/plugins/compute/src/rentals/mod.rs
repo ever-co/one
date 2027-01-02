@@ -85,7 +85,9 @@ impl Route {
             Op::Get(_) | Op::QuoteStatus | Op::RequestApproval => (json!(["id"]), json!({"id":id})),
             Op::DecideApproval => (
                 json!(["id", "decision", "maxNanoUsd"]),
-                json!({"id":id,"decision":{"type":"string","enum":["approve","reject"]},
+                json!({"id":id,"decision":{"type":"string","enum":["approve","reject","withdraw"]},
+                  "operationId":{"type":"string","minLength":1,"maxLength":80,
+                    "description":"Required only to withdraw an accepted order before placement."},
                   "maxNanoUsd":{"type":"string","minLength":1,"maxLength":20,
                     "description":"The exact simulated quote total reviewed in the console."}}),
             ),
@@ -164,7 +166,7 @@ const ROUTES: &[Route] = &[
         "compute.rentals.decide_approval",
         "/rentals/quotes/{id}/decide",
         Op::DecideApproval,
-        "A signed-in manager may approve or reject an automated simulation quote in the console. Never delegate this decision.",
+        "A signed-in manager can approve or reject an agent quote, or withdraw a queued order before placement. Never delegate this decision.",
     ),
     Route::new(
         "compute.rentals.list",
@@ -437,6 +439,21 @@ async fn execute(
     state.agent_approval = deps.settings.rental_agent_approval;
     state.queued_delivery = deps.settings.rental_queued_delivery;
     state.agent_limits = deps.settings.rental_agent_limits;
+    if matches!(route.op, Op::Approvals)
+        || (matches!(route.op, Op::DecideApproval) && input["decision"] == "withdraw")
+    {
+        // Placement acquires the same workspace lock before writing its
+        // receipt. A stale list alone can never authorize a withdrawal.
+        state.assigned = sqlx::query_scalar::<_, String>(
+            "SELECT operation_id FROM p_compute.rental_placements WHERE workspace_id=$1",
+        )
+        .bind(&workspace)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(pg)?
+        .into_iter()
+        .collect();
+    }
     // The order may have queued behind another writer. Recheck the key after
     // acquiring the journal lock, even on a replay. Stop and cancel stay usable.
     if state.agent_limits.is_some()
@@ -475,38 +492,48 @@ async fn execute(
         )
         .await?;
         events::save(&mut tx, &workspace, &state).await?;
-        if matches!(route.op, Op::RequestApproval | Op::DecideApproval) {
-            let id = result.response["quoteId"]
-                .as_str()
-                .ok_or_else(|| OneError::internal("missing simulation quote"))?;
-            ever_one_audit::record(
-                &mut tx,
-                &ever_one_audit::Entry::new(&cx.principal, "compute.rental_approval")
-                    .in_workspace(cx.workspace)
-                    .target(format!("simulation:{id}"))
-                    .data(
-                        json!({"action":route.name,"approval":result.response["approval"],
-                                 "totalNanoUsd":result.response["totalNanoUsd"]}),
-                    ),
-            )
-            .await
-            .map_err(OneError::from)?;
-        } else if let Some(id) = result.response["id"].as_str() {
-            ever_one_audit::record(
-                &mut tx,
-                &ever_one_audit::Entry::new(&cx.principal, "compute.rental_simulated")
-                    .in_workspace(cx.workspace)
-                    .target(format!("simulation:{id}"))
-                    .data(
-                        json!({"action":route.name, "operationId":result.response["operationId"]}),
-                    ),
-            )
-            .await
-            .map_err(OneError::from)?;
-        }
+        audit_change(&mut tx, cx, route, &result.response).await?;
     }
     tx.commit().await.map_err(pg)?;
     Ok(result.response)
+}
+
+async fn audit_change(
+    tx: &mut sqlx::PgConnection,
+    cx: &ActionContext,
+    route: &Route,
+    response: &Value,
+) -> Result<(), OneError> {
+    let (kind, id, data) = if matches!(route.op, Op::RequestApproval | Op::DecideApproval) {
+        let id = response["quoteId"]
+            .as_str()
+            .ok_or_else(|| OneError::internal("missing simulation quote"))?;
+        let mut data = json!({"action":route.name,"approval":response["approval"],
+                              "totalNanoUsd":response["totalNanoUsd"]});
+        if response["approval"] == "withdrawn" {
+            data["operationId"] = response["operationId"].clone();
+            data["releasedNanoUsd"] = response["releasedNanoUsd"].clone();
+        }
+        ("compute.rental_approval", id, data)
+    } else if let Some(id) = response["id"].as_str() {
+        (
+            "compute.rental_simulated",
+            id,
+            json!({"action":route.name,"operationId":response["operationId"]}),
+        )
+    } else {
+        return Ok(());
+    };
+    ever_one_audit::record(
+        tx,
+        &ever_one_audit::Entry::new(&cx.principal, kind)
+            .in_workspace(cx.workspace)
+            .target(format!("simulation:{id}"))
+            .data(data),
+    )
+    .await
+    .map(|_| ())
+    .map_err(OneError::from)
 }
 
 fn bind_path(mut body: Value, params: &BTreeMap<String, String>) -> ApiResult<Value> {

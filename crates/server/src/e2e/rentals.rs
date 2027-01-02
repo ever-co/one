@@ -1486,6 +1486,93 @@ async fn stop_racing_assignment_settles_only_a_recorded_delivery() {
     }
 }
 
+/// A withdrawal binds the reviewed operation. Once a placement receipt exists,
+/// even an unacknowledged one, the manager must use the ordinary stop path.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn managers_can_withdraw_only_before_the_placement_receipt() {
+    let Some(app) = app_with(
+        "http://localhost:8970",
+        json!({"compute":{"rental_simulation":true,"rental_queued_delivery":true,
+            "rental_agent_limits":{"per_order_nano_usd":1_800_000,"budget_nano_usd":2_000_000,
+                "max_concurrent":1,"max_seconds":600}}}),
+    )
+    .await
+    else {
+        return;
+    };
+    let (mut owner, workspace, _) = team_owner(&app, "withdraw-manager").await;
+    let (mut other, _, _) = team_owner(&app, "withdraw-other").await;
+    let scopes = json!(["compute:read", "compute:manage", "compute:spend"]);
+    let mut agent = keyed(&app, &personal_key(&mut owner, scopes).await);
+    for (key, placed) in [("before-place", false), ("after-place", true)] {
+        let input = authorize_order(&mut owner, &mut agent, key).await;
+        let lease = tool(&mut agent, 3, "compute__rentals__create", input.clone()).await;
+        let list = get(&mut owner, APPROVALS).await;
+        assert_eq!(list["items"], json!([]));
+        assert_eq!(list["queued"].as_array().unwrap().len(), 1);
+        let q = &list["queued"][0];
+        assert_eq!(q["operationId"], lease["operationId"]);
+        assert_eq!(q["quoteId"], input["quoteId"]);
+        let order = Delivery::queued(&app, &workspace, q, &lease).await;
+        let path = format!("{VMS}/quotes/{}/decide", q["quoteId"].as_str().unwrap());
+        let decision = json!({"decision":"withdraw","operationId":lease["operationId"],
+                               "maxNanoUsd":q["totalNanoUsd"]});
+        let mut action = decision.clone();
+        action["id"] = q["quoteId"].clone();
+        assert_mcp_denied(
+            &mut owner,
+            "compute__rentals__decide_approval",
+            action.clone(),
+        )
+        .await;
+        assert_mcp_denied(&mut agent, "compute__rentals__decide_approval", action).await;
+        post(&mut other, &path, decision.clone(), StatusCode::NOT_FOUND).await;
+        assert_eq!(get(&mut other, APPROVALS).await["queued"], json!([]));
+        if placed {
+            order.run(PLACE).await;
+            assert_eq!(order.receipts().await.len(), 1);
+            assert!(order.events().await.is_empty());
+            assert_eq!(get(&mut owner, APPROVALS).await["queued"], json!([]));
+            post(&mut owner, &path, decision.clone(), StatusCode::CONFLICT).await;
+            order.run(CONFIRM).await;
+            post(&mut owner, &path, decision, StatusCode::CONFLICT).await;
+            let current = get(&mut owner, &format!("{VMS}/{}", order.id)).await;
+            assert_eq!(current["state"], "ready");
+            assert_reservation(&app, &workspace, q, &current, "delivered").await;
+        } else {
+            let mut twin = owner.twin();
+            let (left, right) = tokio::join!(
+                post(&mut owner, &path, decision.clone(), StatusCode::OK),
+                post(&mut twin, &path, decision.clone(), StatusCode::OK)
+            );
+            assert_eq!(left, right);
+            assert_eq!(left["approval"], "withdrawn");
+            assert_eq!(left["releasedNanoUsd"], "1800000");
+            order.run(PLACE).await;
+            let report = get(&mut owner, USAGE).await;
+            order
+                .assert_released(&report["items"][0], "cancelled", q)
+                .await;
+            assert_eq!(report["agentBudget"]["active"], 0);
+            assert_eq!(get(&mut owner, APPROVALS).await["queued"], json!([]));
+            assert_eq!(
+                tool(&mut agent, 4, "compute__rentals__create", input).await,
+                lease
+            );
+        }
+        let withdrawals: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM one_audit WHERE action='compute.rental_approval'
+             AND workspace_id=$1 AND data->>'approval'='withdrawn' AND data->>'operationId'=$2",
+        )
+        .bind(&workspace)
+        .bind(order.operation)
+        .fetch_one(app.inspect())
+        .await
+        .unwrap();
+        assert_eq!(withdrawals, if placed { 0 } else { 1 });
+    }
+}
+
 /// The manager's approval does not let a paused key place a queued machine.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn paused_key_before_placement_releases_agent_and_team_budgets() {

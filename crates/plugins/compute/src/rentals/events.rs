@@ -79,13 +79,17 @@ pub(super) async fn record(
     actor: &ever_one_core::Principal,
     now: i64,
 ) -> Result<(), OneError> {
-    if !matches!(op, Op::Commit(_) | Op::Stop(_)) {
+    let withdrawing = matches!(op, Op::DecideApproval) && response["approval"] == "withdrawn";
+    if !matches!(op, Op::Commit(_) | Op::Stop(_)) && !withdrawing {
         return Ok(());
     }
     let operation = response["operationId"]
         .as_str()
         .ok_or_else(|| OneError::internal("missing simulation operation"))?;
-    if matches!(op, Op::Commit(_)) {
+    if withdrawing {
+        // A withdrawal can only precede the assignment receipt. No interval exists.
+        funds::advance(tx, workspace, state, operation).await?;
+    } else if matches!(op, Op::Commit(_)) {
         funds::reserve(tx, workspace, state, operation).await?;
         if state.reservation(operation).is_some() {
             let cutoff = state.bind_dispatch(operation, actor)?;

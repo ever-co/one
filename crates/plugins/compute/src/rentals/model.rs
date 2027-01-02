@@ -107,6 +107,7 @@ enum Approval {
     Pending,
     Approved,
     Rejected,
+    Withdrawn,
 }
 
 /// One policy per installation. Each workspace accounts separately, across all
@@ -426,6 +427,10 @@ struct Receipt {
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
 pub(super) struct Simulation {
+    // Delivery can be durable before its acknowledgement reaches the journal.
+    // Load these IDs from this workspace's receipts for manager reviews only.
+    #[serde(skip)]
+    pub(super) assigned: std::collections::BTreeSet<String>,
     #[serde(skip)]
     pub(super) queued_delivery: bool,
     // Installation policy comes from the current host, never from a saved journal.
@@ -563,7 +568,10 @@ impl Simulation {
             })
             .map(|(id, q)| q.response(id))
             .collect::<Result<Vec<_>, _>>()?;
-        Ok(json!({"mode":"simulation","items":items}))
+        // Keep consumed orders separate so an older client cannot present an
+        // accepted order as a quote or resubmit a stale rejection as a stop.
+        let queued = self.queued_approvals()?;
+        Ok(json!({"mode":"simulation","items":items,"queued":queued}))
     }
 
     fn review(
@@ -579,6 +587,12 @@ impl Simulation {
             return Err(OneError::forbidden(
                 "a signed-in manager must review this simulation",
             ));
+        }
+        if deciding && input["decision"] == "withdraw" {
+            return self.withdraw_approval(id, input, now);
+        }
+        if input.get("operationId").is_some() {
+            return Err(OneError::invalid("only a withdrawal takes an operation ID"));
         }
         let q = self
             .quotes

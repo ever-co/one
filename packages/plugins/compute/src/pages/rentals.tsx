@@ -455,7 +455,7 @@ function UsageHistory(props: { usage: ReturnType<typeof usageView> }) {
 }
 
 /** Only mounted on the active tab for this manager in this workspace. Keep failures local. */
-function ApprovalQueue(props: { refresh: number; catalog: Catalog }) {
+function ApprovalQueue(props: { refresh: number; catalog: Catalog; onWithdraw: () => void }) {
   const controller = new AbortController();
   const { signal } = controller;
   const [confirmation, setConfirmation] = createSignal<Confirmation>();
@@ -475,16 +475,21 @@ function ApprovalQueue(props: { refresh: number; catalog: Catalog }) {
     clearInterval(timer);
   });
 
-  function decide(row: ApprovalRow, decision: "approve" | "reject") {
+  function decide(row: ApprovalRow, decision: "approve" | "reject" | "withdraw") {
     const approving = decision === "approve";
-    const label = approving
-      ? "Approve simulation"
-      : row.approval === "approved"
-        ? "Revoke approval"
-        : "Reject quote";
-    const effect = approving
-      ? "Only the requester can use this simulation quote. No payment is taken."
-      : "This permanently rejects the unused simulation quote.";
+    const withdrawing = decision === "withdraw";
+    const label = withdrawing
+      ? "Withdraw order"
+      : approving
+        ? "Approve simulation"
+        : row.approval === "approved"
+          ? "Revoke approval"
+          : "Reject quote";
+    const effect = withdrawing
+      ? "This releases the full hold if placement has not started. An order already placed keeps running."
+      : approving
+        ? "Only the requester can use this simulation quote. No payment is taken."
+        : "This permanently rejects the unused simulation quote.";
     setConfirmation({
       title: `${label}?`,
       description: `Simulated maximum ${row.maximum} USD. ${effect}`,
@@ -493,7 +498,7 @@ function ApprovalQueue(props: { refresh: number; catalog: Catalog }) {
           <div>
             <dt class="font-medium">{row.operation}</dt>
             <dd>{row.terms}</dd>
-            <Show when={row.delivery}>
+            <Show when={row.delivery && !row.placement}>
               <dd>{row.delivery}</dd>
             </Show>
           </div>
@@ -510,19 +515,34 @@ function ApprovalQueue(props: { refresh: number; catalog: Catalog }) {
           <div>
             <dt class="font-medium">Quote</dt>
             <dd>{row.quoteId}</dd>
-            <dd>Expires {formatDateTime(row.expiresAt)}</dd>
+            <Show when={row.placement} fallback={<dd>Expires {formatDateTime(row.expiresAt)}</dd>}>
+              {(placement) => (
+                <>
+                  <dt class="mt-3 font-medium">Queued operation</dt>
+                  <dd>{placement().operationId}</dd>
+                  <dd>Placement deadline {formatDateTime(placement().deadline)}</dd>
+                </>
+              )}
+            </Show>
           </div>
         </dl>
       ),
       action: label,
       destructive: !approving,
-      failure: "Could not record this simulation decision",
+      failure: withdrawing
+        ? "Could not withdraw the order. Refresh and check Usage."
+        : "Could not record this simulation decision",
       run: async () => {
         if (signal.aborted) return;
         try {
           const request = decisionRequest(row, decision, queue.latest, Date.now(), props.catalog);
           await api.post(request.path, request.body, { signal });
-          if (!signal.aborted) toast("Simulation decision saved", { tone: "success" });
+          if (!signal.aborted) {
+            if (withdrawing) props.onWithdraw();
+            toast(withdrawing ? "Order withdrawn and hold released" : "Simulation decision saved", {
+              tone: "success",
+            });
+          }
         } catch (error) {
           if (!signal.aborted) throw error;
         } finally {
@@ -535,8 +555,8 @@ function ApprovalQueue(props: { refresh: number; catalog: Catalog }) {
   return (
     <>
       <p class="mb-4 text-sm text-muted-foreground">
-        Approval lets the requester use one simulation quote before it expires. No hardware is
-        allocated or payment collected. You can revoke approval until the quote is used.
+        Approval covers one simulation quote. Revoke it before use or withdraw a queued order before
+        placement. No payment is taken.
       </p>
       <Show when={queue.state !== "pending"} fallback={<p role="status">Loading approvals…</p>}>
         <Show
@@ -568,10 +588,10 @@ function ApprovalQueue(props: { refresh: number; catalog: Catalog }) {
                     <div class="min-w-0 space-y-1 [overflow-wrap:anywhere]">
                       <p class="font-medium">{row.operation}</p>
                       <p>{row.terms}</p>
-                      <Show when={row.delivery}>
+                      <Show when={row.delivery && !row.placement}>
                         <p class="max-w-prose text-xs text-muted-foreground">{row.delivery}</p>
                       </Show>
-                      <Show when={!currentDelivery(props.catalog, row.delivery)}>
+                      <Show when={!row.placement && !currentDelivery(props.catalog, row.delivery)}>
                         <p>Delivery terms changed. A new quote is required.</p>
                       </Show>
                       <Show when={row.limits}>
@@ -579,24 +599,45 @@ function ApprovalQueue(props: { refresh: number; catalog: Catalog }) {
                       </Show>
                       <p class="text-xs text-muted-foreground">Requester · {row.requester}</p>
                       <p class="text-xs text-muted-foreground">Quote · {row.quoteId}</p>
+                      <Show when={row.placement}>
+                        {(placement) => (
+                          <p class="text-xs text-muted-foreground">
+                            Operation · {placement().operationId}
+                          </p>
+                        )}
+                      </Show>
                     </div>
                     <div class="space-y-1 tabular-nums sm:ml-auto sm:text-right">
                       <p>
-                        {row.approval === "approved" ? "Approved" : "Pending"} · {row.maximum} USD
-                        maximum
+                        {row.placement
+                          ? "Queued"
+                          : row.approval === "approved"
+                            ? "Approved"
+                            : "Pending"}{" "}
+                        · {row.maximum} USD
+                        {row.placement ? " held" : " maximum"}
                       </p>
                       <p class="text-xs text-muted-foreground">
-                        Expires {formatDateTime(row.expiresAt)}
+                        {row.placement ? "Placement deadline" : "Expires"}{" "}
+                        {formatDateTime(row.placement?.deadline ?? row.expiresAt)}
                       </p>
                     </div>
                     <div class="flex flex-wrap gap-2">
                       <Button
                         size="sm"
                         variant="secondary"
-                        aria-label={`${row.approval === "approved" ? "Revoke approval for" : "Reject"} quote ${row.quoteId}`}
-                        onClick={() => decide(row, "reject")}
+                        aria-label={
+                          row.placement
+                            ? `Withdraw order ${row.placement.operationId}`
+                            : `${row.approval === "approved" ? "Revoke approval for" : "Reject"} quote ${row.quoteId}`
+                        }
+                        onClick={() => decide(row, row.placement ? "withdraw" : "reject")}
                       >
-                        {row.approval === "approved" ? "Revoke approval" : "Reject"}
+                        {row.placement
+                          ? "Withdraw order"
+                          : row.approval === "approved"
+                            ? "Revoke approval"
+                            : "Reject"}
                       </Button>
                       <Show
                         when={
@@ -878,7 +919,11 @@ function TeamRentals() {
                 {(_accountId) => (
                   <TabPanel value="approvals" class="mt-4">
                     <Show when={activeTab() === "approvals"}>
-                      <ApprovalQueue refresh={queueVersion()} catalog={view().catalog} />
+                      <ApprovalQueue
+                        refresh={queueVersion()}
+                        catalog={view().catalog}
+                        onWithdraw={() => refetch()}
+                      />
                     </Show>
                   </TabPanel>
                 )}

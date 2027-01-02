@@ -117,6 +117,7 @@ interface ApprovalQuote extends Quote {
 export interface ApprovalList {
   mode: string;
   items: ApprovalQuote[];
+  queued?: (ApprovalQuote & { operationId: string; placementDeadline: string })[];
 }
 
 export const base = "/v1/compute";
@@ -220,11 +221,33 @@ function limitSummary(limits: AgentLimits) {
 }
 
 export function approvalRows(queue: ApprovalList) {
-  if (queue.mode !== "simulation" || !Array.isArray(queue.items))
+  if (
+    queue.mode !== "simulation" ||
+    !Array.isArray(queue.items) ||
+    (queue.queued !== undefined && !Array.isArray(queue.queued))
+  )
     throw new Error("Invalid simulation queue");
-  return queue.items.map((quote) => {
+  const seen = new Set<string>();
+  const orders = (queue.queued ?? []).map((quote) => {
+    if (
+      quote.approval !== "approved" ||
+      quote.queuedDelivery !== true ||
+      !timestamp(quote.placementDeadline)
+    )
+      throw new Error("Invalid queued approval");
+    return {
+      quote,
+      placement: {
+        operationId: required(quote.operationId),
+        deadline: quote.placementDeadline,
+      },
+    };
+  });
+  const unused = queue.items.map((quote) => ({ quote, placement: undefined }));
+  return [...orders, ...unused].map(({ quote, placement }) => {
     const { requester, intent, approval, totalNanoUsd, nanoUsdPerSecond } = quote;
     if (
+      seen.has(quote.quoteId) ||
       quote.mode !== "simulation" ||
       quote.currency !== "USD" ||
       !["pending", "approved"].includes(approval) ||
@@ -237,8 +260,10 @@ export function approvalRows(queue: ApprovalList) {
     )
       throw new Error("Invalid simulation quote");
     const delivery = deliverySummary(quote);
+    seen.add(quote.quoteId);
     return {
       quoteId: required(quote.quoteId),
+      ...(placement ? { placement } : {}),
       approval,
       requester: `${requester.kind === "key" ? "API key" : requester.kind} · account ${required(requester.accountId)}`,
       operation: approvalIntent(quote),
@@ -256,7 +281,7 @@ export type ApprovalRow = ReturnType<typeof approvalRows>[number];
 
 export function decisionRequest(
   row: ApprovalRow,
-  decision: "approve" | "reject",
+  decision: "approve" | "reject" | "withdraw",
   latest: ApprovalRow[] | null | undefined,
   now: number,
   catalog?: Catalog,
@@ -270,16 +295,29 @@ export function decisionRequest(
     current.operation !== row.operation ||
     current.terms !== row.terms ||
     current.delivery !== row.delivery ||
+    current.placement?.operationId !== row.placement?.operationId ||
+    current.placement?.deadline !== row.placement?.deadline ||
     (decision === "approve" && catalog && !currentDelivery(catalog, row.delivery)) ||
     current.limits !== row.limits ||
     current.expiresAt !== row.expiresAt
   )
     throw new Error("The queue changed. Review the current quote.");
-  if (Date.parse(row.expiresAt) <= now || (decision === "approve" && row.approval !== "pending"))
+  // An accepted order is governed by the assignment receipt. Its quote
+  // expiry and the local clock cannot decide whether credit was released.
+  if (
+    (decision === "withdraw") !== !!row.placement ||
+    (!row.placement && Date.parse(row.expiresAt) <= now) ||
+    (decision === "approve" && row.approval !== "pending") ||
+    (decision === "withdraw" && row.approval !== "approved")
+  )
     throw new Error("This quote is no longer available for that decision.");
   return {
     path: `${base}/rentals/quotes/${encodeURIComponent(row.quoteId)}/decide`,
-    body: { decision, maxNanoUsd: row.totalNanoUsd },
+    body: {
+      decision,
+      maxNanoUsd: row.totalNanoUsd,
+      ...(row.placement ? { operationId: row.placement.operationId } : {}),
+    },
   };
 }
 

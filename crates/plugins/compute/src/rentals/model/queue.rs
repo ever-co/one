@@ -4,7 +4,7 @@ use ever_one_core::{OneError, Principal};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::{Approval, Kind, Lease, Order, SECOND, Simulation, VERSION, timestamp};
+use super::{Approval, Kind, Lease, Order, Outcome, SECOND, Simulation, VERSION, field, timestamp};
 
 const WINDOW: i64 = 120;
 
@@ -91,6 +91,69 @@ impl Lease {
 }
 
 impl Simulation {
+    pub(super) fn queued_approvals(&self) -> Result<Vec<Value>, OneError> {
+        let mut rows = Vec::new();
+        for lease in &self.leases {
+            if lease.quote.approval != Some(Approval::Approved)
+                || !lease.waiting()
+                || self.assigned.contains(&lease.generation)
+            {
+                continue;
+            }
+            if let (Some(id), Some(placement)) = (&lease.quote_id, &lease.placement) {
+                let mut row = lease.quote.response(id)?;
+                row["operationId"] = json!(lease.generation);
+                row["placementDeadline"] = json!(timestamp(placement.cutoff())?);
+                rows.push(row);
+            }
+        }
+        Ok(rows)
+    }
+
+    // The caller has already checked the reviewing session. A consumed quote
+    // can outlive its expiry in the placement queue. Only a separate, explicit
+    // withdrawal bound to the exact operation can release that reservation.
+    pub(super) fn withdraw_approval(
+        &mut self,
+        id: &str,
+        input: &Value,
+        now: i64,
+    ) -> Result<Outcome, OneError> {
+        let operation = field(input, "operationId")?;
+        let lease = self
+            .leases
+            .iter_mut()
+            .find(|l| {
+                l.generation == operation
+                    && l.quote_id.as_deref() == Some(id)
+                    && matches!(
+                        l.quote.approval,
+                        Some(Approval::Approved | Approval::Withdrawn)
+                    )
+            })
+            .ok_or_else(|| OneError::not_found("reviewed simulation order"))?;
+        if field(input, "maxNanoUsd")? != lease.quote.maximum.to_string() {
+            return Err(OneError::conflict(
+                "review the exact simulated order amount",
+            ));
+        }
+        let changed = lease.quote.approval != Some(Approval::Withdrawn);
+        if changed {
+            if !lease.waiting() || self.assigned.contains(operation) {
+                return Err(OneError::conflict(
+                    "order is no longer waiting for placement",
+                ));
+            }
+            lease.release(now, true);
+            lease.quote.approval = Some(Approval::Withdrawn);
+        }
+        let mut response = lease.quote.response(id)?;
+        response["operationId"] = json!(operation);
+        response["state"] = json!("cancelled");
+        response["releasedNanoUsd"] = json!(lease.quote.maximum.to_string());
+        Ok(Outcome { response, changed })
+    }
+
     fn waiting_order(&self, operation: &str) -> Option<&Lease> {
         self.leases
             .iter()

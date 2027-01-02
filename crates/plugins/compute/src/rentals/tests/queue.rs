@@ -26,6 +26,157 @@ fn op(r: &Value) -> &str {
     r["operationId"].as_str().unwrap()
 }
 
+fn withdrawal(q: &Value, lease: &Value) -> Value {
+    json!({"decision":"withdraw","id":q["quoteId"],"operationId":lease["operationId"],
+           "maxNanoUsd":q["totalNanoUsd"]})
+}
+
+#[test]
+fn withdrawing_after_quote_expiry_releases_both_budgets_and_never_issues_a_new_order() {
+    let mut s = queue();
+    s.agent_limits = Some(policy(2_000_000, 1));
+    let q = reviewed(&mut s, CLIENT, vm(600));
+    let create = Op::Commit(Order::Create);
+    let input = confirm(&q, "withdraw-vm");
+    let accepted = request(&mut s, CLIENT, create, input.clone(), NOW + 299 * SEC);
+    let now = NOW + 301 * SEC;
+    let rows = request(&mut s, MANAGER, Op::Approvals, json!({}), now);
+    assert_eq!(rows["items"], json!([]));
+    assert_eq!(rows["queued"][0]["operationId"], accepted["operationId"]);
+    assert_eq!(
+        rows["queued"][0]["placementDeadline"],
+        accepted["placementDeadline"]
+    );
+    assert_eq!(rows["queued"][0]["expiresAt"], q["expiresAt"]);
+    assert!(!rows.to_string().contains("credential-one"));
+    let decision = withdrawal(&q, &accepted);
+    assert!(
+        s.execute(CLIENT, Op::DecideApproval, decision.clone(), now)
+            .is_err()
+    );
+    for (field, wrong) in [
+        ("operationId", "wrong-op"),
+        ("id", "another-quote"),
+        ("maxNanoUsd", "1800001"),
+        ("decision", "reject"),
+        ("decision", "approve"),
+    ] {
+        let mut modified = decision.clone();
+        modified[field] = json!(wrong);
+        assert!(
+            s.execute(MANAGER, Op::DecideApproval, modified, now)
+                .is_err()
+        );
+    }
+    let mut missing = decision.clone();
+    missing.as_object_mut().unwrap().remove("operationId");
+    assert!(
+        s.execute(MANAGER, Op::DecideApproval, missing, now)
+            .is_err()
+    );
+    assert!(s.delivery_allowed(op(&accepted), now));
+    let first = s
+        .execute(MANAGER, Op::DecideApproval, decision.clone(), now)
+        .unwrap();
+    assert!(first.changed);
+    assert_eq!(first.response["approval"], "withdrawn");
+    assert_eq!(first.response["releasedNanoUsd"], "1800000");
+    assert!(!s.delivery_allowed(op(&accepted), now));
+    let mut s: Simulation = serde_json::from_value(serde_json::to_value(s).unwrap()).unwrap();
+    s.agent_limits = Some(policy(2_000_000, 1));
+    s.queued_delivery = true;
+    let retry = s
+        .execute(MANAGER, Op::DecideApproval, decision, now + SEC)
+        .unwrap();
+    assert!(!retry.changed);
+    assert_eq!(retry.response, first.response);
+    assert_eq!(request(&mut s, CLIENT, create, input, now + SEC), accepted);
+    assert_eq!(
+        request(&mut s, MANAGER, Op::Approvals, json!({}), now + SEC)["queued"],
+        json!([])
+    );
+    let usage = request(&mut s, CLIENT, Op::Usage, json!({}), now + SEC);
+    assert_eq!(usage["heldNanoUsd"], "0");
+    assert_eq!(usage["agentBudget"]["active"], 0);
+    assert_eq!(usage["agentBudget"]["committedNanoUsd"], "0");
+    assert_eq!(usage["items"][0]["state"], "cancelled");
+    assert_eq!(usage["periods"], json!([]));
+}
+
+#[test]
+fn an_unacknowledged_assignment_blocks_a_stale_manager_decision() {
+    let mut s = queue();
+    s.agent_approval = true;
+    let q = reviewed(&mut s, CLIENT, vm(600));
+    let first = request(
+        &mut s,
+        CLIENT,
+        Op::Commit(Order::Create),
+        confirm(&q, "withdraw-1"),
+        NOW,
+    );
+    let direct = submit(&mut s, Order::Create, vm(600), "my-direct", NOW);
+    let rows = request(&mut s, MANAGER, Op::Approvals, json!({}), NOW);
+    assert_eq!(rows["queued"].as_array().unwrap().len(), 1);
+    assert!(
+        s.execute(MANAGER, Op::DecideApproval, withdrawal(&q, &direct), NOW)
+            .is_err()
+    );
+    s.assigned.insert(op(&first).to_owned());
+    let decision = withdrawal(&q, &first);
+    assert_eq!(
+        request(&mut s, MANAGER, Op::Approvals, json!({}), NOW)["queued"],
+        json!([])
+    );
+    assert!(
+        s.execute(MANAGER, Op::DecideApproval, decision.clone(), NOW)
+            .is_err()
+    );
+    deliver(&mut s, &first, NOW + SEC);
+    assert!(
+        s.execute(MANAGER, Op::DecideApproval, decision, NOW + SEC)
+            .is_err()
+    );
+    assert_eq!(s.funds(op(&first)).unwrap().unwrap().phase, "delivered");
+}
+
+#[test]
+fn withdrawing_a_snapshot_never_starts_storage_or_changes_the_source() {
+    let mut s = queue();
+    s.agent_approval = true;
+    let guest = submit(&mut s, Order::Create, vm(600), "source-01", NOW);
+    deliver(&mut s, &guest, NOW);
+    let intent =
+        json!({"kind":"snapshot","gib":128,"seconds":600,"region":"test-1","sourceId":guest["id"]});
+    let q = reviewed(&mut s, CLIENT, intent);
+    let capture = request(
+        &mut s,
+        CLIENT,
+        Op::Commit(Order::Snapshot),
+        confirm(&q, "capture-order"),
+        NOW,
+    );
+    let result = request(
+        &mut s,
+        MANAGER,
+        Op::DecideApproval,
+        withdrawal(&q, &capture),
+        NOW + SEC,
+    );
+    assert_eq!(result["releasedNanoUsd"], q["totalNanoUsd"]);
+    assert_eq!(s.funds(op(&capture)).unwrap().unwrap().phase, "cancelled");
+    assert_eq!(s.funds(op(&guest)).unwrap().unwrap().phase, "delivered");
+    assert!(
+        !s.confirm_placement(
+            op(&capture),
+            capture["id"].as_str().unwrap(),
+            NOW,
+            NOW + SEC
+        )
+        .unwrap()
+    );
+}
+
 fn deliver(s: &mut Simulation, r: &Value, at: i64) -> Value {
     assert!(s.delivery_allowed(op(r), at));
     assert!(
