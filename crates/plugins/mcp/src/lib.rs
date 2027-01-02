@@ -160,9 +160,16 @@ async fn permitted(
         }
         _ => None,
     };
-    Ok(deps.actions.permitted(&|p| {
-        granted.contains(p) && scopes.as_ref().is_none_or(|s| s.iter().any(|x| x == p))
-    }))
+    let cx = ActionContext {
+        principal: principal.clone(),
+        workspace,
+    };
+    let mut actions = deps
+        .actions
+        .discover(&deps.tenancy, &cx, &granted, scopes.as_deref())
+        .await?;
+    actions.retain(|a| a.allows_mcp(principal));
+    Ok(actions)
 }
 
 async fn call(deps: &Deps, signed_in: &SignedIn, params: &Value) -> Value {
@@ -189,7 +196,15 @@ async fn call(deps: &Deps, signed_in: &SignedIn, params: &Value) -> Value {
         audit(deps, &cx, "mcp.tool_called", &action, json!({}))
             .await
             .map_err(|_| OneError::internal("the call could not be recorded; nothing was done"))?;
-        let out = invoke(&deps.actions, &deps.tenancy, &cx, &action, arguments).await;
+        let out = if deps
+            .actions
+            .get(&action)
+            .is_some_and(|a| !a.allows_mcp(&cx.principal))
+        {
+            Err(OneError::forbidden("this action is unavailable over MCP"))
+        } else {
+            invoke(&deps.actions, &deps.tenancy, &cx, &action, arguments).await
+        };
         if let Err(error) = &out {
             let kind = match error {
                 OneError::NotFound(_) => "not-found",

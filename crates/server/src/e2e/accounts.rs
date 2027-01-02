@@ -248,6 +248,194 @@ fn provider(answer: &Value, id: &str) -> Option<Value> {
         .cloned()
 }
 
+#[cfg(feature = "plugin-cloud-hetzner")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn hetzner_is_only_advertised_as_an_opt_in_inventory_preview() {
+    for enabled in [false, true] {
+        let Some(app) = app_with(URL, json!({"cloud-hetzner":{"enabled":enabled}})).await else {
+            return;
+        };
+        let (mut owner, _) = owner(&app, "hetzner").await;
+        let (status, list) = owner
+            .call(Method::GET, "/v1/accounts/providers", None)
+            .await;
+        assert_eq!(status, StatusCode::OK, "{list}");
+        assert!(provider(&list, "hetzner").is_none());
+        let previews = list["previews"].as_array().unwrap();
+        assert_eq!(previews.iter().any(|p| p["id"] == "hetzner"), enabled);
+        let (status, sources) = owner.call(Method::GET, "/v1/discovery/sources", None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(
+            !source_kinds(&sources)
+                .iter()
+                .any(|s| s == "account.hetzner")
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn preview_requires_connect_access_and_leaves_no_inventory_or_credential() {
+    use ever_one_account_api::{
+        AccountError, Credential, InventoryPreview, InventoryPreviews, ProviderObject, kinds,
+    };
+
+    struct Fixture(String);
+
+    #[async_trait::async_trait]
+    impl InventoryPreview for Fixture {
+        fn id(&self) -> &'static str {
+            "fixture"
+        }
+        fn title(&self) -> &'static str {
+            "Fixture"
+        }
+        async fn preview(
+            &self,
+            _: &Credential,
+            _: std::time::Instant,
+        ) -> Result<Vec<ProviderObject>, AccountError> {
+            Ok(vec![ProviderObject::new(kinds::SERVER, "123", &self.0)])
+        }
+    }
+
+    let Some(app) = app_with(URL, json!({})).await else {
+        return;
+    };
+    let name = unique("previewserver");
+    let token = unique("previewtoken");
+    app.assembled
+        .composition
+        .host
+        .resources()
+        .get::<InventoryPreviews>()
+        .unwrap()
+        .register(Arc::new(Fixture(name.clone())))
+        .unwrap();
+    let (mut owner, _) = owner(&app, "preview").await;
+    let key = super::personal_key(&mut owner, json!(["accounts:read"])).await;
+    let path = "/v1/accounts/preview";
+    let body = json!({"provider":"fixture","fields":{"token":token}});
+    let mut malformed = body.clone();
+    malformed["fields"][token.as_str()] = json!(true);
+    let (status, headers, bytes) = owner.call_raw(Method::POST, path, Some(malformed)).await;
+    assert!(status.is_client_error());
+    assert_eq!(headers["cache-control"], "no-store");
+    assert!(!String::from_utf8_lossy(&bytes).contains(&token));
+    let (status, _) = super::keyed(&app, &key)
+        .call(Method::POST, path, Some(body.clone()))
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, headers, bytes) = owner.call_raw(Method::POST, path, Some(body)).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(headers["cache-control"], "no-store");
+    let response: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(response["items"][0]["name"], name);
+    assert!(!response.to_string().contains(&token));
+    for value in [&name, &token] {
+        assert_eq!(tables_holding(&app, value).await, Vec::<String>::new());
+    }
+}
+
+#[cfg(feature = "plugin-cloud-boat")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn boat_registers_only_sandbox_inventory_for_organizations() {
+    inventory_registration("boat", &["organization_id", "token"], "cloud.sandbox").await;
+}
+
+#[cfg(feature = "plugin-cloud-contabo")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn contabo_registers_its_scoped_account_and_discovery_source_when_enabled() {
+    inventory_registration(
+        "contabo",
+        &["tenant_id", "customer_id", "token"],
+        "cloud.server",
+    )
+    .await;
+}
+
+#[cfg(feature = "plugin-cloud-linode")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn linode_registers_only_its_read_only_account_and_discovery_source_when_enabled() {
+    inventory_registration("linode", &["token"], "cloud.server").await;
+}
+
+#[cfg(feature = "plugin-cloud-ovhcloud")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ovhcloud_registers_its_project_scoped_account_and_discovery_source_when_enabled() {
+    inventory_registration("ovhcloud", &["region", "project", "token"], "cloud.server").await;
+}
+
+/// Inventory plugins are opt-in. Listing the providers requires no provider credentials.
+#[cfg(any(
+    feature = "plugin-cloud-boat",
+    feature = "plugin-cloud-contabo",
+    feature = "plugin-cloud-linode",
+    feature = "plugin-cloud-ovhcloud"
+))]
+async fn inventory_registration(id: &str, fields: &[&str], kind: &str) {
+    let plugin = format!("cloud-{id}");
+    let source = format!("account.{id}");
+    for enabled in [false, true] {
+        let Some(app) = app_with(URL, json!({ (plugin.as_str()): { "enabled": enabled } })).await
+        else {
+            return;
+        };
+        let (mut owner, _) = owner(&app, &format!("{id}-{enabled}")).await;
+        let (status, providers) = owner
+            .call(Method::GET, "/v1/accounts/providers", None)
+            .await;
+        assert_eq!(status, StatusCode::OK, "{providers}");
+        let account = provider(&providers, id);
+        assert_eq!(account.is_some(), enabled);
+        if let Some(account) = account {
+            assert_eq!(account["source_kind"], source);
+            assert_eq!(account["kinds"], json!([kind]));
+            let actual = account["methods"][0]["fields"].as_array().unwrap();
+            assert_eq!(actual.len(), fields.len());
+            for (field, name) in actual.iter().zip(fields) {
+                assert_eq!(field["name"], *name);
+                assert_eq!(field["secret"], *name == "token");
+            }
+        }
+        let (status, sources) = owner.call(Method::GET, "/v1/discovery/sources", None).await;
+        assert_eq!(status, StatusCode::OK, "{sources}");
+        assert_eq!(source_kinds(&sources).contains(&source), enabled);
+    }
+}
+
+#[cfg(all(
+    feature = "plugin-cloud-contabo",
+    feature = "plugin-cloud-ovhcloud",
+    feature = "plugin-cloud-digitalocean"
+))]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn snapshot_inventory_is_selected_per_provider_without_connecting() {
+    let Some(app) = app_with(
+        URL,
+        json!({
+            "cloud-digitalocean":{"enabled":true, "snapshot_inventory":true},
+            "cloud-ovhcloud":{"enabled":true, "snapshot_inventory":true},
+            "cloud-contabo":{"enabled":true, "snapshot_inventory":true}
+        }),
+    )
+    .await
+    else {
+        return;
+    };
+    let (mut client, _) = owner(&app, "snapshot-capabilities").await;
+    let (status, providers) = client
+        .call(Method::GET, "/v1/accounts/providers", None)
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    for (name, count) in [("digitalocean", 9), ("ovhcloud", 2), ("contabo", 2)] {
+        let account = provider(&providers, name).unwrap();
+        let kinds = account["kinds"].as_array().unwrap();
+        assert_eq!(kinds.len(), count);
+        assert!(kinds.contains(&json!("cloud.snapshot")));
+        assert!(kinds.contains(&json!("cloud.server")));
+    }
+}
+
 /// With its plugin on, DigitalOcean is an account provider (method `token`, its read-scope text), a
 /// discovery source and the account kinds; with the plugin off it is none of them.
 #[cfg(feature = "plugin-cloud-digitalocean")]
@@ -489,6 +677,91 @@ async fn a_connected_credential_is_stored_nowhere_but_its_backend() {
             "control: the connect wrote its line"
         );
     }
+    shared().reset(ws);
+}
+
+/// Connected snapshots are read through discovery, never adopted as machines or imported as apps.
+#[cfg(feature = "plugin-mcp")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn connected_snapshots_are_workspace_scoped_read_only_discovery_items() {
+    let Some(app) = app_with(URL, fake_on()).await else {
+        return;
+    };
+    let (mut alice, ws) = owner(&app, "snapshot-owner").await;
+    let (mut bob, _) = owner(&app, "snapshot-other").await;
+    let connection = connect_ok(&mut alice, "small").await;
+    let id = connection["id"].as_str().unwrap();
+    let calls = shared().calls(ws).len();
+    let snapshots = items(&mut alice, id, "&kind=cloud.snapshot").await;
+    assert_eq!(snapshots.len(), 1);
+    let item = &snapshots[0];
+    assert_eq!(item["key"], "cloud.snapshot:snap-101");
+    assert_eq!(item["attrs"]["source_id"], "101");
+    assert_eq!(item["attrs"]["size_gb"], 4.25);
+    assert_eq!(item["attrs"]["min_disk_gb"], 80);
+    assert_eq!(item["adopted"], false);
+    let filter = json!({"source":format!("account.fake:{id}"),"kind":"cloud.snapshot"});
+    let (status, listed) = alice
+        .call(
+            Method::POST,
+            "/v1/actions/discovery.items.list",
+            Some(json!({"input":filter})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{listed}");
+    assert_eq!(listed["items"], json!(snapshots));
+    for (client, expected) in [(&mut alice, json!(snapshots)), (&mut bob, json!([]))] {
+        let (status, answer) = client
+            .call(
+                Method::POST,
+                "/mcp",
+                Some(json!({
+                    "jsonrpc":"2.0","id":9,"method":"tools/call",
+                    "params":{"name":"discovery__items__list","arguments":filter}
+                })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(answer["result"]["isError"], false, "{answer}");
+        assert_eq!(answer["result"]["structuredContent"]["items"], expected);
+    }
+    let item_id = item["id"].as_str().unwrap();
+    let (status, _) = bob
+        .call(Method::GET, &format!("/v1/discovery/items/{item_id}"), None)
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    for (action, input, reason) in [
+        (
+            "accounts.adopt_server",
+            json!({"item":item_id,"method":"connect"}),
+            "not_adoptable",
+        ),
+        (
+            "accounts.imports.plan",
+            json!({"item":item_id}),
+            "no_importer",
+        ),
+    ] {
+        let (status, why) = alice
+            .call(
+                Method::POST,
+                &format!("/v1/actions/{action}"),
+                Some(json!({"input":input})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{action} {why}");
+        assert!(
+            why["detail"]
+                .as_str()
+                .is_some_and(|s| s.starts_with(reason)),
+            "{action} {why}"
+        );
+    }
+    assert_eq!(
+        shared().calls(ws).len(),
+        calls,
+        "no live describe or mutation"
+    );
     shared().reset(ws);
 }
 

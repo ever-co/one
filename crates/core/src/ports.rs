@@ -178,6 +178,22 @@ pub trait Authorizer: Send + Sync {
         permission: &str,
     ) -> Result<()>;
 
+    /// Require the key itself to name every requested permission, in addition to
+    /// the role and object checks. An authorizer without key records refuses.
+    ///
+    /// # Errors
+    /// Refuses a missing, inactive or insufficiently scoped key, or a failed lookup.
+    async fn authorize_key_scopes(
+        &self,
+        _principal: &crate::Principal,
+        _workspace: crate::WorkspaceId,
+        _required: &[&str],
+    ) -> Result<()> {
+        Err(crate::OneError::forbidden(
+            "explicit API key scopes required",
+        ))
+    }
+
     /// [`Authorizer::authorize`] for an object at `scope` (spec 044 / H23 decision 9): the
     /// workspace role's grant together with the role bindings whose scope contains the object.
     /// Outside every scope where the principal can read, the answer is

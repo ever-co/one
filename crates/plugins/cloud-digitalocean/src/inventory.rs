@@ -25,6 +25,8 @@ use serde_json::{Number, Value, json};
 
 use crate::DigitalOcean;
 
+mod snapshots;
+
 /// The kinds the account lists (object storage is not on this API).
 pub const KINDS: &[&str] = &[
     kinds::SERVER,
@@ -65,6 +67,7 @@ struct Endpoint {
 fn endpoint(kind: &str) -> Option<Endpoint> {
     let (list, many, one) = match kind {
         kinds::SERVER => ("/v2/droplets", "droplets", "droplet"),
+        kinds::SNAPSHOT => ("/v2/snapshots", "snapshots", "snapshot"),
         kinds::VOLUME => ("/v2/volumes", "volumes", "volume"),
         kinds::ADDRESS => ("/v2/reserved_ips", "reserved_ips", "reserved_ip"),
         kinds::FIREWALL => ("/v2/firewalls", "firewalls", "firewall"),
@@ -618,6 +621,7 @@ fn zone(z: &Value) -> Option<CloudObject> {
 fn object_of(kind: &str, value: &Value) -> Option<CloudObject> {
     match kind {
         kinds::SERVER => server(value),
+        kinds::SNAPSHOT => snapshots::object(value),
         kinds::VOLUME => volume(value),
         kinds::ADDRESS => address(value),
         kinds::FIREWALL => firewall(value),
@@ -632,7 +636,11 @@ fn object_of(kind: &str, value: &Value) -> Option<CloudObject> {
 #[async_trait]
 impl CloudInventory for DigitalOcean {
     fn kinds(&self) -> Vec<&'static str> {
-        KINDS.to_vec()
+        let mut kinds = KINDS.to_vec();
+        if self.snapshot_inventory {
+            kinds.push(kinds::SNAPSHOT);
+        }
+        kinds
     }
 
     fn rate_budget(&self) -> InventoryBudget {
@@ -640,7 +648,16 @@ impl CloudInventory for DigitalOcean {
     }
 
     async fn whoami(&self, credentials: &Credentials) -> Result<CloudAccountInfo, CloudError> {
-        let body = self.read(credentials, "/v2/account").await?;
+        let body = self
+            .read(credentials, "/v2/account")
+            .await
+            .map_err(|error| {
+                if self.snapshot_inventory {
+                    snapshots::safe_error(error)
+                } else {
+                    error
+                }
+            })?;
         let id = text(&body, "/account/team/uuid")
             .or_else(|| text(&body, "/account/uuid"))
             .ok_or_else(|| CloudError::Invalid("the account answer has no id".into()))?;
@@ -656,6 +673,9 @@ impl CloudInventory for DigitalOcean {
         page: Option<&str>,
     ) -> Result<InventoryPage, CloudError> {
         let endpoint = endpoint(kind).ok_or_else(|| CloudError::Unsupported(kind.to_owned()))?;
+        if kind == kinds::SNAPSHOT {
+            return self.snapshot_page(credentials, endpoint.list, page).await;
+        }
         let page = match page {
             None => 1,
             Some(token) => token
@@ -689,6 +709,11 @@ impl CloudInventory for DigitalOcean {
         native_id: &str,
     ) -> Result<Option<CloudObject>, CloudError> {
         let endpoint = endpoint(kind).ok_or_else(|| CloudError::Unsupported(kind.to_owned()))?;
+        if kind == kinds::SNAPSHOT {
+            return self
+                .snapshot_detail(credentials, endpoint.list, native_id)
+                .await;
+        }
         if !path_safe(native_id) {
             return Err(CloudError::Invalid("not an id of this provider".into()));
         }

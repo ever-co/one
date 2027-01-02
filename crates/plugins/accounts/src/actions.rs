@@ -73,6 +73,16 @@ action!(
 );
 
 action!(
+    Preview,
+    "accounts.preview",
+    "Preview a provider's current server inventory once with a read-only token supplied through secure credential input. Never ask for a token in conversation. No connection or discovery items are saved.",
+    "accounts:connect",
+    true,
+    crate::preview::schema(),
+    |deps, cx, input| crate::preview::run(deps, cx, input).await
+);
+
+action!(
     Connect,
     "accounts.connect",
     "Connect an account you already have at a provider. The credential is verified and probed before anything is saved, then kept in the workspace's secrets backend by reference; One only reads with it. The first scan follows. Never put a credential anywhere but `fields`.",
@@ -487,6 +497,7 @@ fn with(deps: Option<&Deps>) -> Vec<Arc<dyn Action>> {
     let d = || deps.cloned();
     vec![
         Arc::new(Providers(d())),
+        Arc::new(Preview(d())),
         Arc::new(Connect(d())),
         Arc::new(List(d())),
         Arc::new(Get(d())),

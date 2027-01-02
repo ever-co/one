@@ -10,7 +10,7 @@
 //!   ([`AccountProvider::list`], [`AccountProvider::describe`]). Read-only by contract: a provider
 //!   makes list and get calls only, which the conformance kit ([`testing`], feature `testing`)
 //!   proves on recorded requests. Providers register into the [`AccountProviders`] slot;
-//! - [`kinds`]: the ten item kinds an account reports, each with the allow-list of facts that may
+//! - [`kinds`]: the item kinds an account reports, each with the allow-list of facts that may
 //!   be stored about it ([`kinds::facts_of`]);
 //! - [`source`]: an account as a discovery source (`account.<provider>`): the [`source::AccountSource`]
 //!   adapter a provider registers into H59's `Sources`, and the [`source::AccountScans`] slot the
@@ -155,7 +155,10 @@ pub struct ConnectMethod {
 
 /// A credential: values by field name. `Debug` prints the field names only, never a value.
 #[derive(Clone, Default, PartialEq, Eq)]
-pub struct Credential(BTreeMap<String, SecretValue>);
+pub struct Credential {
+    fields: BTreeMap<String, SecretValue>,
+    external_id: Option<String>,
+}
 
 impl fmt::Debug for Credential {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -179,36 +182,53 @@ impl Credential {
 
     /// Sets the field `name`.
     pub fn insert(&mut self, name: &str, value: SecretValue) {
-        self.0.insert(name.to_owned(), value);
+        self.fields.insert(name.to_owned(), value);
+    }
+
+    /// Pin the provider identity verified for this connection. The binding is call metadata,
+    /// separate from the fields stored in a secrets backend. Older connections can lack an ID.
+    pub fn bind_external_id(&mut self, external_id: &str) {
+        if self.external_id.is_none() && !external_id.trim().is_empty() {
+            self.external_id = Some(external_id.to_owned());
+        }
+    }
+
+    /// The verified account ID, if available. A provider returning identity on each response
+    /// can check this before handing any inventory to discovery.
+    #[must_use]
+    pub fn external_id(&self) -> Option<&str> {
+        self.external_id.as_deref()
     }
 
     /// The field `name`.
     #[must_use]
     pub fn get(&self, name: &str) -> Option<&SecretValue> {
-        self.0.get(name)
+        self.fields.get(name)
     }
 
     /// The field names, sorted.
     #[must_use]
     pub fn names(&self) -> Vec<&str> {
-        self.0.keys().map(String::as_str).collect()
+        self.fields.keys().map(String::as_str).collect()
     }
 
     /// Every field, sorted by name.
     pub fn fields(&self) -> impl Iterator<Item = (&str, &SecretValue)> {
-        self.0.iter().map(|(name, value)| (name.as_str(), value))
+        self.fields
+            .iter()
+            .map(|(name, value)| (name.as_str(), value))
     }
 
     /// How many fields it has.
     #[must_use]
     pub fn len(&self) -> usize {
-        self.0.len()
+        self.fields.len()
     }
 
     /// Whether it has no field.
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
+        self.fields.is_empty()
     }
 
     /// `text` with every value of this credential (of 4 characters or more) replaced by
@@ -217,7 +237,7 @@ impl Credential {
     #[must_use]
     pub fn redact(&self, text: &str) -> String {
         let mut out = text.to_owned();
-        for value in self.0.values() {
+        for value in self.fields.values() {
             let value = value.expose();
             if value.len() >= 4 && out.contains(value) {
                 out = out.replace(value, REDACTED);
@@ -437,6 +457,18 @@ pub trait AccountProvider: Send + Sync {
     /// Its rate limit per account.
     fn rate_budget(&self) -> RateBudget;
 
+    /// Requests to reserve for one credential check and the default cost per page.
+    /// Providers that validate scope with an additional API read must include it.
+    fn read_cost(&self) -> u32 {
+        1
+    }
+
+    /// Requests to reserve for a page of this kind, including any identity check.
+    /// The reservation applies even when the last request fails.
+    fn inventory_read_cost(&self, _kind: &str, _page: Option<&str>) -> u32 {
+        self.read_cost()
+    }
+
     /// The POST paths that only read (a query API), so the read-only proof accepts them.
     fn read_posts(&self) -> &'static [&'static str] {
         &[]
@@ -448,7 +480,7 @@ pub trait AccountProvider: Send + Sync {
         false
     }
 
-    /// Checks the credential with one cheap authenticated call.
+    /// Checks the credential using the declared number of authenticated reads.
     ///
     /// # Errors
     /// [`AccountError::Unauthorized`] for a refused credential; the others as they come.
@@ -542,6 +574,73 @@ fn check(provider: &dyn AccountProvider) -> Result<(), &'static str> {
         return Err("a capability is not an item kind id");
     }
     Ok(())
+}
+
+/// A bounded one-time listing for providers without a verifiable durable identity.
+/// A preview has no connection ID, discovery source, renewal or adoption capability.
+#[async_trait]
+pub trait InventoryPreview: Send + Sync {
+    /// Stable plugin identifier shown separately from persistent providers.
+    fn id(&self) -> &'static str;
+    /// Human-readable provider name.
+    fn title(&self) -> &'static str;
+    /// List at most 500 servers. Refuse incomplete results and drop all temporary
+    /// credential and inventory state when the call ends.
+    async fn preview(
+        &self,
+        credential: &Credential,
+        deadline: Instant,
+    ) -> Result<Vec<ProviderObject>, AccountError>;
+}
+
+/// Separate from [`AccountProviders`] so a preview can never be used to connect,
+/// schedule a scan, lend a credential or adopt a machine.
+#[derive(Clone, Default)]
+pub struct InventoryPreviews {
+    inner: Arc<RwLock<BTreeMap<&'static str, Arc<dyn InventoryPreview>>>>,
+}
+
+impl InventoryPreviews {
+    /// Register a provider for one-time previews.
+    ///
+    /// # Errors
+    /// Refuses malformed and duplicate provider IDs.
+    pub fn register(&self, preview: Arc<dyn InventoryPreview>) -> Result<(), RegisterError> {
+        let id = preview.id();
+        if !valid_provider_id(id) || preview.title().trim().is_empty() {
+            return Err(RegisterError::Malformed {
+                id: id.to_owned(),
+                why: "a preview needs a valid id and a title",
+            });
+        }
+        let mut map = self.inner.write().unwrap_or_else(PoisonError::into_inner);
+        if map.contains_key(id) {
+            return Err(RegisterError::Taken(id.to_owned()));
+        }
+        map.insert(id, preview);
+        Ok(())
+    }
+
+    /// Look up the selected preview without holding the registry lock across I/O.
+    #[must_use]
+    pub fn get(&self, id: &str) -> Option<Arc<dyn InventoryPreview>> {
+        self.inner
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(id)
+            .cloned()
+    }
+
+    /// Installed previews in stable provider order.
+    #[must_use]
+    pub fn all(&self) -> Vec<Arc<dyn InventoryPreview>> {
+        self.inner
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .values()
+            .cloned()
+            .collect()
+    }
 }
 
 /// The slot account providers register into. Cloning shares the same registry.
@@ -747,6 +846,21 @@ mod tests {
             "bad token <redacted> given"
         );
         assert_eq!(credential.redact("nothing here"), "nothing here");
+    }
+
+    #[test]
+    fn account_identity_is_pinned_outside_credential_fields() {
+        let mut credential = Credential::new().with("token", "fixture");
+        credential.bind_external_id("");
+        assert_eq!(credential.external_id(), None);
+        credential.bind_external_id("account-one");
+        credential.bind_external_id("account-two");
+        assert_eq!(credential.clone().external_id(), Some("account-one"));
+        assert!(!format!("{credential:?}").contains("account-one"));
+        assert_eq!(credential.names(), vec!["token"]);
+        assert_eq!(credential.fields().count(), 1);
+        assert_eq!(credential.len(), 1);
+        assert!(credential.get("external_id").is_none());
     }
 
     #[test]

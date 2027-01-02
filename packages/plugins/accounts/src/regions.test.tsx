@@ -1,7 +1,7 @@
 import "./test/stub";
 
 import type { FoundItemRef } from "@ever-one/plugin-sdk";
-import { refreshSession } from "@ever-one/plugin-sdk";
+import { foundItemActionsFor, refreshSession } from "@ever-one/plugin-sdk";
 import { createMemoryHistory, MemoryRouter, Route } from "@solidjs/router";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
 import { createSignal, type JSX } from "solid-js";
@@ -70,6 +70,7 @@ describe("the plugin's regions", () => {
       ["adopt-server", ["cloud.server"], "accounts:read"],
       ["import-project", ["app.project"], "accounts:import"],
     ]);
+    expect(foundItemActionsFor([plugin], "cloud.snapshot")).toEqual([]);
   });
 });
 
@@ -77,11 +78,15 @@ describe("the account's card", () => {
   it("shows the provider, the account there, its state and what it reads, read-only", async () => {
     await as(ALL);
     routes.set("GET /v1/accounts/providers", providers);
-    routes.set("GET /v1/accounts/acc_c1", connection());
+    routes.set(
+      "GET /v1/accounts/acc_c1",
+      connection({ kinds_readable: ["cloud.server", "cloud.snapshot"] }),
+    );
     mount(() => <AccountCard place={PLACE} />);
     expect(await screen.findByText("Acme prod")).toBeTruthy();
     expect(screen.getByText("Connected")).toBeTruthy();
     expect(screen.getByText("Servers")).toBeTruthy();
+    expect(screen.getByText("Snapshots")).toBeTruthy();
     expect(screen.getByText(/Read-only: nothing at the provider is changed/)).toBeTruthy();
     await waitFor(() => expect(screen.getByText(/Fake provider/)).toBeTruthy());
   });

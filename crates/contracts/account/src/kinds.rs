@@ -17,6 +17,10 @@ use serde_json::Value;
 
 /// A server (a virtual machine or a dedicated one).
 pub const SERVER: &str = "cloud.server";
+/// A provider-managed sandbox. It cannot be enrolled as a server.
+pub const SANDBOX: &str = "cloud.sandbox";
+/// A provider-retained disk or instance snapshot. Metadata only.
+pub const SNAPSHOT: &str = "cloud.snapshot";
 /// A block storage volume.
 pub const VOLUME: &str = "cloud.volume";
 /// A reserved or floating address.
@@ -38,7 +42,8 @@ pub const PROJECT: &str = "app.project";
 
 /// Every account kind, in the order a page groups them.
 pub const ALL: &[&str] = &[
-    SERVER, VOLUME, ADDRESS, FIREWALL, BALANCER, DATABASE, BUCKET, CLUSTER, ZONE, PROJECT,
+    SERVER, SANDBOX, SNAPSHOT, VOLUME, ADDRESS, FIREWALL, BALANCER, DATABASE, BUCKET, CLUSTER,
+    ZONE, PROJECT,
 ];
 
 /// The kinds, as H59 registers them.
@@ -51,6 +56,24 @@ pub const SPECS: &[KindSpec] = &[
         adoptable: false,
         verbs: &[],
         summary: &["region", "size", "ipv4"],
+    },
+    KindSpec {
+        id: SANDBOX,
+        title: "Sandbox",
+        plural: "Sandboxes",
+        description: "A sandbox in a connected account. Inventory only.",
+        adoptable: false,
+        verbs: &[],
+        summary: &["status", "size", "access"],
+    },
+    KindSpec {
+        id: SNAPSHOT,
+        title: "Snapshot",
+        plural: "Snapshots",
+        description: "Read-only metadata. The connected provider sets storage prices and retention.",
+        adoptable: false,
+        verbs: &[],
+        summary: &["source_id", "region", "created_at"],
     },
     KindSpec {
         id: VOLUME,
@@ -158,6 +181,21 @@ pub fn facts_of(kind: &str) -> &'static [&'static str] {
             "estimate_basis",
             "one_node",
         ],
+        SANDBOX => &["status", "size", "health", "access", "snapshot_available"],
+        SNAPSHOT => &[
+            "source_kind",
+            "source_id",
+            "region",
+            "regions",
+            "created_at",
+            "expires_at",
+            "status",
+            "arch",
+            "size_bytes",
+            "size_gb",
+            "size_gib",
+            "min_disk_gb",
+        ],
         VOLUME => &["region", "size_gb", "filesystem", "attached"],
         ADDRESS => &["ip", "family", "region", "assigned"],
         FIREWALL => &["inbound", "outbound_rules", "applies_to_count"],
@@ -196,6 +234,54 @@ pub fn looks_secret(name: &str) -> bool {
 /// The longest variable name kept.
 const MAX_VARIABLE_NAME: usize = 128;
 
+/// An explicit point in time, including the offset. Never infer the local zone.
+#[must_use]
+pub fn valid_snapshot_time(value: &str) -> bool {
+    value.len() <= 40
+        && time::OffsetDateTime::parse(value, &time::format_description::well_known::Rfc3339)
+            .is_ok()
+}
+
+/// A provider resource identifier in lowercase hyphenated UUID form, excluding nil.
+#[must_use]
+pub fn snapshot_uuid(id: &str) -> bool {
+    id.len() == 36
+        && id != "00000000-0000-0000-0000-000000000000"
+        && id.bytes().enumerate().all(|(i, c)| match i {
+            8 | 13 | 18 | 23 => c == b'-',
+            _ => c.is_ascii_hexdigit() && !c.is_ascii_uppercase(),
+        })
+}
+
+fn snapshot_fact(name: &str, value: &Value) -> bool {
+    // Allowing a key must never admit arbitrary provider JSON under that key.
+    let word = |v: &Value| {
+        v.as_str().is_some_and(|s| {
+            !s.is_empty()
+                && s.len() <= 64
+                && s.bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-'))
+        })
+    };
+    match name {
+        "source_kind" => matches!(value.as_str(), Some(SERVER | VOLUME)),
+        "source_id" => value.as_str().is_some_and(|id| {
+            snapshot_uuid(id)
+                || (id.bytes().all(|c| c.is_ascii_digit())
+                    && !id.starts_with('0')
+                    && id.parse::<u64>().is_ok())
+        }),
+        "region" | "status" | "arch" => word(value),
+        "regions" => value
+            .as_array()
+            .is_some_and(|a| !a.is_empty() && a.len() <= 64 && a.iter().all(word)),
+        "created_at" | "expires_at" => value.as_str().is_some_and(valid_snapshot_time),
+        "size_bytes" | "min_disk_gb" => value.is_u64(),
+        "size_gb" | "size_gib" => value.as_f64().is_some_and(|v| v.is_finite() && v >= 0.0),
+        _ => false,
+    }
+}
+
 /// `facts` without anything the allow-list of `kind` does not name, and with every value cleaned:
 ///
 /// - a project's `variables` keep each entry's `name` and `secret_like` only (a provider that
@@ -204,15 +290,19 @@ const MAX_VARIABLE_NAME: usize = 128;
 ///   the values of `NAME=value` words and options whose name looks like a secret
 ///   (`ever_one_discovery_api::redact::command_line`), and any word that looks like a secret value
 ///   itself (a credential prefix, a long random-looking string: `looks::secret_value`), each
-///   replaced by `***`.
+///   replaced by `***`. A snapshot source ID accepts only a positive decimal ID or a
+///   canonical resource UUID, which the generic entropy filter would otherwise hide.
 #[must_use]
 pub fn keep_facts(kind: &str, facts: BTreeMap<String, Value>) -> BTreeMap<String, Value> {
     let allowed = facts_of(kind);
     facts
         .into_iter()
         .filter(|(name, _)| allowed.contains(&name.as_str()))
+        .filter(|(name, value)| kind != SNAPSHOT || snapshot_fact(name, value))
         .map(|(name, value)| {
-            let value = if kind == PROJECT && name == "variables" {
+            let value = if kind == SNAPSHOT && name == "source_id" {
+                value
+            } else if kind == PROJECT && name == "variables" {
                 variables(value)
             } else {
                 clean(value)
@@ -320,8 +410,46 @@ mod tests {
     use super::{ALL, DATABASE, SERVER, SPECS, facts_of, keep_facts, register, spec};
 
     #[test]
-    fn the_ten_kinds_are_well_formed_and_registered_once() {
-        assert_eq!(SPECS.len(), 10);
+    fn snapshot_facts_are_typed_and_have_explicit_units_and_timezone() {
+        let kept = keep_facts(
+            super::SNAPSHOT,
+            serde_json::from_value(json!({
+                "source_kind": "cloud.volume", "source_id":"89bcc42f-85cf-11e6-a004-000f53315871",
+                "created_at":"2026-03-01T04:07:00.001+02:00", "expires_at":"2026-02-29T04:07:00Z",
+                "size_gib":1.25, "size_gb":-2, "size_bytes":0.5, "min_disk_gb":20,
+                "region":{"private":"x"}, "regions":["fra1", "https://example.test/"],
+                "status":"do not copy", "arch": ["amd64"], "download_url":"https://example.test/"
+            }))
+            .unwrap(),
+        );
+        assert_eq!(
+            json!(kept),
+            json!({
+                "source_kind": "cloud.volume", "source_id":"89bcc42f-85cf-11e6-a004-000f53315871",
+                "created_at":"2026-03-01T04:07:00.001+02:00", "size_gib":1.25, "min_disk_gb":20
+            })
+        );
+        assert!(!super::valid_snapshot_time("2026-03-01T04:07:00"));
+        for id in [
+            "0",
+            "00",
+            "secret",
+            "89bcc42f-85cf-11e6-a004-000f53315871x",
+            "00000000-0000-0000-0000-000000000000",
+        ] {
+            assert!(
+                keep_facts(
+                    super::SNAPSHOT,
+                    BTreeMap::from([("source_id".into(), json!(id))])
+                )
+                .is_empty()
+            );
+        }
+    }
+
+    #[test]
+    fn account_kinds_are_well_formed_and_registered_once() {
+        assert_eq!(SPECS.len(), 12);
         assert_eq!(ALL.len(), SPECS.len());
         for id in ALL {
             let spec = spec(id).unwrap();
@@ -333,7 +461,7 @@ mod tests {
             }
         }
         let kinds = ItemKinds::new();
-        assert_eq!(register(&kinds), 10);
+        assert_eq!(register(&kinds), SPECS.len());
         assert_eq!(
             register(&kinds),
             0,

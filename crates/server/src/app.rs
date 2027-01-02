@@ -354,6 +354,7 @@ pub(crate) fn shared_slots(staff: &ever_one_staff_api::Staff) -> Resources {
         // Connected accounts (spec 081 / H60): providers, the scan and the credential lender
         // `accounts` installs, importers.
         .with(ever_one_account_api::AccountProviders::new())
+        .with(ever_one_account_api::InventoryPreviews::default())
         .with(ever_one_account_api::AccountScans::new())
         .with(ever_one_account_api::CredentialLender::new())
         .with(ever_one_importer_api::Importers::new())

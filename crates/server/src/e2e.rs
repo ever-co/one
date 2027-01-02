@@ -220,6 +220,13 @@ mod variables;
 #[cfg(feature = "plugin-deploy-fake")]
 mod targets;
 
+#[cfg(all(
+    feature = "plugin-compute",
+    feature = "plugin-mcp",
+    feature = "plugin-account"
+))]
+mod rentals;
+
 #[cfg(all(feature = "plugin-deploy-fake", feature = "plugin-resources"))]
 mod placement;
 
@@ -1436,7 +1443,13 @@ impl App {
 /// (`accounts.verify_all` with `since`); a drain in a parallel test ran that rest while the test
 /// ran it too, and the test counted a verification still under way in the other run as missing
 /// (`e2e::accounts::the_nightly_verification_…`: "5 instead of 6").
-const RUN_BY_HAND: [&str; 1] = ["accounts.verify_all"];
+/// The deadline test observes expiry before two concurrent worker attempts.
+const RUN_BY_HAND: [&str; 4] = [
+    "accounts.verify_all",
+    "compute.place_simulation",
+    "compute.confirm_simulation",
+    "compute.finish_simulation",
+];
 
 impl App {
     /// Runs queued jobs until none is due, except the kinds tests run by hand ([`RUN_BY_HAND`]).

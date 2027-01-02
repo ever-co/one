@@ -4,7 +4,7 @@ import { definePlugin, installPlugins, refreshSession } from "@ever-one/plugin-s
 import { createMemoryHistory, MemoryRouter, Route } from "@solidjs/router";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
 import { createSignal, onCleanup } from "solid-js";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { discovery, MAX_PAGES } from "./api";
 import type { Adoption, Item } from "./model";
 import FoundPage, { decodeParam } from "./pages/found";
@@ -91,10 +91,101 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   calls.length = 0;
 });
 
 describe("the Found page", () => {
+  it.each(["table", "card"])(
+    "keeps a snapshot read-only beside its server in the %s layout",
+    async (layout) => {
+      vi.stubGlobal("matchMedia", () => ({
+        matches: layout === "table",
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      }));
+      await as(ALL);
+      const place = { ...fixture.place, kind: "account.fake", id: "acc_demo", name: "Cloud lab" };
+      const common = {
+        ...items[0],
+        source_kind: place.kind,
+        source_id: place.id,
+        state: "unknown",
+        attrs: {},
+        notes: [],
+        links: [],
+        role: null,
+        adopted: false,
+        adoption: null,
+      };
+      const server = {
+        ...common,
+        id: "dsi_host",
+        kind: "cloud.server",
+        key: "cloud.server:48",
+        name: "web-1",
+      };
+      const copy = {
+        ...common,
+        id: "dsi_copy",
+        kind: "cloud.snapshot",
+        key: "cloud.snapshot:728",
+        name: "Snapshot 728",
+        attrs: {
+          source_kind: "cloud.server",
+          source_id: "48",
+          region: "east",
+          status: "available",
+          size_gb: 10.25,
+          min_disk_gb: 32,
+          arch: "x86_64",
+          notes: "hidden",
+        },
+      };
+      routes.set("GET /v1/discovery/sources", {
+        sources: [place],
+        source_kinds: [{ kind: place.kind, title: "Test provider" }],
+        unavailable: [],
+        kinds: [
+          { id: server.kind, title: "Server", adoptable: false, summary: [] },
+          { id: copy.kind, title: "Snapshot", adoptable: false, summary: ["source_id", "region"] },
+        ],
+      });
+      routes.set("GET /v1/discovery/items", { items: [copy, server], next: null });
+      routes.set("GET /v1/discovery/items/dsi_copy", { ...copy, history: [], adoptions: [] });
+      routes.set("GET /v1/discovery/adoptions", { adoptions: [], next: null });
+      show("/discovery/account.fake/acc_demo");
+
+      const name = await screen.findByText("Snapshot 728");
+      expect(groups()).toEqual(["Servers and machines1", "Data1"]);
+      expect(screen.getByText("web-1")).toBeTruthy();
+      expect(screen.getByText(/provider’s storage prices and retention rules/)).toBeTruthy();
+      const row = within(name.closest(layout === "table" ? "tr" : "li") as HTMLElement);
+      expect(row.getByText("48")).toBeTruthy();
+      expect(row.getByText("east")).toBeTruthy();
+      expect(row.queryByRole("checkbox")).toBeNull();
+      expect(screen.queryByRole("button", { name: /adopt|restore/i })).toBeNull();
+      fireEvent.click(name);
+
+      const panel = within(await screen.findByRole("dialog"));
+      for (const field of [
+        copy.key,
+        "Server",
+        "48",
+        "east",
+        "available",
+        "10.25 GB",
+        "32 GB",
+        "x86_64",
+      ])
+        expect(panel.getByText(field)).toBeTruthy();
+      expect(panel.getByText(/provider’s storage prices and retention rules/)).toBeTruthy();
+      expect(panel.queryByText("hidden")).toBeNull();
+      expect(panel.queryByRole("button", { name: /adopt|restore|delete/i })).toBeNull();
+      expect(calls.every(({ method }) => method === "GET")).toBe(true);
+    },
+  );
+
   it("shows the place, its last scan and what was found, by group", async () => {
     await as(ALL);
     show();

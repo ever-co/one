@@ -160,6 +160,11 @@ fn check(schema: &Value, value: &Value, path: &str) -> Result<(), String> {
                 Some(field_schema) => check(field_schema, field, &field_path)?,
                 None => match s.get("additionalProperties") {
                     Some(Value::Bool(false)) => {
+                        // A malformed credential input can put the secret in a field
+                        // name. Report only the containing object on these paths.
+                        if has_write_only(schema) {
+                            return Err(format!("{}: contains an unknown field", at(path)));
+                        }
                         return Err(format!("{field_path}: is not a known field"));
                     }
                     Some(extra) if extra.is_object() => check(extra, field, &field_path)?,
@@ -940,6 +945,21 @@ mod tests {
         REDACTED, carries_write_only, has_write_only, kept_hides, not_offered, offered_schema,
         redact_kept, redact_write_only, validate,
     };
+
+    #[test]
+    fn unknown_field_names_cannot_reflect_credentials_in_validation_errors() {
+        let schema = json!({"type":"object","additionalProperties":false,
+            "properties":{"fields":{"type":"object","writeOnly":true,"additionalProperties":false,
+            "properties":{"token":{"type":"string","writeOnly":true}}}}});
+        for value in [
+            json!({"misplaced-credential":1}),
+            json!({"fields":{"misplaced-credential":1}}),
+        ] {
+            let reason = validate(&schema, &value).unwrap_err();
+            assert!(!reason.contains("misplaced-credential"));
+            assert!(reason.contains("unknown field"));
+        }
+    }
 
     /// The model is shown an action without its `writeOnly` inputs, and without a part that cannot
     /// be given without one; an action that cannot be used without one is not shown at all. A call

@@ -91,6 +91,7 @@ the spec before its build begins. The constitution is
 | [083-git-deploy-flow](083-git-deploy-flow/spec.md) | H62: One-flow Git deploy — from a repository to a running app in one flow (detect → plan → create → follow), the same on every surface |
 | [088-app-gateway](088-app-gateway/spec.md) | H67: App gateway — one front door in front of a workspace's apps, in the customer's own place, that signs people in and lets nobody else reach an app |
 | [089-app-document-release](089-app-document-release/spec.md) | H68: App document and release — one file describes an app, one package runs for everybody, one order of steps brings it live |
+| [090-compute-rentals](090-compute-rentals/spec.md) | Standalone VM, CI runner and disk snapshot simulations with per-second estimates and bounded workspace usage |
 
 Each feature folder holds `spec.md` (what and why) and, for most features, `plan.md` (how, in phases).
 Some add files where a spec needs them: `rules.md`, `design.md` and `residency.txt` (spec 001), `security.md` and

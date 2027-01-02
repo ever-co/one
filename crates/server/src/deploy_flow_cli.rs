@@ -754,6 +754,47 @@ impl Platform {
         Self::new(&url, key)
     }
 
+    // A one-time provider credential may only travel to the intended endpoint once.
+    fn preview_client() -> reqwest::ClientBuilder {
+        reqwest::Client::builder()
+            .timeout(REQUEST_TIMEOUT)
+            .redirect(reqwest::redirect::Policy::none())
+            .retry(reqwest::retry::never())
+    }
+
+    /// Strict transport for a single inventory preview with a piped credential.
+    pub(crate) fn for_preview(base: &str, key: String) -> anyhow::Result<Self> {
+        let url = reqwest::Url::parse(base)?;
+        anyhow::ensure!(
+            url.scheme() == "https"
+                && url.username().is_empty()
+                && url.password().is_none()
+                && url.query().is_none()
+                && url.fragment().is_none()
+                && !key.trim().is_empty(),
+            "preview requires an HTTPS platform address and an API key"
+        );
+        Ok(Self {
+            base: url.as_str().trim_end_matches('/').to_owned(),
+            key,
+            http: Self::preview_client().https_only(true).build()?,
+        })
+    }
+
+    /// Detect a reflected bearer without exposing the key to command handlers.
+    pub(crate) fn echoes_key(&self, value: &str) -> bool {
+        value.contains(&self.key)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn preview_on_loopback(port: u16) -> Self {
+        Self {
+            base: format!("http://127.0.0.1:{port}"),
+            key: "preview-platform-test-key".into(),
+            http: Self::preview_client().no_proxy().build().unwrap(),
+        }
+    }
+
     /// Sends one request. The error of a request that went wrong never names the address (an
     /// address may carry credentials).
     ///

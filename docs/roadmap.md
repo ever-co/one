@@ -9,6 +9,10 @@ sidebar_position: 9
 Ever One™ is in pre-release: it runs and can be tried, and interfaces, commands and stored data can still
 change between versions. The pages of these docs describe what the platform does today.
 
+## Standalone compute
+
+The [compute rental simulator](/platform/rentals) is the first step toward standalone virtual machines, CI runners and disk snapshots. It supports the console, CLI, REST and MCP. Hosted capacity, paid reservations and real disk recovery require separate infrastructure and billing work.
+
 ## How capabilities are planned
 
 Every capability starts as a specification in the repository's

@@ -36,6 +36,7 @@ mod placement;
 mod policy;
 mod preflight;
 mod relay;
+mod rentals;
 mod rollout;
 mod rotate;
 mod server_create;
@@ -119,7 +120,12 @@ pub static MANIFEST: PluginManifest = PluginManifest {
         // The SSH bootstrap of a server (spec 025 / H04) is a durable program.
         Capability::ProgramsRun,
     ],
-    permissions: &["compute:read", "compute:write", "compute:manage"],
+    permissions: &[
+        "compute:read",
+        "compute:write",
+        "compute:manage",
+        "compute:spend",
+    ],
     outbound_hosts: &[],
     env: &["AGENTOS_TOKEN", "VERCEL_TOKEN", "VERCEL_SANDBOX_TOKEN"],
     storage: &[],
@@ -221,6 +227,21 @@ const MIGRATIONS: &[Migration] = &[
         name: "ended_boot",
         sql: include_str!("../migrations/20261219054000_ended_boot.sql"),
     },
+    Migration {
+        version: 20_261_229_010_000,
+        name: "rental_simulations",
+        sql: include_str!("../migrations/20261229010000_rental_simulations.sql"),
+    },
+    Migration {
+        version: 20_261_229_050_000,
+        name: "rental_placements",
+        sql: include_str!("../migrations/20261229050000_rental_placements.sql"),
+    },
+    Migration {
+        version: 20_261_229_073_000,
+        name: "rental_reservations",
+        sql: include_str!("../migrations/20261229073000_rental_reservations.sql"),
+    },
 ];
 
 const TEAM: &str = "_team";
@@ -244,6 +265,14 @@ const DEFAULT_SANDBOX: &str = "node:vm";
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 struct Settings {
+    /// Opt in to the compute simulator. It has no provider or payment credentials.
+    rental_simulation: bool,
+    /// Simulate placement and confirmation as separate durable jobs.
+    rental_queued_delivery: bool,
+    /// Require a signed-in manager to review automated orders in the simulator.
+    rental_agent_approval: bool,
+    /// Strict simulation review, with one budget for all of a member's keys in the team.
+    rental_agent_limits: Option<rentals::AgentLimits>,
     /// The image servers run the agent from.
     agent_image: String,
     /// Servers a team may have at once (all kinds).
@@ -266,6 +295,10 @@ struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            rental_simulation: false,
+            rental_queued_delivery: false,
+            rental_agent_approval: false,
+            rental_agent_limits: None,
             agent_image: "ghcr.io/ever-co/ever-one-runner:latest".into(),
             max_servers: 10,
             platform_workspace: None,
@@ -677,6 +710,12 @@ impl Plugin for ComputePlugin {
         true
     }
 
+    fn extra_verbs(&self) -> &'static [(&'static str, &'static str)] {
+        // The rental actions require the workspace role. A target binding alone
+        // cannot delegate the team's budget.
+        &[("spend", "admin")]
+    }
+
     fn sealed_columns(&self) -> &'static [ever_one_plugin_api::SealedColumn] {
         &[
             ever_one_plugin_api::SealedColumn {
@@ -741,6 +780,11 @@ impl Plugin for ComputePlugin {
             serde_json::from_value(cx.config().clone())
                 .map_err(|e| ever_one_plugin_api::PluginError::config(MANIFEST.id, e))?
         };
+        if let Some(limits) = settings.rental_agent_limits {
+            limits
+                .validate()
+                .map_err(|why| ever_one_plugin_api::PluginError::config(MANIFEST.id, why))?;
+        }
         let deps = Deps {
             pool: r.require::<PgPool>(MANIFEST.id)?,
             tenancy: r.require::<TenancyAuthorizer>(MANIFEST.id)?,
@@ -862,10 +906,23 @@ impl Plugin for ComputePlugin {
         self.deps
             .get()
             .map(|d| {
-                vec![
+                let mut handlers = vec![
                     Arc::new(servers::Meter(d.clone())) as Arc<dyn ever_one_plugin_api::JobHandler>,
                     Arc::new(targets::Sweep(d.clone())),
-                ]
+                ];
+                if d.settings.rental_simulation {
+                    handlers.push(Arc::new(rentals::events::Finish(d.pool.clone())));
+                    // Finish existing reservations even after switching back to immediate delivery.
+                    handlers.push(Arc::new(rentals::placement::Place::new(
+                        d.pool.clone(),
+                        d.tenancy.clone(),
+                        d.settings.rental_queued_delivery,
+                        d.settings.rental_agent_approval,
+                        d.settings.rental_agent_limits,
+                    )));
+                    handlers.push(Arc::new(rentals::placement::Confirm(d.pool.clone())));
+                }
+                handlers
             })
             .unwrap_or_default()
     }
@@ -933,6 +990,7 @@ impl HttpSurface for ComputePlugin {
             .merge(policy::router(http.clone()))
             .merge(enrolment::router(http.clone()))
             .merge(groups::router(http.clone()))
+            .merge(rentals::router(http.clone()))
             .merge(rollout::router(http));
         link::routes(servers::agent_routes(router))
             .with_state(deps)
@@ -955,6 +1013,8 @@ impl HttpSurface for ComputePlugin {
     fn event_fields(&self) -> &'static [(&'static str, &'static [&'static str])] {
         &[
             ("compute.selected", &["project", "runner", "sandbox"]),
+            (rentals::events::OPENED, rentals::events::FIELDS),
+            (rentals::events::CLOSED, rentals::events::FIELDS),
             ("compute.servers_changed", &["id"]),
             (link::NODE_LINKED, &["target", "server"]),
             (

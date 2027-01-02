@@ -32,6 +32,7 @@ import {
   neverAdopted,
   notesList,
   ownerGuessed,
+  SNAPSHOT_BILLING,
   stateView,
   summaryFacts,
   text,
@@ -224,7 +225,7 @@ export function FoundList(props: {
       class: "w-[30%] max-w-[24rem]",
       cell: (item) => (
         <Guard itemKey={item.key} quiet>
-          <dl class="grid grid-cols-[auto_1fr] gap-x-2 gap-y-0.5">
+          <dl class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-2 gap-y-0.5">
             <For each={summaryFacts(item, props.kinds)}>
               {([label, value]) => (
                 <>
@@ -279,6 +280,14 @@ export function FoundList(props: {
                   <p class="mb-2 text-xs text-muted-foreground">
                     Ever One made these: they are managed already, so there is nothing to adopt.
                   </p>
+                </Show>
+                <Show
+                  when={
+                    id === "account-data" &&
+                    g().items.some((item) => item.kind === "cloud.snapshot")
+                  }
+                >
+                  <p class="mb-2 text-xs text-muted-foreground">{SNAPSHOT_BILLING}</p>
                 </Show>
                 <DataTable
                   rows={g().items}

@@ -859,7 +859,16 @@ impl Turn {
         Ok(self
             .0
             .actions
-            .permitted(&|p| granted.contains(p))
+            .discover(
+                &self.0.tenancy,
+                &ActionContext {
+                    principal: Principal::Assistant { on_behalf_of: c.account, team_sso: c.team_sso },
+                    workspace: c.workspace,
+                },
+                &granted,
+                None,
+            )
+            .await?
             .iter()
             // A credential input (`writeOnly`) is never shown to the model: its value would be
             // kept in the conversation and sent to the model provider on every later turn. Nor is

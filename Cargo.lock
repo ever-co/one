@@ -1495,6 +1495,7 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+ "time",
  "tokio",
 ]
 
@@ -2883,6 +2884,40 @@ dependencies = [
 ]
 
 [[package]]
+name = "ever-one-plugin-cloud-boat"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "ever-one-account-api",
+ "ever-one-core",
+ "ever-one-discovery-api",
+ "ever-one-outbound",
+ "ever-one-plugin-api",
+ "reqwest 0.12.28",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "ever-one-plugin-cloud-contabo"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "ever-one-account-api",
+ "ever-one-core",
+ "ever-one-discovery-api",
+ "ever-one-outbound",
+ "ever-one-plugin-api",
+ "hex",
+ "rand 0.9.5",
+ "reqwest 0.12.28",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "ever-one-plugin-cloud-digitalocean"
 version = "0.1.0"
 dependencies = [
@@ -2898,6 +2933,53 @@ dependencies = [
  "serde_json",
  "tokio",
  "url",
+]
+
+[[package]]
+name = "ever-one-plugin-cloud-hetzner"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "ever-one-account-api",
+ "ever-one-discovery-api",
+ "ever-one-outbound",
+ "ever-one-plugin-api",
+ "reqwest 0.12.28",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "ever-one-plugin-cloud-linode"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "ever-one-account-api",
+ "ever-one-core",
+ "ever-one-discovery-api",
+ "ever-one-outbound",
+ "ever-one-plugin-api",
+ "reqwest 0.12.28",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "ever-one-plugin-cloud-ovhcloud"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "ever-one-account-api",
+ "ever-one-core",
+ "ever-one-discovery-api",
+ "ever-one-outbound",
+ "ever-one-plugin-api",
+ "reqwest 0.12.28",
+ "serde",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]
@@ -5496,7 +5578,12 @@ dependencies = [
  "ever-one-plugin-builder-node",
  "ever-one-plugin-builds",
  "ever-one-plugin-cli",
+ "ever-one-plugin-cloud-boat",
+ "ever-one-plugin-cloud-contabo",
  "ever-one-plugin-cloud-digitalocean",
+ "ever-one-plugin-cloud-hetzner",
+ "ever-one-plugin-cloud-linode",
+ "ever-one-plugin-cloud-ovhcloud",
  "ever-one-plugin-collaboration",
  "ever-one-plugin-compute",
  "ever-one-plugin-console",

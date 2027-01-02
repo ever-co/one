@@ -107,6 +107,29 @@ afterEach(() => {
 const PLACE = { kind: "account.fake", id: "acc_c1", name: "prod" };
 
 describe("the accounts screens, accessible", () => {
+  it("the one-time preview's token field and inventory", async () => {
+    routes.set("GET /v1/accounts/providers", {
+      ...providers,
+      previews: [{ id: "hetzner", title: "Hetzner Cloud" }],
+    });
+    routes.set("GET /v1/accounts", { accounts: [], next: null });
+    routes.set("GET /v1/discovery/sources", { sources: [] });
+    routes.set("POST /v1/accounts/preview", {
+      provider: "hetzner",
+      mode: "preview",
+      items: [{ kind: "cloud.server", id: "1", name: "test", facts: { status: "running" } }],
+    });
+    mount("/accounts", "/accounts", AccountsPage);
+    fireEvent.click(await screen.findByRole("button", { name: "Preview Hetzner Cloud" }));
+    const dialog = await screen.findByRole("dialog");
+    const token = within(dialog).getByLabelText("Read-only project token");
+    await judged(dialog);
+    fireEvent.input(token, { target: { value: "synthetic" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Preview servers" }));
+    await within(dialog).findByText("1 server in this project");
+    await judged(dialog);
+  });
+
   it("the list, and the connect dialog with a provider's fields", async () => {
     routes.set("GET /v1/accounts/providers", providers);
     routes.set("GET /v1/accounts", { accounts: [connection()], next: null });

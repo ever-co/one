@@ -2,7 +2,7 @@ import { A, problemMessage } from "@ever-one/plugin-sdk";
 import { Alert, Button, Dialog, toast } from "@ever-one/ui";
 import Check from "lucide-solid/icons/check";
 import Copy from "lucide-solid/icons/copy";
-import { createSignal, Show } from "solid-js";
+import { createSignal, type JSX, Show } from "solid-js";
 import { type Install, refusal } from "./model";
 
 // ── confirmations ───────────────────────────────────────────────────────────
@@ -10,6 +10,7 @@ import { type Install, refusal } from "./model";
 export interface Confirmation {
   title: string;
   description: string;
+  details?: JSX.Element;
   action: string;
   destructive?: boolean;
   run: () => Promise<unknown>;
@@ -50,7 +51,9 @@ export function ConfirmDialog(props: { confirmation: Confirmation; onClose: () =
           </Button>
         </>
       }
-    />
+    >
+      {props.confirmation.details}
+    </Dialog>
   );
 }
 

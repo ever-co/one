@@ -522,8 +522,33 @@ pub(crate) fn plugins() -> Vec<Assembled> {
     );
     headless!(
         out,
+        "plugin-cloud-boat",
+        ever_one_plugin_cloud_boat::BoatPlugin
+    );
+    headless!(
+        out,
+        "plugin-cloud-contabo",
+        ever_one_plugin_cloud_contabo::ContaboPlugin
+    );
+    headless!(
+        out,
         "plugin-cloud-digitalocean",
         ever_one_plugin_cloud_digitalocean::DigitalOceanPlugin::new()
+    );
+    headless!(
+        out,
+        "plugin-cloud-hetzner",
+        ever_one_plugin_cloud_hetzner::HetznerPlugin
+    );
+    headless!(
+        out,
+        "plugin-cloud-linode",
+        ever_one_plugin_cloud_linode::LinodePlugin
+    );
+    headless!(
+        out,
+        "plugin-cloud-ovhcloud",
+        ever_one_plugin_cloud_ovhcloud::OvhcloudPlugin
     );
     // Sign in with Ever ID (ZITADEL at auth.ever.co), next to Ever. With both configured and
     // `ONE_LOGIN_PROVIDERS` unset, Ever ID's button comes first: providers register in plugin id
@@ -1314,6 +1339,7 @@ mod tests {
     /// as open ("Registries left unbound").
     const REGISTRIES: &[&str] = &[
         "ever_one_account_api::AccountProviders",
+        "ever_one_account_api::InventoryPreviews",
         "ever_one_analytics_api::Analytics",
         "ever_one_backup_api::BackupDestinations",
         "ever_one_backup_api::proofs::PhysicalProofs",

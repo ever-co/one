@@ -92,6 +92,7 @@ pub(crate) async fn open(deps: &Deps, connection: &Connection) -> Result<Credent
         })?;
         credential.insert(field, value);
     }
+    credential.bind_external_id(&connection.external_id);
     Ok(credential)
 }
 
@@ -198,7 +199,13 @@ pub(crate) fn providers(deps: &Deps) -> Value {
             })
         })
         .collect();
-    json!({ "providers": all })
+    let previews: Vec<_> = deps
+        .previews
+        .all()
+        .iter()
+        .map(|p| json!({"id": p.id(), "title": p.title()}))
+        .collect();
+    json!({ "providers": all, "previews": previews })
 }
 
 /// What the probes found: the kinds the credential reads, the ones it may not, and the kinds
@@ -212,16 +219,17 @@ pub(crate) struct Probed {
 }
 
 /// Verifies `credential` (15 s), then probes one page of each kind the provider lists (by four,
-/// 20 s in all). `Err` carries the provider's error, already cleaned of the credential's values.
+/// 20 s in all). Keep the request count on failures too, including a refused token.
 pub(crate) async fn check(
     provider: &Arc<dyn AccountProvider>,
     workspace: WorkspaceId,
     connection: &str,
-    credential: &Credential,
-) -> Result<(Verified, Probed), (AccountError, String)> {
-    let clean = |e: AccountError| {
+    credential: &mut Credential,
+) -> Result<(Verified, Probed), (AccountError, String, i32)> {
+    let read_cost = store::read_cost(provider.as_ref());
+    let clean = |credential: &Credential, e: AccountError, calls: i32| {
         let text = credential.redact(&e.to_string());
-        (e, text)
+        (e, text, calls)
     };
     let verified = match tokio::time::timeout(
         VERIFY_TIMEOUT,
@@ -230,16 +238,25 @@ pub(crate) async fn check(
     .await
     {
         Ok(Ok(verified)) => verified,
-        Ok(Err(e)) => return Err(clean(e)),
+        Ok(Err(e)) => return Err(clean(credential, e, read_cost)),
         Err(_) => {
-            return Err(clean(AccountError::Transient(
-                "the provider did not answer in time".into(),
-            )));
+            return Err(clean(
+                credential,
+                AccountError::Transient("the provider did not answer in time".into()),
+                read_cost,
+            ));
         }
     };
+    // Pin first probes too. A saved binding takes precedence. Providers with a stable
+    // identity on every response can check it, even when a token has been rotated.
+    credential.bind_external_id(&verified.external_id);
+    let credential = &*credential;
     let kinds = provider.capabilities();
     let started = Instant::now();
-    let mut probed = Probed::default();
+    let mut probed = Probed {
+        calls: read_cost,
+        ..Probed::default()
+    };
     for batch in kinds.chunks(PROBES_AT_ONCE) {
         let left = PROBES_TIMEOUT.saturating_sub(started.elapsed());
         let answers = futures_util::future::join_all(batch.iter().map(|kind| {
@@ -254,12 +271,25 @@ pub(crate) async fn check(
             }
         }))
         .await;
+        // join_all already started every probe in this batch. A refusal in the
+        // first response must not hide requests made for the remaining kinds.
+        for (kind, answer) in &answers {
+            let reserved = store::inventory_read_cost(provider.as_ref(), kind, None);
+            let used = match answer {
+                Ok(Ok(page)) => i32::try_from(page.calls).unwrap_or(i32::MAX).max(reserved),
+                _ => reserved,
+            };
+            probed.calls = probed.calls.saturating_add(used);
+        }
         for (kind, answer) in answers {
-            probed.calls += 1;
             match answer {
                 Ok(Ok(_)) => probed.readable.push(kind.to_owned()),
                 Ok(Err(AccountError::Unauthorized(why))) => {
-                    return Err(clean(AccountError::Unauthorized(why)));
+                    return Err(clean(
+                        credential,
+                        AccountError::Unauthorized(why),
+                        probed.calls,
+                    ));
                 }
                 Ok(Err(AccountError::Forbidden { .. } | AccountError::Unsupported(_))) => {
                     probed.missing.push(kind.to_owned());
@@ -352,6 +382,27 @@ fn account_of(principal: &Principal) -> Option<String> {
     principal.account().map(|a| a.to_string())
 }
 
+/// The same request limit covers both persistent and ephemeral credential checks.
+pub(crate) async fn check_limit(deps: &Deps, workspace: WorkspaceId) -> Result<(), OneError> {
+    let mut conn = deps.pool.acquire().await.map_err(pg)?;
+    let within = ever_one_auth::rate::hit(
+        &mut conn,
+        &format!("accounts:connect:{workspace}"),
+        60,
+        CONNECTS_PER_MINUTE,
+        time::OffsetDateTime::now_utc(),
+    )
+    .await
+    .map_err(OneError::from)?;
+    if !within {
+        return Err(errors::refuse(
+            Reason::ConnectRateLimited,
+            "at most 10 connects or previews a minute per workspace. Try again in a minute",
+        ));
+    }
+    Ok(())
+}
+
 /// `accounts.connect` (plan §5.1 steps 1–7).
 #[allow(
     clippy::too_many_lines,
@@ -367,33 +418,15 @@ pub(crate) async fn connect(
         .providers
         .get(&input.provider)
         .ok_or_else(|| errors::invalid(&format!("no account provider `{}`", input.provider)))?;
-    let (method, credential, name) = credential_of(provider.as_ref(), input)?;
+    let (method, mut credential, name) = credential_of(provider.as_ref(), input)?;
 
-    // 10 connects per minute per workspace.
-    {
-        let mut conn = deps.pool.acquire().await.map_err(pg)?;
-        let within = ever_one_auth::rate::hit(
-            &mut conn,
-            &format!("accounts:connect:{workspace}"),
-            60,
-            CONNECTS_PER_MINUTE,
-            time::OffsetDateTime::now_utc(),
-        )
-        .await
-        .map_err(OneError::from)?;
-        if !within {
-            return Err(errors::refuse(
-                Reason::ConnectRateLimited,
-                "at most 10 connects a minute per workspace; try again in a minute",
-            ));
-        }
-    }
+    check_limit(deps, workspace).await?;
 
     // 2–3. Verify and probe, nothing written yet.
     let id = ids::connection();
-    let (verified, probed) = check(&provider, workspace, &id, &credential)
+    let (verified, probed) = check(&provider, workspace, &id, &mut credential)
         .await
-        .map_err(|(e, clean)| errors::from_provider(&e, &clean))?;
+        .map_err(|(e, clean, _)| errors::from_provider(&e, &clean))?;
     if probed.readable.is_empty() {
         return Err(errors::refuse(
             Reason::NothingReadable,
@@ -583,12 +616,20 @@ pub(crate) async fn reverify(
             &format!("the `{}` provider is not installed", connection.provider),
         )
     })?;
-    let credential = open(deps, connection).await?;
-    let outcome = match check(&provider, workspace, &connection.id, &credential).await {
+    let mut credential = open(deps, connection).await?;
+    let checked = check(&provider, workspace, &connection.id, &mut credential).await;
+    let counted = if calls == Calls::CountAfter {
+        let attempted = match &checked {
+            Ok((_, probes)) => probes.calls,
+            Err((_, _, attempted)) => *attempted,
+        };
+        store::count(&deps.pool, &connection.id, attempted).await
+    } else {
+        Ok(())
+    };
+    let outcome = match checked {
         Ok((_, probed)) => {
-            if calls == Calls::CountAfter {
-                store::count(&deps.pool, &connection.id, probed.calls + 1).await?;
-            }
+            counted?;
             let lost = connection
                 .kinds_readable
                 .iter()
@@ -648,16 +689,17 @@ pub(crate) async fn reverify(
                 updated,
             ));
         }
-        Err((AccountError::Unauthorized(_), _)) => Outcome::Revoked,
-        Err((_, clean)) => Outcome::Unavailable(clean),
+        Err((AccountError::Unauthorized(_), _, _)) => Outcome::Revoked,
+        Err((_, clean, _)) => Outcome::Unavailable(clean),
     };
-    match outcome {
-        Outcome::Revoked => {
-            let updated = revoke(deps, principal, connection).await?;
-            Ok((Outcome::Revoked, updated))
-        }
-        other => Ok((other, connection.clone())),
-    }
+    // A failed budget write must not leave a refused credential usable.
+    let updated = if matches!(outcome, Outcome::Revoked) {
+        revoke(deps, principal, connection).await?
+    } else {
+        connection.clone()
+    };
+    counted?;
+    Ok((outcome, updated))
 }
 
 /// [`revoke`]'s `UPDATE`, without its `RETURNING` (`$1` the workspace, `$2` the connection).
@@ -799,13 +841,14 @@ pub(crate) async fn mark_erased(deps: &Deps, connection: &Connection) -> Result<
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
+    use std::sync::Arc;
 
     use ever_one_account_api::{
-        AccountCx, AccountError, AccountProvider, ConnectMethod, Described, Family, Field,
-        ListPage, Method, RateBudget, Verified,
+        AccountCx, AccountError, AccountProvider, ConnectMethod, Credential, Described, Family,
+        Field, ListPage, Method, RateBudget, Verified,
     };
 
-    use super::{ConnectInput, credential_of};
+    use super::{ConnectInput, WorkspaceId, check, credential_of};
 
     struct Two;
 
@@ -864,21 +907,39 @@ mod tests {
         fn capabilities(&self) -> Vec<&'static str> {
             vec!["cloud.server"]
         }
+        fn read_cost(&self) -> u32 {
+            2
+        }
+        fn inventory_read_cost(&self, kind: &str, page: Option<&str>) -> u32 {
+            assert!(page.is_none());
+            assert_eq!(kind, "cloud.server");
+            3
+        }
         fn rate_budget(&self) -> RateBudget {
             RateBudget {
                 per_hour: 10,
                 burst: 1,
             }
         }
-        async fn verify(&self, _cx: &AccountCx<'_>) -> Result<Verified, AccountError> {
-            Ok(Verified::default())
+        async fn verify(&self, cx: &AccountCx<'_>) -> Result<Verified, AccountError> {
+            if cx.credential.get("token").is_none() {
+                return Err(AccountError::Unauthorized("missing fixture token".into()));
+            }
+            Ok(Verified {
+                external_id: "fixture-one".into(),
+                ..Verified::default()
+            })
         }
         async fn list(
             &self,
-            _cx: &AccountCx<'_>,
+            cx: &AccountCx<'_>,
             _kind: &str,
             _page: Option<&str>,
         ) -> Result<ListPage, AccountError> {
+            assert!(cx.credential.external_id().is_some());
+            if cx.credential.get("denied").is_some() {
+                return Err(AccountError::Unauthorized("refused probe".into()));
+            }
             Ok(ListPage::default())
         }
         async fn describe(
@@ -923,5 +984,50 @@ mod tests {
         assert!(credential_of(&Two, input(Some("oauth"), &[("token", "t")])).is_err());
         let big = "x".repeat(super::MAX_FIELD_BYTES + 1);
         assert!(credential_of(&Two, input(None, &[("token", &big)])).is_err());
+    }
+
+    #[tokio::test]
+    async fn refused_checks_count_only_the_attempted_provider_reads() {
+        let provider: Arc<dyn AccountProvider> = Arc::new(Two);
+        for (mut credential, expected) in [
+            (Credential::new(), 2),
+            (
+                Credential::new()
+                    .with("token", "fixture")
+                    .with("denied", "yes"),
+                5,
+            ),
+        ] {
+            let Err((AccountError::Unauthorized(_), _, calls)) =
+                check(&provider, WorkspaceId::new(), "acc_local", &mut credential).await
+            else {
+                panic!("fixture should refuse the check")
+            };
+            assert_eq!(calls, expected);
+        }
+    }
+
+    #[tokio::test]
+    async fn probes_bind_verified_identity_without_replacing_legacy_bindings() {
+        let provider: Arc<dyn AccountProvider> = Arc::new(Two);
+        let workspace = WorkspaceId::new();
+        let mut credential = Credential::new().with("token", "fixture-token");
+        credential.bind_external_id("");
+        for _ in 0..2 {
+            let (_, probed) = check(&provider, workspace, "acc_local", &mut credential)
+                .await
+                .unwrap();
+            assert_eq!(
+                probed.calls, 5,
+                "two requests for verify, three for the probe"
+            );
+            assert_eq!(credential.external_id(), Some("fixture-one"));
+        }
+        let mut legacy = Credential::new().with("token", "fixture-token");
+        legacy.bind_external_id("legacy-placeholder");
+        check(&provider, workspace, "acc_local", &mut legacy)
+            .await
+            .unwrap();
+        assert_eq!(legacy.external_id(), Some("legacy-placeholder"));
     }
 }

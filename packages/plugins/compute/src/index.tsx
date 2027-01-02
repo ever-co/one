@@ -1,7 +1,8 @@
-import { definePlugin, redirectTo } from "@ever-one/plugin-sdk";
+import { can, definePlugin, redirectTo } from "@ever-one/plugin-sdk";
 import Cloud from "lucide-solid/icons/cloud";
 import Cpu from "lucide-solid/icons/cpu";
 import Server from "lucide-solid/icons/server";
+import ServerPlus from "lucide-solid/icons/server-plus";
 import Target from "lucide-solid/icons/target";
 import { lazy } from "solid-js";
 import { hasATarget } from "./checks";
@@ -19,6 +20,7 @@ export default definePlugin({
       component: lazy(() => import("./pages/server")),
     },
     { path: "/infrastructure/clouds", component: lazy(() => import("./pages/clouds")) },
+    { path: "/infrastructure/rentals", component: lazy(() => import("./pages/rentals")) },
     { path: "/settings/compute/targets", component: redirectTo("/infrastructure/targets") },
     { path: "/org/compute", component: redirectTo("/settings/compute") },
     {
@@ -63,6 +65,15 @@ export default definePlugin({
       permission: "compute:read",
     },
     {
+      label: "Rentals",
+      href: "/infrastructure/rentals",
+      icon: ServerPlus,
+      group: "workspace",
+      section: "infrastructure",
+      order: 40,
+      permission: "compute:read",
+    },
+    {
       label: "Compute",
       href: "/projects/:projectId/compute",
       icon: Cpu,
@@ -93,6 +104,9 @@ export default definePlugin({
   ],
   commands: () => [
     { label: "Compute", hint: "Team", href: "/settings/compute" },
+    ...(can("compute:read")
+      ? [{ label: "Rentals", hint: "Infrastructure", href: "/infrastructure/rentals" }]
+      : []),
     {
       label: "Targets",
       hint: "Infrastructure",

@@ -12,6 +12,10 @@ The control plane stores *which* backend is selected — never a credential and 
 
 :::
 
+## Standalone compute
+
+To try a VM, a one-job CI runner or a disk snapshot without an app, see the [rental simulator](/platform/rentals). It uses test resources and does not change your project defaults. To bring an existing machine into your fleet, use [connected accounts](/platform/connected-accounts) or enroll a server you control.
+
 ## Durable runner
 
 Hosts the interactive console and the automatic re-bake jobs.

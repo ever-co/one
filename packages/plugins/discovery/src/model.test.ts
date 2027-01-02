@@ -119,12 +119,13 @@ describe("groups", () => {
       item("cloud.firewall:fw-1", { kind: "cloud.firewall" }),
       item("cloud.database:db-1", { kind: "cloud.database" }),
       item("cloud.volume:vol-1", { kind: "cloud.volume" }),
+      item("cloud.snapshot:snap-1"),
       item("cloud.cluster:k-1", { kind: "cloud.cluster" }),
       item("cloud.server:4242", { kind: "cloud.server" }),
     ];
     expect(grouped(held).map((g) => [g.title, g.items.map((i) => i.key)])).toEqual([
       ["Servers and machines", ["cloud.cluster:k-1", "cloud.server:4242"]],
-      ["Data", ["cloud.database:db-1", "cloud.volume:vol-1"]],
+      ["Data", ["cloud.database:db-1", "cloud.volume:vol-1", "cloud.snapshot:snap-1"]],
       ["Network", ["cloud.firewall:fw-1"]],
       ["Zones", ["dns.zone:example.com"]],
       ["Projects", ["app.project:web"]],
@@ -272,6 +273,82 @@ describe("facts", () => {
   it("lists every fact but the owner guess, which is said apart", () => {
     const guessed = item("listener:tcp/*:6379", { attrs: { port: 6379, owner_guessed: true } });
     expect(factRows(guessed).map((r) => r.name)).toEqual(["port"]);
+  });
+});
+
+describe("provider snapshots", () => {
+  const snapshot = (attrs: Record<string, unknown>) =>
+    item("cloud.snapshot:231", { state: "unknown", attrs });
+  const kind: Kind = {
+    id: "cloud.snapshot",
+    title: "Snapshot",
+    plural: "Snapshots",
+    description: "",
+    verbs: [],
+    summary: ["source_id", "region", "created_at"],
+    adoptable: false,
+  };
+
+  it("uses the provider's source and summary order without offering server controls", () => {
+    const copy = snapshot({
+      source_kind: "cloud.volume",
+      source_id: "vol-42",
+      region: "east",
+      created_at: "2026-03-16T04:30:12.123456+02:00",
+      expires_at: "2026-04-16T02:30:12Z",
+    });
+    expect(whatItIs(copy, [])).toBe("Snapshot");
+    expect(adoptable(copy, [{ ...kind, adoptable: true }])).toBe(false);
+    expect(hasState(copy)).toBe(false);
+    expect(hasState({ ...copy, gone_at: "2026-04-16T02:30:12Z" })).toBe(true);
+    expect(summaryFacts(copy, [kind])).toEqual([
+      ["Source ID", "vol-42"],
+      ["Region", "east"],
+    ]);
+    expect(factRows(copy).map((row) => row.value)).toEqual([
+      "Volume",
+      "vol-42",
+      "east",
+      new Date("2026-03-16T02:30:12.123Z").toLocaleString(),
+      new Date("2026-04-16T02:30:12Z").toLocaleString(),
+    ]);
+  });
+
+  it("distinguishes known storage units, minimum disk and a list of regions", () => {
+    const copy = snapshot({ size_gb: 1.25, min_disk_gb: 20, regions: ["east", "west"] });
+    expect(factRows(copy).map(({ label, value }) => [label, value])).toEqual([
+      ["Regions", "east, west"],
+      ["Size", "1.25 GB"],
+      ["Minimum disk", "20 GB"],
+    ]);
+    expect(summaryFacts(copy, [kind])).toEqual([
+      ["Regions", "east, west"],
+      ["Size", "1.25 GB"],
+    ]);
+    expect(summaryFacts(snapshot({ size_gib: 8 }), [kind])).toEqual([["Size", "8 GiB"]]);
+    expect(summaryFacts(snapshot({ size_bytes: 4096 }), [])).toEqual([["Size", "4096 bytes"]]);
+    expect(factRows(snapshot({}))).toEqual([]);
+  });
+
+  it("omits additional or malformed metadata even when requested in the summary", () => {
+    const copy = snapshot({
+      source_kind: "cloud.bucket",
+      source_id: 7,
+      region: " ",
+      regions: ["east", { name: "west" }],
+      arch: ["x86"],
+      status: "bad value",
+      size_bytes: 0.25,
+      size_gb: -1,
+      size_gib: "2",
+      min_disk_gb: 1.5,
+      notes: "private",
+      one_node: "srv_1",
+      created_at: "2026-01-02T03:04:05",
+      expires_at: "2026-02-29T00:00:00Z",
+    });
+    expect(factRows(copy)).toEqual([]);
+    expect(summaryFacts(copy, [{ ...kind, summary: Object.keys(copy.attrs) }])).toEqual([]);
   });
 });
 

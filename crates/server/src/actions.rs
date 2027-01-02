@@ -29,9 +29,16 @@ pub(crate) async fn list(
     Ok(Json(
         state
             .actions
-            .permitted(&|p| {
-                granted.contains(p) && narrowed.as_ref().is_none_or(|s| s.iter().any(|x| x == p))
-            })
+            .discover(
+                &state.tenancy,
+                &ActionContext {
+                    principal: signed_in.principal,
+                    workspace,
+                },
+                &granted,
+                narrowed.as_deref(),
+            )
+            .await?
             .iter()
             .map(|a| ActionInfo::of(a.as_ref()))
             .collect(),

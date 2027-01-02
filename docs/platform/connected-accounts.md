@@ -4,14 +4,38 @@ How Ever One reads an account you already have at a cloud provider or at another
 what it holds next to what discovery found on your servers, and later brings it under One. This
 page describes what the build contains today: the `accounts` plugin (connect, verify, scan,
 disconnect, adopt a server, import a project) with its API, its [console](#the-console) and
-[CLI](#the-cli), the seams account providers and importers plug into, the first real provider
-(DigitalOcean), and the fake provider the tests and demos use. Spec 081 still adds more
-providers and importers.
+[CLI](#the-cli), the interfaces for account providers and importers, [DigitalOcean](#digitalocean),
+the optional [Boat](#boat), [Contabo](#contabo), [Linode](#linode) and
+[OVHcloud Public Cloud](#ovhcloud-public-cloud) connectors, a one-time
+[Hetzner Cloud](#hetzner-cloud) preview
+and the fake provider the tests and demos use.
+Spec 081 covers additional providers and importers.
+
+For an existing machine without an account connector, follow [manual fleet enrolment](#manual-fleet-enrolment).
+
+## Manual fleet enrolment
+
+You can add a Linux VM that you administer without disclosing its cloud API token. This also
+works after a one-time inventory preview. The installation's provisioning integration is
+separate.
+
+1. In the workspace that will manage the VM, create a short-lived, single-use
+   [enrolment token](/platform/compute#enrolment-tokens). Choose the agent policy and server group
+   for that workload. A permitted automation can use `compute.node_tokens.create` with
+   `{"name":"build-host","uses":1,"expires_in_hours":1}`.
+2. Run the returned install command on the intended machine. Treat it as a secret. Do not copy
+   the command, token or any cloud credentials into an agent conversation or build log.
+3. Check that the [server and node agent](/platform/compute#servers-and-the-node-agent) are
+   connected. Verify the group, placement policy and reported capabilities before assigning work.
+
+The provider continues to bill the VM. [Removing the agent](/platform/compute#uninstall-the-agent)
+leaves the VM in the provider account. A temporary sandbox or a machine you cannot administer
+is unsuitable for this flow.
 
 ## Connecting an account
 
 `POST /v1/accounts` (action `accounts.connect`, permission `accounts:connect`, admins and owners by
-default; at most 10 a minute per workspace):
+default). Connections and inventory previews share a limit of 10 attempts per minute per workspace.
 
 ```json
 { "provider": "fake", "name": "Production", "method": "token",
@@ -206,7 +230,8 @@ The assistant never sees a credential either:
 
 | Route | Action | Permission |
 |---|---|---|
-| `GET /v1/accounts/providers` | `accounts.providers`: how each provider connects and what it lists | `accounts:read` |
+| `GET /v1/accounts/providers` | `accounts.providers` lists persistent providers and one-time previews separately | `accounts:read` |
+| `POST /v1/accounts/preview` | `accounts.preview` reads one inventory without saving it | `accounts:connect` |
 | `POST /v1/accounts` | `accounts.connect` | `accounts:connect` |
 | `GET /v1/accounts` | `accounts.list` (`provider`, `state`, `all=true` for disconnected ones, `limit`, `cursor`) | `accounts:read` |
 | `GET /v1/accounts/{id}` | `accounts.get`, with the calls made this hour | `accounts:read` |
@@ -703,6 +728,8 @@ on the same pages and are compared scan to scan the same way.
 | Kind | What it is | Facts that may be stored |
 |---|---|---|
 | `cloud.server` | a server | region, zone, size, vCPUs, memory, disk, architecture, image, addresses, status, created, monthly estimate |
+| `cloud.sandbox` | a provider-managed sandbox | status, size, health, access, snapshot availability |
+| `cloud.snapshot` | a [snapshot kept by a connected provider](#snapshots-in-connected-accounts) | source type and ID, region or regions, dates, status, architecture, size with unit, minimum disk |
 | `cloud.volume` | a block storage volume | region, size, file system, attached |
 | `cloud.address` | a reserved address | address, family, region, assigned |
 | `cloud.firewall` | a firewall | inbound rules (port, protocol, number of sources), number of outbound rules, number of servers it applies to |
@@ -716,6 +743,64 @@ on the same pages and are compared scan to scan the same way.
 Each kind has an **allow-list** of facts: anything else a provider answers is dropped before an item
 exists. A database's connection string, a bucket's contents and a variable's value are never
 stored, even if a provider forgot to drop them.
+
+## Snapshots in connected accounts
+
+Use **Infrastructure → Connected accounts → Found → Data** to find existing snapshots.
+Select one for the source machine or volume, size and dates when known. A snapshot stays
+with its provider. That provider sets storage charges, availability and expiry. Ever One
+does not download the disk, copy or restore it, renew it, delete it or add rental usage.
+Use the provider's control panel for those operations. Disconnecting leaves the snapshot
+and its charges in place. Previously discovered rows can remain visible after disconnect.
+
+An operator can enable the inventory separately on each supported connector. The
+`snapshot_inventory` option defaults to `false`. Merge just the required entries into
+the server's plugin configuration and retain the other settings.
+
+```json
+{
+  "cloud-contabo": { "enabled": true, "snapshot_inventory": true },
+  "cloud-digitalocean": { "enabled": true, "snapshot_inventory": true },
+  "cloud-ovhcloud": { "enabled": true, "snapshot_inventory": true }
+}
+```
+
+Check `ever-one accounts providers --json` for `cloud.snapshot` under your connector's `kinds`. After
+enabling this option, verify existing connections to refresh their readable kinds. Replace
+`acc_ID` and the provider in these examples with your connection ID and source.
+
+```sh
+ever-one accounts verify acc_ID
+ever-one accounts scan acc_ID
+ever-one discover items --source account.digitalocean:acc_ID --kind cloud.snapshot --json
+```
+
+Read the same saved inventory with
+`GET /v1/discovery/items?source=account.digitalocean:acc_ID&kind=cloud.snapshot`.
+Give an MCP client `discovery:read` and call `discovery__items__list` with these arguments.
+
+```json
+{ "source": "account.digitalocean:acc_ID", "kind": "cloud.snapshot" }
+```
+
+Follow `next` as `cursor` while keeping the same filters. Use `discovery__items__get` with
+the returned item's `id` as `item` for details. Keep cloud credentials out of prompts.
+The read permission covers other discovery items in the workspace too. A source filter
+only narrows the query. Leave verification and scanning to the operator.
+
+| Connector | Additional access and scope | Interpreting the result |
+|---|---|---|
+| [Contabo](https://api.contabo.com/) | Allow snapshot reads on the selected tenant's and customer's instances. The first request lists instances and the second tests snapshot access for the first instance. | The key contains the parent instance ID and snapshot ID. Creation and automatic deletion times appear when supplied. No size is inferred. |
+| [DigitalOcean](https://docs.digitalocean.com/reference/api/reference/snapshots/) | Include `snapshot:read` and account read access. Every snapshot page checks the connected account identity again. | Droplet and volume snapshots can span several regions. Size in GB is separate from the minimum disk in GB needed for a restore. |
+| [OVHcloud Public Cloud](https://eu.api.ovh.com/1.0/cloud.json) | Add `publicCloudProject:apiovh:snapshot/get` on the selected project. | The image record can report GiB for size and GB for minimum disk. The connector does not infer a source ID from a name. |
+
+The inventory uses IDs for names and excludes provider labels, tags, links and disk contents.
+Missing fields mean unknown. Check the last scan before relying on the list. Timeouts,
+permission failures and incomplete pages can leave older entries visible. The same
+[scan limits](#scans-of-an-account) apply across all kinds. Contabo also limits a traversal
+to 1,000 parent instances and 5,000 snapshots per parent. It needs one read per additional
+parent page or snapshot page, even for an instance with no snapshots. A large account can
+exhaust the time or call budget before the end.
 
 ## An account as a discovery source
 
@@ -783,6 +868,90 @@ optional `inventory` capability. One plugin and one credential then serve both "
 and "see what is there". Every call such a plugin makes goes through its outbound allow-list, with
 a timeout and a cap on the size of the answer it reads.
 
+### Boat
+
+The `cloud-boat` plugin lists sandboxes billed to one organization. It is off by default. To
+enable it, set `"cloud-boat": { "enabled": true }` in the server's plugin configuration and
+check `ever-one accounts providers` for `boat`.
+
+1. Create an [expiring organization key](https://docs.boat.dev/api-keys) with the
+   [`account.read` and `sandbox.read` permissions](https://docs.boat.dev/api-keys/scopes).
+   Copy the organization's `team_` ID from [GET /orgs](https://docs.boat.dev/api/reference/account/list-organizations).
+   Personal wallets and organization names cannot identify a connection.
+2. In **Infrastructure → Connected accounts**, choose **Boat** and enter the organization ID
+   and key. For the CLI, replace `TEAM_ID` in
+   `ever-one accounts connect boat --field organization_id=TEAM_ID --token-stdin`
+   and pipe the key in from a secret manager.
+3. Open **Found** to review sandbox IDs, lifecycle status and snapshot availability. An MCP
+   agent with `discovery:read` can use `discovery__items__list` with source `account.boat` and
+   kind `cloud.sandbox`. Keep the key out of agent conversations.
+
+Each scan confirms organization membership and [lists sandboxes](https://docs.boat.dev/api/reference/sandboxes/list-sandboxes)
+using the selected ID. The organization can pay for sandboxes created by other members.
+Every row must confirm the same billed organization. A missing or mismatched organization
+leaves the scan incomplete. Ever One displays the sandbox ID in place of its free-form name
+and excludes desktop links, network addresses, email, labels and command data.
+
+Sandbox inventory has no **Adopt** action. It cannot enroll machines, run commands, wake an
+archived sandbox or create snapshots. The provider continues billing the organization. When
+the key expires, disconnect and reconnect with a fresh key for the same organization.
+
+### Hetzner Cloud
+
+Use **Preview Hetzner Cloud** in Connected accounts to check which servers a project token
+can see. Operators enable the `plugin-cloud-hetzner` build feature and set
+`{"cloud-hetzner":{"enabled":true}}` in the plugin configuration. Check the `previews` array
+in `GET /v1/accounts/providers` for `hetzner`. The plugin is off by default.
+
+1. Select the intended project and [generate a read-only API token](https://docs.hetzner.com/cloud/api/getting-started/generating-api-token/).
+2. Enter it in the preview dialog and choose **Preview servers**. Closing the dialog clears
+   the results. For the CLI, set `ONE_URL` to your HTTPS installation, configure `ONE_API_KEY`
+   and pipe the token from your secret manager into `ever-one accounts preview hetzner --token-stdin`.
+   Keep both the token and the returned server details out of logs.
+3. Check each server's ID, name, location and size. To manage a server you administer, use
+   [manual fleet enrolment](#manual-fleet-enrolment). Revoke the temporary token after use.
+
+Automation can send `provider` set to `hetzner` and the secret in `fields.token` in the JSON
+body of `POST /v1/accounts/preview`. For MCP, discover support with `accounts__providers`.
+Use `accounts__preview` only when a trusted client can supply the token outside the model's
+context and transcript. Otherwise have an administrator use the dialog or CLI. Never paste
+tokens in chat.
+
+One reads up to 500 servers in 15 seconds. An incomplete list fails the request. The response
+uses `Cache-Control: no-store`. One audits the caller and provider and saves neither the token
+nor the server list. A project token alone cannot establish that a replacement token belongs
+to the same project. This preview creates no saved connection, scheduled scan or adoption link.
+
+### Contabo
+
+The `cloud-contabo` plugin discovers existing instances for one tenant and customer per
+connection. It ships with the server's standard features and is off by default. To enable it,
+set `"cloud-contabo": { "enabled": true }` in the server's plugin configuration and check
+`ever-one accounts providers` for `contabo`.
+
+1. Use a [Contabo account](https://docs.contabo.com/docs/account-management/user-management/)
+   with an `apiPermission` role granting only `GET` on `/v1/compute/instances` and
+   `/v1/compute/instances/{instanceId}`. Obtain a temporary OAuth access token outside Ever One.
+   Find `tenantId` and `customerId` on an instance you can already see through the
+   [Contabo API](https://api.contabo.com/). Keep passwords and client secrets in your own
+   credential store.
+2. In **Infrastructure → Connected accounts**, choose **Contabo** and enter both IDs and the
+   token without a `Bearer` prefix. For the CLI, replace both placeholders in
+   `ever-one accounts connect contabo --field tenant_id=TENANT_ID --field customer_id=CUSTOMER_ID --token-stdin`
+   and pipe the token in from a secret manager.
+3. Open **Found** and choose **Adopt** on an instance you control. Follow the
+   [enrollment instructions](#adopting-a-server) to join your fleet. To let an MCP agent
+   review the inventory, grant `discovery:read` and use `discovery__items__list` with the
+   source `account.contabo`. Keep the token out of agent conversations.
+
+The connector reads instance lists and individual instance details, plus
+[snapshot metadata](#snapshots-in-connected-accounts) when enabled. Every instance
+must match both IDs. An empty account cannot prove its identity, so connecting requires at
+least one visible instance. If a later scan returns zero instances, mismatched IDs or an
+incomplete page, Ever One keeps the previous inventory. The provider continues billing for
+your machines. When the token expires, disconnect and reconnect with a fresh token for the
+same tenant and customer. Enrolled agents keep running.
+
 ### DigitalOcean
 
 The `cloud-digitalocean` plugin is the account provider `digitalocean` (source
@@ -793,17 +962,83 @@ The `cloud-digitalocean` plugin is the account provider `digitalocean` (source
 - **Lists:** droplets (`cloud.server`), volumes, reserved IPs, firewalls, load balancers, managed
   databases, Kubernetes clusters and domains (`dns.zone`: the number of records and the name
   servers from the zone file, a record over several lines counted once; no record data). Object
-  storage is not on this API and is not listed.
+  storage is not on this API and is not listed. [Snapshot discovery](#snapshots-in-connected-accounts)
+  is optional. Configure the final API endpoint directly. The plugin refuses redirects.
 - **Calls:** `GET` only, to `api.digitalocean.com`, 15 seconds each and never past the caller's
   deadline (a scan's call ends when the scan's time does), answers read up to 8 MiB;
   paging by page number (the next page's address in an answer is never followed); the provider's
   limit is 5,000 calls an hour, so a scan uses at most 2,500.
 - **A malformed answer fails the kind**, which keeps its earlier items: an answer that is not an
   object or has no list of the kind (`null` is an empty list), or a next-page link without a
-  usable page number.
+  usable page number. Snapshot pages require an array, a consistent total and consecutive
+  pages. A null snapshot list fails the scan for that kind.
 - A managed database's connection details, users and passwords are never read into an item.
 - Setting `per_page` (1 to 200, default 100) is the page size of a listing; domains are listed
   ten a page at most, since each carries its whole zone file.
+
+### Linode
+
+The `cloud-linode` plugin discovers existing instances. It ships with the server's standard
+features and is off by default. To enable it, set `"cloud-linode": { "enabled": true }` in the
+server's plugin configuration. Check `ever-one accounts providers` for `linode` before connecting.
+
+1. In **Infrastructure → Connected accounts**, choose **Linode**. Give the connection a name
+   and enter a personal access token with `linodes:read_only`. You can also pipe a token from a
+   secret manager into `ever-one accounts connect linode --field token=-`.
+2. Open **Found** to review the instances your token can see. A scan reads instance metadata.
+   The plugin has no create, power, snapshot or delete operations.
+3. Choose **Adopt** on a machine you control to enroll it as your own server. Use the
+   [enrollment instructions](#adopting-a-server) to connect its agent. If the machine has only
+   private addresses, run the installation command on the machine. Do not paste credentials or
+   installation instructions into an agent conversation.
+
+The provider bills your account for these machines. Disconnecting the account leaves them running
+and does not revoke a server's agent. The existing [adoption rules](#adopting-a-server) apply.
+
+For an MCP agent, connect the account first and give the agent the connection ID.
+`accounts:read` allows `accounts__list` and `accounts__get`. Grant `discovery:read` to review
+`cloud.server` items with `discovery__items__list`. Starting a new scan with `accounts__scan`
+requires `accounts:connect`, which also permits account changes. Keep this permission with an
+operator if the agent only needs to review inventory.
+
+The plugin calls only the [instance list](https://techdocs.akamai.com/linode-api/reference/get-linode-instances)
+and [instance detail](https://techdocs.akamai.com/linode-api/reference/get-linode-instance) endpoints
+at `api.linode.com`. It verifies the account using the provider's
+[`X-Customer-UUID` response header](https://techdocs.akamai.com/linode-api/reference/response-headers).
+A missing, repeated or malformed ID blocks connection. The plugin checks this header again on
+every page and instance read. A new token for the same account preserves this identity without
+requiring billing access. The discovery source is `account.linode`. If an identity changes,
+a page is incomplete, a server repeats or a total changes, the scan leaves earlier items intact.
+
+### OVHcloud Public Cloud
+
+The `cloud-ovhcloud` plugin discovers existing instances in **one Public Cloud project per
+connection**. It is off by default. To enable it, set `"cloud-ovhcloud": { "enabled": true }`
+in the server's plugin configuration and check `ever-one accounts providers` for `ovhcloud`.
+This connector supports Public Cloud instances and optional
+[snapshot discovery](#snapshots-in-connected-accounts). VPS services use a separate API.
+
+1. Use an [OVHcloud service account](https://docs.ovhcloud.com/en/guides/manage-and-operate/api/manage-service-account)
+   scoped to the chosen project. Grant only the [project and instance read permissions](https://api.eu.ovhcloud.com/1.0/cloud.json),
+   `publicCloudProject:apiovh:get` and `publicCloudProject:apiovh:instance/get`. Obtain a
+   [temporary OAuth access token](https://docs.ovhcloud.com/en/guides/account-and-service-management/account-information/authenticate-api-with-service-account)
+   outside Ever One. Keep the client secret in your own credential store.
+2. In **Infrastructure → Connected accounts**, choose **OVHcloud Public Cloud**. Enter the
+   account's API region (`eu`, `ca` or `us`), its 32-character lowercase project ID and the
+   access token without a `Bearer` prefix. For the CLI, pipe the token from a secret manager
+   into `ever-one accounts connect ovhcloud --field region=eu --field project=PROJECT_ID --token-stdin`,
+   replacing the region and `PROJECT_ID` with your own values.
+3. Open **Found** and choose **Adopt** on an instance you control. Follow the
+   [enrollment instructions](#adopting-a-server) to join your fleet. Floating IPs and private
+   addresses are excluded from automatic SSH host selection. Agents can review discovered
+   machines with `discovery__items__list` and `discovery:read` without receiving a cloud token.
+
+The plugin confirms that the selected project is active and matches the provider's response.
+It reads that project's instances and, when enabled, its snapshot metadata. It excludes
+rescue passwords and SSH keys from discovery. The source is `account.ovhcloud`.
+Your provider continues to bill the machines. Ever One does not renew this token. When it
+expires, disconnect the old connection and reconnect with a fresh token for the same region
+and project. Previously enrolled servers keep their agents.
 
 ## Importers
 
