@@ -23,7 +23,7 @@ Docker and so OpenClaw/OpenHands, the operator users), keeps one uid `ever-agent
 | `hetzner.pkr.hcl`, `proxmox.pkr.hcl` | the `hcloud` and `proxmox-clone` sources |
 | `scripts/00…90` | the build itself (PS §4.3); `scripts/lib.sh` holds the checksum-verifying helpers |
 | `files/` | what the scripts install (units, nftables, unbound, auditd, sysctl, AppArmor, Vector, sudoers, polkit) |
-| `tests/goss.yaml`, `tests/goss-sandbox.yaml`, `tests/goss-vars.py` | the image tests IT-01…IT-17 (PS §4.5), and the sandbox profile's set |
+| `tests/goss.yaml`, `tests/goss-sandbox.yaml`, `tests/goss-vars.py` | the image tests IT-01…IT-18 (PS §4.5), and the sandbox profile's set |
 | `tests/harness-sandbox.sh` | runs a command as a harness runs: as `agent`, with the settings of `ever-harness@.service` (IT-03: the harness's sandbox starts) |
 | `qemu.pkr.hcl`, `containerdisk/Dockerfile`, `oci/Dockerfile` | the qcow2, the containerDisk and the OCI image (spec 020) |
 | `validate.sh` | everything checkable without building (lock, Packer, shellcheck, goss) — CI runs it |
@@ -68,7 +68,7 @@ and probes the runtime binary.
 ## Acceptance (on a booted machine)
 
 ```sh
-sudo /opt/ever/image-tests/acceptance.sh --out /tmp/acceptance.json   # IT-01…IT-17 (boot stage) + AT-04
+sudo /opt/ever/image-tests/acceptance.sh --out /tmp/acceptance.json   # IT-01…IT-18 (boot stage) + AT-04
 sudo AT10_BLOCKED="<pve-host>:8006 <lan-gateway>:80" /opt/ever/image-tests/acceptance.sh --at10   # + AT-10 on a Proxmox agent VM
 ```
 

@@ -411,7 +411,11 @@ is not encrypted. Every unit that reads or writes under /srv, directly or throug
 (`/home/agent`, the runtime's transcripts and recordings), sets `RequiresMountsFor=/srv`: the supervisor, the
 rollback, `ever-harness@.service` (every harness run and the tmux server, which runs as one), `ever-srv-layout`,
 `ever-srv-binds`, `ever-works-node` and the drop-in for the user manager of `agent` (rootless Docker). With
-/srv missing none of them starts. `ever-srv-unlock.service` opens the volume and so comes before it;
+/srv missing none of them starts. Anything else is refused by the directories themselves: the image's last
+build step (`seal-mount-points.sh`) leaves `/srv`, `/home/agent`, `/var/lib/ever-instance-agent` and its
+`transcripts` and `recordings` empty but for the two leaves, and immutable (`chattr +i`, image test IT-18).
+The volume and the binds mount over them; a write to one while /srv is closed fails with EPERM, even as root.
+`ever-srv-unlock.service` opens the volume and so comes before it;
 enrollment and the egress proxy do not use /srv. The five units that start the runtime's binary (supervisor,
 enroll, unlock, egress, rollback) are also `After=apparmor.service`: their profile attaches to no path (below),
 so a unit started before the policy is loaded would fail.

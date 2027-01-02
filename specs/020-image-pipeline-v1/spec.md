@@ -46,7 +46,7 @@
    `cosign sign-blob`, published with its SHA-256. The **containerDisk** `ghcr.io/ever-co/agent-base-vm:<version>`
    is `FROM scratch` with the qcow2 at `/disk/` (KubeVirt's layout, owned by 107). Both need a KVM runner
    (`RUNNER_KVM`), so they are gated like the Hetzner and Proxmox builds.
-4. **Image tests per profile**: `tests/goss.yaml` stays the `vm` set (IT-01…IT-17); `tests/goss-sandbox.yaml` is
+4. **Image tests per profile**: `tests/goss.yaml` stays the `vm` set (IT-01…IT-18); `tests/goss-sandbox.yaml` is
    the sandbox set: IT-01–IT-04 for the shipped runtimes, IT-10 (the agent cannot write the image's paths), IT-14
    (no secrets, no `enroll.toml`), IT-17, plus **no setuid/setgid file, the default user 990, no `sudo`, no SSH
    server, `runtimes.json` listing `claude-code` and `codex` only**.

@@ -1243,6 +1243,7 @@ The tests run as the last Packer provisioner **and** on first boot, where the re
 | IT-15 | `npx playwright@<ver> --version` works offline; headless Chromium launches as `agent` both on the host and inside rootless Docker |
 | IT-16 | `tailscale version` matches; `tailscaled` is not logged in |
 | IT-17 | `/etc/machine-id` is empty (it is regenerated on first boot) |
+| IT-18 | image stage: `/srv`, `/home/agent` and `/var/lib/ever-instance-agent/{transcripts,recordings}` are empty, and `/var/lib/ever-instance-agent` holds only those two; all five are immutable (`lsattr -d` shows `i`), so nothing writes to the root disk where the data volume is mounted while it is closed (§8.1) |
 
 ### 4.6 Hardening (`80-hardening.sh`)
 
