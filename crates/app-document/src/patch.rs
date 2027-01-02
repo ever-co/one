@@ -13,7 +13,7 @@ use ever_one_yaml::TScalarStyle;
 use serde_json::{Map, Value};
 
 use crate::OneCode;
-use crate::fix::{plain_safe, scalar_end, written};
+use crate::fix::{odd_break, plain_safe, scalar_end, written};
 use crate::text::{Spot, Tree, step};
 
 /// One change of a document's data.
@@ -374,7 +374,7 @@ impl Writer<'_> {
         let header = text.get(spot.start..).ok_or(PatchRefused::NoPlace)?;
         let indicator = spot.start + header.find([' ', '\t', '\r', '\n']).unwrap_or(header.len());
         let first = line_after(text, spot.start);
-        let end = block_text_end(text, spot.start);
+        let end = block_text_end(text, spot.start, block_parent(text, spot));
         if first >= end {
             return self.anew(path, spot, value);
         }
@@ -661,11 +661,13 @@ impl Writer<'_> {
 
 /// A value as the text writes it at a place written in `style` (`None`: a new place). A text that
 /// needs quotes at a plain or new place takes single quotes when it holds a double quote, and
-/// double quotes otherwise.
+/// double quotes otherwise, or when it holds a character a single-quoted text cannot escape.
 fn quoted(value: &Value, style: Option<TScalarStyle>) -> String {
     match (value, style) {
         (Value::String(text), None | Some(TScalarStyle::Plain))
-            if text.contains('"') && !text.chars().any(char::is_control) && !plain_safe(text) =>
+            if text.contains('"')
+                && !text.chars().any(|c| c.is_control() || odd_break(c))
+                && !plain_safe(text) =>
         {
             format!("'{}'", text.replace('\'', "''"))
         }
@@ -699,9 +701,10 @@ fn flow(value: &Value) -> String {
 
 /// A text as the lines of a literal block, with its chomping indicator, when a literal block reads
 /// back to exactly it: more than one line; the first line holds more than blanks and does not start
-/// with one; no line ends in a blank; no control character but the line feed and the tab; and at
-/// most one line break at the end (`|` keeps one, `|-` none). Any other text is double-quoted, which
-/// reads back to every text: `|+` would take in the blank lines that follow the block.
+/// with one; no line ends in a blank; no control character but the line feed and the tab, and no
+/// character some readers take as a line break ([`odd_break`]); and at most one line break at the
+/// end (`|` keeps one, `|-` none). Any other text is double-quoted, which reads back to every text:
+/// `|+` would take in the blank lines that follow the block.
 fn literal_lines(new: &str) -> Option<(&'static str, Vec<&str>)> {
     let (core, chomp) = match new.strip_suffix('\n') {
         Some(core) => (core, ""),
@@ -709,7 +712,7 @@ fn literal_lines(new: &str) -> Option<(&'static str, Vec<&str>)> {
     };
     let controls = new
         .chars()
-        .any(|c| c.is_control() && c != '\n' && c != '\t');
+        .any(|c| (c.is_control() && c != '\n' && c != '\t') || odd_break(c));
     if !core.contains('\n') || core.ends_with('\n') || controls {
         return None;
     }
@@ -731,7 +734,7 @@ fn node_end(text: &str, spot: Spot) -> Option<usize> {
     }
     match (spot.style, spot.end) {
         (Some(TScalarStyle::Literal | TScalarStyle::Folded), _) => {
-            Some(block_text_end(text, spot.start))
+            Some(block_text_end(text, spot.start, block_parent(text, spot)))
         }
         (Some(style), _) => scalar_end(text, spot.start, style, spot.flow),
         // A flow collection's end is its closing bracket.
@@ -801,11 +804,26 @@ fn indicator_in(line: &str) -> Option<usize> {
     })
 }
 
-/// Where a block text whose indicator stands at `start` ends: after its last line that is not
-/// blank, before that line's break (the indicator's own end when it has no line).
-fn block_text_end(text: &str, start: usize) -> usize {
-    let parent = leading(text, line_start(text, start));
-    // An indentation indicator (`|2`) says how far in the lines stand: the first may stand further.
+/// The indentation the lines of the block text whose indicator stands at `spot` count from (YAML's
+/// `n`): the column of its key in a mapping, which is not where the line starts in a list item
+/// (`- name: |2`) or for a header on its own line under its key; the column of its dash in a list;
+/// else where its line starts.
+fn block_parent(text: &str, spot: Spot) -> usize {
+    match spot.key {
+        Some((key, _)) => column(text, key),
+        None => dash(text, spot.start).map_or_else(
+            || leading(text, line_start(text, spot.start)),
+            |at| column(text, at),
+        ),
+    }
+}
+
+/// Where a block text whose indicator stands at `start` ends: after its last line that stands
+/// further in than `parent` ([`block_parent`]) and is not blank, before that line's break (the
+/// indicator's own end when it has no line).
+fn block_text_end(text: &str, start: usize, parent: usize) -> usize {
+    // An indentation indicator (`|2`) says how far in from `parent` the lines stand: the first may
+    // stand further.
     let mut indent = text
         .get(start + 1..line_end(text, start))
         .and_then(|header| {

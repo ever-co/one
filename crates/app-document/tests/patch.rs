@@ -519,3 +519,155 @@ fn block_text_headers_are_found_past_what_looks_like_one() {
         }
     }
 }
+
+/// Writes each of `values` at `path` of `before`, with LF and with CRLF line ends: each reads back
+/// to exactly its value, `kept` reads back as it was, the text up to `head` and from `tail` stays as
+/// it was, and no character that some readers take as a line break stands in the text unescaped.
+fn writes_read_back(before: &str, path: &str, values: &[&str], kept: (&str, &Value)) {
+    for eol in ["\n", "\r\n"] {
+        let before = before.replace('\n', eol);
+        let read_before = read(&before).value.expect("the text reads");
+        assert_eq!(read_before.pointer(kept.0), Some(kept.1), "{before:?}");
+        let head = line_of(&before, before.find("x-notes:").unwrap());
+        let tail = before.find("x-after:").map(|at| line_of(&before, at));
+        for value in values {
+            let change = Change {
+                path: path.to_owned(),
+                value: Some(json!(value)),
+                was: None,
+            };
+            let after = patch(&before, &change)
+                .unwrap_or_else(|refused| panic!("{value:?} in {before:?}: {refused}"));
+            let read_back = read(&after).value.expect("the text reads");
+            assert_eq!(read_back.pointer(path), Some(&json!(value)), "{after:?}");
+            assert_eq!(read_back.pointer(kept.0), Some(kept.1), "{after:?}");
+            assert_eq!(after.get(..head), before.get(..head), "{after:?}");
+            if let Some(tail) = tail {
+                assert!(after.ends_with(&before[tail..]), "{after:?}");
+            }
+            assert!(
+                !after.contains(['\u{85}', '\u{2028}', '\u{2029}']),
+                "{after:?}"
+            );
+        }
+    }
+}
+
+/// T48, case 1 (decision 27): the indentation indicator of a block text counts from the column of
+/// its key, not from where its line starts: a key in a list item (`- name: |2`), and a header on its
+/// own line under its key (`key:` then `|2`, or `|`). The block ends before the next key, which
+/// stays as it was.
+#[test]
+fn an_indentation_indicator_counts_from_the_key() {
+    let head = "spec:\n  appSpecVersion: 2\n";
+    let tail = "x-after: last   # the end\n";
+    let values = [
+        "new\ntext\n",
+        "one\ntwo",
+        "  lead\nline\n",
+        "x\ny\n\n",
+        "plain",
+    ];
+    let cases = [
+        (
+            "x-notes:\n  - name: |2\n         lead\n        second\n    other: kept\n",
+            "/x-notes/0/name",
+            "   lead\n  second\n",
+            "/x-notes/0/other",
+        ),
+        (
+            "x-notes:\n  - name: |2\n      first\n      second\n    other: kept\n",
+            "/x-notes/0/name",
+            "first\nsecond\n",
+            "/x-notes/0/other",
+        ),
+        (
+            "x-notes:\n  value:\n    |2\n       lead\n      second\n  other: kept\n",
+            "/x-notes/value",
+            "   lead\n  second\n",
+            "/x-notes/other",
+        ),
+        (
+            "x-notes:\n  value:\n    |\n    first\n    second\n  other: kept\n",
+            "/x-notes/value",
+            "first\nsecond\n",
+            "/x-notes/other",
+        ),
+        (
+            "x-notes:\n  value:\n    >-\n    folded\n    text\n  other: kept\n",
+            "/x-notes/value",
+            "folded text",
+            "/x-notes/other",
+        ),
+    ];
+    for (block, path, was, other) in cases {
+        let before = format!("{head}{block}{tail}");
+        let read_before = read(&before).value.expect("the text reads");
+        assert_eq!(read_before.pointer(path), Some(&json!(was)), "{before:?}");
+        writes_read_back(&before, path, &values, (other, &json!("kept")));
+    }
+}
+
+/// T48, case 2 (decision 27): an empty block text, right before the next key, at the end of its
+/// mapping or at the end of the text, is found where the reader places it, and a write there reads
+/// back with the next key as it was.
+#[test]
+fn an_empty_block_text_is_written_over() {
+    let head = "spec:\n  appSpecVersion: 2\n";
+    let tail = "x-after: last   # the end\n";
+    let values = ["new\ntext\n", "one\ntwo", "plain", ""];
+    for header in ["|", "|-", ">", "|+"] {
+        let next = format!("x-notes:\n  value: {header}\n  next: kept\n");
+        let blank = format!("x-notes:\n  value: {header}\n\n  next: kept\n");
+        let last = format!("x-notes:\n  next: kept\n  value: {header}\n");
+        for block in [next, blank, last.clone()] {
+            let before = format!("{head}{block}{tail}");
+            writes_read_back(
+                &before,
+                "/x-notes/value",
+                &values,
+                ("/x-notes/next", &json!("kept")),
+            );
+        }
+        // The last line of the text, with its line break and without.
+        let end = format!("{head}{last}");
+        writes_read_back(
+            &end,
+            "/x-notes/value",
+            &values,
+            ("/x-notes/next", &json!("kept")),
+        );
+        let bare = end.trim_end_matches('\n').to_owned();
+        writes_read_back(
+            &bare,
+            "/x-notes/value",
+            &values,
+            ("/x-notes/next", &json!("kept")),
+        );
+    }
+}
+
+/// T48, case 3 (decision 27): a text with the next line (U+0085), the line separator (U+2028) or the
+/// paragraph separator (U+2029), which some readers take as line breaks, is written double-quoted
+/// with each of them escaped, at a block text and at a plain, single- or double-quoted place, and
+/// reads back to exactly that text.
+#[test]
+fn line_and_paragraph_separators_are_escaped() {
+    let before = "spec:\n  appSpecVersion: 2\nx-notes:\n  plain: x\n  single: 'y'\n  double: \"z\"\n  block: |\n    a\n    b\n  next: kept\nx-after: last   # the end\n";
+    let values = [
+        "line\u{2028}sep",
+        "para\u{2029}sep\n",
+        "next\u{85}line",
+        "quote \" and\u{2028}sep",
+        "multi\nline\u{2028}\nend\n",
+        "multi\npara\u{2029}",
+    ];
+    for path in [
+        "/x-notes/plain",
+        "/x-notes/single",
+        "/x-notes/double",
+        "/x-notes/block",
+    ] {
+        writes_read_back(before, path, &values, ("/x-notes/next", &json!("kept")));
+    }
+}
