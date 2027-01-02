@@ -1,13 +1,14 @@
 //! `p_app_document.inline`: the App document of an app without a repository, kept in One with
 //! every version (spec 089 / H68 decision 29). Its first version comes from an accepted draft
 //! (decision 31); the same writer changes it ([`crate::write`]): a version is the "commit" a
-//! change is made on, and the next version is written once.
+//! change is made on, and the next version is written once, with its entry in the audit log. The
+//! versions go when their resource is purged ([`erase`]).
 
 use async_trait::async_trait;
-use ever_one_core::{OneError, WorkspaceId};
+use ever_one_core::{OneError, Principal, WorkspaceId};
 use ever_one_db::PgPool;
-use serde_json::Value;
-use sqlx::Row as _;
+use serde_json::{Value, json};
+use sqlx::{PgConnection, Row as _};
 
 use crate::store::pg;
 use crate::write::{Proposed, Repository};
@@ -57,7 +58,7 @@ pub(crate) async fn text_of(
 
 /// Writes `version` of the document; `false` when someone wrote that version first.
 pub(crate) async fn add(
-    pool: &PgPool,
+    tx: &mut PgConnection,
     workspace: WorkspaceId,
     resource: &str,
     version: i32,
@@ -76,10 +77,25 @@ pub(crate) async fn add(
     .bind(body)
     .bind(&hash)
     .bind(author)
-    .execute(pool)
+    .execute(tx)
     .await
     .map_err(pg)?;
     Ok(done.rows_affected() == 1)
+}
+
+/// Deletes every version of `resource`'s document: the resource is purged.
+pub(crate) async fn erase(
+    pool: &PgPool,
+    workspace: WorkspaceId,
+    resource: &str,
+) -> Result<(), OneError> {
+    sqlx::query("DELETE FROM p_app_document.inline WHERE workspace_id = $1 AND resource_id = $2")
+        .bind(workspace.to_string())
+        .bind(resource)
+        .execute(pool)
+        .await
+        .map_err(pg)?;
+    Ok(())
 }
 
 /// The newest `limit` versions, without their text: the history the page shows.
@@ -104,7 +120,7 @@ pub(crate) async fn history(
     .map_err(pg)?;
     rows.iter()
         .map(|r| {
-            Ok(serde_json::json!({
+            Ok(json!({
                 "version": r.try_get::<i32, _>("version").map_err(pg)?,
                 "hash": r.try_get::<String, _>("hash").map_err(pg)?,
                 "author": r.try_get::<String, _>("author").map_err(pg)?,
@@ -120,9 +136,14 @@ pub(crate) struct Kept<'a> {
     pub(crate) pool: &'a PgPool,
     pub(crate) workspace: WorkspaceId,
     pub(crate) resource: &'a str,
-    /// Who writes the next version (an account id).
-    pub(crate) author: String,
+    /// Who writes the next version.
+    pub(crate) principal: &'a Principal,
+    /// What its entry in the audit log says of the change: its path, never its value.
+    pub(crate) entry: Value,
 }
+
+const NO_PULL_REQUEST: &str =
+    "a document kept in One takes no pull request: its change is its next version";
 
 #[async_trait]
 impl Repository for Kept<'_> {
@@ -150,22 +171,44 @@ impl Repository for Kept<'_> {
             .ok()
             .and_then(|v| v.checked_add(1))
             .ok_or_else(|| OneError::invalid(format!("`{parent}` is not a version")))?;
-        if add(
-            self.pool,
+        let author = self
+            .principal
+            .account()
+            .map_or_else(|| "Ever One".to_owned(), |account| account.to_string());
+        // The version and its entry in the audit log are written together, or neither is.
+        let mut tx = self.pool.begin().await.map_err(pg)?;
+        if !add(
+            &mut tx,
             self.workspace,
             self.resource,
             version,
             text,
-            &self.author,
+            &author,
         )
         .await?
         {
-            Ok(version.to_string())
-        } else {
-            Err(OneError::conflict(format!(
+            return Err(OneError::conflict(format!(
                 "version {version} was written meanwhile"
-            )))
+            )));
         }
+        let mut entry = self.entry.clone();
+        entry["state"] = json!("kept");
+        entry["version"] = json!(version);
+        entry["based_on"] = json!(version - 1);
+        crate::actions::written(
+            &mut tx,
+            self.principal,
+            self.workspace,
+            self.resource,
+            entry,
+        )
+        .await?;
+        tx.commit().await.map_err(pg)?;
+        Ok(version.to_string())
+    }
+
+    async fn create_branch(&self, _name: &str, _parent: &str) -> Result<(), OneError> {
+        Err(OneError::invalid(NO_PULL_REQUEST))
     }
 
     async fn propose(
@@ -175,8 +218,6 @@ impl Repository for Kept<'_> {
         _text: &str,
         _message: &str,
     ) -> Result<Proposed, OneError> {
-        Err(OneError::invalid(
-            "a document kept in One takes no pull request: its change is its next version",
-        ))
+        Err(OneError::invalid(NO_PULL_REQUEST))
     }
 }

@@ -2586,6 +2586,7 @@ dependencies = [
  "ever-one-notify-api",
  "ever-one-plugin-api",
  "ever-one-resources-api",
+ "ever-one-secrets-api",
  "ever-one-tenancy",
  "ever-one-vcs-api",
  "ever-one-yaml",

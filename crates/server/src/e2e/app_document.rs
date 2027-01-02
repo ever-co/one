@@ -813,6 +813,16 @@ async fn a_value_changed_on_the_screen_is_one_commit_or_a_pull_request() {
     );
     assert_eq!(host.commit_count(&at), commits + 2);
 
+    // A branch says nothing of what the person read: only a commit's full id does.
+    let (status, refused) = act(
+        &mut alice,
+        "update",
+        json!({ "resource": web, "path": "/spec/x-note", "value": "third", "based_on": "main" }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
+    assert_eq!(host.commit_count(&at), commits + 2);
+
     // A protected branch: a pull request, and the branch stays.
     host.protect(&at, "main").unwrap();
     let head = second["commit"].as_str().unwrap().to_owned();
@@ -952,6 +962,47 @@ async fn an_app_without_a_repository_keeps_its_document_in_one() {
             .replace("x-note: none", "x-note: first")
             .replace("x-other: none", "x-other: second")
     );
+
+    // Each version has its entry in the audit log, written with it.
+    let written: Vec<Value> = sqlx::query_scalar(
+        "SELECT data FROM one_audit WHERE action = 'app_document.value_written' AND target = $1
+          ORDER BY at, id",
+    )
+    .bind(&notes)
+    .fetch_all(app.inspect())
+    .await
+    .unwrap();
+    assert_eq!(
+        written,
+        [
+            json!({ "path": "/spec/x-note", "state": "kept", "version": 2, "based_on": 1 }),
+            json!({ "path": "/spec/x-other", "state": "kept", "version": 3, "based_on": 2 }),
+        ]
+    );
+
+    // The app is purged: what One kept of it goes with it.
+    let workspace: String =
+        sqlx::query_scalar("SELECT workspace_id FROM p_resources.resources WHERE id = $1")
+            .bind(&notes)
+            .fetch_one(app.inspect())
+            .await
+            .unwrap();
+    let purged = Event::new(
+        "01J9W6ZZZZZZZZZZZZZZZZZZZZ".parse().expect("an event id"),
+        1,
+        format!("resources:{workspace}"),
+        "resource.purged",
+        time::OffsetDateTime::now_utc(),
+        json!({ "id": notes }),
+    );
+    hand(&app, "app-document.on_purge", &purged).await;
+    let left: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM p_app_document.inline WHERE resource_id = $1")
+            .bind(&notes)
+            .fetch_one(app.inspect())
+            .await
+            .unwrap();
+    assert_eq!(left, 0);
 }
 
 /// Decision 8 (T17): the published schema answers anyone, without a session: the shared bytes,

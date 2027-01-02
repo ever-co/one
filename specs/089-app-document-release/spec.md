@@ -149,10 +149,13 @@ one more way to describe an app, the **package** (S6) as one more thing a releas
 28. **It proves itself.** After the patch the text is read again. If anything but the asked value differs, nothing is written and the person gets the change as text to apply by
     hand. A value that comes from an alias is refused with `aliased_value`, because the change would reach other places. `yaml-rust2` gives an event's start only, and its
     `Marker::index` counts characters, though its documentation says bytes: `patch` finds a node's end itself and works in bytes. Its test list is the patch vectors of
-    `ever-co/primitives` (`spec/app-spec/vectors/patch.json`: 234 cases and the refusal `aliased_value`).
+    `ever-co/primitives` (`spec/app-spec/vectors/patch.json`: 234 cases and the refusal `aliased_value`). A change that adds an error to the document is refused with that error, and
+    nothing is written; one that was there before holds no other change up. A value that looks like a secret is written, and the answer's `warnings` name its place, never the value.
 29. **Into Git, safely.** The change is one commit in the person's name through H08, on the connected branch, or as a pull request when the branch is protected or the workspace
-    asks for it. It names the version it was based on; when the file changed meanwhile, the patch is made again on the new text; when the same value changed, the person chooses.
-    Nothing is ever pushed by force. An app without a repository keeps its document in One, with the same writer and its history.
+    asks for it. It names the version it was based on, by the commit's full id and never by a branch; when the file changed meanwhile, the patch is made again on the new text; when
+    the same value changed, or another item of a list stands at its place, the person chooses. Nothing is ever pushed by force. A pull request's branch is a new one: when an earlier
+    change left a branch of its name, the next free name is taken, up to ten, and then the person is asked to merge or delete them. An app without a repository keeps its document in
+    One, with the same writer and its history; its versions are deleted when the app is purged.
 
 ### 3.6 A repository without a document
 
@@ -250,9 +253,9 @@ one more way to describe an app, the **package** (S6) as one more thing a releas
 57. **Rights:** `app-document:read` (viewer), `:check` and `:draft` (developer), `:write` (developer; a commit also needs the right to the repository), `:publish` (developer, CI
     tokens), `:sign_trust` (admin), `:move` (admin). Approving stays `edge-cloud:deploy` or H10's approval. An assistant may read, check, draft and propose; it cannot accept a
     draft, a signer, a loss of data or a wider right.
-58. **Audit:** document in force changed (commit, hash), draft accepted, value written (path, never the value of a secret), signer added or withdrawn, scan alarm cleared, package
-    refused (reason), stage failed, release live, move started and ended. **Measured:** time per stage, check time, failed stages by code, documents with errors, drafts accepted
-    and how many fields were changed after it, size of packages. No content of a document leaves the installation.
+58. **Audit:** document in force changed (commit, hash), draft accepted, value written (path, never the value; for a document kept in One together with its version), signer
+    added or withdrawn, scan alarm cleared, package refused (reason), stage failed, release live, move started and ended. **Measured:** time per stage, check time, failed
+    stages by code, documents with errors, drafts accepted and how many fields were changed after it, size of packages. No content of a document leaves the installation.
 59. **Switched off** by feature `app-document.enabled`: the format is not registered, the actions are gone, existing apps run on with the version in force, and releases of them
     answer `feature_off`. `app-document.agent_drafts` and `app-document.moves` are separate switches, off by default until phase 4.
 60. **Speed and size.** Reading and checking a document of 256 KiB takes under 50 ms. A workspace may read 60 documents a minute; more wait. Documents and issues of the last 200

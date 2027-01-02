@@ -240,6 +240,7 @@ impl Plugin for AppDocumentPlugin {
             Some(deps) if deps.on => vec![
                 Arc::new(OnSource(deps.clone())),
                 Arc::new(OnRelease(deps.clone())),
+                Arc::new(OnPurge(deps.clone())),
             ],
             _ => Vec::new(),
         }
@@ -405,9 +406,37 @@ impl PushGate for Gate {
     }
 }
 
+/// The consumer `app-document.on_purge`: a document kept in One goes with its resource, every
+/// version of it. A resource only deleted can come back, and keeps it.
+struct OnPurge(Deps);
+
+/// The workspace and the resource a `resource.purged` event names.
+fn purged(event: &Event) -> Option<(WorkspaceId, &str)> {
+    Some((workspace_of(event, "resources:")?, text(&event.data, "id")?))
+}
+
+#[async_trait]
+impl EventConsumer for OnPurge {
+    fn name(&self) -> &'static str {
+        "app-document.on_purge"
+    }
+
+    fn wants(&self, event_type: &str) -> bool {
+        event_type == "resource.purged"
+    }
+
+    async fn handle(&self, event: &Event) -> Result<(), OneError> {
+        match purged(event) {
+            Some((workspace, resource)) => kept::erase(&self.0.pool, workspace, resource).await,
+            None => Ok(()),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{AppDocumentPlugin, MANIFEST, enabled};
+    use super::{AppDocumentPlugin, MANIFEST, enabled, purged};
+    use ever_one_core::{Event, WorkspaceId};
     use ever_one_plugin_api::Plugin as _;
     use serde_json::json;
 
@@ -426,5 +455,30 @@ mod tests {
         let plugin = AppDocumentPlugin::new();
         plugin.configure(&json!({ "enabled": false })).unwrap();
         assert!(!plugin.on());
+    }
+
+    /// A purge names its resource by `id`, in the topic of its workspace.
+    #[test]
+    fn a_purge_names_the_document_that_goes() {
+        let workspace = WorkspaceId::new();
+        let event = |topic: String, data: serde_json::Value| -> Event {
+            serde_json::from_value(json!({
+                "id": "01J9W6ZZZZZZZZZZZZZZZZZZZZ", "seq": 1, "topic": topic,
+                "type": "resource.purged", "ts": "2026-12-21T09:00:00Z", "data": data
+            }))
+            .unwrap()
+        };
+        let data = json!({ "id": "res_1", "kind": "app", "name": "notes" });
+        let named = event(format!("resources:{workspace}"), data.clone());
+        assert_eq!(purged(&named), Some((workspace, "res_1")));
+        assert_eq!(
+            purged(&event(format!("sources:{workspace}"), data.clone())),
+            None
+        );
+        assert_eq!(purged(&event("resources:x".into(), data)), None);
+        assert_eq!(
+            purged(&event(format!("resources:{workspace}"), json!({}))),
+            None
+        );
     }
 }
