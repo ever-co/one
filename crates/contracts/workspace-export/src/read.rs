@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::io::{FirstFailure, HashReader, HashWriter, Layer, Tally};
 use crate::{
-    Check, Figures, MAX_ENTRIES, MAX_WINDOW_BYTES, Manifest, ROOTS, Root, VerifyError,
+    Check, DOCKER_DATA, Figures, MAX_ENTRIES, MAX_WINDOW_BYTES, Manifest, ROOTS, Root, VerifyError,
     parse_identity, parse_recipient,
 };
 
@@ -718,7 +718,8 @@ impl Drop for Staging {
 /// directory is removed first.
 ///
 /// A root that already holds files is refused unless `overwrite`, which first moves the old entries
-/// into `<root>/.before-restore-<nonce>/` (kept, never deleted); the check is made again right before
+/// into `<root>/.before-restore-<nonce>/` (kept, never deleted), except Docker's data of the agent's
+/// home ([`DOCKER_DATA`]), which stays where Docker runs on it; the check is made again right before
 /// the moves. Writing stops as soon as the export holds more files, more bytes or more entries than
 /// `expected` and [`MAX_ENTRIES`] allow. A symbolic link whose target is outside `roots` is not
 /// created, only counted: an export may hold some in good faith (a virtual environment links to the
@@ -784,8 +785,8 @@ pub fn unpack<R: Read>(
     }
 }
 
-/// Moves every staged entry into its root (with `overwrite`, the root's old entries aside first).
-/// When a move fails, every move made before it is undone.
+/// Moves every staged entry into its root (with `overwrite`, the root's old entries aside first, and
+/// Docker's data back to its place last). When a move fails, every move made before it is undone.
 pub(crate) fn commit(targets: &[Target], nonce: &str, overwrite: bool) -> Result<(), VerifyError> {
     let mut moved: Vec<(PathBuf, PathBuf)> = Vec::new();
     let mut asides = Vec::new();
@@ -810,6 +811,38 @@ pub(crate) fn commit(targets: &[Target], nonce: &str, overwrite: bool) -> Result
     Err(error)
 }
 
+/// The target whose Docker data ([`DOCKER_DATA`]) stays where it is, with room for it in the staged
+/// tree: rootless Docker of the agent's home runs on it, and no export holds it. `None` when there is
+/// none, or when the export has something else in its place: the data then stays with the old entries.
+fn docker_home(targets: &[Target]) -> Result<Option<&Target>, VerifyError> {
+    let data = Path::new(DOCKER_DATA);
+    let Some(t) = targets.iter().find(|t| t.name == "home-agent") else {
+        return Ok(None);
+    };
+    let there = fs::symlink_metadata(t.path.join(data)).is_ok_and(|m| m.is_dir());
+    let staged = t.stage.join(data);
+    if !there
+        || no_links_below(&t.path, data).is_err()
+        || no_links_below(&t.stage, data).is_err()
+        || fs::symlink_metadata(&staged).is_ok()
+    {
+        return Ok(None);
+    }
+    match staged.parent().map_or(Ok(()), fs::create_dir_all) {
+        Ok(()) => Ok(Some(t)),
+        // A file where a directory has to be.
+        Err(e)
+            if matches!(
+                e.kind(),
+                io::ErrorKind::AlreadyExists | io::ErrorKind::NotADirectory
+            ) =>
+        {
+            Ok(None)
+        }
+        Err(e) => Err(output(&e)),
+    }
+}
+
 fn place(
     targets: &[Target],
     nonce: &str,
@@ -826,6 +859,11 @@ fn place(
         fs::rename(&from, &to).map_err(|e| output(&e))?;
         moved.push((from, to));
         Ok(())
+    };
+    let docker = if overwrite {
+        docker_home(targets)?
+    } else {
+        None
     };
     for t in targets {
         if overwrite {
@@ -855,6 +893,12 @@ fn place(
             }
             rename(e.path(), to)?;
         }
+    }
+    // The last move of all: nothing can fail after it, so an undo never touches Docker's data while it
+    // is below an entry that goes back to the staging directory, which is then removed.
+    if let Some(t) = docker {
+        let aside = t.path.join(format!("{ASIDE}{nonce}"));
+        rename(aside.join(DOCKER_DATA), t.path.join(DOCKER_DATA))?;
     }
     Ok(())
 }

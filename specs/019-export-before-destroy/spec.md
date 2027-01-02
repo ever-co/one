@@ -323,6 +323,9 @@ are outside this spec.
     children.
 45. **Rootless Docker's data root** (`.local/share/docker`: images, containers and volumes, owned by sub-uids the
     packer cannot read) is excluded like `.cargo/registry`. Data kept only in a Docker volume is not in an export.
+    A restore with `overwrite` leaves the data root of `home-agent` where it is, because Docker runs on it: it goes
+    aside with the old `.local` and comes back as the last move of all. Only when the export has a file or a link in
+    its place does it stay aside.
 46. **A cut or changed stream is never a success.** The runtime hashes what it uploads and compares it with what the
     packer says it wrote, and answers only once the packer ended well: a packer that failed half-way, or a pipe cut
     short, leaves parts behind and no manifest. What the store keeps is checked by Ever One's verification of the

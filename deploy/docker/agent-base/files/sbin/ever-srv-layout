@@ -22,5 +22,6 @@ if [[ ! -e /srv/state/home-agent/.ever-seeded ]]; then
   d 0700 agent:agent /srv/state/home-agent
   cp -a /usr/share/ever-agent-base/home-agent-skel/. /srv/state/home-agent/
   chown -R agent:agent /srv/state/home-agent
-  touch /srv/state/home-agent/.ever-seeded
+  # Last, and `agent`'s like the rest: an export reads every file of the home as `agent`.
+  install -m 0644 -o agent -g agent /dev/null /srv/state/home-agent/.ever-seeded
 fi

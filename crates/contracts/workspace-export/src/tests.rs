@@ -1093,6 +1093,102 @@ fn a_move_that_fails_undoes_the_ones_before_it() {
     );
 }
 
+/// Rootless Docker runs on its data while a restore replaces the home around it: the data stays where
+/// it is, whether the export has a `.local` of its own or not.
+#[test]
+fn overwrite_keeps_dockers_data_in_its_place() {
+    const DATA: &str = "home-agent/.local/share/docker/volumes/db/_data/rows";
+    let keys = generate();
+    for (has_local, tree) in [(true, workspace()), (false, Tree::new())] {
+        if !has_local {
+            tree.write("workspace/a.txt", b"a");
+            tree.write("home-agent/.profile", b"theirs");
+        }
+        let (manifest, good) = sealed(&tree, &keys.recipient);
+        let fresh = Tree::new();
+        fresh.write(DATA, b"rows");
+        fresh.write("home-agent/.local/bin/tool", b"old tool");
+        fresh.write("home-agent/.profile", b"ours");
+        let roots: Vec<Root> = ["workspace", "work", "home-agent"]
+            .iter()
+            .map(|n| Root::new(n, fresh.dir.join(n)))
+            .collect();
+        unpack(
+            good.as_slice(),
+            &keys.identity,
+            Some(&manifest),
+            &roots,
+            true,
+        )
+        .unwrap();
+        let home = fresh.dir.join("home-agent");
+        assert_eq!(fs::read(fresh.dir.join(DATA)).unwrap(), b"rows");
+        assert_eq!(
+            home.join(".local/share/fish/history").exists(),
+            has_local,
+            "the export's own files are beside it"
+        );
+        let aside = fs::read_dir(&home)
+            .unwrap()
+            .filter_map(Result::ok)
+            .find(|e| {
+                e.file_name()
+                    .to_string_lossy()
+                    .starts_with(".before-restore-")
+            })
+            .expect("the old entries")
+            .path();
+        assert_eq!(
+            fs::read(aside.join(".local/bin/tool")).unwrap(),
+            b"old tool"
+        );
+        assert!(!aside.join(".local/share/docker").exists());
+        assert!(!home.join(".local/bin/tool").exists());
+    }
+}
+
+/// Docker's data is never lost: a restore that fails leaves it in its place, and one whose export has
+/// a file where its directory has to be leaves it with the old entries.
+#[test]
+fn dockers_data_survives_a_failed_restore_and_an_export_in_its_way() {
+    const STAGE: &str = ".restore-0123456789abcdef";
+    const ROWS: &str = ".local/share/docker/volumes/db/_data/rows";
+    let target = |tree: &Tree, name: &str| Target {
+        name: name.to_owned(),
+        path: tree.dir.join(name),
+        created: false,
+        stage: tree.dir.join(name).join(STAGE),
+    };
+    let home = |staged: &str| {
+        let fresh = Tree::new();
+        fresh.write(&format!("home-agent/{ROWS}"), b"rows");
+        fresh.write(&format!("home-agent/{STAGE}/{staged}"), b"new");
+        fresh.write("work/w.txt", b"old w");
+        fresh
+    };
+    // The next root's staging directory is missing, so every move is undone.
+    let fresh = home(".local/share/fish/history");
+    commit(
+        &[target(&fresh, "home-agent"), target(&fresh, "work")],
+        "0123456789abcdef",
+        true,
+    )
+    .unwrap_err();
+    assert_eq!(listing(&fresh.dir.join("home-agent")), [".local", STAGE]);
+    let read = |tree: &Tree, rel: &str| fs::read(tree.dir.join("home-agent").join(rel)).unwrap();
+    assert_eq!(read(&fresh, ROWS), b"rows");
+    assert!(!fresh.dir.join("home-agent/.local/share/fish").exists());
+    for in_the_way in [".local", ".local/share", ".local/share/docker"] {
+        let fresh = home(in_the_way);
+        commit(&[target(&fresh, "home-agent")], "0123456789abcdef", true).unwrap();
+        assert_eq!(read(&fresh, in_the_way), b"new");
+        assert_eq!(
+            read(&fresh, &format!(".before-restore-0123456789abcdef/{ROWS}")),
+            b"rows"
+        );
+    }
+}
+
 /// An error travels to the controller and into records: it never names a file of the workspace.
 #[test]
 fn an_error_names_no_file_of_the_workspace() {
